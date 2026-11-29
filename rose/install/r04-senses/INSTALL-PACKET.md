@@ -20,9 +20,14 @@ Syra starts noticing changes in her own body without anyone asking:
   or stay quiet. Observations are not spoken automatically.
 - New tool `rose_note` (her 31st): remember / search / recent personal notes.
 
-Not included: camera polling, microphone senses, Aigel, persistent journald
-(a stale cursor after a reboot is handled by journalctl seeking by time;
-only lines from the last second before an unclean reboot can be missed).
+Not included: camera polling, microphone senses, Aigel, persistent journald.
+Syra's journal lives in RAM. After a reboot the saved cursor is well-formed
+but its entries are gone; `journalctl --after-cursor` then seeks by time and
+reads on (tested on Nexus, exit 0), so only lines from the last second before
+an unclean reboot can be missed. A *malformed* cursor makes journalctl exit 1,
+and the shared reader then reads nothing, silently (Dushich R1). Remedy:
+`rm ~/.local/state/rose-autonomy/view-state.json` and restart
+`rose-autonomyd`; a self-healing fix belongs in `common/autonomy/views.py`.
 
 ## Files
 
@@ -85,4 +90,4 @@ None: read-only senses, no actuation. Services restart on failure after
 
 | Reviewer | Date | Verdict |
 |---|---|---|
-| Dushich | | |
+| Dushich | 2026-11-29 | CHANGES NEEDED: G1 manifest pinned an uncommitted ranker.py (fixed: regenerated from committed tree, packet now refuses uncommitted files); R1-R5 non-blocking ([review](../REVIEW-dushich-2.md)) |

@@ -1,6 +1,6 @@
 # R02-inbox: Rose's durable inbox on Syra
 
-Status: candidate, **not installed**. Author: Gwyn. Tom approved preparing
+Status: **installed 2026-11-29 by Gwyn**; verify passed, first turn `rose-0000000001` acked. Author: Gwyn. Tom approved preparing
 the install on 2026-11-29. Reviewer: Dushich. Tom approved (2026-11-29)
 that Gwyn installs this user-level packet after Dushich approves.
 Backlog item R02 of [`../../ROSE_AUTONOMY_BACKLOG.md`](../../ROSE_AUTONOMY_BACKLOG.md).
@@ -89,4 +89,4 @@ restart does). The GUI reconnects by itself within a second.
 
 | Reviewer | Date | Verdict |
 |---|---|---|
-| Dushich | 2026-11-29 | CHANGES NEEDED (F1-F8); fixed by Gwyn, re-review pending |
+| Dushich | 2026-11-29 | CHANGES NEEDED (F1-F8, [review](REVIEW-dushich-1.md)), then APPROVE ([re-review](../REVIEW-dushich-2.md)) |

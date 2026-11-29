@@ -13,6 +13,9 @@ r() { timeout 120 ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
 
 sources() {
   cd "$NOOBIA"
+  # Ship only committed code: a file edited in the working tree (another Noob's
+  # work in progress) would not be the file that was reviewed.
+  git diff --quiet HEAD -- $(cat $P/FILES) $P || { echo 'STOP: shipped files differ from the committed tree'; exit 1; }
   sha256sum -c --quiet $P/MANIFEST.sha256
   echo "sources: $(wc -l < $P/MANIFEST.sha256) files match MANIFEST.sha256"
 }
@@ -81,7 +84,7 @@ rollback() {
      rm -f /noobia/rose_tools/calls/rose_note.sh /noobia/rose_tools/calls/rose_note.json
      rm -rf /noobia/rose_tools/autonomy /noobia/rose_tools/memory /noobia/common
      rm -rf ~/.config/rose-autonomy
-     echo 'rolled back; state kept in ~/.local/state/rose-autonomy and rose-memory (delete by hand if wanted)'"
+     echo 'rolled back; state kept in ~/.local/state/rose-autonomy, rose-senses and rose-memory (delete by hand if wanted)'"
 }
 
 case "${1:-}" in

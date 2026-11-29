@@ -129,15 +129,6 @@ def run(dry_run: bool = False, state_file: str | None = None,
         emitted.append(line)
         state["position"] = current_pos
         state["last_change_ts"] = t
-    elif sample_count % SAMPLE_INTERVAL == 0:
-        # Periodic sample
-        line = emit_line(
-            sense, 0, "body", "status.sample",
-            fields={"slider": current_pos},
-            text=f"alert slider at {current_pos}",
-            dry_run=dry_run,
-        )
-        emitted.append(line)
 
     if not dry_run:
         save_state(path, state)

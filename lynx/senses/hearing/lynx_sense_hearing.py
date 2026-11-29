@@ -267,17 +267,6 @@ def run(dry_run: bool = False, state_file: str | None = None,
         )
         emitted.append(line)
 
-    if samples % HEARING_SAMPLE_EVERY == 0:
-        line = emit_line(
-            sense,
-            0,
-            "hearing",
-            "status.sample",
-            fields={"peak": peak, "rms": round(rms, 1)},
-            text=f"Hearing sample peak={peak} rms={round(rms, 1)}",
-            dry_run=dry_run,
-        )
-        emitted.append(line)
 
     new_state = {
         "samples": samples,

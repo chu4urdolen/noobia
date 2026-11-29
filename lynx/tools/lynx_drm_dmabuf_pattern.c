@@ -1048,6 +1048,10 @@ static void toggle_hearing(void)
 	FILE *f = fopen(HEARING_ENABLED_FILE, "w");
 	if (f) {
 		fprintf(f, "%d\n", new_state);
+		fflush(f);
+		int fd = fileno(f);
+		if (fd >= 0)
+			fsync(fd);
 		fclose(f);
 	}
 }
@@ -3024,7 +3028,7 @@ static int run(const char *action, unsigned int seconds)
 	time_t shown_minute = 0;
 	enum lynx_page page = read_power_saving(NULL, 0) ? PAGE_POWER : PAGE_HOME;
 	struct touch_state touch_state = { 0 };
-	bool page_changed = false, suppress_tap = false;
+	bool page_changed = false;
 
 	if (touch_idle) {
 		touch_fd = verify_touch_device();
@@ -3220,19 +3224,18 @@ static int run(const char *action, unsigned int seconds)
 				}
 				if (touch && !stop_requested) {
 					if (!lit) {
-						suppress_tap = true;
 						if (set_brightness(250) < 0) {
 							fail("wake status screen");
 							goto cleanup;
 						}
 					}
 					lit = true;
-					lit_until = monotonic_milliseconds() + 15000U;
+					lit_until = monotonic_milliseconds() + 30000U;
 					printf("touch_wake\n");
 					fflush(stdout);
 				}
 				if (released) {
-					if (portrait && lit && !suppress_tap &&
+					if (portrait && lit &&
 					    tap_x >= 0 && tap_x <= 12399 &&
 					    tap_y >= 0 && tap_y <= 27719) {
 						haptic_tick(25);
@@ -3390,7 +3393,6 @@ static int run(const char *action, unsigned int seconds)
 							fflush(stdout);
 						}
 					}
-					suppress_tap = false;
 				}
 				if (lit && monotonic_milliseconds() >= lit_until) {
 					if (set_brightness(0) < 0) {

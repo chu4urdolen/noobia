@@ -252,6 +252,8 @@ class Daemon:
         if self.event_store and lines:
             failed = 0
             for line in lines:
+                if "autonomy heartbeat" in line or "status.sample" in line:
+                    continue
                 try:
                     self.event_store.capture(line, origin=self.config.get("host", "lynx"))
                 except Exception as exc:

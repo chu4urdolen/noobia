@@ -103,17 +103,6 @@ def run(dry_run: bool = False, state_file: str | None = None,
                 )
                 emitted.append(line)
 
-    if samples % NETWORK_SAMPLE_EVERY == 0:
-        line = emit_line(
-            sense,
-            0,
-            "network",
-            "status.sample",
-            fields={"count": len(current_devices)},
-            text=f"Network neighbor count={len(current_devices)}",
-            dry_run=dry_run,
-        )
-        emitted.append(line)
 
     new_state = {
         "samples": samples,

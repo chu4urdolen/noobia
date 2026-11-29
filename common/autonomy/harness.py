@@ -353,6 +353,8 @@ class Harness:
 
     # -------------------------------------------------------------- liveness
     def _heartbeat(self, now):
+        if self.heartbeat_s <= 0:
+            return
         if self.last_heartbeat_at is None or now - self.last_heartbeat_at >= self.heartbeat_s:
             self.last_heartbeat_at = now
             fields: dict[str, str | int] = {"host": self.host}

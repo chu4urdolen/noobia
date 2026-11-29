@@ -272,17 +272,6 @@ def run(dry_run: bool = False, state_file: str | None = None,
         if rocked and not f["shaken"]:
             gesture("rocked", "Someone is rocking you gently", hz=round(hz, 2), degrees=int(round(ampl)))
 
-    if samples % MOTION_SAMPLE_EVERY == 0:
-        line = emit_line(
-            sense,
-            0,
-            "motion",
-            "status.sample",
-            fields={"orientation": current_orient, "x": rx, "y": ry, "z": rz},
-            text=f"Motion sample orientation={current_orient}",
-            dry_run=dry_run,
-        )
-        emitted.append(line)
 
     new_state = {
         "samples": samples,

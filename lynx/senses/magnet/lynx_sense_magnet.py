@@ -150,14 +150,6 @@ def run(dry_run: bool = False, state_file: str | None = None,
         emitted.append(line)
         state["cardinal"] = cardinal
         state["heading_deg"] = heading_deg
-    elif sample_count % SAMPLE_INTERVAL == 0:
-        line = emit_line(
-            sense, 0, "compass", "status.sample",
-            fields={"cardinal": cardinal, "deg": heading_deg, "mag_ut": mag_ut},
-            text=f"heading {cardinal} ({heading_deg}°), flux {mag_ut} uT",
-            dry_run=dry_run,
-        )
-        emitted.append(line)
 
     if not dry_run:
         save_state(path, state)

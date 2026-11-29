@@ -118,17 +118,6 @@ def run(dry_run: bool = False, state_file: str | None = None,
         )
         emitted.append(line)
 
-    if samples % LIGHT_SAMPLE_EVERY == 0:
-        line = emit_line(
-            sense,
-            0,
-            "light",
-            "status.sample",
-            fields={"raw": raw_val, "mode": current_mode},
-            text=f"Light sample raw={raw_val}",
-            dry_run=dry_run,
-        )
-        emitted.append(line)
 
     new_state = {
         "samples": samples,

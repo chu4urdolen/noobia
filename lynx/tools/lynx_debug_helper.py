@@ -295,6 +295,8 @@ def run_daemon() -> None:
                 if "noobia-sense" in line and "NOOBIA P" in line:
                     idx = line.find("NOOBIA P")
                     raw = line[idx:].strip()
+                    if "status.sample" in raw or "autonomy heartbeat" in raw:
+                        continue
                     trans = translate_sense_line(raw, session.patterns)
                     session.add_line(f"[SENSE] {raw}", f"[SENSE] {trans}")
                 elif "harness chunk" in line or "chunk_closed" in line:
@@ -362,6 +364,8 @@ def run_daemon() -> None:
                 if "noobia-sense" in line and "NOOBIA P" in line:
                     idx = line.find("NOOBIA P")
                     raw = line[idx:].strip()
+                    if "status.sample" in raw or "autonomy heartbeat" in raw:
+                        continue
                     trans = translate_sense_line(raw, session.patterns)
                     session.add_line(f"[SENSE] {raw}", f"[SENSE] {trans}")
                 elif "harness chunk" in line or "chunk_closed" in line:

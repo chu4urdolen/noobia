@@ -139,7 +139,7 @@ def run_loop(*args, **kwargs) -> int:
     while not _stop:
         now = time.monotonic()
         if now - last_touch >= TOUCH_EVERY_S:
-            for name in ("touch", "slider"):
+            for name in ("touch", "slider", "hearing"):
                 if senses.get(name):
                     call(name, senses[name].run)
             last_touch = now
@@ -149,7 +149,7 @@ def run_loop(*args, **kwargs) -> int:
                     call(name, senses[name].run)
             last_motion = now
         if now - last_fast >= FAST_SAMPLE_EVERY_S:
-            for name in ("light", "proximity", "hearing"):
+            for name in ("light", "proximity"):
                 if senses.get(name):
                     call(name, senses[name].run)
             last_fast = now

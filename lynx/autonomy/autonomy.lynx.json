@@ -39,7 +39,7 @@
     "volume_resets_priority": true
   },
   "harness": {
-    "heartbeat_s": 300.0,
+    "heartbeat_s": 0.0,
     "silence_s": 360.0,
     "max_per_hour": 120,
     "queue_max": 20,

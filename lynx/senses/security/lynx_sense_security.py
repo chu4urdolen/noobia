@@ -428,22 +428,6 @@ def run(
                         f"Integrity alteration detected in system configuration {path_checked}",
                     )
 
-    # 6. Periodic Sample (P0)
-    if samples % SECURITY_SAMPLE_EVERY == 0:
-        line = emit_line(
-            sense,
-            0,
-            "security",
-            "status.sample",
-            fields={
-                "listeners": len(current_listeners),
-                "pps": current_pps,
-                "auth_fails": len(new_auth_fails),
-            },
-            text=f"Security status: {len(current_listeners)} listeners, {current_pps} pps, {len(new_auth_fails)} auth failures",
-            dry_run=dry_run,
-        )
-        emitted.append(line)
 
     new_state = {
         "samples": samples,

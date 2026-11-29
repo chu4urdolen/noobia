@@ -88,17 +88,6 @@ def run(dry_run: bool = False, state_file: str | None = None,
         )
         emitted.append(line)
 
-    if samples % PROXIMITY_SAMPLE_EVERY == 0:
-        line = emit_line(
-            sense,
-            0,
-            "proximity",
-            "status.sample",
-            fields={"dist": dist_val, "state": current_state},
-            text=f"Proximity sample dist={dist_val}",
-            dry_run=dry_run,
-        )
-        emitted.append(line)
 
     new_state = {
         "samples": samples,

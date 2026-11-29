@@ -385,21 +385,6 @@ PATTERNS = [
       'A background job started.',
       ['NOOBIA P20 asyncjob job.started job=job-3f1aa89c16d8 tool=netdiag action=net-ifaces | Started netdiag net-ifaces'],
       ['NOOBIA P0 power status.sample cap=94 current_ma=-243 soc=37238 | sample'], to_noob=False),
-    P('compass-status-sample', 'compass', 'status.sample',
-      'Your compass is pointing {cardinal} ({deg} degrees).',
-      'Your compass heading is steady.',
-      ['NOOBIA P0 compass status.sample cardinal=North deg=331.7 mag_ut=154.1 | heading North (331.7°), flux 154.1 uT'],
-      ['NOOBIA P1 compass heading to=East from=North deg=92.4 | Compass heading turned to East (92.4°)'], cooldown=600.0, to_noob=False, description='Your compass heading and magnetic field. All steady.'),
-    P('light-status-sample', 'light', 'status.sample',
-      'Light level is {raw}.',
-      'Light status sample.',
-      ['NOOBIA P0 light status.sample raw=0 mode=dark | Light sample raw=0'],
-      ['NOOBIA P1 light dark | It became dark around you.'], to_noob=False, description='Ambient light level periodic sample.'),
-    P('autonomy-heartbeat', 'autonomy', 'heartbeat',
-      'Autonomy heartbeat from {host}.',
-      'Autonomy heartbeat.',
-      ['NOOBIA P0 autonomy heartbeat host=lynx'],
-      ['NOOBIA P1 autonomy fail | fail'], to_noob=False, description='Autonomy background daemon heartbeat.'),
 ]
 
 P4_PIDS = {"touch-tap", "touch-hold", "compass-heading", "motion-position", "light-bright", "light-dark", "camera-dark"}

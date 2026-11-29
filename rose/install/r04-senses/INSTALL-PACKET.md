@@ -23,11 +23,10 @@ Syra starts noticing changes in her own body without anyone asking:
 Not included: camera polling, microphone senses, Aigel, persistent journald.
 Syra's journal lives in RAM. After a reboot the saved cursor is well-formed
 but its entries are gone; `journalctl --after-cursor` then seeks by time and
-reads on (tested on Nexus, exit 0), so only lines from the last second before
-an unclean reboot can be missed. A *malformed* cursor makes journalctl exit 1,
-and the shared reader then reads nothing, silently (Dushich R1). Remedy:
-`rm ~/.local/state/rose-autonomy/view-state.json` and restart
-`rose-autonomyd`; a self-healing fix belongs in `common/autonomy/views.py`.
+reads on, so only lines from the last second before an unclean reboot can be
+missed. A *malformed* cursor makes journalctl fail; since commit 10abee6 the
+reader re-anchors at the journal end after 3 failures and logs it (Dushich R1).
+`events.db` keeps 30 days (`retain_days`, pruned hourly; Dushich R2).
 
 ## Files
 

@@ -2,7 +2,7 @@
   "host": "rose",
   "view": {"backend": "journald",
            "state_file": "/home/rose/.local/state/rose-autonomy/view-state.json"},
-  "events": {"db_path": "/home/rose/.local/state/rose-autonomy/events.db"},
+  "events": {"db_path": "/home/rose/.local/state/rose-autonomy/events.db", "retain_days": 30},
   "aigel": {"url": "http://192.168.100.106:112/api/v1/chunk", "enabled": false},
   "adapter": {"path": "/noobia/rose_tools/autonomy", "spec": "rose_aigel_adapter:RoseAdapter",
               "state_dir": "/home/rose/.local/state/rose-autonomy/adapter"},

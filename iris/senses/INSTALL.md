@@ -9,7 +9,7 @@ if any source file changes after review.
 
 | File | Target | Mode | SHA-256 |
 | --- | --- | --- | --- |
-| `relay.py` | Neo `/home/noob/iris-senses-relay.py`; Nexus stays in `/noobia/iris/senses/` | 0644 | `c8a4de9b10a7623e797262b65e8a5ee7a68150b7ae658b9e344d06f2ea866531` |
+| `relay.py` | Neo `/home/noob/iris-senses-relay.py`; Nexus stays in `/noobia/iris/senses/` | 0644 | `5c57b4d7c34c93beb686f67c5895ded695f489f373fb226e2e998e4690c37b9e` |
 | `iris-senses-neo.service` | Neo `/etc/systemd/system/iris-senses-neo.service` | 0644 | `43c68bf6eecacbfa7b098c76fa802fafd908b0aebe41a059b3acead74b173016` |
 | `iris-senses-sync.service` | Nexus `/etc/systemd/system/iris-senses-sync.service` | 0644 | `93c3a59234e5dc2357fb772a73bff73506cc2e3580dcb766faffe11278ac71d7` |
 | `iris-senses-sync.timer` | Nexus `/etc/systemd/system/iris-senses-sync.timer` | 0644 | `6f98a43eb1533d8c736a09f77b6a207d879096ba83a6b8b0e38b649cb6b29c3d` |

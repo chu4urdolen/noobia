@@ -3,7 +3,8 @@
 `relay.py` is a small standard-library daemon for Neo. `collect --journal` keeps a TCP
 connection to Iris's **USB-only** NRP/1 port and durably stores asynchronous
 `NRP/1 0 EVENT ...` lines with UUID, UTC capture time, source, kind and raw
-text. It records link transitions and Neo journal entries with a durable cursor.
+text. It records link transitions and Iris-related Neo service/kernel journal
+entries with a durable cursor. Unrelated journal messages are skipped.
 A one-shot `irisctl-usb` command takes over
 the ESP server's single client slot; the collector reconnects afterwards.
 Neither board is restarted on a link failure.

@@ -49,7 +49,7 @@ class RelayTest(unittest.TestCase):
             path = Path(tmp) / "events.db"
             db = connect(path)
             class Result:
-                stdout = '{"__CURSOR":"cursor-1","MESSAGE":"hello","SYSLOG_IDENTIFIER":"kernel"}\n'
+                stdout = '{"__CURSOR":"cursor-1","MESSAGE":"hello","_TRANSPORT":"kernel"}\n'
             with patch("relay.subprocess.run", return_value=Result()) as run:
                 self.assertEqual(poll_journal(db), 1)
                 self.assertIn("--since", run.call_args.args[0])
@@ -61,6 +61,17 @@ class RelayTest(unittest.TestCase):
                 self.assertEqual(poll_journal(db), 0)
                 self.assertIn("cursor-1", run.call_args.args[0])
                 self.assertIn("+100", run.call_args.args[0])
+            db.close()
+
+    def test_unrelated_journal_entry_is_not_copied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "events.db")
+            class Result:
+                stdout = '{"__CURSOR":"cursor-private","MESSAGE":"private text","SYSLOG_IDENTIFIER":"unrelated"}\n'
+            with patch("relay.subprocess.run", return_value=Result()):
+                self.assertEqual(poll_journal(db), 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT value FROM meta").fetchone()[0], "cursor-private")
             db.close()
 
 

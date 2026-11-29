@@ -22,6 +22,11 @@ import uuid
 NEO_DB = Path(os.environ.get("IRIS_NEO_SENSES_DB", "/home/noob/iris-senses.sqlite3"))
 NEXUS_DB = Path(os.environ.get("IRIS_NEXUS_SENSES_DB", "/noobia/iris/private/senses.sqlite3"))
 MAX_LINE = 4096
+JOURNAL_UNITS = {"noob-neod.service", "noob-gpio-init.service",
+                 "noob-ir-protocols.service", "iris-senses-neo.service",
+                 "iris-gif-oled.service", "noob-display.service"}
+JOURNAL_TAGS = {"neo-reverse-ssh", "irisctl-usb", "noob-neod",
+                "iris-senses"}
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -96,6 +101,14 @@ def poll_journal(db: sqlite3.Connection, limit: int = 100) -> int:
         item = json.loads(line)
         cursor = item.get("__CURSOR")
         if not cursor:
+            continue
+        relevant = (item.get("_SYSTEMD_UNIT") in JOURNAL_UNITS or
+                    item.get("SYSLOG_IDENTIFIER") in JOURNAL_TAGS or
+                    item.get("_TRANSPORT") == "kernel")
+        if not relevant:
+            with db:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('journal_cursor', ?)",
+                           (cursor,))
             continue
         raw = str(item.get("MESSAGE", ""))
         source = "neo." + str(item.get("SYSLOG_IDENTIFIER") or

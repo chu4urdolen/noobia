@@ -30,7 +30,7 @@ Waiting: the R05–R08 bundle (review), the coding route, nightly backups.
 | B17 | Daily consolidation | PENDING | `rose_memory` + `clock` sense built, 19 tests incl. late notes and crash repair; live after the bundle |
 | B18 | Reboot continuity | NOT TESTED | Needs a Syra reboot, which Gwyn does not do without Tom (Principle 10) |
 | B19 | Historical archive | NOT STARTED | Depends on Argus |
-| B20 | Recoverability | PARTIAL | Encrypted backup to Nexus NVMe, test-restored (inbox integrity ok). Every packet hash-checked with rollback. Nightly schedule waits for a go-ahead |
+| B20 | Recoverability | PARTIAL | Encrypted backup to Nexus NVMe nightly (03:30), test-restored (inbox integrity ok). Every packet hash-checked with rollback. A full restore onto a spare SD card is not yet rehearsed |
 | B21 | Integrated autonomy | PARTIAL | Observation → decision with no human prompt happened once (B03 item, acked). Full cycle (observation → action or quiet → feedback → memory) after the bundle |
 
 **Release gate (R09):** not reached. After the bundle is installed: rerun

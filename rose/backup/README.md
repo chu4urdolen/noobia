@@ -40,5 +40,5 @@ inbox integrity `ok`, settings keys present.
    `systemctl --user daemon-reload` and restart her services.
 4. Delete the plaintext archive on both machines.
 
-Not scheduled yet: a nightly run needs a timer on Nexus (Aria's area, or
-Tom's explicit go-ahead).
+Scheduled (Tom, 2026-11-29): user timer `rose-backup.timer` (aria, linger on),
+nightly 03:30 ± 10 min, linked from this folder; first scheduled-path run OK.

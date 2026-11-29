@@ -1,0 +1,11 @@
+[Unit]
+Description=Pull an encrypted backup of Rose's private state from Syra to Nexus NVMe
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=NOOBIA=/noobia
+ExecStart=/noobia/rose/backup/pull-rose-backup
+Nice=10
+TimeoutStartSec=600

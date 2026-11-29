@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-import queue
 import re
 import signal
 import socket
@@ -11,8 +10,12 @@ import socketserver
 import threading
 import time
 from core import Conversation, settings, save_settings
+from inbox import Inbox, InboxFull, KINDS
 
 SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))) / 'rose-chat.sock'
+# Present = autonomy paused: human input is still answered, other items wait.
+AUTONOMY_STOP = Path.home() / '.config/rose-chat/autonomy.disable'
+RETRY_SECONDS = 10
 
 
 class SpeechBuffer:
@@ -32,10 +35,11 @@ class SpeechBuffer:
 
 
 class App:
-    def __init__(self):
+    def __init__(self, inbox=None, conversation=None, start_threads=True):
         self.clients = set()
         self.lock = threading.Lock()
-        self.queue = queue.Queue(maxsize=8)
+        self.inbox = inbox or Inbox()
+        self.retry_at = {}
         self.busy = False
         self.mic = settings().get('mic_enabled', True)
         self.speech_buffer = SpeechBuffer()
@@ -43,10 +47,11 @@ class App:
         self.mic_phase = 'connecting' if self.mic else 'off'
         self.speaking_started = None
         self.spoken_intervals = []
-        self.conversation = Conversation(emit=self.emit)
-        threading.Thread(target=self.worker, daemon=True).start()
-        threading.Thread(target=self.microphone, daemon=True).start()
-        threading.Thread(target=self.hardware, daemon=True).start()
+        self.conversation = conversation or Conversation(emit=self.emit)
+        if start_threads:
+            threading.Thread(target=self.worker, daemon=True).start()
+            threading.Thread(target=self.microphone, daemon=True).start()
+            threading.Thread(target=self.hardware, daemon=True).start()
 
     def hardware(self):
         path = SOCKET.with_name('rose-hardware.json')
@@ -87,12 +92,9 @@ class App:
                     except OSError:
                         pass
 
-    def submit(self, text, source):
-        if not isinstance(text, str) or not text.strip() or len(text) > 8000:
-            raise ValueError('Input must be 1–8000 characters')
-        if not isinstance(source, str) or len(source) > 40:
-            raise ValueError('Source name must be at most 40 characters')
-        self.queue.put_nowait((text, source))
+    def submit(self, text, source, kind='human'):
+        """Commit an input durably; the worker picks it up. Raises instead of dropping."""
+        return self.inbox.put(text, source, kind)
 
     def close_microphone(self):
         if self.mic_connection:
@@ -122,21 +124,40 @@ class App:
 
     def worker(self):
         while True:
-            text, source = self.queue.get()
-            self.busy = True
-            try:
-                self.conversation.respond(text, source)
-            except Exception as exc:
-                # Only our controlled error strings reach subscribers.
-                message = str(exc) if isinstance(exc, (RuntimeError, ValueError)) else type(exc).__name__
-                self.emit({'type': 'error', 'text': message})
-            finally:
-                if self.speaking_started is not None:
-                    self.spoken_intervals.append((self.speaking_started, time.time() + .5))
-                    self.speaking_started = None
-                self.busy = False
-                self.queue.task_done()
-                self.emit({'type': 'state', 'text': 'Ready', 'mic': self.mic})
+            if not self.process_one():
+                self.inbox.wakeup.wait(1)
+                self.inbox.wakeup.clear()
+
+    def process_one(self):
+        """Run one inbox item through the single agent. Returns False when idle."""
+        kinds = ('human',) if AUTONOMY_STOP.exists() else KINDS
+        item = self.inbox.next(kinds, self.retry_at)
+        if item is None:
+            return False
+        self.busy = True
+        try:
+            self.conversation.respond(item.text, item.source, kind=item.kind,
+                                      redelivered=item.redelivered, item_id=item.item_id)
+            self.inbox.ack(item)
+            self.retry_at.pop(item.row, None)
+        except Exception as exc:
+            # Only our controlled error strings reach subscribers.
+            message = str(exc) if isinstance(exc, (RuntimeError, ValueError)) else type(exc).__name__
+            if self.conversation.tools.cancelled.is_set():
+                self.inbox.discard(item, 'cancelled by operator')
+            elif self.inbox.fail(item, message):
+                self.retry_at[item.row] = time.time() + RETRY_SECONDS * item.attempts
+                message += ' · will retry ' + item.item_id
+            else:
+                message += ' · gave up on ' + item.item_id
+            self.emit({'type': 'error', 'text': message})
+        finally:
+            if self.speaking_started is not None:
+                self.spoken_intervals.append((self.speaking_started, time.time() + .5))
+                self.speaking_started = None
+            self.busy = False
+            self.emit({'type': 'state', 'text': 'Ready', 'mic': self.mic})
+        return True
 
     def microphone(self):
         speech_socket = SOCKET.with_name('noobia-speech.sock')
@@ -172,7 +193,7 @@ class App:
                                 self.emit({'type': 'microphone_audio', 'level': event.get('level', 0), 'speech': event.get('speech', False)})
                         if len(pending) > 262144:
                             raise ValueError('Oversized speech event')
-            except (ValueError, queue.Full):
+            except ValueError:  # includes InboxFull
                 self.mic = False
                 self.emit({'type': 'error', 'text': 'Speech buffer or input queue is full; microphone stopped'})
                 self.emit({'type': 'state', 'text': 'Microphone stopped', 'mic': False})
@@ -205,7 +226,16 @@ class Handler(socketserver.StreamRequestHandler):
                         self.server.app.clients.add(self.request)
                     self.server.app.emit({'type': 'state', 'text': 'Connected', 'mic': self.server.app.mic})
                 elif kind == 'submit':
-                    self.server.app.submit(command.get('text'), command.get('source', 'external'))
+                    item_kind = command.get('kind', 'human')
+                    if item_kind not in KINDS:
+                        raise ValueError('Unknown input kind')
+                    self.server.app.submit(command.get('text'), command.get('source', 'external'), item_kind)
+                elif kind == 'inbox_status':
+                    app = self.server.app
+                    self.wfile.write((json.dumps({'counts': app.inbox.counts(),
+                        'open': app.inbox.open_count(), 'autonomy_paused': AUTONOMY_STOP.exists(),
+                        'busy': app.busy}) + '\n').encode())
+                    self.wfile.flush()
                 elif kind == 'microphone':
                     self.server.app.mic = command.get('enabled') is True
                     config = settings()
@@ -225,20 +255,18 @@ class Handler(socketserver.StreamRequestHandler):
                         self.server.app.emit({'type': 'display_state', 'mode': mode})
                 elif kind == 'cancel':
                     self.server.app.conversation.tools.stop()
-                    while True:
-                        try:
-                            self.server.app.queue.get_nowait()
-                            self.server.app.queue.task_done()
-                        except queue.Empty:
-                            break
+                    # Recorded discard of queued human input only; observations stay.
+                    self.server.app.inbox.discard_open('operator cancel', kinds=('human',))
                     self.server.app.emit({'type': 'state', 'text': 'Stopping…'})
                 elif kind == 'clear':
                     if not self.server.app.busy:
                         self.server.app.conversation.turns.clear()
                         self.server.app.speech_buffer = SpeechBuffer()
                         self.server.app.emit({'type': 'state', 'text': 'Conversation cleared'})
-        except (ValueError, TypeError, queue.Full):
-            self.server.app.emit({'type': 'error', 'text': 'Invalid input or input queue full'})
+        except InboxFull as exc:
+            self.server.app.emit({'type': 'error', 'text': str(exc)})
+        except (ValueError, TypeError):
+            self.server.app.emit({'type': 'error', 'text': 'Invalid input'})
         finally:
             with self.server.app.lock:
                 self.server.app.clients.discard(self.request)

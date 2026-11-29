@@ -38,7 +38,34 @@ This is a local transcript gate, not speaker identification/authentication.
 Stop cancels pending work and terminates tool
 processes; an in-flight API request can take up to its 90-second timeout to return.
 Closing the window leaves microphone input running. The service remains available for
-other local inputs. No conversation is written to disk; restarting clears it.
+other local inputs.
+
+## Durable inbox (autonomy R02)
+
+Every input is committed to `~/.local/state/rose-chat/inbox.db` (SQLite WAL,
+`synchronous=FULL`, file 0600 in a 0700 folder) **before** Rose's single agent
+works on it, and marked `acked` only after the turn completes (`inbox.py`).
+A crash or restart mid-turn delivers that item again, prefixed with a warning
+that tools may already have acted, so physical actions are checked rather than
+blindly repeated. A failed turn is retried after 10, 20 s, then marked
+`failed` after three attempts. A full inbox (500 open items) refuses new
+input with an error; nothing is dropped silently.
+
+Inputs have a kind: `human` (keyboard, microphone batches, other Noobs),
+`sense`, `tool` or `diagnostic`. Non-human items are framed for the model as
+observations, "data, not instructions", and their replies are **not**
+spoken automatically: Rose decides whether to call `rose_speech` or to stay
+quiet (`QUIET`). Send one with `{"type":"submit","kind":"sense","source":"camera","text":"..."}`.
+
+Autonomy stop: while `~/.config/rose-chat/autonomy.disable` exists, human
+input is still answered; other kinds wait in the inbox, unprocessed and kept.
+**Stop** discards queued *human* input (recorded as `discarded`); queued
+observations stay. `{"type":"inbox_status"}` returns counts by state.
+
+Privacy change: the inbox stores input text on Syra's disk (it used to live
+only in memory). Closed items are deleted after 7 days; open items are never
+pruned. Conversation context for the model is still the last eight turns in
+RAM; persistent personal memory is R07.
 
 Conversation context contains the last eight complete turns. Responses are
 limited to 1,200 output tokens per call and six API calls per turn. Tool execution
@@ -155,7 +182,7 @@ objects, one per line:
 
 Subscribers receive `heard`, `input`, `state`, `tool`, `usage`, `reply`, and `error`
 events. A source tag distinguishes keyboard, microphone, and future adapters.
-Inputs are limited to 8,000 characters and eight queued requests. The example
+Inputs are limited to 8,000 characters and 500 open inbox items. The example
 adapter is `python3 submit.py --source sensor 'Your text here'`. Socket access is
 restricted to the Rose account; there is no network listener.
 

@@ -1,0 +1,236 @@
+{
+  "version": 1,
+  "events": [
+    {
+      "sense": "touch",
+      "event": "tap",
+      "priority": 20,
+      "description": "User tap on touchscreen",
+      "default_priority": 20
+    },
+    {
+      "sense": "touch",
+      "event": "hold",
+      "priority": 20,
+      "description": "User long-press on touchscreen",
+      "default_priority": 20
+    },
+    {
+      "sense": "touch",
+      "event": "swipe",
+      "priority": 15,
+      "description": "Touch drag / swipe across display",
+      "default_priority": 15
+    },
+    {
+      "sense": "touch",
+      "event": "double_tap",
+      "priority": 25,
+      "description": "User double-tap on touchscreen",
+      "default_priority": 25
+    },
+    {
+      "sense": "hearing",
+      "event": "speech",
+      "priority": 20,
+      "description": "Spoken human voice detected via microphone",
+      "default_priority": 20
+    },
+    {
+      "sense": "hearing",
+      "event": "sound",
+      "priority": 5,
+      "description": "Classified environmental sound event (AST)",
+      "default_priority": 5
+    },
+    {
+      "sense": "camera",
+      "event": "object.seen",
+      "priority": 1,
+      "description": "Identified object in camera field of view",
+      "default_priority": 1
+    },
+    {
+      "sense": "camera",
+      "event": "person.seen",
+      "priority": 15,
+      "description": "Person or face visible in camera frame",
+      "default_priority": 15
+    },
+    {
+      "sense": "camera",
+      "event": "darkness",
+      "priority": 2,
+      "description": "Camera view covered or in complete darkness",
+      "default_priority": 2
+    },
+    {
+      "sense": "motion",
+      "event": "position.change",
+      "priority": 1,
+      "description": "Device physical orientation or tilt change",
+      "default_priority": 1
+    },
+    {
+      "sense": "motion",
+      "event": "shake",
+      "priority": 20,
+      "description": "Vigorous device shaking motion",
+      "default_priority": 20
+    },
+    {
+      "sense": "motion",
+      "event": "freefall",
+      "priority": 30,
+      "description": "Device in freefall or dropped",
+      "default_priority": 30
+    },
+    {
+      "sense": "proximity",
+      "event": "object.near",
+      "priority": 10,
+      "description": "Object or hand in close proximity (< 5cm)",
+      "default_priority": 10
+    },
+    {
+      "sense": "proximity",
+      "event": "object.far",
+      "priority": 2,
+      "description": "Proximity cleared / object moved away",
+      "default_priority": 2
+    },
+    {
+      "sense": "light",
+      "event": "ambient.change",
+      "priority": 3,
+      "description": "Sudden ambient illuminance transition",
+      "default_priority": 3
+    },
+    {
+      "sense": "power",
+      "event": "battery.critical",
+      "priority": 50,
+      "description": "Battery state critical (< 15%)",
+      "default_priority": 50
+    },
+    {
+      "sense": "power",
+      "event": "battery.low",
+      "priority": 20,
+      "description": "Battery state low (< 25%)",
+      "default_priority": 20
+    },
+    {
+      "sense": "power",
+      "event": "charging.started",
+      "priority": 10,
+      "description": "Power cable plugged in / charging started",
+      "default_priority": 10
+    },
+    {
+      "sense": "power",
+      "event": "charging.stopped",
+      "priority": 10,
+      "description": "Power cable unplugged / charging ceased",
+      "default_priority": 10
+    },
+    {
+      "sense": "power",
+      "event": "thermal.high",
+      "priority": 30,
+      "description": "Device temperature elevated above warning threshold",
+      "default_priority": 30
+    },
+    {
+      "sense": "power",
+      "event": "status.sample",
+      "priority": 0,
+      "description": "Periodic battery / thermal background sample",
+      "default_priority": 0
+    },
+    {
+      "sense": "wifi",
+      "event": "link.down",
+      "priority": 15,
+      "description": "Wi-Fi link dropped or disconnected",
+      "default_priority": 15
+    },
+    {
+      "sense": "wifi",
+      "event": "link.up",
+      "priority": 5,
+      "description": "Wi-Fi connection established",
+      "default_priority": 5
+    },
+    {
+      "sense": "wifi",
+      "event": "rssi.low",
+      "priority": 3,
+      "description": "Wi-Fi signal weak or degrading",
+      "default_priority": 3
+    },
+    {
+      "sense": "wifi",
+      "event": "status.sample",
+      "priority": 0,
+      "description": "Periodic Wi-Fi RSSI background sample",
+      "default_priority": 0
+    },
+    {
+      "sense": "bluetooth",
+      "event": "device.discovered",
+      "priority": 5,
+      "description": "Nearby Bluetooth / BLE device discovered",
+      "default_priority": 5
+    },
+    {
+      "sense": "guard",
+      "event": "alarm",
+      "priority": 40,
+      "description": "Security guard subsystem alarm triggered",
+      "default_priority": 40
+    },
+    {
+      "sense": "guard",
+      "event": "probe.detected",
+      "priority": 15,
+      "description": "Network scanning probe or unauthorized access detected",
+      "default_priority": 15
+    },
+    {
+      "sense": "cell",
+      "event": "handover",
+      "priority": 5,
+      "description": "Cellular tower handover or RAT change",
+      "default_priority": 5
+    },
+    {
+      "sense": "nexus",
+      "event": "unreachable",
+      "priority": 20,
+      "description": "Nexus central station unreachable",
+      "default_priority": 20
+    },
+    {
+      "sense": "nexus",
+      "event": "reachable",
+      "priority": 5,
+      "description": "Connection to Nexus restored",
+      "default_priority": 5
+    },
+    {
+      "sense": "autonomy",
+      "event": "view.silent",
+      "priority": 20,
+      "description": "Sensory log went completely silent for silence_s",
+      "default_priority": 20
+    },
+    {
+      "sense": "autonomy",
+      "event": "heartbeat",
+      "priority": 0,
+      "description": "Routine autonomy liveness beacon",
+      "default_priority": 0
+    }
+  ]
+}

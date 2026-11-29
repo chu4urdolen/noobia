@@ -123,6 +123,42 @@ def clean_text(value: object) -> str:
 # sense's own priority (the unit tests use that to check sense meanings).
 REACTION_PRIORITY = int(os.environ.get("LYNX_REACTION_PRIORITY", "20"))
 
+_PRIORITIES_CACHE: dict[str, int] = {}
+_PRIORITIES_MTIME: float = 0.0
+PRIORITIES_FILE = Path("/var/lib/noobia/autonomy/event_priorities.json")
+ALT_PRIORITIES_FILE = Path("/etc/noobia/event_priorities.json")
+
+
+def get_configured_priority(sense: str, event: str, fallback_p: int) -> int:
+    """Return priority for sense.event from event_priorities.json if configured."""
+    global _PRIORITIES_CACHE, _PRIORITIES_MTIME
+    target_path = PRIORITIES_FILE if PRIORITIES_FILE.exists() else ALT_PRIORITIES_FILE
+    try:
+        if target_path.exists():
+            mtime = target_path.stat().st_mtime
+            if mtime != _PRIORITIES_MTIME:
+                with open(target_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                mapping = {}
+                for item in data.get("events", []):
+                    s = item.get("sense", "").strip()
+                    e = item.get("event", "").strip()
+                    pr = item.get("priority")
+                    if s and e and isinstance(pr, (int, float)):
+                        mapping[f"{s}.{e}"] = int(pr)
+                _PRIORITIES_CACHE = mapping
+                _PRIORITIES_MTIME = mtime
+
+            key = f"{sense}.{event}"
+            if key in _PRIORITIES_CACHE:
+                return _PRIORITIES_CACHE[key]
+    except Exception:
+        pass
+
+    if REACTION_PRIORITY >= 1:
+        return REACTION_PRIORITY
+    return fallback_p
+
 
 def emit_line(sense_mod, p: int, sense: str, event: str,
               fields: dict | None = None, text: str = "",
@@ -131,8 +167,7 @@ def emit_line(sense_mod, p: int, sense: str, event: str,
     Returns the canonical line. Raises ValueError on bad inputs - the
     caller reports that honestly and emits nothing."""
     fields = {clean_field(k): clean_field(v) for k, v in (fields or {}).items()}
-    if REACTION_PRIORITY >= 1:
-        p = REACTION_PRIORITY   # Tom 2026-11-24: every line is P20, status samples too
+    p = get_configured_priority(sense, event, p)
     line = sense_mod.format_line(p, sense, event, fields=fields or None,
                                  text=clean_text(text))
     if not dry_run:

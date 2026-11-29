@@ -108,6 +108,25 @@ class SensesGUITest(unittest.TestCase):
         fetched = server.get_autonomy_config_for_noob("bee")
         self.assertEqual(fetched["triggers"]["window_s"], 28.0)
 
+    def test_event_priorities_endpoints(self):
+        # Fetch Lynx
+        data = server.get_event_priorities_for_noob("lynx")
+        self.assertTrue(data["ok"])
+        self.assertGreater(len(data["events"]), 10)
+
+        # Check an event exists
+        speech_ev = next((e for e in data["events"] if e["sense"] == "hearing" and e["event"] == "speech"), None)
+        self.assertIsNotNone(speech_ev)
+        self.assertEqual(speech_ev["priority"], 20)
+
+        # Save custom event
+        res = server.save_event_priorities_for_noob("bee", [
+            {"sense": "telemetry", "event": "burst", "priority": 18, "description": "Burst of telemetry"}
+        ])
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["count"], 1)
+        self.assertEqual(res["events"][0]["priority"], 18)
+
 
 if __name__ == "__main__":
     unittest.main()

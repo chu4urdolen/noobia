@@ -151,8 +151,19 @@ def run_sense(
             continue
 
         fields = {clean_field(k): clean_field(v) for k, v in ev.fields.items()}
+        # Resolve priority from event_priorities.json if configured
+        p = ev.priority
+        try:
+            from common.autonomy.config import get_event_priorities_dict
+            p_map = get_event_priorities_dict()
+            key_name = f"{name}.{ev.event}"
+            if key_name in p_map:
+                p = p_map[key_name]
+        except Exception:
+            pass
+
         # Format line
-        line = f"NOOBIA P{ev.priority} {name} {ev.event}"
+        line = f"NOOBIA P{p} {name} {ev.event}"
         if fields:
             line += " " + " ".join(f"{k}={v}" for k, v in sorted(fields.items()))
         if ev.text:
@@ -160,7 +171,7 @@ def run_sense(
 
         if sense_mod and hasattr(sense_mod, "emit"):
             try:
-                sense_mod.emit(ev.priority, name, ev.event, fields=fields or None, text=clean_text(ev.text))
+                sense_mod.emit(p, name, ev.event, fields=fields or None, text=clean_text(ev.text))
             except Exception:
                 pass
 

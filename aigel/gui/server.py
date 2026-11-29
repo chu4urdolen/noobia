@@ -44,6 +44,9 @@ try:
         save_autonomy_config,
         update_trigger_config,
         validate_autonomy_config,
+        load_event_priorities,
+        save_event_priorities,
+        get_event_priorities_dict,
     )
 except ImportError:
     pass
@@ -462,6 +465,68 @@ def save_autonomy_config_for_noob(noob_id: str, updates: dict, restart_service: 
     }
 
 
+def get_event_priorities_for_noob(noob_id: str) -> dict:
+    """Retrieve event priorities table for a given Noob."""
+    noob_id = noob_id.lower()
+    if noob_id == "lynx":
+        code, out, _ = run_cmd(["ssh", "lynx", "cat /var/lib/noobia/autonomy/event_priorities.json 2>/dev/null || cat /etc/noobia/event_priorities.json 2>/dev/null"], timeout=4.0)
+        if code == 0 and out.strip():
+            try:
+                data = json.loads(out)
+                if isinstance(data, dict) and "events" in data and len(data["events"]) > 0:
+                    save_event_priorities("lynx", data)
+                    return {"ok": True, "noob": "lynx", "version": data.get("version", 1), "events": data["events"]}
+            except Exception:
+                pass
+
+    data = load_event_priorities(noob_id)
+    return {"ok": True, "noob": noob_id, "version": data.get("version", 1), "events": data.get("events", [])}
+
+
+def save_event_priorities_for_noob(noob_id: str, events: list[dict], restart_service: bool = False) -> dict:
+    """Validate, persist, and deploy event priorities for a given Noob."""
+    noob_id = noob_id.lower()
+    cleaned = []
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        sense = str(ev.get("sense", "")).strip().lower()
+        event = str(ev.get("event", "")).strip().lower()
+        if not sense or not event:
+            continue
+        try:
+            priority = int(ev.get("priority", 1))
+            if priority < 0 or priority > 99:
+                priority = 1
+        except (ValueError, TypeError):
+            priority = 1
+        cleaned.append({
+            "sense": sense,
+            "event": event,
+            "priority": priority,
+            "description": str(ev.get("description", "")).strip(),
+            "default_priority": int(ev.get("default_priority", priority))
+        })
+
+    payload = {"version": 1, "events": cleaned}
+    save_event_priorities(noob_id, payload)
+
+    restarted = False
+    if noob_id == "lynx":
+        json_str = json.dumps(payload, indent=2)
+        cmd = (
+            "mkdir -p /var/lib/noobia/autonomy /etc/noobia; "
+            f"cat << 'EOF' > /var/lib/noobia/autonomy/event_priorities.json\n{json_str}\nEOF\n"
+            "cp /var/lib/noobia/autonomy/event_priorities.json /etc/noobia/event_priorities.json; "
+        )
+        if restart_service:
+            cmd += "rc-service lynx-senses restart; rc-service noobia-autonomyd restart; "
+        code, out, err = run_cmd(["ssh", "lynx", cmd], timeout=10.0)
+        restarted = (code == 0 and restart_service)
+
+    return {"ok": True, "noob": noob_id, "count": len(cleaned), "restarted": restarted, "events": cleaned}
+
+
 # ----------------------------------------------------------------------
 # Web Server & REST API
 # ----------------------------------------------------------------------
@@ -584,6 +649,12 @@ class SensesGUIHandler(BaseHTTPRequestHandler):
                 return self._send_json({"error": f"Unknown Noob: {noob_id}"}, 404)
             return self._send_json(get_autonomy_config_for_noob(noob_id))
 
+        # /api/noob/<name>/event_priorities
+        m_prios = re.match(r"^/api/noob/([a-zA-Z0-9_-]+)/event_priorities$", path)
+        if m_prios:
+            noob_id = m_prios.group(1).lower()
+            return self._send_json(get_event_priorities_for_noob(noob_id))
+
         self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
     def do_POST(self):
@@ -670,6 +741,15 @@ class SensesGUIHandler(BaseHTTPRequestHandler):
                 return self._send_json({"error": f"Unknown Noob: {noob_id}"}, 404)
             restart_service = bool(payload.get("restart_service", False))
             res = save_autonomy_config_for_noob(noob_id, payload, restart_service=restart_service)
+            return self._send_json(res, 200 if res.get("ok") else 400)
+
+        # /api/noob/<name>/event_priorities
+        m_prios = re.match(r"^/api/noob/([a-zA-Z0-9_-]+)/event_priorities$", path)
+        if m_prios:
+            noob_id = m_prios.group(1).lower()
+            events = payload.get("events", [])
+            restart_service = bool(payload.get("restart_service", False))
+            res = save_event_priorities_for_noob(noob_id, events, restart_service=restart_service)
             return self._send_json(res, 200 if res.get("ok") else 400)
 
         self.send_error(HTTPStatus.NOT_FOUND, "Not found")
@@ -1012,6 +1092,7 @@ textarea.form-control { resize: vertical; min-height: 70px; font-family: var(--f
   <button class="tab-btn" data-tab="services">⚙️ Sensory Services <span class="badge-count" id="count-services">0</span></button>
   <button class="tab-btn" data-tab="tools">🛠️ Available Tools <span class="badge-count" id="count-tools">0</span></button>
   <button class="tab-btn" data-tab="autonomy">⚡ Autonomy Loop</button>
+  <button class="tab-btn" data-tab="priorities">📋 Event Priorities <span class="badge-count" id="count-priorities">0</span></button>
 </div>
 
 <!-- TAB 1: Senses DB -->
@@ -1215,6 +1296,61 @@ textarea.form-control { resize: vertical; min-height: 70px; font-family: var(--f
   </form>
 </div>
 
+<!-- TAB 5: Event Priorities Table -->
+<div id="tab-priorities" class="tab-content" style="display:none;">
+  <div class="toolbar" style="flex-wrap:wrap; gap:1rem; align-items:center;">
+    <div>
+      <div style="font-weight:700; font-size:1.05rem; color:#fff;" id="prio-title">📋 Sensory Event Priorities Table</div>
+      <div class="prop-row" id="prio-subtitle">Directly edit the Pn priority (0..99) emitted for each sensory log event.</div>
+    </div>
+    <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
+      <span style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; font-weight:600;">Presets:</span>
+      <button class="btn-sm" onclick="applyPriorityPreset('interactive')">⚡ High Interactive</button>
+      <button class="btn-sm" onclick="applyPriorityPreset('balanced')">⚖️ Balanced</button>
+      <button class="btn-sm" onclick="applyPriorityPreset('quiet')">🧘 Quiet Monitor</button>
+      <button class="btn-sm" onclick="applyPriorityPreset('default')">🔄 Default</button>
+      <button class="btn-primary btn-sm" onclick="openAddEventModal()">➕ Add Event Row</button>
+    </div>
+  </div>
+
+  <div style="display:flex; gap:0.6rem; align-items:center; margin: 1rem 0;">
+    <input type="text" id="search-priorities" class="search-input" placeholder="Search events by sense, name, or description..." oninput="renderPrioritiesTable()">
+    <select id="filter-prio-sense" class="filter-select" onchange="renderPrioritiesTable()">
+      <option value="">All Senses</option>
+    </select>
+  </div>
+
+  <div style="overflow-x:auto; background:var(--panel); border:1px solid var(--panel-border); border-radius:0.6rem; margin-top:0.5rem;">
+    <table style="width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem;">
+      <thead>
+        <tr style="border-bottom:1px solid var(--panel-border); background:rgba(255,255,255,0.03);">
+          <th style="padding:0.75rem 1rem; width:120px;">Sense</th>
+          <th style="padding:0.75rem 1rem; width:180px;">Event Name</th>
+          <th style="padding:0.75rem 1rem;">Description / Meaning</th>
+          <th style="padding:0.75rem 1rem; width:130px;">Priority Pn</th>
+          <th style="padding:0.75rem 1rem; width:120px;">Urgency</th>
+          <th style="padding:0.75rem 1rem; width:80px; text-align:center;">Action</th>
+        </tr>
+      </thead>
+      <tbody id="priorities-table-body">
+        <!-- Rendered rows -->
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Actions Bar -->
+  <div style="margin-top:1.5rem; padding:1.2rem; background:var(--panel); border:1px solid var(--panel-border); border-radius:0.6rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+    <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer; font-size:0.9rem;">
+      <input type="checkbox" id="prio-restart-daemon" checked>
+      <span>🔄 <strong>Restart sensory services on save</strong> (reloads lynx-senses &amp; autonomyd on Lynx)</span>
+    </label>
+    <div style="display:flex; gap:0.8rem; align-items:center;">
+      <span id="prio-status-msg" style="font-size:0.85rem; font-weight:600;"></span>
+      <button class="btn-primary" id="btn-save-priorities" onclick="saveEventPriorities()" style="font-size:0.95rem; padding:0.6rem 1.4rem;">💾 Save &amp; Apply Event Priorities</button>
+    </div>
+  </div>
+</div>
+
 <!-- Pattern Add/Edit Modal -->
 <div class="modal-overlay" id="pattern-modal">
   <div class="modal">
@@ -1290,6 +1426,40 @@ textarea.form-control { resize: vertical; min-height: 70px; font-family: var(--f
   </div>
 </div>
 
+<!-- Add Event Priority Modal -->
+<div class="modal-overlay" id="add-event-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Add Sensory Event Priority</h3>
+      <button class="close-btn" onclick="closeModal('add-event-modal')">&times;</button>
+    </div>
+    <form onsubmit="submitAddEventPriority(event)">
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
+        <div class="form-group">
+          <label>Sense (e.g. touch, hearing, camera)</label>
+          <input type="text" id="add-ev-sense" class="form-control" required placeholder="touch">
+        </div>
+        <div class="form-group">
+          <label>Event Name (e.g. tap, speech, alarm)</label>
+          <input type="text" id="add-ev-name" class="form-control" required placeholder="tap">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Description / Trigger Meaning</label>
+        <input type="text" id="add-ev-desc" class="form-control" required placeholder="User tapped on touchscreen">
+      </div>
+      <div class="form-group">
+        <label>Priority Pn (0..99)</label>
+        <input type="number" id="add-ev-priority" class="form-control" min="0" max="99" value="20" required>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn-secondary" onclick="closeModal('add-event-modal')">Cancel</button>
+        <button type="submit" class="btn-primary">Add Event to Table</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script>
 let currentNoob = 'lynx';
 let allPatterns = [];
@@ -1333,7 +1503,7 @@ async function selectNoob(id) {
   document.querySelectorAll('.noob-btn').forEach(b => {
     b.classList.toggle('active', b.textContent.includes(id));
   });
-  await Promise.all([loadSensesDB(), loadServices(), loadTools(), loadAutonomyConfig()]);
+  await Promise.all([loadSensesDB(), loadServices(), loadTools(), loadAutonomyConfig(), loadEventPriorities()]);
   updateOverview();
 }
 
@@ -1761,6 +1931,224 @@ async function saveAutonomyConfig(event) {
   } finally {
     btn.disabled = false;
     btn.textContent = '💾 Save & Apply Autonomy Config';
+  }
+}
+
+let allPriorities = [];
+
+async function loadEventPriorities() {
+  const statusMsg = document.getElementById('prio-status-msg');
+  if (statusMsg) statusMsg.textContent = '';
+  const titleEl = document.getElementById('prio-title');
+  const subEl = document.getElementById('prio-subtitle');
+  if (titleEl) titleEl.textContent = `📋 Sensory Event Priorities Table (${currentNoob.toUpperCase()})`;
+  if (subEl) subEl.textContent = `Directly edit the Pn priority (0..99) emitted for each sensory log event for ${currentNoob}.`;
+
+  try {
+    const res = await fetch(`/api/noob/${currentNoob}/event_priorities`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Failed loading priorities');
+
+    allPriorities = data.events || [];
+    document.getElementById('count-priorities').textContent = allPriorities.length;
+
+    // Populate sense filter dropdown
+    const senses = Array.from(new Set(allPriorities.map(e => e.sense).filter(Boolean))).sort();
+    const filterSelect = document.getElementById('filter-prio-sense');
+    if (filterSelect) {
+      const prevVal = filterSelect.value;
+      filterSelect.innerHTML = '<option value="">All Senses</option>' + senses.map(s => `<option value="${s}">${s}</option>`).join('');
+      if (senses.includes(prevVal)) filterSelect.value = prevVal;
+    }
+
+    // Daemon restart toggle: checked for Lynx
+    const restartToggle = document.getElementById('prio-restart-daemon');
+    if (restartToggle) restartToggle.checked = (currentNoob === 'lynx');
+
+    renderPrioritiesTable();
+  } catch (err) {
+    console.error('Error loading event priorities:', err);
+    if (statusMsg) {
+      statusMsg.style.color = 'var(--red)';
+      statusMsg.textContent = 'Failed to load event priorities: ' + err.message;
+    }
+  }
+}
+
+function getUrgencyBadge(p) {
+  if (p >= 40) return '<span class="badge" style="background:#ef4444; color:#fff; font-weight:700;">CRITICAL</span>';
+  if (p >= 20) return '<span class="badge" style="background:#f97316; color:#fff; font-weight:700;">URGENT</span>';
+  if (p >= 5) return '<span class="badge" style="background:#10b981; color:#fff; font-weight:600;">STANDARD</span>';
+  if (p >= 1) return '<span class="badge" style="background:#3b82f6; color:#fff; font-weight:600;">INFO</span>';
+  return '<span class="badge" style="background:#6b7280; color:#fff;">BACKGROUND</span>';
+}
+
+function renderPrioritiesTable() {
+  const query = (document.getElementById('search-priorities')?.value || '').toLowerCase().trim();
+  const filterSense = document.getElementById('filter-prio-sense')?.value || '';
+  const tbody = document.getElementById('priorities-table-body');
+  if (!tbody) return;
+
+  const filtered = allPriorities.filter(e => {
+    if (filterSense && e.sense !== filterSense) return false;
+    if (query) {
+      const matchSense = e.sense?.toLowerCase().includes(query);
+      const matchEvent = e.event?.toLowerCase().includes(query);
+      const matchDesc = e.description?.toLowerCase().includes(query);
+      if (!matchSense && !matchEvent && !matchDesc) return false;
+    }
+    return true;
+  });
+
+  document.getElementById('count-priorities').textContent = filtered.length;
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" style="padding:2rem; text-align:center; color:var(--text-muted);">No events found matching current filter.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((e, idx) => {
+    const origIdx = allPriorities.indexOf(e);
+    return `
+      <tr style="border-bottom:1px solid rgba(255,255,255,0.05); transition:background 0.15s;" onmouseover="this.style.background='rgba(255,255,255,0.02)'" onmouseout="this.style.background='transparent'">
+        <td style="padding:0.6rem 1rem;">
+          <span class="badge" style="background:rgba(0,255,213,0.15); color:var(--accent); font-weight:600;">${escapeHtml(e.sense)}</span>
+        </td>
+        <td style="padding:0.6rem 1rem;">
+          <code style="color:#fff; font-weight:600; font-size:0.95em;">${escapeHtml(e.event)}</code>
+        </td>
+        <td style="padding:0.6rem 1rem; color:var(--text-muted);">
+          ${escapeHtml(e.description || '')}
+        </td>
+        <td style="padding:0.6rem 1rem;">
+          <div style="display:flex; align-items:center; gap:0.4rem;">
+            <span style="font-weight:700; color:var(--accent);">P</span>
+            <input type="number" min="0" max="99" value="${e.priority}" 
+                   class="form-control" style="width:70px; padding:0.3rem 0.5rem; text-align:center; font-weight:700;"
+                   onchange="updateEventPriority(${origIdx}, this.value)">
+          </div>
+        </td>
+        <td style="padding:0.6rem 1rem;" id="urgency-badge-${origIdx}">
+          ${getUrgencyBadge(e.priority)}
+        </td>
+        <td style="padding:0.6rem 1rem; text-align:center;">
+          <button class="btn-sm danger" onclick="deletePriorityRow(${origIdx})" title="Delete event">&times;</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function updateEventPriority(idx, val) {
+  const p = Math.max(0, Math.min(99, parseInt(val, 10) || 0));
+  if (allPriorities[idx]) {
+    allPriorities[idx].priority = p;
+    const badgeEl = document.getElementById(`urgency-badge-${idx}`);
+    if (badgeEl) badgeEl.innerHTML = getUrgencyBadge(p);
+  }
+}
+
+function deletePriorityRow(idx) {
+  if (confirm(`Remove priority mapping for "${allPriorities[idx]?.sense}.${allPriorities[idx]?.event}"?`)) {
+    allPriorities.splice(idx, 1);
+    renderPrioritiesTable();
+  }
+}
+
+function openAddEventModal() {
+  document.getElementById('add-ev-sense').value = '';
+  document.getElementById('add-ev-name').value = '';
+  document.getElementById('add-ev-desc').value = '';
+  document.getElementById('add-ev-priority').value = '20';
+  document.getElementById('add-event-modal').classList.add('open');
+}
+
+function submitAddEventPriority(e) {
+  if (e) e.preventDefault();
+  const sense = document.getElementById('add-ev-sense').value.trim().toLowerCase();
+  const event = document.getElementById('add-ev-name').value.trim().toLowerCase();
+  const desc = document.getElementById('add-ev-desc').value.trim();
+  const priority = parseInt(document.getElementById('add-ev-priority').value, 10) || 20;
+
+  if (!sense || !event) {
+    alert('Sense and Event Name are required');
+    return;
+  }
+
+  const existing = allPriorities.find(ev => ev.sense === sense && ev.event === event);
+  if (existing) {
+    existing.priority = priority;
+    existing.description = desc;
+  } else {
+    allPriorities.unshift({
+      sense, event, priority, description: desc, default_priority: priority
+    });
+  }
+
+  closeModal('add-event-modal');
+  renderPrioritiesTable();
+}
+
+function applyPriorityPreset(name) {
+  if (name === 'interactive') {
+    allPriorities.forEach(e => {
+      if (['touch', 'hearing'].includes(e.sense)) e.priority = 20;
+      else if (e.sense === 'camera' && e.event.includes('person')) e.priority = 15;
+      else if (e.sense === 'camera') e.priority = 1;
+      else if (['alarm', 'critical'].some(k => e.event.includes(k))) e.priority = 40;
+    });
+  } else if (name === 'balanced') {
+    allPriorities.forEach(e => {
+      if (e.event === 'speech') e.priority = 20;
+      else if (e.sense === 'touch') e.priority = 10;
+      else if (e.sense === 'camera') e.priority = 1;
+      else if (e.event.includes('link.down')) e.priority = 10;
+      else if (e.event.includes('critical')) e.priority = 30;
+      else if (e.event.includes('sample')) e.priority = 0;
+    });
+  } else if (name === 'quiet') {
+    allPriorities.forEach(e => {
+      if (e.event.includes('critical') || e.event.includes('alarm')) e.priority = 20;
+      else e.priority = Math.min(5, e.priority);
+    });
+  } else if (name === 'default') {
+    allPriorities.forEach(e => {
+      e.priority = e.default_priority ?? 1;
+    });
+  }
+  renderPrioritiesTable();
+}
+
+async function saveEventPriorities() {
+  const statusMsg = document.getElementById('prio-status-msg');
+  const btn = document.getElementById('btn-save-priorities');
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+  statusMsg.textContent = '';
+
+  const restart = document.getElementById('prio-restart-daemon').checked;
+
+  try {
+    const res = await fetch(`/api/noob/${currentNoob}/event_priorities`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        events: allPriorities,
+        restart_service: restart
+      })
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Failed saving event priorities');
+
+    statusMsg.style.color = 'var(--green)';
+    statusMsg.textContent = `✓ ${data.count} event priorities saved successfully` + (data.restarted ? ' & services restarted' : '');
+    await loadEventPriorities();
+  } catch (err) {
+    statusMsg.style.color = 'var(--red)';
+    statusMsg.textContent = '✗ ' + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '💾 Save & Apply Event Priorities';
   }
 }
 

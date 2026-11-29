@@ -278,3 +278,62 @@ def update_trigger_config(config: Dict[str, Any], trigger_updates: Dict[str, Any
         cfg["aigel"]["enabled"] = bool(trigger_updates["aigel_enabled"])
 
     return cfg
+
+
+EVENT_PRIORITIES_PATH = CONFIG_DIR / "event_priorities.json"
+
+
+def load_event_priorities(noob_name: str = "default", config_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Load the event priorities dictionary for a Noob."""
+    cdir = config_dir or CONFIG_DIR
+    target = cdir / f"{noob_name.lower()}_priorities.json"
+    if target.exists():
+        try:
+            with open(target, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+
+    # Fallback to shared event_priorities.json
+    shared = cdir / "event_priorities.json"
+    if shared.exists():
+        try:
+            with open(shared, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+
+    return {"version": 1, "events": []}
+
+
+def save_event_priorities(noob_name: str, priorities_data: Dict[str, Any], config_dir: Optional[Path] = None) -> Path:
+    """Save event priorities for a Noob."""
+    cdir = config_dir or CONFIG_DIR
+    cdir.mkdir(parents=True, exist_ok=True)
+    target = cdir / f"{noob_name.lower()}_priorities.json"
+    with open(target, "w", encoding="utf-8") as f:
+        json.dump(priorities_data, f, indent=2)
+        f.write("\n")
+    # Also update shared if noob_name in ('default', 'lynx')
+    if noob_name.lower() in ("default", "lynx"):
+        shared = cdir / "event_priorities.json"
+        try:
+            with open(shared, "w", encoding="utf-8") as f:
+                json.dump(priorities_data, f, indent=2)
+                f.write("\n")
+        except Exception:
+            pass
+    return target
+
+
+def get_event_priorities_dict(noob_name: str = "default") -> Dict[str, int]:
+    """Return flat map of 'sense.event' -> priority integer."""
+    data = load_event_priorities(noob_name)
+    result = {}
+    for ev in data.get("events", []):
+        s = ev.get("sense", "").strip()
+        e = ev.get("event", "").strip()
+        p = ev.get("priority")
+        if s and e and isinstance(p, (int, float)):
+            result[f"{s}.{e}"] = int(p)
+    return result

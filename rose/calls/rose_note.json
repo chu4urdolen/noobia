@@ -1,0 +1,57 @@
+{
+  "description": "Entity: Rose. Your personal notes: remember something you choose to keep, search your notes by words, or list the most recent ones. Notes survive restarts.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "remember",
+          "search",
+          "recent"
+        ],
+        "description": "remember stores text as a new note; search finds notes containing any of the query words; recent lists the newest notes."
+      },
+      "text": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 2000,
+        "description": "The note to remember, in your own words. Null for search and recent."
+      },
+      "query": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 200,
+        "description": "Words to search for. Null for remember and recent."
+      },
+      "limit": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 20,
+        "description": "How many notes to return (default 5). Null for remember."
+      }
+    },
+    "required": [
+      "action",
+      "text",
+      "query",
+      "limit"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 10,
+  "example": {
+    "action": "remember",
+    "text": "Tom said the Hue strip is switched off for now.",
+    "query": null,
+    "limit": null
+  }
+}

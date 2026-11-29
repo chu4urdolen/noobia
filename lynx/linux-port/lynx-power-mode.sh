@@ -31,13 +31,19 @@ set_mode() {
 
 take_lock() {
     mkdir -p /run/lynx
-    if ! mkdir "$LOCK" 2>/dev/null; then
+    wait_count=0
+    while ! mkdir "$LOCK" 2>/dev/null; do
         old=$(cat "$LOCK/pid" 2>/dev/null)
         if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
-            say "busy: another mode switch is running (pid $old)"; exit 3
+            if [ "$wait_count" -ge 15 ]; then
+                say "busy: another mode switch is running (pid $old)"; exit 3
+            fi
+            sleep 1
+            wait_count=$((wait_count + 1))
+        else
+            rm -rf "$LOCK" && mkdir "$LOCK" 2>/dev/null && break
         fi
-        rm -rf "$LOCK" && mkdir "$LOCK" || exit 3
-    fi
+    done
     echo $$ > "$LOCK/pid"
     trap 'rm -rf "$LOCK"' EXIT
 }

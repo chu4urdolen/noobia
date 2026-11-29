@@ -88,8 +88,27 @@ static bool read_power_saving(char *reason, size_t size)
 	return saving;
 }
 
+static void write_power_mode_file(const char *mode, const char *reason)
+{
+	char tmp[128];
+	snprintf(tmp, sizeof(tmp), "%s.tmp", POWER_MODE_FILE);
+	FILE *f = fopen(tmp, "w");
+	if (f) {
+		if (strcmp(mode, "saving") == 0) {
+			fprintf(f, "saving %s\n", (reason && *reason) ? reason : "manual");
+		} else {
+			fprintf(f, "%s\n", mode);
+		}
+		fflush(f);
+		fsync(fileno(f));
+		fclose(f);
+		rename(tmp, POWER_MODE_FILE);
+	}
+}
+
 static void run_power_mode(const char *mode, const char *reason)
 {
+	write_power_mode_file(mode, reason);
 	pid_t pid = fork();
 	if (pid == 0) {
 		setsid();

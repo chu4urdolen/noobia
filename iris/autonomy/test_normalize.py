@@ -53,6 +53,13 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual((routine["p"], routine["event"]), (0, "status_sample"))
         self.assertEqual((alert["p"], alert["event"]), (20, "log_alert"))
 
+    def test_action_feedback_can_reenter_sensory_queue(self):
+        line = sense_line({"id": "iris-" + "f" * 32, "source": "iris.action",
+                           "kind": "ACTION_RESULT", "raw": '{"state":"ok"}'})
+        parsed = parse_line(line)
+        self.assertEqual((parsed["sense"], parsed["event"]),
+                         ("iris_action", "action_result"))
+
 
 if __name__ == "__main__":
     unittest.main()

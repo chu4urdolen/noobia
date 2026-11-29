@@ -21,6 +21,8 @@ def sense_line(row: dict) -> str:
         sense = "iris_usb"
     elif source == "iris.esp32":
         sense = "iris_esp"
+    elif source == "iris.action":
+        sense = "iris_action"
     elif source.startswith("neo."):
         sense = "iris_neo"
     else:

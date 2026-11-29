@@ -11,7 +11,7 @@ reviews this packet and the code before enablement.
 | --- | --- | --- | --- |
 | `pump.py` | `/noobia/iris/autonomy/pump.py` | 0644 | `b3e9bc6804b13141c7ba1435dc48e8159b6fa8ddfe9ac523022e4e112403f5ad` |
 | `normalize.py` | `/noobia/iris/autonomy/normalize.py` | 0644 | `9975c597cae99f882508c28fdd0045a2f307fc5ebb71bb0a30edc207e755e5f3` |
-| `worker.py` | `/noobia/iris/autonomy/worker.py` | 0644 | `ab643007b2b70dd0e4f3c9fb0df37ebe487fa5fa2f1eee7972d1500bb5b9e138` |
+| `worker.py` | `/noobia/iris/autonomy/worker.py` | 0644 | `280495ecc5cc759306afa82277b564eb9ad0b3cc465ea77df56a434a77f762e4` |
 | `actions.py` | `/noobia/iris/autonomy/actions.py` | 0644 | `171e3b7e89d22177354dc9a4da31eb69b6d7a13790e03c4ea34450afe4d842d9` |
 | `decision.py` | `/noobia/iris/autonomy/decision.py` | 0644 | `0349b60a419771f8c99987d48e6c8f6577fad7fb66eb3d3674fff4c66b145a78` |
 | `memory.py` | `/noobia/iris/autonomy/memory.py` | 0644 | `5f5a13ec914d017eb911d655a635620d91da153a94c16cccb691c79975d63071` |

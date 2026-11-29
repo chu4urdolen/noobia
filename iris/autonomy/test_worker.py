@@ -2,6 +2,8 @@
 
 import sys
 import sqlite3
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +15,16 @@ from agent.jobqueue import JobQueue  # noqa: E402
 
 
 class WorkerTest(unittest.TestCase):
+    def test_direct_launch_imports_iris_memory(self):
+        env = os.environ.copy()
+        env.pop("PYTHONPATH", None)
+        code = ("import runpy; m=runpy.run_path(" + repr(str(HERE / "worker.py")) +
+                ", run_name='import_check'); print(m['memory_connect'].__code__.co_filename)")
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run([sys.executable, "-c", code], cwd=tmp, env=env,
+                                    capture_output=True, text=True, timeout=10, check=True)
+        self.assertEqual(result.stdout.strip(), str(HERE / "memory.py"))
+
     def test_failure_requeues_and_success_completes(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp)

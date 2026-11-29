@@ -16,6 +16,7 @@ from contextlib import closing
 
 ROOT = Path(os.environ.get("NOOBIA", "/noobia"))
 sys.path.insert(0, str(ROOT / "common/autonomy"))
+sys.path.insert(0, str(ROOT / "iris/autonomy"))
 from agent.jobqueue import JobQueue  # noqa: E402
 from actions import execute  # noqa: E402
 from decision import parse_decision  # noqa: E402

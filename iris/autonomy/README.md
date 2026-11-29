@@ -18,12 +18,18 @@ fails, so it must be corrected before it is used for Iris. This is a known
 deployment gate, not a reason to discard the queued observations.
 
 `normalize.py` maps relay envelopes to bounded shared sense lines while
-retaining each source event ID and UTC capture time. `build_patterns.py` seeds eight checked rules
-for USB link changes, journal errors, three detector events and an explicit
+retaining each source event ID and UTC capture time. `build_patterns.py` seeds
+eight checked rules for USB link changes, journal errors, four detector events and an explicit
 IGNORE for routine status samples. The source relay database remains the raw
 record. `pump.py` uses the raw relay DB as its durable input and records each
 queued, ignored, or transient link observation in `processing`. Time and count
 windows are still open.
+
+`common/autonomy/config/iris.json` now points at Iris's actual `/noobia`
+paths and passes the shared config validator. The common `autonomyd` harness
+is not enabled for Iris because its file view is not wired to the SQLite
+relay; `pump.py` is the source-to-queue route. Do not start both routes
+against the same observations.
 
 Run the offline checks with
 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s iris/autonomy -p 'test_*.py'`.

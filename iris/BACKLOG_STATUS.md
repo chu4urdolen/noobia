@@ -6,7 +6,7 @@ as each phase is verified; the forge project spec holds the living system spec.
 
 | ID | State | Evidence and next gate |
 | --- | --- | --- |
-| IRIS-01 | Partial, staged | `senses/relay.py` captures USB NRP events and Iris-related Neo logs with IDs and UTC times. Add continuous hardware/connectivity sampling, detector overflow counters, and media references. Confirm active detector threads. |
+| IRIS-01 | Partial, staged | `senses/relay.py` captures USB NRP events and Iris-related Neo logs with IDs and UTC times. Live read-only USB status on 2026-11-29 found ultrasonic, light and mic detector threads running with zero drops at that instant. Add continuous hardware/connectivity sampling, detector overflow counters, and media references. |
 | IRIS-02 | Partial, staged | Neo SQLite queue and Nexus SSH pull have deduplication and acknowledgments; tests pass. Install and prove outage/replay; add disk-pressure and gap reports. |
 | IRIS-03 | Partial, staged | USB reconnect uses bounded retry and never reboots. Prove live unplug/replug and Ethernet loss; retain and test BLE/UART recovery. |
 | IRIS-04 | Partial, staged | `autonomy/iris_adapter.py` durably queues interpreted messages through the shared adapter interface. Common Iris config still has legacy paths; no Iris instance or worker is running. |

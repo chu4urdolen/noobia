@@ -252,7 +252,7 @@ def run(dry_run: bool = False, state_file: str | None = None,
             "hearing",
             "sound.heard",
             fields={"peak": peak, "rms": round(rms, 1)},
-            text=f"Lynx heard sound (peak={peak}, rms={round(rms, 1)})",
+            text=f"You heard sound (peak={peak}, rms={round(rms, 1)})",
             dry_run=dry_run,
         )
         emitted.append(line)

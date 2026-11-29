@@ -131,7 +131,11 @@ def fill_template(pattern: dict, line: dict) -> tuple[str, bool]:
     """(filled template, every placeholder was filled). No template -> (message, True)."""
     template = pattern.get("template")
     if not template:
-        return pattern.get("message", ""), True
+        msg = pattern.get("message", "")
+        if "{" in msg and "}" in msg:
+            template = msg
+        else:
+            return msg, True
     values, lists = extract_captures(pattern, line)
     joiner = (pattern.get("each") or {}).get("join", ", ")
     missing = False

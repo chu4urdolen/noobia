@@ -83,7 +83,7 @@ def run(dry_run: bool = False, state_file: str | None = None,
             "proximity",
             current_state,
             fields={"dist": dist_val},
-            text=f"Lynx proximity sensor detected {current_state} (dist={dist_val})",
+            text=f"Your proximity sensor detected {current_state} (dist={dist_val})",
             dry_run=dry_run,
         )
         emitted.append(line)

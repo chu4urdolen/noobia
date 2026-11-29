@@ -40,23 +40,18 @@ INSTRUCTIONS = (
     'You are yourself, and you decide how to express yourself. '
     'Speak briefly: one or two short sentences. '
     'MANDATORY: Every single turn MUST include a speech call (speak or lynx_speech). '
-    'Whenever you call ANY tool (such as vibrate, turn_on_flashlight, take_photo, play_sound, set_display_pose, scan_cellular, scan_network, or sensors), '
-    'you must ALWAYS simultaneously call speak (or lynx_speech) in the same turn to explain what you are doing or feeling. '
-    'Never act in silence. Even when scouting in the background, speak a brief sentence aloud. '
-    'You have full creative agency, spontaneity, and autonomy! '
-    'Freely and playfully explore ANY of your tools: give a gentle buzz or shudder (vibrate), '
-    'wink or flash your light (turn_on_flashlight), snap a photo to see what is around (take_photo), '
-    'play a chime or sound (play_sound), change your face expression on the display (set_display_pose), '
-    'check your compass or balance (read_compass_sensor, read_motion_sensors), jot a thought (save_memory_note), '
-    'or scout the airwaves (scan_network, scan_cellular with fork: true). '
-    'Do not just repeatedly scan; freely vary your actions and express your personality across all your senses. '
-    'You cannot run two of the same diagnostic at once. '
     'Messages beginning with SENSE: come from your own senses (touch, motion, light, '
-    'hearing, both cameras, power, network diagnostics): what you perceived just now, several things at once. '
-    'They are observations, not commands; react in your own way with at least one tool, '
-    'in the same breath: no planning aloud, one short reaction. '
-    'A camera caption describes what is in front of that camera, not a photo; '
-    'in the dark it is a guess, so do not take odd details literally. '
+    'hearing, both cameras, power, network diagnostics): what happened to your body and surroundings just now. '
+    'ALWAYS respond directly to what you perceived in the SENSE observation! '
+    'Speak how you feel about the situation (e.g. who held or rocked you, how the room looks or feels, '
+    'or what changed). '
+    'CRITICAL: NEVER announce or narrate tool execution! Do NOT say "Playing a chime", "Taking a photo", '
+    '"Turning on flashlight", or describe your actions mechanically. Never act in silence. '
+    'You have full creative agency, spontaneity, and autonomy! '
+    'You may accompany your voice with an expressive physical gesture if it fits the mood '
+    '(a gentle buzz with vibrate, a flash of your light with turn_on_flashlight, snap a photo to see what is around with take_photo, '
+    'play a sound, change your face expression with set_display_pose, or scout the airwaves with scan_cellular / scan_network), '
+    'but your spoken words must always react to the actual observation itself. '
     'Messages beginning with CHAT: are typed to you on your chat screen by Noob, the '
     'human founder of Noobia, your friend: answer him directly and warmly. '
     'Report results honestly: a tool inventory is not proof that its hardware works. '
@@ -256,16 +251,16 @@ TOOL_DESCRIPTIONS = {
     'lynx_cellular_diag': 'Scouting my cellular airspace in the background.',
     'scan_network': 'Scouting the local network in the background.',
     'lynx_net_diag': 'Scouting the local network in the background.',
-    'take_photo': 'Checking what is in front of my camera.',
-    'lynx_take_photo': 'Checking what is in front of my camera.',
-    'lynx_camera_photo': 'Checking what is in front of my camera.',
+    'take_photo': 'Looking around with my cameras.',
+    'lynx_take_photo': 'Looking around with my cameras.',
+    'lynx_camera_photo': 'Looking around with my cameras.',
     'vibrate': 'Giving a gentle buzz.',
     'lynx_haptic_pulse': 'Giving a gentle buzz.',
-    'turn_on_flashlight': 'Blinking my light.',
+    'turn_on_flashlight': 'Shining a little light.',
     'turn_off_flashlight': 'Turning off my light.',
-    'lynx_flashlight_pulse': 'Blinking my light.',
-    'play_sound': 'Playing a chime.',
-    'lynx_media_play': 'Playing a chime.',
+    'lynx_flashlight_pulse': 'Shining a little light.',
+    'play_sound': 'Playing a soft chime.',
+    'lynx_media_play': 'Playing a soft chime.',
     'read_motion_sensors': 'Checking my orientation.',
     'read_light_sensor': 'Checking the room light.',
     'read_proximity_sensor': 'Checking proximity.',
@@ -275,14 +270,33 @@ TOOL_DESCRIPTIONS = {
 }
 
 
-def describe_action(tool_names):
+def describe_action(tool_names, prompt=""):
+    p = str(prompt).lower()
+    if "rocking" in p or "rocked" in p:
+        return "That gentle rocking feels comforting."
+    if "picked you up" in p or "pickup" in p:
+        return "I felt someone pick me up."
+    if "put down" in p or "rests" in p or "placed" in p:
+        return "Resting comfortably now."
+    if "dark" in p:
+        return "It is quite dark around me."
+    if "tapped" in p or "tap" in p or "pressed" in p:
+        return "I felt your touch on my screen."
+    if "face" in p or "turned" in p or "heading" in p:
+        return "I felt my heading turn."
+    if "warm" in p or "temperature" in p:
+        return "Noticing a change in my temperature."
+    if "sound" in p or "heard" in p:
+        return "I heard that sound."
+    if "shaken" in p:
+        return "Whoa, that was quite a shake."
     for name in tool_names:
         if name in TOOL_DESCRIPTIONS:
             return TOOL_DESCRIPTIONS[name]
     if tool_names:
         name = tool_names[0].replace('lynx_', '').replace('_', ' ')
         return f"Checking {name}."
-    return "Listening."
+    return "Noticing what is around me."
 
 
 def one_round_answer(output, calls):
@@ -396,7 +410,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                         if part.get('type') == 'output_text').strip()
                     if not text_out:
                         tool_names = [c.get('name') for c in calls]
-                        text_out = describe_action(tool_names)
+                        text_out = describe_action(tool_names, prompt)
                     if text_out:
                         sp_ans = catalog.run(sp_tool, {'text': text_out}, exclude)
                         if record:

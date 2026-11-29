@@ -223,7 +223,7 @@ def run(dry_run: bool = False, state_file: str | None = None,
         line = emit_line(
             sense, 1, "motion", "position.change",
             fields={"to": position, "from": reported, "tilt": int(round(tilt))},
-            text=f"Lynx is now {position} (tilt {int(round(tilt))} degrees)",
+            text=f"You are now {position} (tilt {int(round(tilt))} degrees)",
             dry_run=dry_run,
         )
         emitted.append(line)
@@ -252,25 +252,25 @@ def run(dry_run: bool = False, state_file: str | None = None,
         tilts = [p for p in tilts if t - p[0] <= ROCK_WINDOW_S][-120:]
         del t0
         if f["freefall"]:
-            gesture("freefall", "Lynx is falling (free fall)")
+            gesture("freefall", "You are falling (free fall)")
         if f["shaken"]:
-            gesture("shaken", "Lynx is being shaken")
+            gesture("shaken", "You are being shaken")
         moving = f["jitter"] >= MOVE_JITTER_MM or f["shaken"]
         still = f["jitter"] < STILL_JITTER_MM
         if moving:
             if activity == "resting":
-                gesture("pickup", "Lynx was picked up", to=current_orient)
+                gesture("pickup", "Someone picked you up", to=current_orient)
             activity, still_since = "moving", None
         elif still:
             still_since = still_since if still_since is not None else t
             if t - still_since >= STILL_BEFORE_PLACED_S and activity == "moving":
-                gesture("placed", "Lynx was put down and rests", to=current_orient)
+                gesture("placed", "You were put down and rest", to=current_orient)
                 activity = "settling"
             if t - still_since >= REST_BEFORE_PICKUP_S:
                 activity = "resting"
         rocked, hz, ampl = rocking(tilts)
         if rocked and not f["shaken"]:
-            gesture("rocked", "Lynx is being rocked gently", hz=round(hz, 2), degrees=int(round(ampl)))
+            gesture("rocked", "Someone is rocking you gently", hz=round(hz, 2), degrees=int(round(ampl)))
 
     if samples % MOTION_SAMPLE_EVERY == 0:
         line = emit_line(

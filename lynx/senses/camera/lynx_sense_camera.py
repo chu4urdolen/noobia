@@ -84,21 +84,11 @@ def run(dry_run: bool = False, state_file: str | None = None, look=None,
     # Front (S5K3P9SP, Tom 2026-11-24): a picture with every look, right after
     # the rear one, so she sees both sides each minute. A camera that keeps
     # failing is dropped for the boot; the others go on.
-    dropped = state.get("dropped", [])
-    rear = [c for c in REAR if c in frame.CAMERAS and c not in dropped]
-    turn = int(state.get("turn", 0))
-    state["turn"] = turn + 1
-    plan = []
-    if rear:
-        plan.append(rear[0] if len(rear) == 1 else
-                    ("back" if turn % MACRO_EVERY == MACRO_EVERY - 1 else "wide"))
-    if FRONT_WITH_EVERY_LOOK and "front" in frame.CAMERAS and "front" not in dropped:
-        plan.append("front")
-    if not plan:                       # everything dropped: try again from the start
-        plan = [c for c in REAR if c in frame.CAMERAS][:1]
+    # Every camera look uses both cameras: wide (main rear) and front (selfie)
+    plan = ["wide", "front"]
     results, sampled, details = [], {}, []
     for camera in plan:
-        res, stop = _look_once(camera, state, sense, t, dry_run, look, len(plan) + len(rear))
+        res, stop = _look_once(camera, state, sense, t, dry_run, look, len(plan))
         results.append(res)
         emitted += res.get("emitted", [])
         if res.get("sampled"):
@@ -163,29 +153,27 @@ def _look_once(camera, state, sense, t, dry_run, look, n_cams):
     labels = [frame.clean_label(o.get("label")) for o in objects]
     caption = str(result.get("caption", ""))
     if result.get("dark") and not objects:
-        # A brightened night frame: Florence-2 only guesses (Tom 2026-11-24:
-        # "why is she saying that she sees photos?"). Tell her it is dark.
-        key = f"last_dark_t_{cam}"
-        speak = t - float(state.get(key) or -1e12) >= SCENE_EVERY_S
-        if speak:
-            state[key] = t
-        emitted.append(emit_line(sense, 1 if speak else 0, "camera", "dark",
+        was_dark = state.get(f"was_dark_{cam}", False)
+        state[f"was_dark_{cam}"] = True
+        is_transition = not was_dark
+        p = 1 if is_transition else 0
+        emitted.append(emit_line(sense, p, "camera", "dark",
                                  fields={"cam": cam}, text="too dark to see much", dry_run=dry_run))
     elif not objects and caption:
-        # No confirmed (scored) object, but Florence-2 described the scene -
-        # what she has at night. Spoken at most once per SCENE_EVERY_S per camera.
-        key = f"last_scene_t_{cam}"
-        speak = t - float(state.get(key, state.get("last_scene_t", -1e12) if cam != "front" else -1e12)) >= SCENE_EVERY_S
-        if speak:
-            state[key] = t
-            state["last_scene_t"] = t
-        emitted.append(emit_line(sense, 1 if speak else 0, "camera", "scene.seen",
+        state[f"was_dark_{cam}"] = False
+        was_scene = state.get(f"last_scene_caption_{cam}")
+        state[f"last_scene_caption_{cam}"] = caption
+        is_new_scene = (caption != was_scene)
+        p = 1 if is_new_scene else 0
+        emitted.append(emit_line(sense, p, "camera", "scene.seen",
                                  fields={"cam": cam}, text=caption, dry_run=dry_run))
     elif not objects:
+        state[f"was_dark_{cam}"] = False
         emitted.append(emit_line(sense, 0, "camera", "frame.analyzed",
                                  fields={"objects": 0, "cam": cam},
                                  text="frame analyzed, no objects recognized", dry_run=dry_run))
     else:
+        state[f"was_dark_{cam}"] = False
         new = [lb for lb in labels if t - float(last_seen.get(f"{cam}:{lb}", -1e12)) >= SEEN_WINDOW_S]
         for lb in labels:
             last_seen[f"{cam}:{lb}"] = t

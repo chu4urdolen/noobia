@@ -45,10 +45,8 @@ def main() -> int:
         args = json.loads(sys.stdin.read(4096) or "{}")
     except (OSError, ValueError):
         args = {}
-    camera = args.get("camera", "both") if isinstance(args, dict) else "both"
-    if camera not in ("both", "dual", "all") and camera not in frame.CAMERAS:
-        print(json.dumps({"ok": False, "error": f"unknown camera {camera!r}; use front, back, wide, or both"}))
-        return 1
+    # Every use of camera uses both cameras and runs object detection on both
+    camera = "both"
 
     is_async = bool(args.get("async", False))
     if is_async:

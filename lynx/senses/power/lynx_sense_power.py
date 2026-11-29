@@ -107,10 +107,10 @@ def run(dry_run: bool = False, state_file: str | None = None,
             fields={"from": state.get("charging", "unknown"),
                     "to": state_name,
                     **({"current_ma": current} if current is not None else {})},
-            text={"charging": "Lynx is now charging",
-                  "discharging": "Lynx is off the charger and running on battery",
-                  "idle": "Lynx power state changed to idle"}.get(state_name,
-                    "Lynx power state changed"),
+            text={"charging": "You are now charging",
+                  "discharging": "You are off the charger and running on battery",
+                  "idle": "Your power state changed to idle"}.get(state_name,
+                    "Your power state changed"),
             dry_run=dry_run)
         emitted.append(line)
         state["charging"] = state_name
@@ -124,7 +124,7 @@ def run(dry_run: bool = False, state_file: str | None = None,
             line = emit_line(
                 sense, 1, "power", "battery.critical",
                 fields={"cap": cap, "state": state_name},
-                text=f"Lynx battery is critically low ({cap}%)",
+                text=f"Your battery is critically low ({cap}%)",
                 dry_run=dry_run)
             emitted.append(line)
             state["critical_armed"] = True
@@ -133,7 +133,7 @@ def run(dry_run: bool = False, state_file: str | None = None,
             line = emit_line(
                 sense, 1, "power", "battery.low",
                 fields={"cap": cap, "state": state_name},
-                text=f"Lynx battery is getting low ({cap}%)",
+                text=f"Your battery is getting low ({cap}%)",
                 dry_run=dry_run)
             emitted.append(line)
             state["low_armed"] = True
@@ -150,7 +150,7 @@ def run(dry_run: bool = False, state_file: str | None = None,
                 line = emit_line(
                     sense, 1, "power", "thermal.hot",
                     fields={"soc_mc": soc, "state": state_name},
-                    text=f"Lynx SoC is warm ({soc / 1000:.1f} C)",
+                    text=f"Your SoC is warm ({soc / 1000:.1f} C)",
                     dry_run=dry_run)
                 emitted.append(line)
                 state["thermal_armed"] = True
@@ -178,7 +178,7 @@ def run(dry_run: bool = False, state_file: str | None = None,
                     fields={"dir": "rose" if delta > 0 else "dropped",
                             "c": int(round(soc / 1000)), "delta": int(round(abs(delta))),
                             "prev": int(round(int(ref) / 1000)), "state": state_name},
-                    text=f"Lynx temperature {'rose' if delta > 0 else 'dropped'} to {soc / 1000:.1f} C",
+                    text=f"Your temperature {'rose' if delta > 0 else 'dropped'} to {soc / 1000:.1f} C",
                     dry_run=dry_run)
                 emitted.append(line)
                 state["temp_ref_mC"] = soc

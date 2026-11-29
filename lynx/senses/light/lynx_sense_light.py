@@ -113,7 +113,7 @@ def run(dry_run: bool = False, state_file: str | None = None,
             "light",
             current_mode,
             fields=fields,
-            text=f"Lynx light sensor detected {current_mode} (raw={raw_val})" + (" [self_caused: flashlight]" if self_caused else ""),
+            text=f"Your light sensor detected {current_mode} (raw={raw_val})" + (" [self_caused: flashlight]" if self_caused else ""),
             dry_run=dry_run,
         )
         emitted.append(line)

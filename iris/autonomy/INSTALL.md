@@ -10,7 +10,11 @@ reviews this packet and the code before enablement.
 | Payload | Installed path | Mode | SHA-256 |
 | --- | --- | --- | --- |
 | `pump.py` | `/noobia/iris/autonomy/pump.py` | 0644 | `b3e9bc6804b13141c7ba1435dc48e8159b6fa8ddfe9ac523022e4e112403f5ad` |
+| `normalize.py` | `/noobia/iris/autonomy/normalize.py` | 0644 | `9975c597cae99f882508c28fdd0045a2f307fc5ebb71bb0a30edc207e755e5f3` |
 | `worker.py` | `/noobia/iris/autonomy/worker.py` | 0644 | `ab643007b2b70dd0e4f3c9fb0df37ebe487fa5fa2f1eee7972d1500bb5b9e138` |
+| `actions.py` | `/noobia/iris/autonomy/actions.py` | 0644 | `171e3b7e89d22177354dc9a4da31eb69b6d7a13790e03c4ea34450afe4d842d9` |
+| `decision.py` | `/noobia/iris/autonomy/decision.py` | 0644 | `0349b60a419771f8c99987d48e6c8f6577fad7fb66eb3d3674fff4c66b145a78` |
+| `memory.py` | `/noobia/iris/autonomy/memory.py` | 0644 | `5f5a13ec914d017eb911d655a635620d91da153a94c16cccb691c79975d63071` |
 | `iris-autonomy-pump.service` | `/etc/systemd/system/iris-autonomy-pump.service` | 0644 | `8e1408c7db6268ada1d8ee5355229945ac13e63711bb90d5c8b60722d1baa08b` |
 | `iris-autonomy-pump.timer` | `/etc/systemd/system/iris-autonomy-pump.timer` | 0644 | `1b2311e524d6a52005d632f54000ba700687500fce236df7e81f8af7ed967914` |
 | `iris-autonomy-worker.service` | `/etc/systemd/system/iris-autonomy-worker.service` | 0644 | `84cddaffe27990c38e2a11f874ee8e226d719152dd55665b41fc16ec8892520e` |
@@ -22,7 +26,7 @@ observations and processing markers, and `autonomy/jobs` plus
 
 ## Preflight
 
-1. Verify the six hashes, `systemd-analyze verify` on the four unit sources,
+1. Verify the ten hashes, `systemd-analyze verify` on the four unit sources,
    and `python3 -m unittest discover -s iris/autonomy -p 'test_*.py' -q`.
 2. Confirm `iris-senses-sync.timer` active, `python3 iris/senses/relay.py status`
    healthy, and the inference proxy `/health` returns `ok`.

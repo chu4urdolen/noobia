@@ -10,7 +10,7 @@ as each phase is verified; the forge project spec holds the living system spec.
 | IRIS-02 | Partial, staged | Neo SQLite queue and Nexus SSH pull have deduplication and acknowledgments; tests pass. Install and prove outage/replay; add disk-pressure and gap reports. |
 | IRIS-03 | Partial, staged | USB reconnect uses bounded retry and never reboots. Prove live unplug/replug and Ethernet loss; retain and test BLE/UART recovery. |
 | IRIS-04 | Partial, staged | `autonomy/iris_adapter.py` durably queues interpreted messages through the shared adapter interface. Common Iris config still has legacy paths; no Iris instance or worker is running. |
-| IRIS-05 | Open | No Iris sensory rule store or end-to-end window dispatch yet. |
+| IRIS-05 | Partial, offline | `autonomy/normalize.py` retains source IDs in shared sense lines, and seven validated seed rules include an explicit IGNORE. Durable cursor/window wiring is open. The common harness currently drops the oldest window when its bounded Aigel queue fills; correct that before using it with Iris. |
 | IRIS-06 | Partial | Nexus proxy `/health` and authenticated `/v1/models` returned HTTP 200 with `qwen3.8-27b` on 2026-11-29. Iris agent inference, cloud fallback, and congestion replay remain unverified. Generic worker currently acknowledges failed jobs and must be fixed before Iris uses it. |
 | IRIS-07 | Partial | `AGENTS.md` establishes identity and stewardship. Tool knowledge and running independent agent remain open. |
 | IRIS-08 | Partial | Existing `irisctl` and MCP expose a small typed subset. Complete bounded hardware coverage with safe actuation policy. |

@@ -1,0 +1,153 @@
+{
+ "store": [
+  {
+   "id": "iris-usb-down",
+   "match": {
+    "sense": "iris_usb",
+    "event": "link_down"
+   },
+   "template": "Iris's USB link to Neo went down.",
+   "message": "Iris's USB link to Neo went down.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P20 iris_usb link_down id=iris-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | observed"
+    ],
+    "must_not": [
+     "NOOBIA P5 iris_neo log id=iris-ffffffffffffffffffffffffffffffff | Neo service message"
+    ]
+   },
+   "hits": 0,
+   "origin": "iris"
+  },
+  {
+   "id": "iris-usb-up",
+   "match": {
+    "sense": "iris_usb",
+    "event": "link_up"
+   },
+   "template": "Iris's USB link to Neo is available.",
+   "message": "Iris's USB link to Neo is available.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P20 iris_usb link_up id=iris-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | observed"
+    ],
+    "must_not": [
+     "NOOBIA P5 iris_neo log id=iris-ffffffffffffffffffffffffffffffff | Neo service message"
+    ]
+   },
+   "hits": 0,
+   "origin": "iris"
+  },
+  {
+   "id": "iris-neo-journal-error",
+   "match": {
+    "sense": "iris_neo",
+    "event": "journal_error"
+   },
+   "template": "Neo could not read Iris's service journal.",
+   "message": "Neo could not read Iris's service journal.",
+   "to_noob": true,
+   "cooldown_s": 30,
+   "examples": {
+    "must": [
+     "NOOBIA P20 iris_neo journal_error id=iris-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | observed"
+    ],
+    "must_not": [
+     "NOOBIA P5 iris_neo log id=iris-ffffffffffffffffffffffffffffffff | Neo service message"
+    ]
+   },
+   "hits": 0,
+   "origin": "iris"
+  },
+  {
+   "id": "iris-mic-rise",
+   "match": {
+    "sense": "iris_esp",
+    "event": "mic_rise"
+   },
+   "template": "Iris heard a sudden sound.",
+   "message": "Iris heard a sudden sound.",
+   "to_noob": true,
+   "cooldown_s": 5,
+   "examples": {
+    "must": [
+     "NOOBIA P20 iris_esp mic_rise id=iris-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | observed"
+    ],
+    "must_not": [
+     "NOOBIA P5 iris_neo log id=iris-ffffffffffffffffffffffffffffffff | Neo service message"
+    ]
+   },
+   "hits": 0,
+   "origin": "iris"
+  },
+  {
+   "id": "iris-light-change",
+   "match": {
+    "sense": "iris_esp",
+    "event": "light_change"
+   },
+   "template": "The light around Iris changed.",
+   "message": "The light around Iris changed.",
+   "to_noob": true,
+   "cooldown_s": 5,
+   "examples": {
+    "must": [
+     "NOOBIA P20 iris_esp light_change id=iris-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | observed"
+    ],
+    "must_not": [
+     "NOOBIA P5 iris_neo log id=iris-ffffffffffffffffffffffffffffffff | Neo service message"
+    ]
+   },
+   "hits": 0,
+   "origin": "iris"
+  },
+  {
+   "id": "iris-ultrasonic-change",
+   "match": {
+    "sense": "iris_esp",
+    "event": "ultrasonic_change"
+   },
+   "template": "Iris noticed a distance change.",
+   "message": "Iris noticed a distance change.",
+   "to_noob": true,
+   "cooldown_s": 5,
+   "examples": {
+    "must": [
+     "NOOBIA P20 iris_esp ultrasonic_change id=iris-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | observed"
+    ],
+    "must_not": [
+     "NOOBIA P5 iris_neo log id=iris-ffffffffffffffffffffffffffffffff | Neo service message"
+    ]
+   },
+   "hits": 0,
+   "origin": "iris"
+  },
+  {
+   "id": "iris-ignore-status-sample",
+   "match": {
+    "sense": "iris_neo",
+    "event": "status_sample"
+   },
+   "template": "Routine status sample",
+   "message": "Routine status sample",
+   "to_noob": false,
+   "cooldown_s": 0.0,
+   "examples": {
+    "must": [
+     "NOOBIA P0 iris_neo status_sample id=iris-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | ok"
+    ],
+    "must_not": [
+     "NOOBIA P5 iris_neo log id=iris-ffffffffffffffffffffffffffffffff | Neo service message"
+    ]
+   },
+   "hits": 0,
+   "origin": "iris",
+   "ignore": true
+  }
+ ],
+ "archive": []
+}

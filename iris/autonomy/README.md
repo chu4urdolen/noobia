@@ -13,5 +13,13 @@ must recover in-flight jobs after a crash. The current generic worker in
 fails, so it must be corrected before it is used for Iris. This is a known
 deployment gate, not a reason to discard the queued observations.
 
+`normalize.py` maps relay envelopes to bounded shared sense lines while
+retaining each source event ID. `build_patterns.py` seeds seven checked rules
+for USB link changes, journal errors, three detector events and an explicit
+IGNORE for routine status samples. The source relay database remains the raw
+record. Wiring that record into the shared window manager with durable
+processing markers is still open; these helpers do not advance any cursor.
+
 Run the offline checks with
 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s iris/autonomy -p 'test_*.py'`.
+Regenerate the seed file with `python3 iris/autonomy/build_patterns.py`.

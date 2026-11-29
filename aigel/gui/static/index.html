@@ -559,11 +559,18 @@ textarea.form-control { resize: vertical; min-height: 70px; font-family: var(--f
     </div>
   </div>
 
-  <div style="display:flex; gap:0.6rem; align-items:center; margin: 1rem 0;">
+  <div style="display:flex; gap:0.6rem; align-items:center; margin: 1rem 0; flex-wrap:wrap;">
     <input type="text" id="search-priorities" class="search-input" placeholder="Search events by sense, name, or description..." oninput="renderPrioritiesTable()">
     <select id="filter-prio-sense" class="filter-select" onchange="renderPrioritiesTable()">
       <option value="">All Senses</option>
     </select>
+    <select id="filter-prio-source" class="filter-select" onchange="renderPrioritiesTable()">
+      <option value="">All Sources (DB + Code)</option>
+      <option value="db">🎯 Senses DB</option>
+      <option value="code">⚙️ Codebase Sensors</option>
+      <option value="live">📡 Live Stream</option>
+    </select>
+    <span id="prio-breakdown-badge" style="font-size:0.8rem; color:var(--text-muted); margin-left:auto; font-weight:600;"></span>
   </div>
 
   <div style="overflow-x:auto; background:var(--panel); border:1px solid var(--panel-border); border-radius:0.6rem; margin-top:0.5rem;">
@@ -1247,13 +1254,23 @@ async function saveAutonomyConfig(event) {
 
 let allPriorities = [];
 
+function renderSourceBadges(sources) {
+  if (!sources || !sources.length) return '';
+  return sources.map(s => {
+    if (s === 'db') return '<span class="badge" style="background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.4); color:#10b981; font-size:0.65rem; padding:0.1rem 0.35rem; font-weight:700;" title="Defined in Senses DB (patterns.json)">🎯 DB</span>';
+    if (s === 'code') return '<span class="badge" style="background:rgba(59,130,246,0.15); border:1px solid rgba(59,130,246,0.4); color:#3b82f6; font-size:0.65rem; padding:0.1rem 0.35rem; font-weight:700;" title="Scanned from Codebase Sensor Driver">⚙️ CODE</span>';
+    if (s === 'live') return '<span class="badge" style="background:rgba(245,158,11,0.15); border:1px solid rgba(245,158,11,0.4); color:#f59e0b; font-size:0.65rem; padding:0.1rem 0.35rem; font-weight:700;" title="Observed in Live Stream">📡 LIVE</span>';
+    return '';
+  }).join(' ');
+}
+
 async function loadEventPriorities() {
   const statusMsg = document.getElementById('prio-status-msg');
   if (statusMsg) statusMsg.textContent = '';
   const titleEl = document.getElementById('prio-title');
   const subEl = document.getElementById('prio-subtitle');
   if (titleEl) titleEl.textContent = `📋 Sensory Event Priorities Table (${currentNoob.toUpperCase()})`;
-  if (subEl) subEl.textContent = `Directly edit the Pn priority (0..99) emitted for each sensory log event for ${currentNoob}.`;
+  if (subEl) subEl.textContent = `Dynamically generated from Senses DB & Codebase sensors with live priority syncing for ${currentNoob}.`;
 
   try {
     const res = await fetch(`/api/noob/${currentNoob}/event_priorities`);
@@ -1262,6 +1279,11 @@ async function loadEventPriorities() {
 
     allPriorities = data.events || [];
     document.getElementById('count-priorities').textContent = allPriorities.length;
+
+    const breakdownEl = document.getElementById('prio-breakdown-badge');
+    if (breakdownEl) {
+      breakdownEl.textContent = `🎯 ${data.db_count || 0} in Senses DB • ⚙️ ${data.code_count || 0} in Code • 📡 ${data.live_count || 0} live`;
+    }
 
     // Populate sense filter dropdown
     const senses = Array.from(new Set(allPriorities.map(e => e.sense).filter(Boolean))).sort();
@@ -1297,11 +1319,13 @@ function getUrgencyBadge(p) {
 function renderPrioritiesTable() {
   const query = (document.getElementById('search-priorities')?.value || '').toLowerCase().trim();
   const filterSense = document.getElementById('filter-prio-sense')?.value || '';
+  const filterSource = document.getElementById('filter-prio-source')?.value || '';
   const tbody = document.getElementById('priorities-table-body');
   if (!tbody) return;
 
   const filtered = allPriorities.filter(e => {
     if (filterSense && e.sense !== filterSense) return false;
+    if (filterSource && (!e.sources || !e.sources.includes(filterSource))) return false;
     if (query) {
       const matchSense = e.sense?.toLowerCase().includes(query);
       const matchEvent = e.event?.toLowerCase().includes(query);
@@ -1326,7 +1350,10 @@ function renderPrioritiesTable() {
           <span class="badge" style="background:rgba(0,255,213,0.15); color:var(--accent); font-weight:600;">${escapeHtml(e.sense)}</span>
         </td>
         <td style="padding:0.6rem 1rem;">
-          <code style="color:#fff; font-weight:600; font-size:0.95em;">${escapeHtml(e.event)}</code>
+          <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+            <code style="color:#fff; font-weight:600; font-size:0.95em;">${escapeHtml(e.event)}</code>
+            ${renderSourceBadges(e.sources)}
+          </div>
         </td>
         <td style="padding:0.6rem 1rem; color:var(--text-muted);">
           ${escapeHtml(e.description || '')}
@@ -1648,4 +1675,6 @@ window.onload = init;
 </script>
 </body>
 </html>
+
+
 

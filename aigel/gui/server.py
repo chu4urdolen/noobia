@@ -465,32 +465,104 @@ def save_autonomy_config_for_noob(noob_id: str, updates: dict, restart_service: 
     }
 
 
-def get_event_priorities_for_noob(noob_id: str) -> dict:
-    """Retrieve event priorities table for a given Noob with live sense & pattern discovery."""
+def scan_codebase_sensory_events(noob_id: str) -> dict[str, dict]:
+    """Dynamically scan senses code across the repository for emitted sensory events."""
     noob_id = noob_id.lower()
-    events = []
-    version = 1
+    search_dirs = []
 
-    if noob_id == "lynx":
-        code, out, _ = run_cmd(["ssh", "lynx", "cat /var/lib/noobia/autonomy/event_priorities.json 2>/dev/null || cat /etc/noobia/event_priorities.json 2>/dev/null"], timeout=4.0)
-        if code == 0 and out.strip():
+    target_dir = ROOT / noob_id / "senses"
+    if target_dir.is_dir():
+        search_dirs.append(target_dir)
+
+    common_dir = ROOT / "common" / "autonomy"
+    if common_dir.is_dir():
+        search_dirs.append(common_dir)
+
+    p1 = re.compile(r'emit_event\s*\(\s*[^,]+,\s*(?P<p>\d+|[a-zA-Z0-9_]+),\s*[\'\"](?P<s>[a-zA-Z0-9_-]+)[\'\"]\s*,\s*[\'\"](?P<e>[a-zA-Z0-9_.-]+)[\'\"]')
+    p2 = re.compile(r'emit_sense\s*\(\s*[\'\"](?P<s>[a-zA-Z0-9_-]+)[\'\"]\s*,\s*[\'\"](?P<e>[a-zA-Z0-9_.-]+)[\'\"]')
+    p3 = re.compile(r'NOOBIA\s+P(?P<p>\d+)\s+(?P<s>[a-zA-Z0-9_-]+)\s+(?P<e>[a-zA-Z0-9_.-]+)')
+
+    results = {}
+    for base in search_dirs:
+        for f in base.rglob("*.py"):
+            if "test" in f.name:
+                continue
             try:
-                data = json.loads(out)
-                if isinstance(data, dict) and "events" in data and len(data["events"]) > 0:
-                    events = data["events"]
-                    version = data.get("version", 1)
-                    save_event_priorities("lynx", data)
+                txt = f.read_text(encoding="utf-8", errors="ignore")
+                for m in p1.finditer(txt):
+                    s, e = m.group("s").strip().lower(), m.group("e").strip().lower()
+                    if s and e:
+                        raw_p = m.group("p")
+                        prio = int(raw_p) if raw_p.isdigit() else (0 if "sample" in e else 5)
+                        k = f"{s}.{e}"
+                        results[k] = {
+                            "sense": s,
+                            "event": e,
+                            "priority": prio,
+                            "description": f"Emitted in {f.stem}.py",
+                            "source": "code"
+                        }
+                for m in p2.finditer(txt):
+                    s, e = m.group("s").strip().lower(), m.group("e").strip().lower()
+                    if s and e:
+                        k = f"{s}.{e}"
+                        prio = 0 if "sample" in e else 5
+                        if k not in results:
+                            results[k] = {
+                                "sense": s,
+                                "event": e,
+                                "priority": prio,
+                                "description": f"Emitted in {f.stem}.py",
+                                "source": "code"
+                            }
+                for m in p3.finditer(txt):
+                    s, e = m.group("s").strip().lower(), m.group("e").strip().lower()
+                    if s and e:
+                        k = f"{s}.{e}"
+                        prio = int(m.group("p"))
+                        if k not in results:
+                            results[k] = {
+                                "sense": s,
+                                "event": e,
+                                "priority": prio,
+                                "description": f"Defined in {f.stem}.py",
+                                "source": "code"
+                            }
             except Exception:
                 pass
 
-    if not events:
-        data = load_event_priorities(noob_id)
-        events = data.get("events", [])
-        version = data.get("version", 1)
+    return results
 
-    # Dynamic Discovery: Merge any patterns from patterns.json not yet in priorities
-    by_key = {f"{e.get('sense')}.{e.get('event')}": e for e in events if isinstance(e, dict)}
 
+def get_event_priorities_for_noob(noob_id: str) -> dict:
+    """Dynamically generate the event priorities list directly from Senses DB and sensor code."""
+    noob_id = noob_id.lower()
+
+    # 1. Load saved user priority overrides
+    saved_map = {}
+    version = 1
+    if noob_id == "lynx":
+        code, out, _ = run_cmd(["ssh", "-o", "ConnectTimeout=2", "lynx", "cat /var/lib/noobia/autonomy/event_priorities.json 2>/dev/null || cat /etc/noobia/event_priorities.json 2>/dev/null"], timeout=3.5)
+        if code == 0 and out.strip():
+            try:
+                data = json.loads(out)
+                version = data.get("version", 1)
+                for ev in data.get("events", []):
+                    if isinstance(ev, dict) and ev.get("sense") and ev.get("event"):
+                        saved_map[f"{ev['sense'].lower()}.{ev['event'].lower()}"] = ev
+            except Exception:
+                pass
+
+    if not saved_map:
+        local_data = load_event_priorities(noob_id)
+        version = local_data.get("version", 1)
+        for ev in local_data.get("events", []):
+            if isinstance(ev, dict) and ev.get("sense") and ev.get("event"):
+                saved_map[f"{ev['sense'].lower()}.{ev['event'].lower()}"] = ev
+
+    catalog = {}  # key -> dict
+
+    # 2. Dynamic generation from Senses DB (patterns.json)
     if noob_id == "lynx":
         try:
             pat_data = get_lynx_patterns()
@@ -501,24 +573,87 @@ def get_event_priorities_for_noob(noob_id: str) -> dict:
                 if not s or not ev:
                     continue
                 k = f"{s}.{ev}"
-                if k not in by_key:
-                    prio = 0 if "sample" in ev else (20 if p.get("to_noob") else 5)
-                    desc = p.get("message") or p.get("template") or f"Pattern: {p.get('id', '')}"
-                    new_item = {
-                        "sense": s,
-                        "event": ev,
-                        "priority": prio,
-                        "description": desc,
-                        "default_priority": prio
-                    }
-                    by_key[k] = new_item
-                    events.append(new_item)
+                desc = p.get("template") or p.get("message") or f"Pattern: {p.get('id', '')}"
+                default_p = p.get("priority", 0 if "sample" in ev else (20 if p.get("to_noob") else 5))
+                catalog[k] = {
+                    "sense": s,
+                    "event": ev,
+                    "priority": default_p,
+                    "default_priority": default_p,
+                    "description": desc,
+                    "sources": ["db"],
+                    "pattern_id": p.get("id")
+                }
         except Exception:
             pass
 
+    # 3. Dynamic generation from Codebase sensors
+    code_events = scan_codebase_sensory_events(noob_id)
+    for k, ce in code_events.items():
+        if k in catalog:
+            if "code" not in catalog[k]["sources"]:
+                catalog[k]["sources"].append("code")
+        else:
+            catalog[k] = {
+                "sense": ce["sense"],
+                "event": ce["event"],
+                "priority": ce["priority"],
+                "default_priority": ce["priority"],
+                "description": ce["description"],
+                "sources": ["code"]
+            }
+
+    # 4. Dynamic inclusion from Live Sensory Stream buffer
+    with _STREAM_LOCK:
+        cached_data = _STREAM_CACHE.get("data")
+        if cached_data and isinstance(cached_data, dict):
+            for line_item in cached_data.get("lines", []):
+                s = str(line_item.get("sense", "")).strip().lower()
+                ev = str(line_item.get("event", "")).strip().lower()
+                if s and ev:
+                    k = f"{s}.{ev}"
+                    if k in catalog:
+                        if "live" not in catalog[k]["sources"]:
+                            catalog[k]["sources"].append("live")
+                    else:
+                        prio = line_item.get("prio") if line_item.get("prio") is not None else (0 if "sample" in ev else 5)
+                        catalog[k] = {
+                            "sense": s,
+                            "event": ev,
+                            "priority": prio,
+                            "default_priority": prio,
+                            "description": line_item.get("description") or "Observed in live sensory stream",
+                            "sources": ["live"]
+                        }
+
+    # 5. Overlay saved user priority overrides
+    for k, saved_ev in saved_map.items():
+        if k in catalog:
+            catalog[k]["priority"] = saved_ev.get("priority", catalog[k]["priority"])
+            if saved_ev.get("description") and not catalog[k].get("pattern_id"):
+                catalog[k]["description"] = saved_ev["description"]
+        else:
+            catalog[k] = {
+                "sense": saved_ev["sense"].lower(),
+                "event": saved_ev["event"].lower(),
+                "priority": saved_ev.get("priority", 1),
+                "default_priority": saved_ev.get("default_priority", saved_ev.get("priority", 1)),
+                "description": saved_ev.get("description", ""),
+                "sources": ["config"]
+            }
+
     # Sort events by sense, event
-    events.sort(key=lambda x: (x.get("sense", ""), x.get("event", "")))
-    return {"ok": True, "noob": noob_id, "version": version, "count": len(events), "events": events}
+    sorted_events = sorted(catalog.values(), key=lambda x: (x.get("sense", ""), x.get("event", "")))
+    return {
+        "ok": True,
+        "noob": noob_id,
+        "version": version,
+        "count": len(sorted_events),
+        "db_count": len([e for e in sorted_events if "db" in e.get("sources", [])]),
+        "code_count": len([e for e in sorted_events if "code" in e.get("sources", [])]),
+        "live_count": len([e for e in sorted_events if "live" in e.get("sources", [])]),
+        "events": sorted_events
+    }
 
 
 def save_event_priorities_for_noob(noob_id: str, events: list[dict], restart_service: bool = False) -> dict:
@@ -561,6 +696,24 @@ def save_event_priorities_for_noob(noob_id: str, events: list[dict], restart_ser
             cmd += "rc-service lynx-senses restart; rc-service noobia-autonomyd restart; "
         code, out, err = run_cmd(["ssh", "lynx", cmd], timeout=10.0)
         restarted = (code == 0 and restart_service)
+
+        # Also sync priority into Senses DB (patterns.json) on Lynx
+        try:
+            pat_data = get_lynx_patterns()
+            store = pat_data.get("store", [])
+            prio_map = {f"{e['sense']}.{e['event']}": e["priority"] for e in cleaned}
+            updated_pats = 0
+            for p in store:
+                m = p.get("match", {})
+                k = f"{str(m.get('sense','')).lower()}.{str(m.get('event','')).lower()}"
+                if k in prio_map:
+                    p["priority"] = prio_map[k]
+                    updated_pats += 1
+            if updated_pats > 0:
+                pat_str = json.dumps(pat_data, indent=2)
+                run_cmd(["ssh", "lynx", f"cat << 'EOF' > /var/lib/noobia/autonomy/patterns.json\n{pat_str}\nEOF"], timeout=6.0)
+        except Exception:
+            pass
 
     return {"ok": True, "noob": noob_id, "count": len(cleaned), "restarted": restarted, "events": cleaned}
 
@@ -1516,11 +1669,18 @@ textarea.form-control { resize: vertical; min-height: 70px; font-family: var(--f
     </div>
   </div>
 
-  <div style="display:flex; gap:0.6rem; align-items:center; margin: 1rem 0;">
+  <div style="display:flex; gap:0.6rem; align-items:center; margin: 1rem 0; flex-wrap:wrap;">
     <input type="text" id="search-priorities" class="search-input" placeholder="Search events by sense, name, or description..." oninput="renderPrioritiesTable()">
     <select id="filter-prio-sense" class="filter-select" onchange="renderPrioritiesTable()">
       <option value="">All Senses</option>
     </select>
+    <select id="filter-prio-source" class="filter-select" onchange="renderPrioritiesTable()">
+      <option value="">All Sources (DB + Code)</option>
+      <option value="db">🎯 Senses DB</option>
+      <option value="code">⚙️ Codebase Sensors</option>
+      <option value="live">📡 Live Stream</option>
+    </select>
+    <span id="prio-breakdown-badge" style="font-size:0.8rem; color:var(--text-muted); margin-left:auto; font-weight:600;"></span>
   </div>
 
   <div style="overflow-x:auto; background:var(--panel); border:1px solid var(--panel-border); border-radius:0.6rem; margin-top:0.5rem;">
@@ -2204,13 +2364,23 @@ async function saveAutonomyConfig(event) {
 
 let allPriorities = [];
 
+function renderSourceBadges(sources) {
+  if (!sources || !sources.length) return '';
+  return sources.map(s => {
+    if (s === 'db') return '<span class="badge" style="background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.4); color:#10b981; font-size:0.65rem; padding:0.1rem 0.35rem; font-weight:700;" title="Defined in Senses DB (patterns.json)">🎯 DB</span>';
+    if (s === 'code') return '<span class="badge" style="background:rgba(59,130,246,0.15); border:1px solid rgba(59,130,246,0.4); color:#3b82f6; font-size:0.65rem; padding:0.1rem 0.35rem; font-weight:700;" title="Scanned from Codebase Sensor Driver">⚙️ CODE</span>';
+    if (s === 'live') return '<span class="badge" style="background:rgba(245,158,11,0.15); border:1px solid rgba(245,158,11,0.4); color:#f59e0b; font-size:0.65rem; padding:0.1rem 0.35rem; font-weight:700;" title="Observed in Live Stream">📡 LIVE</span>';
+    return '';
+  }).join(' ');
+}
+
 async function loadEventPriorities() {
   const statusMsg = document.getElementById('prio-status-msg');
   if (statusMsg) statusMsg.textContent = '';
   const titleEl = document.getElementById('prio-title');
   const subEl = document.getElementById('prio-subtitle');
   if (titleEl) titleEl.textContent = `📋 Sensory Event Priorities Table (${currentNoob.toUpperCase()})`;
-  if (subEl) subEl.textContent = `Directly edit the Pn priority (0..99) emitted for each sensory log event for ${currentNoob}.`;
+  if (subEl) subEl.textContent = `Dynamically generated from Senses DB & Codebase sensors with live priority syncing for ${currentNoob}.`;
 
   try {
     const res = await fetch(`/api/noob/${currentNoob}/event_priorities`);
@@ -2219,6 +2389,11 @@ async function loadEventPriorities() {
 
     allPriorities = data.events || [];
     document.getElementById('count-priorities').textContent = allPriorities.length;
+
+    const breakdownEl = document.getElementById('prio-breakdown-badge');
+    if (breakdownEl) {
+      breakdownEl.textContent = `🎯 ${data.db_count || 0} in Senses DB • ⚙️ ${data.code_count || 0} in Code • 📡 ${data.live_count || 0} live`;
+    }
 
     // Populate sense filter dropdown
     const senses = Array.from(new Set(allPriorities.map(e => e.sense).filter(Boolean))).sort();
@@ -2254,11 +2429,13 @@ function getUrgencyBadge(p) {
 function renderPrioritiesTable() {
   const query = (document.getElementById('search-priorities')?.value || '').toLowerCase().trim();
   const filterSense = document.getElementById('filter-prio-sense')?.value || '';
+  const filterSource = document.getElementById('filter-prio-source')?.value || '';
   const tbody = document.getElementById('priorities-table-body');
   if (!tbody) return;
 
   const filtered = allPriorities.filter(e => {
     if (filterSense && e.sense !== filterSense) return false;
+    if (filterSource && (!e.sources || !e.sources.includes(filterSource))) return false;
     if (query) {
       const matchSense = e.sense?.toLowerCase().includes(query);
       const matchEvent = e.event?.toLowerCase().includes(query);
@@ -2283,7 +2460,10 @@ function renderPrioritiesTable() {
           <span class="badge" style="background:rgba(0,255,213,0.15); color:var(--accent); font-weight:600;">${escapeHtml(e.sense)}</span>
         </td>
         <td style="padding:0.6rem 1rem;">
-          <code style="color:#fff; font-weight:600; font-size:0.95em;">${escapeHtml(e.event)}</code>
+          <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+            <code style="color:#fff; font-weight:600; font-size:0.95em;">${escapeHtml(e.event)}</code>
+            ${renderSourceBadges(e.sources)}
+          </div>
         </td>
         <td style="padding:0.6rem 1rem; color:var(--text-muted);">
           ${escapeHtml(e.description || '')}
@@ -2605,6 +2785,8 @@ window.onload = init;
 </script>
 </body>
 </html>
+
+
 
 """
 

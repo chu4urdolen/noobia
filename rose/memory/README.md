@@ -16,8 +16,25 @@ and lists the newest notes (`recent`). Notes survive restarts.
 Not installed. It needs `common/autonomy` on Syra (as the R04 senses do).
 Once installed it is Rose's 31st tool, picked up on her next turn.
 
+## Life so far + Yesterday (`lifestory.py`, tool `rose_memory`)
+
+Rose's effective description each turn is `agent.md` + "Life so far" +
+"Yesterday" (added by `core.life_story()`; a memory error never blocks a
+turn). Rose writes them herself:
+
+- The `clock` sense (`../autonomy/senses.py`) notices a new local day, also
+  after days switched off, and the pattern `rose-new-day` tells her.
+- `rose_memory pending` lists completed days with their notes, oldest
+  first, plus late notes for days already written.
+- `rose_memory commit` writes one day: her Yesterday in her own words, and
+  optionally a milestone from the previous Yesterday into Life so far.
+  In order, idempotent per day, checkpoint (fsync, atomic) before the notes
+  are marked processed, so a crash in between is repaired on the next commit.
+- State: `~/.local/state/rose-memory/lifestory.json` (0600).
+- Life so far starts empty. A first biography with approved sources can be
+  set as `seed` (Tom and Rose decide what carries over).
+
+Tests: 19 in this folder, including Rose's prompt containing her memory.
+
 Still to do for R07: meaning search (embeddings), conversation history kept
-apart from notes, `JOURNAL.md` for Argus, and the daily "Life so far +
-Yesterday" consolidation. The shared `lifestory.py` starts from Lynx's
-biography text, so Rose's needs her own seed, with sources that Tom and
-Rose approve.
+apart from notes, `JOURNAL.md` for Argus, condensing a long Life so far.

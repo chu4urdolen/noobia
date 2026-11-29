@@ -29,6 +29,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import time
 
 NOOBIA = Path(os.environ.get('NOOBIA', '/noobia'))
 for extra in (NOOBIA, NOOBIA / 'common/autonomy'):
@@ -178,7 +179,26 @@ class Services(Sense):
         return events, obs
 
 
-SENSES = {'body': (Body, 60), 'usb': (Usb, 10), 'net': (Net, 30), 'service': (Services, 30)}
+class Clock(Sense):
+    """A new local day (Europe/Sofia on Syra): time to write Yesterday (R07).
+    After days switched off it fires once, on the first pass of the new day."""
+    name = 'clock'
+
+    def __init__(self, now=time.time):
+        self.now = now
+
+    def observe(self):
+        return {'day': time.strftime('%Y-%m-%d', time.localtime(self.now()))}
+
+    def detect(self, prev, obs, now):
+        events = []
+        if prev.get('day') and obs['day'] != prev['day']:
+            events.append(Event('day.new', {'date': obs['day']}, f'A new day began: {obs["day"]}', priority=1))
+        return events, obs
+
+
+SENSES = {'body': (Body, 60), 'usb': (Usb, 10), 'net': (Net, 30), 'service': (Services, 30),
+          'clock': (Clock, 60)}
 
 
 def main(argv=None):

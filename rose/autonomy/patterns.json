@@ -338,6 +338,30 @@
    "hits": 0,
    "last_hit": null,
    "origin": "human"
+  },
+  {
+   "id": "rose-new-day",
+   "match": {
+    "sense": "clock",
+    "event": "day.new",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "A new day has begun.",
+   "template": "A new day has begun ({date}). If earlier days have notes, use rose_memory pending, then write your Yesterday with rose_memory commit.",
+   "to_noob": true,
+   "cooldown_s": 3600,
+   "examples": {
+    "must": [
+     "NOOBIA P1 clock day.new date=2026-11-30 | A new day began: 2026-11-30"
+    ],
+    "must_not": [
+     "NOOBIA P1 usb device.attached device=microphone"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
   }
  ],
  "archive": []

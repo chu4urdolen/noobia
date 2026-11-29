@@ -32,10 +32,13 @@ MAX_TEXT = 2000
 
 
 def open_db():
-    os.umask(0o077)
-    DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    db = NotesDB(DB)
-    os.chmod(DB, 0o600)
+    previous = os.umask(0o077)          # private files, without changing the caller's umask
+    try:
+        DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        db = NotesDB(DB)
+        os.chmod(DB, 0o600)
+    finally:
+        os.umask(previous)
     return db
 
 

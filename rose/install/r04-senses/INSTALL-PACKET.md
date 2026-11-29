@@ -55,7 +55,8 @@ rose/install/r04-senses/packet.sh verify
 rose/install/r04-senses/packet.sh rollback
 ```
 
-`install` stages all files in `~/.cache`, checks every hash there, copies
+The packet ships commit `8a06714` through `git archive` (`PIN=` in
+`packet.sh`), not the working tree. `install` stages all files in `~/.cache`, checks every hash there, copies
 them into place, then before starting anything runs `rose_note.sh --help`,
 `senses.py --once --dry-run` and `autonomyd --check`, and only then enables
 and starts the two user services.

@@ -8,16 +8,22 @@ NOOBIA=${NOOBIA:-/noobia}
 P=rose/install/r04-senses
 HOST=${ROSE_SSH_HOST:-rose}
 STAGE=/home/rose/.cache/rose-r04-stage
+# The packet ships this commit, not the working tree: development can go on
+# while the packet is reviewed, and what is installed is what was reviewed.
+PIN=${PIN:-8a06714}
+TREE=""
 R02_INBOX=4a4900e636166a40e8377064050e499c72441f91e0ba427a57f0647946933c76
 r() { timeout 120 ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
 
 sources() {
   cd "$NOOBIA"
-  # Ship only committed code: a file edited in the working tree (another Noob's
-  # work in progress) would not be the file that was reviewed.
-  git diff --quiet HEAD -- $(cat $P/FILES) $P || { echo 'STOP: shipped files differ from the committed tree'; exit 1; }
-  sha256sum -c --quiet $P/MANIFEST.sha256
-  echo "sources: $(wc -l < $P/MANIFEST.sha256) files match MANIFEST.sha256"
+  TREE=$(mktemp -d)
+  trap 'rm -rf "$TREE"' EXIT
+  git show "$PIN:$P/FILES" > "$TREE/FILES"
+  git archive "$PIN" -- $(cat "$TREE/FILES") $P/autonomy.json $P/rose-senses.service \
+    $P/rose-autonomyd.service $P/MANIFEST.sha256 | tar xf - -C "$TREE"
+  (cd "$TREE" && sha256sum -c --quiet $P/MANIFEST.sha256)
+  echo "sources: commit $PIN, $(wc -l < "$TREE/$P/MANIFEST.sha256") files match MANIFEST.sha256"
 }
 
 preflight() {
@@ -35,9 +41,8 @@ preflight() {
 
 install_() {
   preflight
-  cd "$NOOBIA"
-  # Stage everything, then check every hash on Syra before anything goes live.
-  tar cf - $(cat $P/FILES) $P/autonomy.json $P/rose-senses.service $P/rose-autonomyd.service $P/MANIFEST.sha256 \
+  # Stage everything from the pinned commit, then check every hash on Syra.
+  (cd "$TREE" && tar cf - $(cat FILES) $P/autonomy.json $P/rose-senses.service $P/rose-autonomyd.service $P/MANIFEST.sha256) \
     | r "rm -rf $STAGE; mkdir -p $STAGE; tar xf - -C $STAGE; cd $STAGE; sha256sum -c --quiet $P/MANIFEST.sha256; echo 'staged: hashes match'"
   r "set -eu; S=$STAGE
      mkdir -p /noobia/common /noobia/rose_tools/autonomy /noobia/rose_tools/memory

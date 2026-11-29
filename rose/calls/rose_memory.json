@@ -1,0 +1,56 @@
+{
+  "description": "Entity: Rose. Your life story: read the notes of completed days you have not yet consolidated, write your Yesterday for one day at a time, or show your Life so far and Yesterday.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "commit",
+          "show"
+        ],
+        "description": "pending lists completed days with their notes (oldest first) and late notes; commit writes your Yesterday for one day; show prints your Life so far and Yesterday as you see them each turn."
+      },
+      "day": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 10,
+        "description": "For commit: the day you are writing, like 2026-11-29; commit the oldest pending day first. Null otherwise."
+      },
+      "yesterday": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 2000,
+        "description": "For commit: that day in your own words; it becomes your Yesterday. Null otherwise."
+      },
+      "milestone": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 400,
+        "description": "For commit: what from your previous Yesterday deserves a lasting line in your Life so far, or null if nothing does."
+      }
+    },
+    "required": [
+      "action",
+      "day",
+      "yesterday",
+      "milestone"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 15,
+  "example": {
+    "action": "pending",
+    "day": null,
+    "yesterday": null,
+    "milestone": null
+  }
+}

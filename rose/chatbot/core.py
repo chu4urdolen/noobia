@@ -207,6 +207,19 @@ def portable(turn):
     return items
 
 
+def life_story():
+    """Rose's 'Life so far' and 'Yesterday' (rose/memory/lifestory.py), or ''.
+    A memory problem must never stop her from answering."""
+    try:
+        memory_dir = str(ROOT / 'memory')
+        if memory_dir not in __import__('sys').path:
+            __import__('sys').path.append(memory_dir)
+        from lifestory import LifeStory
+        return LifeStory().describe()
+    except Exception:
+        return ''
+
+
 def frame_input(text, source, kind='human', redelivered=False, item_id=None):
     """Label what reaches the model, so observed text is never mistaken for a request."""
     notes = []
@@ -256,6 +269,9 @@ class Conversation:
         user_item = {'role': 'user', 'content': frame_input(text, source, kind, redelivered, item_id)}
         persona_path = Path(__file__).with_name('agent.md')
         persona = persona_path.read_text() if persona_path.exists() else 'You are Rose of Noobia.'
+        memory = life_story()
+        if memory:
+            persona += '\n\n' + memory
         instructions = persona + ('\nYou are conversing directly with Noob. ' if kind == 'human' else
                                   '\nNo one is talking to you right now: this turn is something you sensed. ') + \
             'Reply in English. ' \

@@ -1,0 +1,52 @@
+{
+  "host": "rose",
+  "view": {
+    "backend": "file",
+    "log_file": "/var/log/rose/messages"
+  },
+  "aigel": {
+    "url": "http://192.168.100.106:112/api/v1/chunk",
+    "hmac_secret_file": "/etc/noobia/aigel-rose.secret",
+    "enabled": false
+  },
+  "adapter": {
+    "path": "/usr/local/lib/noobia/rose",
+    "spec": "rose_aigel_adapter:RoseAdapter",
+    "state_dir": "/var/lib/noobia/autonomy/rose-adapter"
+  },
+  "ranker": {
+    "store_file": "/var/lib/noobia/autonomy/patterns.json",
+    "store_capacity": 200,
+    "active_capacity": 100
+  },
+  "prioritizer": {
+    "enabled": true,
+    "map_file": "/var/lib/noobia/autonomy/priority_map.json",
+    "sources": [
+      "rose-voice",
+      "rose-hue",
+      "rose-camera"
+    ]
+  },
+  "trigger": {
+    "window_s": 20,
+    "max_lines": 15,
+    "max_chunk_lines": 200,
+    "max_bytes": 32768,
+    "volume_resets_priority": true,
+    "uniform_priority": 20,
+    "carry_priority": false,
+    "priority_mode": "sum",
+    "priority_threshold": 20
+  },
+  "harness": {
+    "heartbeat_s": 300,
+    "silence_s": 900,
+    "max_per_hour": 30,
+    "queue_max": 20,
+    "combine": true,
+    "async_aigel": true
+  },
+  "kill_switch": "/etc/noobia/autonomy.disable",
+  "interval_s": 1.0
+}

@@ -32,6 +32,22 @@ AIGEL_DIR = ROOT / "aigel"
 GUI_DIR = AIGEL_DIR / "gui"
 STATIC_DIR = GUI_DIR / "static"
 
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+try:
+    from common.autonomy.config import (
+        TriggerConfig,
+        extract_trigger_config,
+        get_default_autonomy_config,
+        load_autonomy_config,
+        save_autonomy_config,
+        update_trigger_config,
+        validate_autonomy_config,
+    )
+except ImportError:
+    pass
+
 # Fallback local pattern paths
 NOOB_CONFIGS = {
     "lynx": {
@@ -81,6 +97,19 @@ NOOB_CONFIGS = {
             {"id": "rose_chatbot", "name": "Rose Chatbot Core", "subsystem": "Mind", "cadence": "Continuous", "desc": "Priestess dialogue, memory & Singularity choreography"},
             {"id": "rose_camera", "name": "Vision Stream", "subsystem": "Vision", "cadence": "Continuous", "desc": "Living room environmental camera stream"},
             {"id": "rose_hue", "name": "Philips Hue Controller", "subsystem": "Lighting", "cadence": "Event-driven", "desc": "Dynamic lighting patterns & ambiance"}
+        ]
+    },
+    "bee": {
+        "name": "Bee",
+        "title": "Edge / Micro Noob",
+        "icon": "🐝",
+        "host": "192.168.100.110",
+        "ssh_host": None,
+        "local_pattern_file": None,
+        "tools_dirs": [ROOT / "common/bin"],
+        "services": [
+            {"id": "bee_sensor", "name": "Telemetry Sensor", "subsystem": "Sensory", "cadence": "Sampled", "desc": "Environmental observation loop"},
+            {"id": "bee_autonomy", "name": "Bee Autonomy Harness", "subsystem": "Autonomy", "cadence": "Continuous", "desc": "Compact edge autonomy loop"}
         ]
     },
     "lolth": {
@@ -357,6 +386,82 @@ def get_services_status(noob_id: str) -> list[dict]:
     return services
 
 
+def get_autonomy_config_for_noob(noob_id: str) -> dict:
+    """Retrieve full autonomy config and extracted triggers for a given Noob."""
+    noob_id = noob_id.lower()
+    raw_cfg = None
+
+    if noob_id == "lynx":
+        # Attempt to read live from Lynx over SSH
+        code, out, _ = run_cmd(["ssh", "lynx", "cat /etc/noobia/autonomy.json"], timeout=4.0)
+        if code == 0 and out.strip():
+            try:
+                raw_cfg = json.loads(out)
+                save_autonomy_config("lynx", raw_cfg)
+            except Exception:
+                pass
+
+    if raw_cfg is None:
+        raw_cfg = load_autonomy_config(noob_id)
+
+    triggers = extract_trigger_config(raw_cfg)
+    return {
+        "ok": True,
+        "noob": noob_id,
+        "config": raw_cfg,
+        "triggers": triggers,
+    }
+
+
+def save_autonomy_config_for_noob(noob_id: str, updates: dict, restart_service: bool = False) -> dict:
+    """Validate, update, and persist autonomy configuration for a given Noob."""
+    noob_id = noob_id.lower()
+    current = load_autonomy_config(noob_id)
+
+    if "config" in updates and isinstance(updates["config"], dict):
+        new_cfg = updates["config"]
+    else:
+        new_cfg = update_trigger_config(current, updates)
+
+    ok, errors = validate_autonomy_config(new_cfg)
+    if not ok:
+        return {"ok": False, "errors": errors}
+
+    save_autonomy_config(noob_id, new_cfg)
+
+    restarted = False
+    if noob_id == "lynx":
+        local_repo_lynx = ROOT / "lynx/autonomy/autonomy.lynx.json"
+        try:
+            with open(local_repo_lynx, "w", encoding="utf-8") as f:
+                json.dump(new_cfg, f, indent=2)
+                f.write("\n")
+        except Exception:
+            pass
+
+        # Sync to device over SSH
+        remote_json = json.dumps(new_cfg, indent=2)
+        code, out, err = run_cmd([
+            "ssh", "lynx",
+            f"cp /etc/noobia/autonomy.json /etc/noobia/autonomy.json.bak.$(date +%s) 2>/dev/null; "
+            f"cat << 'EOF' > /etc/noobia/autonomy.json\n{remote_json}\nEOF"
+        ], timeout=8.0)
+        if code != 0:
+            return {"ok": False, "error": f"Failed syncing to Lynx: {err}"}
+
+        if restart_service:
+            rcode, rout, rerr = run_cmd(["ssh", "lynx", "rc-service noobia-autonomyd restart"], timeout=10.0)
+            restarted = (rcode == 0)
+
+    return {
+        "ok": True,
+        "noob": noob_id,
+        "config": new_cfg,
+        "triggers": extract_trigger_config(new_cfg),
+        "restarted": restarted,
+    }
+
+
 # ----------------------------------------------------------------------
 # Web Server & REST API
 # ----------------------------------------------------------------------
@@ -471,6 +576,14 @@ class SensesGUIHandler(BaseHTTPRequestHandler):
                 "tools": scan_tools(noob_id)
             })
 
+        # /api/noob/<name>/autonomy_config
+        m_auto = re.match(r"^/api/noob/([a-zA-Z0-9_-]+)/autonomy_config$", path)
+        if m_auto:
+            noob_id = m_auto.group(1).lower()
+            if noob_id not in NOOB_CONFIGS and noob_id not in ("bee", "iris", "rose", "lynx", "nexus", "lolth"):
+                return self._send_json({"error": f"Unknown Noob: {noob_id}"}, 404)
+            return self._send_json(get_autonomy_config_for_noob(noob_id))
+
         self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
     def do_POST(self):
@@ -549,6 +662,16 @@ class SensesGUIHandler(BaseHTTPRequestHandler):
             code, out, err = run_cmd(["ssh", "lynx", f"echo {val} > /var/lib/noobia/senses/hearing/enabled"])
             return self._send_json({"ok": code == 0, "hearing_enabled": state})
 
+        # /api/noob/<name>/autonomy_config
+        m_auto = re.match(r"^/api/noob/([a-zA-Z0-9_-]+)/autonomy_config$", path)
+        if m_auto:
+            noob_id = m_auto.group(1).lower()
+            if noob_id not in NOOB_CONFIGS and noob_id not in ("bee", "iris", "rose", "lynx", "nexus", "lolth"):
+                return self._send_json({"error": f"Unknown Noob: {noob_id}"}, 404)
+            restart_service = bool(payload.get("restart_service", False))
+            res = save_autonomy_config_for_noob(noob_id, payload, restart_service=restart_service)
+            return self._send_json(res, 200 if res.get("ok") else 400)
+
         self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
     def do_DELETE(self):
@@ -577,7 +700,7 @@ class SensesGUIHandler(BaseHTTPRequestHandler):
 
 
 # Embedded modern responsive UI
-DEFAULT_HTML = """<!doctype html>
+DEFAULT_HTML = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -888,6 +1011,7 @@ textarea.form-control { resize: vertical; min-height: 70px; font-family: var(--f
   <button class="tab-btn active" data-tab="senses-db">🎯 Senses DB <span class="badge-count" id="count-patterns">0</span></button>
   <button class="tab-btn" data-tab="services">⚙️ Sensory Services <span class="badge-count" id="count-services">0</span></button>
   <button class="tab-btn" data-tab="tools">🛠️ Available Tools <span class="badge-count" id="count-tools">0</span></button>
+  <button class="tab-btn" data-tab="autonomy">⚡ Autonomy Loop</button>
 </div>
 
 <!-- TAB 1: Senses DB -->
@@ -925,6 +1049,172 @@ textarea.form-control { resize: vertical; min-height: 70px; font-family: var(--f
   <div class="grid-cards" id="tools-grid"></div>
 </div>
 
+<!-- TAB 4: Autonomy Loop -->
+<div id="tab-autonomy" class="tab-content" style="display:none;">
+  <div class="toolbar" style="flex-wrap:wrap; gap:1rem; align-items:center;">
+    <div>
+      <div style="font-weight:700; font-size:1.05rem; color:#fff;" id="auto-title">⚡ Autonomy Loop Configuration</div>
+      <div class="prop-row" id="auto-subtitle">Chunking window, volume bounds, and priority triggers for Lynx.</div>
+    </div>
+    <div style="display:flex; gap:0.5rem; align-items:center;">
+      <span style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; font-weight:600;">Presets:</span>
+      <button class="btn-sm" onclick="applyAutonomyPreset('fast')">⚡ Fast (20s/P20)</button>
+      <button class="btn-sm" onclick="applyAutonomyPreset('relaxed')">🧘 Relaxed (60s/P40)</button>
+      <button class="btn-sm" onclick="applyAutonomyPreset('batch')">📦 Batch (120s/30L)</button>
+    </div>
+  </div>
+
+  <form id="autonomy-form" onsubmit="saveAutonomyConfig(event)">
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:1.2rem; margin-top:1rem;">
+      
+      <!-- Card 1: Timed Trigger -->
+      <div class="card" style="border-top: 3px solid var(--accent);">
+        <div class="card-header">
+          <div class="card-title">⏱️ Timed Trigger</div>
+          <span class="card-badge">Timeout</span>
+        </div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
+          Chunks close on elapsed time if at least one event is present. Strips un-triggered priority lines to carry forward.
+        </p>
+        <div class="form-group">
+          <label>Window Duration (seconds)</label>
+          <input type="number" step="1" min="1" max="3600" id="auto-window-s" class="form-control" required>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Closes chunk when time elapses and lines exist.</span>
+        </div>
+        <div class="form-group">
+          <label>Inactivity Silence Timeout (seconds)</label>
+          <input type="number" step="1" min="10" max="86400" id="auto-silence-s" class="form-control" required>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Emits view.silent to Aigel when no events arrive.</span>
+        </div>
+        <div class="form-group">
+          <label>Autonomy Heartbeat (seconds)</label>
+          <input type="number" step="1" min="10" max="3600" id="auto-heartbeat-s" class="form-control" required>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Periodic liveness beacon in sensory log.</span>
+        </div>
+        <div class="form-group">
+          <label>Loop Poll Interval (seconds)</label>
+          <input type="number" step="0.1" min="0.1" max="60" id="auto-interval-s" class="form-control" required>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Cadence of autonomyd sensory event reader.</span>
+        </div>
+      </div>
+
+      <!-- Card 2: Number of Lines Trigger (Volume) -->
+      <div class="card" style="border-top: 3px solid #3b82f6;">
+        <div class="card-header">
+          <div class="card-title">📊 Lines &amp; Volume Trigger</div>
+          <span class="card-badge">Volume</span>
+        </div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
+          Prevents sensory flooding by immediately closing and delivering chunks when burst thresholds are crossed.
+        </p>
+        <div class="form-group">
+          <label>Max Lines Per Chunk</label>
+          <input type="number" step="1" min="1" max="500" id="auto-max-lines" class="form-control" required>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Non-self-caused events before volume close.</span>
+        </div>
+        <div class="form-group">
+          <label>Hard Chunk Lines Ceiling</label>
+          <input type="number" step="1" min="10" max="1000" id="auto-max-chunk-lines" class="form-control" required>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Absolute max lines including carried priority items.</span>
+        </div>
+        <div class="form-group">
+          <label>Max Bytes Per Chunk</label>
+          <input type="number" step="512" min="1024" max="262144" id="auto-max-bytes" class="form-control" required>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Payload byte cap before immediate volume delivery.</span>
+        </div>
+        <div class="form-group" style="margin-top:1.2rem;">
+          <label style="display:flex; align-items:center; gap:0.5rem; text-transform:none; cursor:pointer;">
+            <input type="checkbox" id="auto-volume-resets-priority">
+            <span><strong>Volume Resets Priority</strong> (flush carried priority items on volume delivery)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Card 3: Priority Trigger -->
+      <div class="card" style="border-top: 3px solid #ef4444;">
+        <div class="card-header">
+          <div class="card-title">🚨 Priority Trigger</div>
+          <span class="card-badge" style="background:rgba(239,68,68,0.2); color:#fca5a5;">Urgency</span>
+        </div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
+          Immediate cognitive delivery when urgent events (touch, speech, alarms) require immediate agent response.
+        </p>
+        <div class="form-group">
+          <label>Priority Evaluation Mode</label>
+          <select id="auto-priority-mode" class="form-control">
+            <option value="sum">Sum Mode (Cumulative Priority Sum &ge; Threshold)</option>
+            <option value="legacy">Legacy Mode (Count &ge; Pn Value)</option>
+          </select>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Sum mode is recommended for reactive touch &amp; hearing.</span>
+        </div>
+        <div class="form-group">
+          <label>Priority Threshold</label>
+          <input type="number" step="1" min="1" max="1000" id="auto-priority-threshold" class="form-control" required>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Cumulative sum or event count required to trigger.</span>
+        </div>
+        <div class="form-group">
+          <label>Uniform Priority Override</label>
+          <input type="number" step="1" min="0" max="100" id="auto-uniform-priority" class="form-control" required>
+          <span style="font-size:0.75rem; color:var(--text-muted);">0 = respect event's native Pn; 20 = normalize all Pn to 20.</span>
+        </div>
+        <div class="form-group" style="margin-top:1.2rem;">
+          <label style="display:flex; align-items:center; gap:0.5rem; text-transform:none; cursor:pointer;">
+            <input type="checkbox" id="auto-carry-priority">
+            <span><strong>Carry Priority Lines</strong> across timeouts (instead of sending immediately)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Card 4: Harness & Aigel Integration -->
+      <div class="card" style="border-top: 3px solid #a855f7;">
+        <div class="card-header">
+          <div class="card-title">🧠 Harness &amp; Aigel Integration</div>
+          <span class="card-badge" style="background:rgba(168,85,247,0.2); color:#d8b4fe;">Harness</span>
+        </div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
+          Controls background queueing, chunk expansion when busy, and bedside nurse Aigel ingestion.
+        </p>
+        <div class="form-group">
+          <label>Max Chunks Per Hour</label>
+          <input type="number" step="1" min="1" max="600" id="auto-max-per-hour" class="form-control" required>
+          <span style="font-size:0.75rem; color:var(--text-muted);">Rate limiter guard preventing inference flooding.</span>
+        </div>
+        <div class="form-group" style="margin-top:1.2rem;">
+          <label style="display:flex; align-items:center; gap:0.5rem; text-transform:none; cursor:pointer;">
+            <input type="checkbox" id="auto-combine">
+            <span><strong>Combine Chunks When Busy</strong> (expand collection window while agent is responding)</span>
+          </label>
+        </div>
+        <div class="form-group" style="margin-top:0.8rem;">
+          <label style="display:flex; align-items:center; gap:0.5rem; text-transform:none; cursor:pointer;">
+            <input type="checkbox" id="auto-async-aigel">
+            <span><strong>Async Aigel Dispatch</strong> (dispatch without blocking harness loop)</span>
+          </label>
+        </div>
+        <div class="form-group" style="margin-top:0.8rem;">
+          <label style="display:flex; align-items:center; gap:0.5rem; text-transform:none; cursor:pointer;">
+            <input type="checkbox" id="auto-aigel-enabled">
+            <span><strong>Aigel Ingestion Enabled</strong> (forward unexplained sensory chunks to bedside nurse)</span>
+          </label>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Actions & Status Bar -->
+    <div style="margin-top:1.5rem; padding:1.2rem; background:var(--panel); border:1px solid var(--panel-border); border-radius:0.6rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+      <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer; font-size:0.9rem;">
+        <input type="checkbox" id="auto-restart-daemon" checked>
+        <span>🔄 <strong>Restart autonomy daemon on save</strong> (safe OpenRC restart on Lynx)</span>
+      </label>
+      <div style="display:flex; gap:0.8rem; align-items:center;">
+        <span id="auto-status-msg" style="font-size:0.85rem; font-weight:600;"></span>
+        <button type="submit" class="btn-primary" id="btn-save-autonomy" style="font-size:0.95rem; padding:0.6rem 1.4rem;">💾 Save &amp; Apply Autonomy Config</button>
+      </div>
+    </div>
+  </form>
+</div>
+
 <!-- Pattern Add/Edit Modal -->
 <div class="modal-overlay" id="pattern-modal">
   <div class="modal">
@@ -957,7 +1247,7 @@ textarea.form-control { resize: vertical; min-height: 70px; font-family: var(--f
       </div>
       <div class="form-group">
         <label>Regex (optional named groups to extract)</label>
-        <input type="text" id="pat-regex" class="form-control" placeholder="\\| (?P<said>.+)$">
+        <input type="text" id="pat-regex" class="form-control" placeholder="\| (?P<said>.+)$">
       </div>
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
         <div class="form-group">
@@ -1043,7 +1333,7 @@ async function selectNoob(id) {
   document.querySelectorAll('.noob-btn').forEach(b => {
     b.classList.toggle('active', b.textContent.includes(id));
   });
-  await Promise.all([loadSensesDB(), loadServices(), loadTools()]);
+  await Promise.all([loadSensesDB(), loadServices(), loadTools(), loadAutonomyConfig()]);
   updateOverview();
 }
 
@@ -1341,6 +1631,137 @@ function jsonStringify(obj) { return JSON.stringify(obj); }
 function escapeHtml(s) {
   if (!s) return '';
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+let currentAutonomyConfig = null;
+
+async function loadAutonomyConfig() {
+  const statusMsg = document.getElementById('auto-status-msg');
+  if (statusMsg) statusMsg.textContent = '';
+  const titleEl = document.getElementById('auto-title');
+  const subEl = document.getElementById('auto-subtitle');
+  if (titleEl) titleEl.textContent = `⚡ Autonomy Loop Configuration (${currentNoob.toUpperCase()})`;
+  if (subEl) subEl.textContent = `Chunking window, volume bounds, and priority triggers for ${currentNoob}.`;
+
+  try {
+    const res = await fetch(`/api/noob/${currentNoob}/autonomy_config`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Failed loading config');
+
+    currentAutonomyConfig = data.config;
+    const t = data.triggers || {};
+
+    // Timed
+    document.getElementById('auto-window-s').value = t.window_s ?? 20;
+    document.getElementById('auto-silence-s').value = t.silence_s ?? 900;
+    document.getElementById('auto-heartbeat-s').value = t.heartbeat_s ?? 300;
+    document.getElementById('auto-interval-s').value = t.interval_s ?? 1.0;
+
+    // Lines / Volume
+    document.getElementById('auto-max-lines').value = t.max_lines ?? 15;
+    document.getElementById('auto-max-chunk-lines').value = t.max_chunk_lines ?? 200;
+    document.getElementById('auto-max-bytes').value = t.max_bytes ?? 32768;
+    document.getElementById('auto-volume-resets-priority').checked = Boolean(t.volume_resets_priority);
+
+    // Priority
+    document.getElementById('auto-priority-mode').value = t.priority_mode || 'sum';
+    document.getElementById('auto-priority-threshold').value = t.priority_threshold ?? 20;
+    document.getElementById('auto-uniform-priority').value = t.uniform_priority ?? 20;
+    document.getElementById('auto-carry-priority').checked = Boolean(t.carry_priority);
+
+    // Harness
+    document.getElementById('auto-max-per-hour').value = t.max_per_hour ?? 30;
+    document.getElementById('auto-combine').checked = Boolean(t.combine);
+    document.getElementById('auto-async-aigel').checked = Boolean(t.async_aigel);
+    document.getElementById('auto-aigel-enabled').checked = Boolean(t.aigel_enabled);
+
+    // Daemon restart toggle: checked for Lynx
+    document.getElementById('auto-restart-daemon').checked = (currentNoob === 'lynx');
+  } catch (err) {
+    console.error('Error loading autonomy config:', err);
+    if (statusMsg) {
+      statusMsg.style.color = 'var(--red)';
+      statusMsg.textContent = 'Failed to load autonomy configuration: ' + err.message;
+    }
+  }
+}
+
+function applyAutonomyPreset(name) {
+  if (name === 'fast') {
+    document.getElementById('auto-window-s').value = 20;
+    document.getElementById('auto-max-lines').value = 15;
+    document.getElementById('auto-priority-mode').value = 'sum';
+    document.getElementById('auto-priority-threshold').value = 20;
+    document.getElementById('auto-uniform-priority').value = 20;
+    document.getElementById('auto-carry-priority').checked = false;
+    document.getElementById('auto-volume-resets-priority').checked = true;
+  } else if (name === 'relaxed') {
+    document.getElementById('auto-window-s').value = 60;
+    document.getElementById('auto-max-lines').value = 20;
+    document.getElementById('auto-priority-mode').value = 'sum';
+    document.getElementById('auto-priority-threshold').value = 40;
+    document.getElementById('auto-uniform-priority').value = 0;
+    document.getElementById('auto-carry-priority').checked = true;
+    document.getElementById('auto-volume-resets-priority').checked = true;
+  } else if (name === 'batch') {
+    document.getElementById('auto-window-s').value = 120;
+    document.getElementById('auto-max-lines').value = 30;
+    document.getElementById('auto-priority-mode').value = 'sum';
+    document.getElementById('auto-priority-threshold').value = 50;
+    document.getElementById('auto-uniform-priority').value = 20;
+    document.getElementById('auto-carry-priority').checked = false;
+    document.getElementById('auto-volume-resets-priority').checked = true;
+  }
+}
+
+async function saveAutonomyConfig(event) {
+  if (event) event.preventDefault();
+  const statusMsg = document.getElementById('auto-status-msg');
+  const btn = document.getElementById('btn-save-autonomy');
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+  statusMsg.textContent = '';
+
+  const payload = {
+    restart_service: document.getElementById('auto-restart-daemon').checked,
+    window_s: parseFloat(document.getElementById('auto-window-s').value),
+    silence_s: parseFloat(document.getElementById('auto-silence-s').value),
+    heartbeat_s: parseFloat(document.getElementById('auto-heartbeat-s').value),
+    interval_s: parseFloat(document.getElementById('auto-interval-s').value),
+    max_lines: parseInt(document.getElementById('auto-max-lines').value, 10),
+    max_chunk_lines: parseInt(document.getElementById('auto-max-chunk-lines').value, 10),
+    max_bytes: parseInt(document.getElementById('auto-max-bytes').value, 10),
+    volume_resets_priority: document.getElementById('auto-volume-resets-priority').checked,
+    priority_mode: document.getElementById('auto-priority-mode').value,
+    priority_threshold: parseInt(document.getElementById('auto-priority-threshold').value, 10),
+    uniform_priority: parseInt(document.getElementById('auto-uniform-priority').value, 10),
+    carry_priority: document.getElementById('auto-carry-priority').checked,
+    max_per_hour: parseInt(document.getElementById('auto-max-per-hour').value, 10),
+    combine: document.getElementById('auto-combine').checked,
+    async_aigel: document.getElementById('auto-async-aigel').checked,
+    aigel_enabled: document.getElementById('auto-aigel-enabled').checked,
+  };
+
+  try {
+    const res = await fetch(`/api/noob/${currentNoob}/autonomy_config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      throw new Error((data.errors && data.errors.join(', ')) || data.error || 'Failed saving');
+    }
+    statusMsg.style.color = 'var(--green)';
+    statusMsg.textContent = '✓ Configuration saved successfully' + (data.restarted ? ' & daemon restarted' : '');
+    await loadAutonomyConfig();
+  } catch (err) {
+    statusMsg.style.color = 'var(--red)';
+    statusMsg.textContent = '✗ ' + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '💾 Save & Apply Autonomy Config';
+  }
 }
 
 window.onload = init;

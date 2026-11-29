@@ -68,6 +68,46 @@ class SensesGUITest(unittest.TestCase):
         self.assertIn("nexus_detect", sids)
         self.assertIn("aigel_intake", sids)
 
+    def test_autonomy_config_endpoint(self):
+        # Lynx
+        lynx_cfg = server.get_autonomy_config_for_noob("lynx")
+        self.assertTrue(lynx_cfg["ok"])
+        self.assertIn("triggers", lynx_cfg)
+        self.assertEqual(lynx_cfg["triggers"]["priority_mode"], "sum")
+        self.assertEqual(lynx_cfg["triggers"]["priority_threshold"], 20)
+
+        # Iris
+        iris_cfg = server.get_autonomy_config_for_noob("iris")
+        self.assertTrue(iris_cfg["ok"])
+        self.assertEqual(iris_cfg["noob"], "iris")
+
+        # Rose
+        rose_cfg = server.get_autonomy_config_for_noob("rose")
+        self.assertTrue(rose_cfg["ok"])
+        self.assertEqual(rose_cfg["noob"], "rose")
+
+        # Bee
+        bee_cfg = server.get_autonomy_config_for_noob("bee")
+        self.assertTrue(bee_cfg["ok"])
+        self.assertEqual(bee_cfg["noob"], "bee")
+
+    def test_save_autonomy_config(self):
+        # Update Bee
+        res = server.save_autonomy_config_for_noob("bee", {
+            "window_s": 28.0,
+            "max_lines": 14,
+            "priority_threshold": 22,
+            "priority_mode": "sum"
+        })
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["triggers"]["window_s"], 28.0)
+        self.assertEqual(res["triggers"]["max_lines"], 14)
+        self.assertEqual(res["triggers"]["priority_threshold"], 22)
+
+        # Re-fetch
+        fetched = server.get_autonomy_config_for_noob("bee")
+        self.assertEqual(fetched["triggers"]["window_s"], 28.0)
+
 
 if __name__ == "__main__":
     unittest.main()

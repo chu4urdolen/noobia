@@ -83,25 +83,7 @@ def is_speaking(speaking_file: str | Path | None = None, now: float | None = Non
 
 def is_hearing_enabled(enabled_file: str | Path = DEFAULT_ENABLED_FILE,
                        nexus_url: str = NEXUS_HEARING_URL) -> bool:
-    # 1. Check Nexus toggle over LAN (authoritative when connected)
-    try:
-        import urllib.request
-        req = urllib.request.Request(nexus_url, headers={"User-Agent": "LynxSense/1.0"})
-        with urllib.request.urlopen(req, timeout=1.0) as resp:
-            if resp.status == 200:
-                data = json.loads(resp.read().decode("utf-8"))
-                is_on = bool(data.get("enabled", False))
-                try:
-                    p = Path(enabled_file)
-                    p.parent.mkdir(parents=True, exist_ok=True)
-                    p.write_text("1\n" if is_on else "0\n", encoding="utf-8")
-                except OSError:
-                    pass
-                return is_on
-    except Exception:
-        pass
-
-    # 2. Local file fallback if Nexus is unreachable or offline
+    """Hearing state is strictly controlled by the touchscreen button on Lynx (/var/lib/noobia/senses/hearing/enabled)."""
     p = Path(enabled_file)
     if p.exists():
         try:
@@ -109,8 +91,6 @@ def is_hearing_enabled(enabled_file: str | Path = DEFAULT_ENABLED_FILE,
             return val in ("1", "true", "on", "yes")
         except OSError:
             pass
-
-    # 3. Disabled by default
     return False
 
 

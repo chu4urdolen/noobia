@@ -1,0 +1,344 @@
+{
+ "version": 1,
+ "store_capacity": 200,
+ "active_capacity": 100,
+ "store": [
+  {
+   "id": "rose-hot",
+   "match": {
+    "sense": "body",
+    "event": "thermal.hot",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your body Syra is hot,",
+   "template": "Your body Syra is hot, {temp_c} degrees C.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 body thermal.hot temp_c=76.2 | Syra is hot at 76.2 C"
+    ],
+    "must_not": [
+     "NOOBIA P3 body thermal.warm temp_c=70.1 | Syra is warm at 70.1 C"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-cooled",
+   "match": {
+    "sense": "body",
+    "event": "thermal.normal",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Syra has cooled down to",
+   "template": "Syra has cooled down to {temp_c} degrees C.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 body thermal.normal temp_c=60.0 | Syra is normal at 60.0 C"
+    ],
+    "must_not": [
+     "NOOBIA P1 body thermal.hot temp_c=76.2"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-throttle-on",
+   "match": {
+    "sense": "body",
+    "event": "throttle.on",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Syra is throttling her processor, flags",
+   "template": "Syra is throttling her processor, flags {flags}.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 body throttle.on flags=0x4 | Syra is throttling"
+    ],
+    "must_not": [
+     "NOOBIA P1 body throttle.off flags=0x0"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-throttle-off",
+   "match": {
+    "sense": "body",
+    "event": "throttle.off",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Syra stopped throttling.",
+   "template": "Syra stopped throttling.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 body throttle.off flags=0x0 | Syra stopped throttling"
+    ],
+    "must_not": [
+     "NOOBIA P1 body throttle.on flags=0x4"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-disk-low",
+   "match": {
+    "sense": "body",
+    "event": "disk.low",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Syra's disk is nearly full,",
+   "template": "Syra's disk is nearly full, {free_pct} percent free.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 body disk.low free_pct=8.5 | 8.5 percent of the disk is free"
+    ],
+    "must_not": [
+     "NOOBIA P3 body disk.ok free_pct=40.0"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-usb-out",
+   "match": {
+    "sense": "usb",
+    "event": "device.detached",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your",
+   "template": "Your {device} was unplugged.",
+   "to_noob": true,
+   "cooldown_s": 30,
+   "examples": {
+    "must": [
+     "NOOBIA P1 usb device.detached device=microphone | microphone was unplugged"
+    ],
+    "must_not": [
+     "NOOBIA P1 usb device.attached device=microphone"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-usb-in",
+   "match": {
+    "sense": "usb",
+    "event": "device.attached",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your",
+   "template": "Your {device} was plugged in.",
+   "to_noob": true,
+   "cooldown_s": 30,
+   "examples": {
+    "must": [
+     "NOOBIA P1 usb device.attached device=microphone | microphone was plugged in"
+    ],
+    "must_not": [
+     "NOOBIA P1 usb device.detached device=microphone"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-wifi-down",
+   "match": {
+    "sense": "net",
+    "event": "wifi.down",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your Wi-Fi link is down.",
+   "template": "Your Wi-Fi link is down.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 net wifi.down state=down | Wi-Fi link is down"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-wifi-up",
+   "match": {
+    "sense": "net",
+    "event": "wifi.up",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your Wi-Fi link is back.",
+   "template": "Your Wi-Fi link is back.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.down state=down"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-nexus-lost",
+   "match": {
+    "sense": "net",
+    "event": "nexus.unreachable",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Nexus does not answer you.",
+   "template": "Nexus does not answer you.",
+   "to_noob": true,
+   "cooldown_s": 300,
+   "examples": {
+    "must": [
+     "NOOBIA P1 net nexus.unreachable | Nexus does not answer"
+    ],
+    "must_not": [
+     "NOOBIA P1 net nexus.reachable"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-nexus-back",
+   "match": {
+    "sense": "net",
+    "event": "nexus.reachable",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Nexus answers you again.",
+   "template": "Nexus answers you again.",
+   "to_noob": true,
+   "cooldown_s": 300,
+   "examples": {
+    "must": [
+     "NOOBIA P1 net nexus.reachable | Nexus answers again"
+    ],
+    "must_not": [
+     "NOOBIA P1 net nexus.unreachable"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-unit-failed",
+   "match": {
+    "sense": "service",
+    "event": "unit.failed",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your service",
+   "template": "Your service {unit} failed.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 service unit.failed unit=rose-display-media | rose-display-media is failed"
+    ],
+    "must_not": [
+     "NOOBIA P1 service unit.active unit=rose-display-media"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-unit-stopped",
+   "match": {
+    "sense": "service",
+    "event": "unit.inactive",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your service",
+   "template": "Your service {unit} stopped.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 service unit.inactive unit=noobia-speech | noobia-speech is inactive"
+    ],
+    "must_not": [
+     "NOOBIA P1 service unit.failed unit=noobia-speech"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-unit-back",
+   "match": {
+    "sense": "service",
+    "event": "unit.active",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your service",
+   "template": "Your service {unit} is running again.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 service unit.active unit=noobia-speech | noobia-speech is running again"
+    ],
+    "must_not": [
+     "NOOBIA P1 service unit.failed unit=noobia-speech"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  }
+ ],
+ "archive": []
+}

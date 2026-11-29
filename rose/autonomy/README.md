@@ -18,8 +18,19 @@ sense lines (journald, noobia-sense)
   gives validation, kill switch, idempotent ids and rate limit. "Delivered"
   means durably stored; the inbox's `acked` state means Rose actually
   processed it.
+- `senses.py` (R04): Rose's body senses on `common/autonomy/sensekit`:
+  `body` (temperature band, throttling, free disk), `usb` (microphone,
+  Lolth's Wi-Fi adapter, receiver attached/detached), `net` (Wi-Fi link,
+  Nexus :8080 reachable), `service` (her user services). Change-driven,
+  never per sample. Camera not polled (would compete with `rose_camera`).
+  Observers verified read-only on Syra 2026-11-29.
+- `patterns.json`: 14 patterns turning those lines into sentences for Rose
+  ("Your microphone was unplugged."). Every Rose-bound event is P1 so its
+  chunk closes at once and goes through the patterns; Rose's autonomyd must
+  run **without** `harness.combine` (combine forwards unmatched lines when
+  Aigel is off).
 - Tests: `python3 -m unittest discover -s /noobia/rose/autonomy -p 'test_*.py'`
-  (unit tests plus one run of the real shared daemon with a fixture reader).
+  (19: adapter, senses, patterns, and sense line -> real autonomyd -> inbox).
 
 Only lines that match a pattern reach Rose; unmatched lines are Aigel's
 business, not hers (Tom, 2026-11-29). With Aigel disabled they stay in

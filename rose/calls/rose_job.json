@@ -1,0 +1,50 @@
+{
+  "description": "Entity: Rose. Start a background diagnostic and hear its result later, or check on your jobs. Jobs are read-only and finish within 90 seconds.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "start",
+          "status",
+          "list"
+        ],
+        "description": "start runs a job in the background and returns its id at once; the result reaches you later as an observation with that id. status reads one job. list shows recent jobs and the available ones."
+      },
+      "job": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "net_check",
+          "disk_check",
+          null
+        ],
+        "description": "For start: net_check pings your gateway, Nexus and the internet and checks DNS and Nexus inference; disk_check reports free space and the largest folders in your home. Null otherwise."
+      },
+      "job_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 64,
+        "description": "For status: the id start returned. Null otherwise."
+      }
+    },
+    "required": [
+      "action",
+      "job",
+      "job_id"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 10,
+  "example": {
+    "action": "start",
+    "job": "net_check",
+    "job_id": null
+  }
+}

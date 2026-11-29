@@ -1,0 +1,17 @@
+[Unit]
+Description=Iris USB senses capture on Neo
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=noob
+ExecStart=/usr/bin/python3 /home/noob/iris-senses-relay.py collect --journal
+Restart=on-failure
+RestartSec=10s
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+[Unit]
+Description=Pull Iris senses from Neo into Nexus
+
+[Service]
+Type=oneshot
+User=aria
+ExecStart=/usr/bin/python3 /noobia/iris/senses/relay.py sync
+NoNewPrivileges=yes

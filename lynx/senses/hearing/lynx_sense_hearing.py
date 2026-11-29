@@ -110,8 +110,8 @@ def is_hearing_enabled(enabled_file: str | Path = DEFAULT_ENABLED_FILE,
         except OSError:
             pass
 
-    # 3. Enabled by default
-    return True
+    # 3. Disabled by default
+    return False
 
 
 def read_microphone_level(bin_path: str = DEFAULT_MIC_BIN) -> dict:

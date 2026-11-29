@@ -9,13 +9,14 @@ import socket
 import socketserver
 import threading
 import time
-from core import Conversation, settings, save_settings
+from core import BackendUnavailable, Conversation, settings, save_settings
 from inbox import Inbox, InboxFull, KINDS
 
 SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))) / 'rose-chat.sock'
 # Present = autonomy paused: human input is still answered, other items wait.
 AUTONOMY_STOP = Path.home() / '.config/rose-chat/autonomy.disable'
 RETRY_SECONDS = 10
+WAIT_SECONDS = 30      # no inference backend answered: try again after this
 PRUNE_SECONDS = 3600   # closed inbox items older than its retention are deleted hourly
 
 
@@ -141,8 +142,10 @@ class App:
             return False
         self.busy = True
         try:
+            # Any second attempt may follow tool actions: warn like a redelivery.
             self.conversation.respond(item.text, item.source, kind=item.kind,
-                                      redelivered=item.redelivered, item_id=item.item_id)
+                                      redelivered=item.redelivered or item.attempts > 1,
+                                      item_id=item.item_id)
             self.inbox.ack(item)
             self.retry_at.pop(item.row, None)
         except Exception as exc:
@@ -150,6 +153,12 @@ class App:
             message = str(exc) if isinstance(exc, (RuntimeError, ValueError)) else type(exc).__name__
             if self.conversation.tools.cancelled.is_set():
                 self.inbox.discard(item, 'cancelled by operator')
+            elif isinstance(exc, BackendUnavailable) and not exc.acted:
+                self.inbox.release(item, message)
+                self.retry_at[item.row] = time.time() + WAIT_SECONDS
+                message += ' · ' + item.item_id + ' waits'
+                self.emit({'type': 'error', 'text': message})
+                return True
             elif self.inbox.fail(item, message):
                 self.retry_at[item.row] = time.time() + RETRY_SECONDS * item.attempts
                 message += ' · will retry ' + item.item_id
@@ -265,7 +274,7 @@ class Handler(socketserver.StreamRequestHandler):
                     self.server.app.emit({'type': 'state', 'text': 'Stopping…'})
                 elif kind == 'clear':
                     if not self.server.app.busy:
-                        self.server.app.conversation.turns.clear()
+                        self.server.app.conversation.clear()
                         self.server.app.speech_buffer = SpeechBuffer()
                         self.server.app.emit({'type': 'state', 'text': 'Conversation cleared'})
         except InboxFull as exc:

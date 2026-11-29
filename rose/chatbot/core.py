@@ -126,18 +126,85 @@ class Tools:
                 self.process = None
 
 
-def api_request(payload, key):
-    request = urllib.request.Request('https://api.openai.com/v1/responses',
-        data=json.dumps(payload).encode(),
+OPENAI_URL = 'https://api.openai.com/v1/responses'
+
+
+class BackendUnavailable(RuntimeError):
+    """No answer from an inference backend (network, timeout, 502-504): try another
+    backend, or wait. ``acted`` is set when tools already ran in this turn."""
+    acted = False
+
+
+def api_request(payload, key, url=OPENAI_URL, timeout=90):
+    request = urllib.request.Request(url, data=json.dumps(payload).encode(),
         headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
     try:
-        with urllib.request.urlopen(request, timeout=90) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
+        if exc.code in (502, 503, 504):
+            raise BackendUnavailable('Inference backend unavailable (HTTP ' + str(exc.code) + ')') from None
         # Do not expose raw HTTP bodies, request headers, or credentials.
         explanations = {401: 'API key was rejected', 429: 'API rate limit or balance limit',
                         400: 'API rejected the model or request', 403: 'API access denied'}
         raise RuntimeError(explanations.get(exc.code, 'API HTTP error ' + str(exc.code))) from None
+    except (urllib.error.URLError, OSError) as exc:     # refused, unreachable, timed out
+        raise BackendUnavailable('Inference backend unreachable (' + type(exc).__name__ + ')') from None
+
+
+def backends(config):
+    """Ordered inference backends from settings (R05). Without a ``backends`` list
+    this is exactly the old behaviour: OpenAI with ``api_key`` and ``model``.
+
+    Each entry: name, url (a Responses API endpoint), model, and key or key_file
+    (private files only); optional timeout (s) and health (URL that must answer
+    200 before the backend is tried). An ``openai`` entry without a key uses
+    ``api_key``."""
+    configured = config.get('backends')
+    default_key = config.get('api_key') or os.environ.get('OPENAI_API_KEY')
+    if not configured:
+        return [dict(name='openai', url=OPENAI_URL, model=config.get('model') or 'gpt-5.4-mini',
+                     key=default_key, timeout=90.0, health=None)]
+    result = []
+    for entry in configured:
+        key = entry.get('key')
+        if not key and entry.get('key_file'):
+            try:
+                key = Path(entry['key_file']).expanduser().read_text().strip()
+            except OSError:
+                key = None
+        if not key and entry.get('name') == 'openai':
+            key = default_key
+        result.append(dict(name=str(entry.get('name', 'backend')), url=entry.get('url', OPENAI_URL),
+                           model=entry.get('model') or config.get('model') or 'gpt-5.4-mini', key=key,
+                           timeout=float(entry.get('timeout', 90)), health=entry.get('health')))
+    return result
+
+
+def healthy(backend, opener=urllib.request.urlopen):
+    if not backend['key']:
+        return False
+    if not backend.get('health'):
+        return True
+    try:
+        with opener(backend['health'], timeout=3) as response:
+            return response.status == 200
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+
+
+def portable(turn):
+    """A turn reduced to what any Responses backend accepts: the user's words and
+    the assistant's final text. Reasoning and tool items stay with their backend."""
+    items = []
+    for item in turn:
+        if item.get('role') == 'user':
+            items.append({'role': 'user', 'content': item['content']})
+        elif item.get('type') == 'message' and item.get('role') == 'assistant':
+            text = ' '.join(c.get('text', '') for c in item.get('content', []) if c.get('type') == 'output_text')
+            if text.strip():
+                items.append({'role': 'assistant', 'content': text})
+    return items
 
 
 def frame_input(text, source, kind='human', redelivered=False, item_id=None):
@@ -162,11 +229,23 @@ class Conversation:
         self.request = request or api_request
         self.emit = emit or (lambda event: None)
         self.turns = []
+        self.turn_backends = []
+        self.health = healthy
+
+    def clear(self):
+        self.turns.clear()
+        self.turn_backends.clear()
+
+    def history_for(self, backend_name):
+        items = []
+        for turn, source in zip(self.turns[-8:], self.turn_backends[-8:]):
+            items += turn if source == backend_name else portable(turn)
+        return items
 
     def respond(self, text, source='keyboard', config=None, kind='human', redelivered=False, item_id=None):
         config = config if config is not None else settings()
-        key = config.get('api_key') or os.environ.get('OPENAI_API_KEY')
-        if not key:
+        candidates = [b for b in backends(config) if b['key']]
+        if not candidates:
             raise RuntimeError('Enter an API key in Settings on Syra first')
         if not isinstance(text, str) or not text.strip() or len(text) > 8000:
             raise ValueError('Input must be 1–8000 characters')
@@ -174,8 +253,7 @@ class Conversation:
         began = time.monotonic()
         self.emit({'type': 'input', 'source': source, 'text': text, 'kind': kind,
                    'item': item_id, 'redelivered': redelivered})
-        history = [item for turn in self.turns[-8:] for item in turn]
-        turn = [{'role': 'user', 'content': frame_input(text, source, kind, redelivered, item_id)}]
+        user_item = {'role': 'user', 'content': frame_input(text, source, kind, redelivered, item_id)}
         persona_path = Path(__file__).with_name('agent.md')
         persona = persona_path.read_text() if persona_path.exists() else 'You are Rose of Noobia.'
         instructions = persona + ('\nYou are conversing directly with Noob. ' if kind == 'human' else
@@ -190,14 +268,40 @@ class Conversation:
             'Inspect before destructive changes and ask for consent for destructive or irreversible operations. ' \
             'Keep spoken replies concise. Camera tools return local artifact paths, not images you have seen.'
         definitions = self.tools.definitions()
+        unavailable = []
+        for backend in candidates:
+            if not self.health(backend):
+                unavailable.append(backend['name'] + ' unhealthy')
+                continue
+            try:
+                return self._turn(backend, instructions, user_item, definitions, config, kind, item_id, began)
+            except BackendUnavailable as exc:
+                if exc.acted:
+                    raise            # tools already ran: never replay them on another backend
+                unavailable.append(backend['name'] + ': ' + str(exc))
+        raise BackendUnavailable('No inference backend is available (' + '; '.join(unavailable) + ')')
+
+    def _turn(self, backend, instructions, user_item, definitions, config, kind, item_id, began):
+        history = self.history_for(backend['name'])
+        turn = [user_item]
+        acted = False
         for _ in range(6):
             if self.tools.cancelled.is_set():
                 raise RuntimeError('Cancelled')
             self.emit({'type': 'state', 'text': 'Thinking…'})
-            response = self.request(dict(model=config.get('model') or 'gpt-5.4-mini',
+            payload = dict(model=backend['model'],
                 instructions=instructions, input=history + turn, tools=definitions,
                 parallel_tool_calls=False, store=False, include=['reasoning.encrypted_content'],
-                max_output_tokens=1200), key)
+                max_output_tokens=1200)
+            try:
+                if backend['url'] == OPENAI_URL and backend['timeout'] == 90.0:
+                    response = self.request(payload, backend['key'])
+                else:
+                    response = self.request(payload, backend['key'], url=backend['url'],
+                                            timeout=backend['timeout'])
+            except BackendUnavailable as exc:
+                exc.acted = acted
+                raise
             if self.tools.cancelled.is_set():
                 raise RuntimeError('Cancelled')
             output = response.get('output', [])
@@ -214,6 +318,7 @@ class Conversation:
                     if call['name'] == 'rose_speech' and isinstance(arguments, dict) and isinstance(arguments.get('text'), str):
                         arguments['text'] = clean_response(arguments['text'])
                     self.emit({'type': 'tool', 'name': call['name'], 'state': 'running', 'arguments': arguments})
+                    acted = True
                     result = self.tools.run(call['name'], arguments)
                 self.emit({'type': 'tool', 'name': call['name'], 'state': 'finished', 'result': result})
                 turn.append(dict(type='function_call_output', call_id=call['call_id'],
@@ -229,9 +334,10 @@ class Conversation:
             if not answer and kind == 'human':
                 raise RuntimeError('API returned no reply')
             self.turns.append(turn)
-            self.turns = self.turns[-8:]
+            self.turn_backends.append(backend['name'])
+            self.turns, self.turn_backends = self.turns[-8:], self.turn_backends[-8:]
             self.emit({'type': 'reply', 'text': answer, 'seconds': time.monotonic() - began,
-                       'kind': kind, 'item': item_id})
+                       'kind': kind, 'item': item_id, 'backend': backend['name'], 'model': backend['model']})
             # Only answers to people are spoken automatically. For observations
             # Rose decides herself, by calling rose_speech, whether to be heard.
             if kind == 'human' and config.get('speak', True) and not self.tools.cancelled.is_set():

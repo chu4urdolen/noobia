@@ -162,6 +162,18 @@ class Inbox:
                             (str(error)[:500], item.row))
         return True
 
+    def release(self, item, reason):
+        """Put a claimed item back untouched, not counted as an attempt: nothing was
+        tried (no inference backend answered). Rose waits instead of giving up."""
+        with self.lock:
+            cursor = self.db.execute(
+                "UPDATE items SET state = 'captured', attempts = MAX(attempts - 1, 0), last_error = ? "
+                "WHERE row = ? AND state = 'delivered'", (str(reason)[:500], item.row))
+        if cursor.rowcount:
+            item.state = 'captured'
+            item.attempts = max(item.attempts - 1, 0)
+        return bool(cursor.rowcount)
+
     def discard(self, item, reason):
         self._close(item, 'discarded', reason, from_states=OPEN_STATES)
 

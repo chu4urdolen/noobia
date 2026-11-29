@@ -40,6 +40,34 @@ processes; an in-flight API request can take up to its 90-second timeout to retu
 Closing the window leaves microphone input running. The service remains available for
 other local inputs.
 
+## Inference backends (autonomy R05)
+
+By default Rose thinks on OpenAI (`api_key`, `model` in settings), as before.
+Settings may instead hold an ordered `backends` list; each turn uses the
+first healthy one for the whole turn:
+
+```json
+"backends": [
+  {"name": "nexus", "url": "http://192.168.100.106:8080/v1/responses", "model": "qwen3.8-27b",
+   "key_file": "~/.config/rose-chat/nexus.key", "timeout": 300,
+   "health": "http://192.168.100.106:8080/health"},
+  {"name": "openai", "model": "gpt-5.4-mini"}
+]
+```
+
+- Nexus's proxy speaks the same Responses API, including tool calls
+  (tested 2026-11-29 with Rose's exact payload). Qwen is shared with
+  Dushich, so a turn can queue: hence the long timeout. A busy GPU is not
+  "unavailable"; only a refused, unreachable, timed-out or 502-504 backend is.
+- If the chosen backend stops answering before any tool ran, the next one
+  takes the turn. After a tool ran, the turn never moves to another backend
+  (that could repeat the action); it fails and its retry is warned.
+- If no backend answers, the item waits in the inbox (retried every 30 s)
+  without using up its three attempts.
+- Earlier turns from another backend are passed as plain words only;
+  reasoning and tool items stay with the backend that made them.
+- Each `reply` event names `backend` and `model`.
+
 ## Durable inbox (autonomy R02)
 
 Every input is committed to `~/.local/state/rose-chat/inbox.db` (SQLite WAL,

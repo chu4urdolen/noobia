@@ -1,0 +1,14 @@
+[Unit]
+Description=Rose's body senses (temperature, USB, network, services) -> noobia-sense lines
+After=default.target
+
+[Service]
+Type=simple
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/rose_tools/autonomy/senses.py
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target

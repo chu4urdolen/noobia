@@ -1,0 +1,16 @@
+[Unit]
+Description=Rose's autonomy daemon: noobia-sense lines -> patterns -> Rose's inbox
+After=rose-chat.service rose-senses.service
+
+[Service]
+Type=simple
+Environment=NOOBIA=/noobia
+Environment=NOOBIA_AUTONOMY_CONFIG=/home/rose/.config/rose-autonomy/autonomy.json
+Environment=PYTHONPATH=/noobia/rose_tools/chatbot
+ExecStart=/usr/bin/python3 /noobia/common/autonomy/autonomyd.py
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target

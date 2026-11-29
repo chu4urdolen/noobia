@@ -1,0 +1,16 @@
+{
+  "host": "rose",
+  "view": {"backend": "journald",
+           "state_file": "/home/rose/.local/state/rose-autonomy/view-state.json"},
+  "events": {"db_path": "/home/rose/.local/state/rose-autonomy/events.db"},
+  "aigel": {"url": "http://192.168.100.106:112/api/v1/chunk", "enabled": false},
+  "adapter": {"path": "/noobia/rose_tools/autonomy", "spec": "rose_aigel_adapter:RoseAdapter",
+              "state_dir": "/home/rose/.local/state/rose-autonomy/adapter"},
+  "ranker": {"store_file": "/home/rose/.local/state/rose-autonomy/patterns.json",
+             "store_capacity": 200, "active_capacity": 100},
+  "prioritizer": {"enabled": false},
+  "trigger": {"window_s": 60, "max_lines": 15},
+  "harness": {"heartbeat_s": 300, "silence_s": 900, "max_per_hour": 30, "queue_max": 20, "combine": false},
+  "kill_switch": "/home/rose/.config/rose-chat/autonomy.disable",
+  "interval_s": 1.0
+}

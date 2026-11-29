@@ -45,7 +45,7 @@ preflight() {
 $(old_check)
 EOF
      sha256sum -c --quiet /tmp/.b58-old.$$; rm -f /tmp/.b58-old.$$
-     test ! -e /noobia/rose_tools/reflex; test ! -e /noobia/rose_tools/jobs; test ! -e $CFG/nexus.key
+     test ! -e /noobia/rose_tools/reflex; test ! -e /noobia/rose_tools/jobs; test ! -e /noobia/common/autonomy/reflex; test ! -e $CFG/nexus.key
      test ! -e ~/.config/systemd/user/rose-reflexd.service; test ! -e $CFG/settings.json.$TAG
      python3 -c 'import json,os,sys; d=json.load(open(os.path.expanduser(\"~/.config/rose-chat/settings.json\"))); sys.exit(\"backends\" in d)'
      python3 -c 'import urllib.request; print(\"nexus health\", urllib.request.urlopen(\"http://192.168.100.106:8080/health\", timeout=5).status)'

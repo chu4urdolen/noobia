@@ -6,8 +6,8 @@ behaviour exercised end to end **on Syra**; tests on Nexus are listed as
 evidence toward a result, not as the result. (The shared `bench/runner.py`
 hard-codes several PASS strings, so it is not used for Rose.)
 
-Installed on Syra today: R02 inbox, R04 senses + autonomyd + `rose_note`.
-Waiting: the R05–R08 bundle (review), the coding route, nightly backups.
+Installed on Syra: R02 inbox, R04 senses + autonomyd + `rose_note`, the R05–R08 bundle
+(Nexus-first thinking, jobs, life story, reflexes). Waiting: the coding route (review).
 
 | ID | Capability | Status on Syra | Evidence / what is missing |
 |---|---|---|---|
@@ -22,7 +22,7 @@ Waiting: the R05–R08 bundle (review), the coding route, nightly backups.
 | B09 | Aigel training | N/A | Aigel off for Rose: only pattern-matched lines reach her (Tom, 2026-11-29) |
 | B10 | Self-created reflex | PENDING | `rose_reflex` + `rose-reflexd` built; acceptance test passes on Nexus (create, fire with no model, modify, remove, no loop); live after the bundle |
 | B11 | Reflex lifecycle | PENDING | as B10 (versions, rollback, stop files, rate limit tested) |
-| B12 | Local inference | PENDING | Qwen on Nexus answered Rose's exact payload with a tool call; Codex 0.149.1 on Syra worked on Nexus Qwen. Rose's own turns move to Nexus with the bundle |
+| B12 | Local inference | **PASS** | Rose's turns run on Qwen on Nexus: live turn `backend=nexus model=qwen3.8-27b`, 17 s (2026-11-29). Codex 0.149.1 on Syra also worked on Nexus Qwen |
 | B13 | Cloud fallback | PARTIAL | OpenAI is her backend today; fallback logic tested (14 tests). Live switch after the bundle |
 | B14 | Offline continuity | PENDING | No backend: the item waits in the inbox without using attempts (tested); live after the bundle |
 | B15 | Journal collection | NOT STARTED | `JOURNAL.md` for Argus not built; Argus collection not yet available |

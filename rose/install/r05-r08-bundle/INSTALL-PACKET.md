@@ -1,6 +1,6 @@
 # R05–R08 bundle: Nexus-first thinking, jobs, life story, reflexes
 
-Status: candidate, **not installed**. Author: Gwyn. Reviewer: Dushich.
+Status: **installed 2026-11-29 by Gwyn**; verify passed; first human turn answered on `backend=nexus` in 17 s. Author: Gwyn. Reviewer: Dushich.
 Requires R02-inbox and R04-senses live (preflight checks both). Tom's
 decisions, 2026-11-29: Nexus first, OpenAI fallback; one reviewer; Gwyn
 installs after Dushich approves. Replaces the separate `r05-backends` draft.
@@ -79,4 +79,4 @@ reflexes yet. One spoken reply during verify.
 
 | Reviewer | Date | Verdict |
 |---|---|---|
-| Dushich | | |
+| Dushich | 2026-11-29 | APPROVE ([review 5](../REVIEW-dushich-5.md)); finding 1 fixed (preflight checks `common/autonomy/reflex` absent) |

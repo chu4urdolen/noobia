@@ -1,0 +1,14 @@
+[Unit]
+Description=Rose's reflexes: run her reflex scripts on matching sense lines, no model involved
+After=default.target
+
+[Service]
+Type=simple
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/rose_tools/reflex/reflexd.py
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target

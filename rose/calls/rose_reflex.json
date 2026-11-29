@@ -1,0 +1,92 @@
+{
+  "description": "Entity: Rose. Your reflexes: small /bin/sh scripts that run by themselves, without thinking, when a sense line matches their pattern. Create, test, change, roll back, switch off or remove them.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "create",
+          "modify",
+          "test",
+          "enable",
+          "disable",
+          "rollback",
+          "remove",
+          "list",
+          "history"
+        ],
+        "description": "create a new reflex; modify adds a new version (the old one is kept); test checks a line against the live version and dry-runs the script with REFLEX_DRY_RUN=1; rollback returns to the previous version; remove switches off every version and keeps the history; history shows versions and recent runs."
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 32,
+        "description": "Reflex name: 2-32 lowercase letters, digits, dashes. Null for list."
+      },
+      "pattern": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 200,
+        "description": "For create/modify: a Python regex searched in the sense line, like usb device\\\\.attached. No backreferences or nested quantifiers."
+      },
+      "example": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 300,
+        "description": "For create/modify/test: a full sense line the pattern must match, like NOOBIA P1 usb device.attached device=microphone."
+      },
+      "counter_example": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 300,
+        "description": "For create/modify: a full sense line the pattern must NOT match."
+      },
+      "script": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 4000,
+        "description": "For create/modify: a /bin/sh script starting with #!/bin/sh. It gets the event id and the line as $1 and $2 (also REFLEX_EVENT_ID, REFLEX_LINE, REFLEX_DRY_RUN), runs at most 5 seconds, at most 6 times a minute. Never reboot, power off or touch the plug."
+      },
+      "description": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 300,
+        "description": "For create/modify: what the reflex is for."
+      }
+    },
+    "required": [
+      "action",
+      "name",
+      "pattern",
+      "example",
+      "counter_example",
+      "script",
+      "description"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 20,
+  "example": {
+    "action": "list",
+    "name": null,
+    "pattern": null,
+    "example": null,
+    "counter_example": null,
+    "script": null,
+    "description": null
+  }
+}

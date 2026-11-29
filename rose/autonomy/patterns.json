@@ -362,6 +362,54 @@
    "hits": 0,
    "last_hit": null,
    "origin": "human"
+  },
+  {
+   "id": "rose-reflex-failed",
+   "match": {
+    "sense": "reflex",
+    "event": "failed",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "One of your reflexes failed.",
+   "template": "Your reflex {name} (version {version}) failed with exit {exit}.",
+   "to_noob": true,
+   "cooldown_s": 300,
+   "examples": {
+    "must": [
+     "NOOBIA P1 reflex failed cause=reflex exit=3 name=door-glow version=2 | broken"
+    ],
+    "must_not": [
+     "NOOBIA P0 reflex fired cause=reflex exit=0 name=door-glow version=2"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-reflex-held",
+   "match": {
+    "sense": "reflex",
+    "event": "rate_limited",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "One of your reflexes is firing too often.",
+   "template": "Your reflex {name} fired 6 times in a minute and is being held back.",
+   "to_noob": true,
+   "cooldown_s": 600,
+   "examples": {
+    "must": [
+     "NOOBIA P1 reflex rate_limited cause=reflex name=door-glow | held back"
+    ],
+    "must_not": [
+     "NOOBIA P1 reflex failed cause=reflex exit=3 name=door-glow version=2"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
   }
  ],
  "archive": []

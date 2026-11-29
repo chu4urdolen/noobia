@@ -42,8 +42,14 @@ SPEECH_GATE = 0.25        # AST "Speech" score needed before Whisper runs
 # Whisper's well-known inventions on near-silence; dropped unless speech is clear.
 HALLUCINATIONS = {"thank you.", "thanks for watching!", "thank you for watching.",
                   "you", "bye.", ".", "thank you very much."}
-# Names Whisper should expect (it heard "Blinks" for "Lynx" without a hint).
-NAMES_PROMPT = os.environ.get("NEXUS_HEAR_PROMPT", "Lynx, Tom, Noobia, Gwyn, Aria, Banshee, Dushich, Aigel, Rose, Iris.")
+# Optional prompt prefix. Empty by default to avoid prompt repetition/hallucination on ambient room noise.
+NAMES_PROMPT = os.environ.get("NEXUS_HEAR_PROMPT", "")
+PROMPT_NAMES = {"lynx", "tom", "noobia", "gwyn", "aria", "banshee", "dushich", "aigel", "rose", "iris"}
+
+
+def is_prompt_hallucination(text: str) -> bool:
+    tokens = [w.strip(".,!?:;\"'").lower() for w in text.split()]
+    return bool(tokens and all(t in PROMPT_NAMES for t in tokens))
 SPEECHY = {"speech", "male speech, man speaking", "female speech, woman speaking",
            "child speech, kid speaking", "conversation", "narration, monologue"}
 
@@ -117,6 +123,8 @@ def transcribe(audio) -> tuple[str, str]:
     text = proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
     if NAMES_PROMPT and text.startswith(NAMES_PROMPT.strip()):
         text = text[len(NAMES_PROMPT.strip()):].strip()   # older generate() echoes the prompt
+    if is_prompt_hallucination(text):
+        text = ""
     raw = proc.batch_decode(ids, skip_special_tokens=False)[0]
     m = re.search(r"<\|([a-z]{2,3})\|>", raw)
     return re.sub(r"\s+", " ", text), (m.group(1) if m else "")
@@ -142,7 +150,7 @@ def hear(body: bytes, rate: int) -> dict:
         t = time.monotonic()
         try:
             text, lang = transcribe(audio)
-            if text.lower() in HALLUCINATIONS and speech_score < 0.5:
+            if (text.lower() in HALLUCINATIONS or is_prompt_hallucination(text)) and speech_score < 0.5:
                 text = ""
             result["speech"], result["language"] = text[:300], lang
         except Exception as exc:  # noqa: BLE001

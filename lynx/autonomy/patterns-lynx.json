@@ -1698,6 +1698,19 @@
           "NOOBIA P0 power status.sample cap=94 current_ma=-243 soc=37238 | sample"
         ]
       }
+    },
+    {
+      "id": "compass-status-sample",
+      "match": {
+        "sense": "compass",
+        "event": "status.sample"
+      },
+      "template": "Your compass is pointing {cardinal} ({deg} degrees).",
+      "message": "Your compass is pointing {cardinal}.",
+      "to_noob": false,
+      "cooldown_s": 600,
+      "origin": "aigel",
+      "priority": 0
     }
   ],
   "archive": []

@@ -124,7 +124,10 @@ def render_message(pattern: dict, line: dict) -> str:
     pattern's fixed ``message`` so a strange line never yields a broken
     sentence like "You see ."."""
     text, complete = fill_template(pattern, line)
-    return text if complete else pattern.get("message", "")
+    out = text if complete else pattern.get("message", "")
+    if "{" in out and "}" in out:
+        out = re.sub(r"\{[a-z_][a-z0-9_]*\*?\}", "", out).replace("  ", " ").strip()
+    return out
 
 
 def fill_template(pattern: dict, line: dict) -> tuple[str, bool]:

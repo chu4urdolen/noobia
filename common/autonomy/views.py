@@ -268,7 +268,8 @@ class ViewReader:
                 except Exception:
                     pass
             return lines
-        except Exception:
+        except Exception as exc:   # journalctl missing or timed out: counts like a failure
+            self._journal_failed("_journal_cursor", type(exc).__name__)
             return []
 
     def _read_file(self, lines: int) -> list[str]:
@@ -454,7 +455,8 @@ class ViewReader:
                 except Exception:
                     pass
             return lines
-        except Exception:
+        except Exception as exc:   # journalctl missing or timed out: counts like a failure
+            self._journal_failed("_tagged_journal_cursor", type(exc).__name__)
             return []
 
     def _read_new_tagged_fallback(self, src_set: set[str]) -> list[tuple[str, str]]:

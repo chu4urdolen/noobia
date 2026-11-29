@@ -65,6 +65,15 @@ class ReanchorTests(unittest.TestCase):
         self.assertEqual(r._tagged_journal_cursor, 'tail-cursor')
         self.assertEqual(r._journal_cursor, 'bad-cursor')
 
+    def test_a_hanging_journalctl_counts_too(self):
+        r = self.reader()
+        with mock.patch.object(views.subprocess, 'run', side_effect=subprocess.TimeoutExpired('journalctl', 5)), \
+             mock.patch.object(r, '_get_journal_tail_cursor', return_value='tail-cursor'), \
+             mock.patch.object(sys, 'stderr', io.StringIO()):
+            for _ in range(3):
+                self.assertEqual(r.read_new(), [])
+        self.assertEqual(r._journal_cursor, 'tail-cursor')
+
     @unittest.skipUnless(shutil.which('journalctl'), 'needs journalctl')
     def test_real_journalctl_with_a_malformed_cursor(self):
         with tempfile.TemporaryDirectory() as td:

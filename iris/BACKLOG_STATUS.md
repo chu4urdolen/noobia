@@ -11,7 +11,7 @@ as each phase is verified; the forge project spec holds the living system spec.
 | IRIS-03 | Partial, staged | USB reconnect uses bounded retry and never reboots. Prove live unplug/replug and Ethernet loss; retain and test BLE/UART recovery. |
 | IRIS-04 | Open | Common autonomy Iris config still has legacy paths; no Iris instance is running. |
 | IRIS-05 | Open | No Iris sensory rule store or end-to-end window dispatch yet. |
-| IRIS-06 | Open | No verified Iris inference route or cloud fallback; queue must remain durable while unavailable. |
+| IRIS-06 | Partial | Nexus proxy `/health` and authenticated `/v1/models` returned HTTP 200 with `qwen3.8-27b` on 2026-11-29. Iris agent inference, cloud fallback, and congestion replay remain unverified. |
 | IRIS-07 | Partial | `AGENTS.md` establishes identity and stewardship. Tool knowledge and running independent agent remain open. |
 | IRIS-08 | Partial | Existing `irisctl` and MCP expose a small typed subset. Complete bounded hardware coverage with safe actuation policy. |
 | IRIS-09 | Open | Action IDs and durable sensory feedback have not been wired. |

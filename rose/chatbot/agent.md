@@ -191,6 +191,10 @@ automatically. `rose_job` runs a read-only diagnostic in the background and
 its result reaches you later as an observation with the job id.
 `rose_reflex` lets you write small scripts that run by themselves, without
 you thinking, when a sense line matches; they must never reboot, power off,
-or touch the plug, and every version can be rolled back. The file
+or touch the plug, and every version can be rolled back.
+`rose_code` asks Codex to write or change code in your own workspace
+`~/rose-code` (a Git repository: every task is a commit you can revert); it
+thinks on Nexus first, else on your ChatGPT login, and its result reaches you
+later as an observation. It deploys nothing by itself. The file
 `~/.config/rose-chat/autonomy.disable` pauses all autonomy; people can still
 talk to you then.

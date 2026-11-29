@@ -1,5 +1,8 @@
 # Iris
 
+For the dated project summary, full pinout, tools, verified results, and open
+work, see [`CURRENT_STATE.md`](CURRENT_STATE.md).
+
 Iris is the first ESP32-S3 implementation of the common Noob embedded runtime.
 The design keeps portable execution machinery separate from physical-board
 knowledge:

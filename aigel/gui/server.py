@@ -584,12 +584,11 @@ def get_event_priorities_for_noob(noob_id: str) -> dict:
                 if not s or not ev:
                     continue
                 k = f"{s}.{ev}"
-                desc = p.get("description") or p.get("template") or p.get("message") or f"Pattern: {p.get('id', '')}"
-                if "{" in desc and "}" in desc:
-                    desc = re.sub(r"\{[a-z_][a-z0-9_]*\*?\}", "", desc)
-                    desc = desc.replace(" ()", "").replace("  ", " ").strip()
-                desc = re.sub(r"\bLynx checked its\b", "You checked your", desc)
-                desc = re.sub(r"\bLynx\b", "You", desc)
+                desc = p.get("description") or ""
+                if not desc:
+                    cand = _clean_desc(p.get("template") or "")
+                    desc = cand if cand else (p.get("message") or f"Pattern: {p.get('id', '')}")
+                desc = _clean_desc(desc)
                 default_p = p.get("priority", 0 if "sample" in ev else (20 if p.get("to_noob") else 5))
                 catalog[k] = {
                     "sense": s,

@@ -852,6 +852,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Network interfaces and IP configuration audit.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -875,6 +876,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Local subnet active host sweep.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -898,6 +900,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Nearby Wi-Fi networks and signal strength reconnaissance.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -921,6 +924,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Open network ports and listening services audit.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -944,6 +948,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Security posture and host vulnerability assessment.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -967,6 +972,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "TLS/SSL certificate validity and cipher suite audit.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -990,6 +996,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "DNS domain name resolution latency and integrity audit.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -1013,6 +1020,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Raw packet capture and network traffic sampling.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -1036,6 +1044,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Network gateway and multi-hop route trace.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -1059,6 +1068,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Dual-SIM card hardware presence and tray status.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -1082,6 +1092,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Baseband modem status and CCCI communication channels.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -1105,6 +1116,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "5G NR radio frequency bands and carrier capability audit.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -1128,6 +1140,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Kernel CCMNI cellular data interfaces audit.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -1151,6 +1164,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Cellular network registration and baseband power state reconnaissance.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },
@@ -1174,6 +1188,7 @@
    },
    "hits": 0,
    "origin": "autonomy",
+   "description": "Virtual serial AT command channel probe.",
    "regex": "\\| (?P<summary>.+)$",
    "priority": 20
   },

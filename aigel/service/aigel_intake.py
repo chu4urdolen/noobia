@@ -135,7 +135,7 @@ class AigelIntake:
         self.state_file = Path(state_file) if state_file else None
         self.default_silence_s = int(default_silence_s)
         self.now_fn = now_fn
-        self.hearing_enabled: bool = False
+        self.hearing_enabled: bool = True
         self._lock = threading.Lock()
         self._state: dict = self._load_state()
         db_path = pattern_db_path or (Path(DEFAULT_PATTERN_DB) if PatternDB else None)
@@ -149,7 +149,7 @@ class AigelIntake:
         try:
             data = json.loads(self.state_file.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                self.hearing_enabled = bool(data.get("settings", {}).get("hearing_enabled", False))
+                self.hearing_enabled = bool(data.get("settings", {}).get("hearing_enabled", True))
                 return data
             return {}
         except (OSError, ValueError):

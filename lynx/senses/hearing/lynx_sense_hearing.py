@@ -27,6 +27,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "common"))
@@ -109,8 +110,8 @@ def is_hearing_enabled(enabled_file: str | Path = DEFAULT_ENABLED_FILE,
         except OSError:
             pass
 
-    # 3. Disabled by default
-    return False
+    # 3. Enabled by default
+    return True
 
 
 def read_microphone_level(bin_path: str = DEFAULT_MIC_BIN) -> dict:

@@ -99,6 +99,11 @@ class Listen(unittest.TestCase):
         self.assertEqual(res.get("detail"), "speaking")
         self.assertEqual(self.lines, [])
         self.assertFalse(h.start_listening(object(), now=1100.0))
+        # Ensure is_speaking without now argument uses time.time() without error
+        spk_file.write_text(str(h.time.time() + 100))
+        self.assertTrue(h.is_speaking())
+        spk_file.write_text(str(h.time.time() - 100))
+        self.assertFalse(h.is_speaking())
 
 
 if __name__ == "__main__":

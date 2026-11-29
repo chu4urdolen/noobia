@@ -187,7 +187,7 @@
       "sense": "compass",
       "event": "status.sample",
       "priority": 0,
-      "description": "Lynx checked its compass. It's pointing at {cardinal} at roughly {deg} degrees, magnetic field reading {mag_ut} microtesla. All steady.",
+      "description": "You checked your compass heading and magnetic field. All steady.",
       "default_priority": 0
     },
     {

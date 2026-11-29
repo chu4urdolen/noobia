@@ -1706,7 +1706,8 @@
         "event": "status.sample"
       },
       "template": "Your compass is pointing {cardinal} ({deg} degrees).",
-      "message": "Your compass is pointing {cardinal}.",
+      "message": "Your compass heading is steady.",
+      "description": "Your compass heading and magnetic field. All steady.",
       "to_noob": false,
       "cooldown_s": 600,
       "origin": "aigel",

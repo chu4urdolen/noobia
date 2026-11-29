@@ -534,6 +534,17 @@ def scan_codebase_sensory_events(noob_id: str) -> dict[str, dict]:
     return results
 
 
+def _clean_desc(desc: str) -> str:
+    if not desc:
+        return ""
+    if "{" in desc and "}" in desc:
+        desc = re.sub(r"\{[a-z_][a-z0-9_]*\*?\}", "", desc)
+        desc = desc.replace(" ()", "").replace("  ", " ").strip()
+    desc = re.sub(r"\bLynx checked its\b", "You checked your", desc)
+    desc = re.sub(r"\bLynx\b", "You", desc)
+    return desc
+
+
 def get_event_priorities_for_noob(noob_id: str) -> dict:
     """Dynamically generate the event priorities list directly from Senses DB and sensor code."""
     noob_id = noob_id.lower()
@@ -573,7 +584,12 @@ def get_event_priorities_for_noob(noob_id: str) -> dict:
                 if not s or not ev:
                     continue
                 k = f"{s}.{ev}"
-                desc = p.get("template") or p.get("message") or f"Pattern: {p.get('id', '')}"
+                desc = p.get("description") or p.get("template") or p.get("message") or f"Pattern: {p.get('id', '')}"
+                if "{" in desc and "}" in desc:
+                    desc = re.sub(r"\{[a-z_][a-z0-9_]*\*?\}", "", desc)
+                    desc = desc.replace(" ()", "").replace("  ", " ").strip()
+                desc = re.sub(r"\bLynx checked its\b", "You checked your", desc)
+                desc = re.sub(r"\bLynx\b", "You", desc)
                 default_p = p.get("priority", 0 if "sample" in ev else (20 if p.get("to_noob") else 5))
                 catalog[k] = {
                     "sense": s,
@@ -631,14 +647,14 @@ def get_event_priorities_for_noob(noob_id: str) -> dict:
         if k in catalog:
             catalog[k]["priority"] = saved_ev.get("priority", catalog[k]["priority"])
             if saved_ev.get("description") and not catalog[k].get("pattern_id"):
-                catalog[k]["description"] = saved_ev["description"]
+                catalog[k]["description"] = _clean_desc(saved_ev["description"])
         else:
             catalog[k] = {
                 "sense": saved_ev["sense"].lower(),
                 "event": saved_ev["event"].lower(),
                 "priority": saved_ev.get("priority", 1),
                 "default_priority": saved_ev.get("default_priority", saved_ev.get("priority", 1)),
-                "description": saved_ev.get("description", ""),
+                "description": _clean_desc(saved_ev.get("description", "")),
                 "sources": ["config"]
             }
 

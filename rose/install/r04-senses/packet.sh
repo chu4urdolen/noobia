@@ -63,13 +63,13 @@ install_() {
        --config ~/.config/rose-autonomy/autonomy.json --check
      systemctl --user daemon-reload
      systemctl --user enable --now rose-senses.service rose-autonomyd.service
-     sleep 3; systemctl --user is-active rose-senses.service rose-autonomyd.service
+     sleep 3; for u in rose-senses.service rose-autonomyd.service; do systemctl --user is-active --quiet \$u || { echo \"STOP: \$u is not active\"; exit 1; }; echo \"\$u active\"; done
      echo installed"
 }
 
 verify() {
   r "set -eu
-     systemctl --user is-active rose-chat.service rose-senses.service rose-autonomyd.service
+     for u in rose-chat.service rose-senses.service rose-autonomyd.service; do systemctl --user is-active --quiet \$u || { echo \"STOP: \$u is not active\"; exit 1; }; echo \"\$u active\"; done
      stat -c '%a %n' ~/.config/rose-autonomy/autonomy.json ~/.local/state/rose-autonomy
      # One synthetic P1 line through the real journal: it should become an inbox item.
      before=\$(python3 -c 'import sqlite3,os;print(sqlite3.connect(os.path.expanduser(\"~/.local/state/rose-chat/inbox.db\")).execute(\"select count(*) from items where kind=\\\"sense\\\"\").fetchone()[0])')

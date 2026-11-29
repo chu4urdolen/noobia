@@ -66,6 +66,16 @@ LOCAL = 'http://192.168.100.106:8080'
 LOCAL_KEY = Path('/etc/lynx/nexus-inference.key')
 CLOUD_KEY = Path('/etc/lynx/openai.key')
 AIGEL_KEY = Path('/etc/noobia/aigel-lynx.secret')
+POWER_MODE_FILE = Path(os.environ.get('LYNX_POWER_MODE_FILE', '/var/lib/noobia/power-mode'))
+
+
+def is_power_saving() -> bool:
+    try:
+        if POWER_MODE_FILE.is_file():
+            return POWER_MODE_FILE.read_text(encoding='utf-8', errors='ignore').strip().lower().startswith('saving')
+    except Exception:
+        pass
+    return False
 
 
 def agent_response_headers(payload: bytes, key_path: Path = AIGEL_KEY) -> dict:
@@ -99,6 +109,8 @@ def stop(_signum, _frame):
 
 
 def ready():
+    if is_power_saving():
+        return False
     if Path('/etc/lynx/power-thermal-guard.disable').exists():
         return True
     try:
@@ -162,7 +174,7 @@ def run_job(queue, job_id, prompt):
         thought_mtime_before = thought_path.stat().st_mtime_ns if thought_path.is_file() else 0
         thought_size_before = thought_path.stat().st_size if thought_path.is_file() else 0
         try:
-            output, errors = current.communicate(input=prompt.encode('utf-8'), timeout=180)
+            output, errors = current.communicate(input=prompt.encode('utf-8'), timeout=360)
         except subprocess.TimeoutExpired:
             os.killpg(current.pid, signal.SIGKILL)
             output, errors = current.communicate()
@@ -256,7 +268,7 @@ def main():
         if STOP.exists() or not any(ROOT.glob('*.pending')):
             time.sleep(2)
             continue
-        if not ready():
+        if is_power_saving() or not ready():
             time.sleep(5)
             continue
         if not inference_ready():

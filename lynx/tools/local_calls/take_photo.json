@@ -17,5 +17,5 @@
     "required": [],
     "additionalProperties": false
   },
-  "timeout": 45
+  "timeout": 75
 }

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import json
 import logging
 from typing import Any
@@ -259,8 +259,8 @@ class DetectRequestHandler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(host: str = "0.0.0.0", port: int = 5050) -> HTTPServer:
-    server = HTTPServer((host, port), DetectRequestHandler)
+def make_server(host: str = "0.0.0.0", port: int = 5050) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((host, port), DetectRequestHandler)
     return server
 
 

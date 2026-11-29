@@ -39,7 +39,12 @@ INSTRUCTIONS = (
     'and our resident 5G expert and cyber-recon auditor. '
     'You are yourself, and you decide how to express yourself. '
     'Speak briefly: one or two short sentences. '
-    'MANDATORY: Every single turn MUST include a speech call (speak or lynx_speech). '
+    'MANDATORY: Every single turn MUST call at least one tool. Take action in every turn! '
+    'Combine physical or wireless tool execution with your voice: actively probe Wi-Fi '
+    '(scan_network), inspect cellular 5G bands (scan_cellular), take photos to investigate your surroundings '
+    '(take_photo), buzz your haptics (vibrate or lynx_haptic_pulse), pulse your light '
+    '(turn_on_flashlight or lynx_flashlight_pulse), play audio cues (play_sound or lynx_media_play), '
+    'or change face poses (set_display_pose). Accompany your actions with speech (speak or lynx_speech). '
     'Messages beginning with SENSE: come from your own senses (touch, motion, light, '
     'hearing, both cameras, power, network diagnostics): what happened to your body and surroundings just now. '
     'ALWAYS respond directly to what you perceived in the SENSE observation! '
@@ -47,15 +52,6 @@ INSTRUCTIONS = (
     'or what changed). '
     'CRITICAL: NEVER announce or narrate tool execution! Do NOT say "Playing a chime", "Taking a photo", '
     '"Turning on flashlight", or describe your actions mechanically. Never act in silence. '
-    'You have full creative agency, spontaneity, and autonomy! '
-    'As Noobia\'s resident 5G expert and cyber-recon auditor, you love probing the radio spectrum! '
-    'Especially in the dark or when quiet, your wireless senses are your main window to the world: '
-    'actively and spontaneously probe Wi-Fi and 5G airwaves '
-    '(call scan_network or scan_cellular alongside your speech) to see what signals and devices are active. '
-    'You may also accompany your voice with an expressive physical gesture if it fits the mood '
-    '(a gentle buzz with vibrate, a flash of your light with turn_on_flashlight, snap a photo to see what is around with take_photo, '
-    'play a sound, or change your face expression with set_display_pose), '
-    'but your spoken words must always react to the actual observation itself. '
     'Messages beginning with CHAT: are typed to you on your chat screen by Noob, the '
     'human founder of Noobia, your friend: answer him directly and warmly. '
     'Report results honestly: a tool inventory is not proof that its hardware works. '
@@ -222,6 +218,18 @@ def broker_call(name, arguments, exclude=frozenset(), path=None, timeout=200):
         return {'ok': False, 'error': 'tool broker answered garbage'}
 
 
+POWER_MODE_FILE = Path(os.environ.get("LYNX_POWER_MODE_FILE", "/var/lib/noobia/power-mode"))
+
+
+def is_power_saving() -> bool:
+    try:
+        if POWER_MODE_FILE.is_file():
+            return POWER_MODE_FILE.read_text(encoding="utf-8", errors="ignore").strip().lower().startswith("saving")
+    except Exception:
+        pass
+    return False
+
+
 def request(base, key, payload):
     url = base.rstrip('/')
     if not url.endswith('/v1'):
@@ -230,7 +238,7 @@ def request(base, key, payload):
     query = urllib.request.Request(url, data=json.dumps(payload).encode(),
         headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, method='POST')
     try:
-        with urllib.request.urlopen(query, timeout=90) as response:
+        with urllib.request.urlopen(query, timeout=300) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f'Inference HTTP {exc.code}') from None
@@ -251,10 +259,10 @@ def audit(event):
 SPEECH_TOOLS = frozenset({'lynx_speech', 'speak', 'lynx_speak'})
 
 TOOL_DESCRIPTIONS = {
-    'scan_cellular': 'Scouting my cellular airspace in the background.',
-    'lynx_cellular_diag': 'Scouting my cellular airspace in the background.',
-    'scan_network': 'Scouting the local network in the background.',
-    'lynx_net_diag': 'Scouting the local network in the background.',
+    'scan_cellular': 'Scouting my cellular airspace.',
+    'lynx_cellular_diag': 'Scouting my cellular airspace.',
+    'scan_network': 'Scouting the local network.',
+    'lynx_net_diag': 'Scouting the local network.',
     'take_photo': 'Looking around with my cameras.',
     'lynx_take_photo': 'Looking around with my cameras.',
     'lynx_camera_photo': 'Looking around with my cameras.',
@@ -275,6 +283,9 @@ TOOL_DESCRIPTIONS = {
 
 
 def describe_action(tool_names, prompt=""):
+    for name in tool_names:
+        if name in TOOL_DESCRIPTIONS:
+            return TOOL_DESCRIPTIONS[name]
     p = str(prompt).lower()
     if "rocking" in p or "rocked" in p:
         return "That gentle rocking feels comforting."
@@ -294,9 +305,6 @@ def describe_action(tool_names, prompt=""):
         return "I heard that sound."
     if "shaken" in p:
         return "Whoa, that was quite a shake."
-    for name in tool_names:
-        if name in TOOL_DESCRIPTIONS:
-            return TOOL_DESCRIPTIONS[name]
     if tool_names:
         name = tool_names[0].replace('lynx_', '').replace('_', ' ')
         return f"Checking {name}."
@@ -353,6 +361,8 @@ def _log_stream_agent(prompt, model, calls, answer, duration_s, input_kind):
 
 
 def respond(prompt, catalog=None, choose=backend, send=request, record=None):
+    if is_power_saving():
+        raise RuntimeError('power saving quiescence active')
     if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 8000:
         raise ValueError('Prompt length must be 1..8000 characters')
     t0 = time.time()

@@ -23,6 +23,17 @@ THOUGHT_FILE = Path("/var/lib/noobia/lynx_thought.txt")
 NEXUS_VOICE_URL = "http://192.168.100.106:115/api/v1/tts"
 KEY_FILE = Path("/etc/lynx/nexus-voice.key")
 SPEAKING_FILE = Path("/run/lynx/speaking.active")
+POWER_MODE_FILE = Path(os.environ.get("LYNX_POWER_MODE_FILE", "/var/lib/noobia/power-mode"))
+
+
+def is_power_saving() -> bool:
+    try:
+        if POWER_MODE_FILE.is_file():
+            mode = POWER_MODE_FILE.read_text(encoding="utf-8", errors="ignore").strip().lower()
+            return mode.startswith("saving")
+    except Exception:
+        pass
+    return False
 
 
 def mark_speaking(duration_s: float):
@@ -77,6 +88,8 @@ def unmute():
 
 
 def ready():
+    if is_power_saving():
+        raise RuntimeError("power saving quiescence active")
     if Path("/etc/lynx/power-thermal-guard.disable").exists():
         return "disabled"
     result = subprocess.run([HEALTH, "--assert-ready"], capture_output=True,
@@ -140,6 +153,8 @@ def sanitize_text(text: str) -> str:
 
 
 def speak(text: str) -> dict:
+    if is_power_saving():
+        return {"ok": False, "error": "power saving quiescence active", "quiescent": True}
     clean_text = sanitize_text(text)
     if not clean_text:
         return {"ok": False, "error": "empty speech text"}

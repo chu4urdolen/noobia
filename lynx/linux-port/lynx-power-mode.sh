@@ -83,10 +83,13 @@ case "${1:-status}" in
             kill "$(cat /run/lynx/debug-helper.pid 2>/dev/null)" 2>/dev/null || true
             rm -f /run/lynx/debug-helper.pid
         fi
+        # Immediate acoustic and audio silence under Principle 10
+        killall -9 aplay flite 2>/dev/null || true
         say "SAVING ($reason): stopping services"
         for s in $(echo "$SERVICES" | tr ' ' '\n' | sed '1!G;h;$!d'); do
             rc-service "$s" stop >/dev/null 2>&1 || say "could not stop $s"
         done
+        killall -9 aplay flite 2>/dev/null || true
         say "SAVING: done" ;;
     *)
         echo "usage: lynx-power-mode active|debug|saving [reason]|status" >&2; exit 2 ;;

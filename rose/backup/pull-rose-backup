@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Pull an encrypted backup of Rose's private state from Syra to Nexus's NVMe.
+
+    pull-rose-backup            # one backup now; prints a JSON summary
+    pull-rose-backup --list     # backups kept on Nexus
+
+On Syra (over `ssh rose`, nothing installed there): SQLite databases are
+snapshotted with SQLite's backup API, configs and state are tarred, and the
+stream is encrypted with Rose's backup PUBLIC key before it leaves Syra.
+Nexus stores only ciphertext in rose/private/backups/ (0600) and keeps the
+newest KEEP. The secret key is in rose/private/backup-gnupg/ on Nexus only;
+each new backup is test-decrypted and its file list checked before it counts.
+
+What is in it: Rose's settings and API keys, Hue and contact config, autonomy
+config, user units, SSH and Codex credentials, and all ~/.local/state/rose-*
+(inbox, notes, life story, reflexes, jobs, senses). Not in it: the Chromium
+profile (302 MB, rebuilt by one YouTube sign-in) and code (in Git).
+Restore: see README.md beside this file.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+NOOBIA = Path(os.environ.get('NOOBIA', '/noobia'))
+HERE = NOOBIA / 'rose' / 'backup'
+PRIVATE = NOOBIA / 'rose' / 'private'
+OUT = PRIVATE / 'backups'
+GNUPG = PRIVATE / 'backup-gnupg'
+HOST = os.environ.get('ROSE_SSH_HOST', 'rose')
+KEEP = int(os.environ.get('ROSE_BACKUP_KEEP', '14'))
+MUST_CONTAIN = ('.config/rose-chat/settings.json', '.local/state/rose-chat/inbox.db')
+
+REMOTE = r'''
+set -eu
+umask 077
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+cat > "$t/pub.asc" <<'PUBKEY'
+@PUB@
+PUBKEY
+mkdir -p "$t/snap"
+# Consistent copies of live SQLite databases; other state files as they are.
+python3 - "$t/snap" <<'PY'
+import os, shutil, sqlite3, sys
+home = os.path.expanduser('~'); out = sys.argv[1]
+state = os.path.join(home, '.local/state')
+for name in sorted(os.listdir(state)):
+    if not name.startswith('rose-'):
+        continue
+    for root, dirs, files in os.walk(os.path.join(state, name)):
+        rel = os.path.relpath(root, home)
+        os.makedirs(os.path.join(out, rel), exist_ok=True)
+        for f in files:
+            src, dst = os.path.join(root, f), os.path.join(out, rel, f)
+            if f.endswith(('-wal', '-shm', '.tmp')):
+                continue
+            if f.endswith('.db'):
+                with sqlite3.connect(src) as a, sqlite3.connect(dst) as b:
+                    a.backup(b)
+            else:
+                shutil.copy2(src, dst)
+PY
+cd "$HOME"
+list=""
+for p in .config/rose-chat .config/rose-tools .config/rose-autonomy .config/systemd/user \
+         .config/noobia-speech .ssh .codex/auth.json .codex/config.toml; do
+  [ -e "$p" ] && list="$list $p"
+done
+{ tar czf - -C "$HOME" $list -C "$t/snap" .local -C / noobia/aria/private 2>/dev/null; } \
+  | gpg --batch --no-tty --quiet --homedir "$t" --trust-model always --recipient-file "$t/pub.asc" --encrypt
+'''
+
+
+def backups():
+    return sorted(OUT.glob('rose-syra-*.tar.gz.gpg'))
+
+
+def pull():
+    pub = (HERE / 'rose-backup-pub.asc').read_text().strip()
+    OUT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = OUT / time.strftime('rose-syra-%Y%m%d-%H%M%S.tar.gz.gpg')
+    partial = target.with_suffix('.partial')
+    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'wb') as stream:
+        done = subprocess.run(['timeout', '300', 'ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', HOST,
+                               'sh -s'], input=REMOTE.replace('@PUB@', pub).encode(), stdout=stream,
+                              stderr=subprocess.PIPE)
+    if done.returncode != 0:
+        partial.unlink(missing_ok=True)
+        raise RuntimeError('backup stream failed: ' + done.stderr.decode(errors='replace').strip()[-300:])
+    # A backup counts only if Nexus can decrypt it and it holds what matters.
+    listing = subprocess.run(f'gpg --batch --quiet --homedir {GNUPG} --decrypt {partial} | tar tzf -',
+                             shell=True, capture_output=True, text=True, timeout=120)
+    names = [n.rstrip('/') for n in listing.stdout.splitlines()]
+    missing = [m for m in MUST_CONTAIN if m not in names]
+    if listing.returncode != 0 or missing:
+        partial.unlink(missing_ok=True)
+        raise RuntimeError(f'backup failed its check: missing {missing} {listing.stderr.strip()[-200:]}')
+    os.replace(partial, target)
+    removed = [p.name for p in backups()[:-KEEP]]
+    for name in removed:
+        (OUT / name).unlink()
+    return {'ok': True, 'file': str(target), 'bytes': target.stat().st_size,
+            'entries': len(names), 'kept': len(backups()), 'removed': removed}
+
+
+def main(argv):
+    try:
+        if argv[1:] == ['--list']:
+            print(json.dumps({'ok': True, 'backups': [{'file': p.name, 'bytes': p.stat().st_size}
+                                                       for p in backups()]}))
+        else:
+            print(json.dumps(pull()))
+        return 0
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        print(json.dumps({'ok': False, 'error': str(exc)}))
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

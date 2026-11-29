@@ -466,21 +466,59 @@ def save_autonomy_config_for_noob(noob_id: str, updates: dict, restart_service: 
 
 
 def get_event_priorities_for_noob(noob_id: str) -> dict:
-    """Retrieve event priorities table for a given Noob."""
+    """Retrieve event priorities table for a given Noob with live sense & pattern discovery."""
     noob_id = noob_id.lower()
+    events = []
+    version = 1
+
     if noob_id == "lynx":
         code, out, _ = run_cmd(["ssh", "lynx", "cat /var/lib/noobia/autonomy/event_priorities.json 2>/dev/null || cat /etc/noobia/event_priorities.json 2>/dev/null"], timeout=4.0)
         if code == 0 and out.strip():
             try:
                 data = json.loads(out)
                 if isinstance(data, dict) and "events" in data and len(data["events"]) > 0:
+                    events = data["events"]
+                    version = data.get("version", 1)
                     save_event_priorities("lynx", data)
-                    return {"ok": True, "noob": "lynx", "version": data.get("version", 1), "events": data["events"]}
             except Exception:
                 pass
 
-    data = load_event_priorities(noob_id)
-    return {"ok": True, "noob": noob_id, "version": data.get("version", 1), "events": data.get("events", [])}
+    if not events:
+        data = load_event_priorities(noob_id)
+        events = data.get("events", [])
+        version = data.get("version", 1)
+
+    # Dynamic Discovery: Merge any patterns from patterns.json not yet in priorities
+    by_key = {f"{e.get('sense')}.{e.get('event')}": e for e in events if isinstance(e, dict)}
+
+    if noob_id == "lynx":
+        try:
+            pat_data = get_lynx_patterns()
+            for p in pat_data.get("store", []):
+                m = p.get("match", {})
+                s = str(m.get("sense", "")).strip().lower()
+                ev = str(m.get("event", "")).strip().lower()
+                if not s or not ev:
+                    continue
+                k = f"{s}.{ev}"
+                if k not in by_key:
+                    prio = 0 if "sample" in ev else (20 if p.get("to_noob") else 5)
+                    desc = p.get("message") or p.get("template") or f"Pattern: {p.get('id', '')}"
+                    new_item = {
+                        "sense": s,
+                        "event": ev,
+                        "priority": prio,
+                        "description": desc,
+                        "default_priority": prio
+                    }
+                    by_key[k] = new_item
+                    events.append(new_item)
+        except Exception:
+            pass
+
+    # Sort events by sense, event
+    events.sort(key=lambda x: (x.get("sense", ""), x.get("event", "")))
+    return {"ok": True, "noob": noob_id, "version": version, "count": len(events), "events": events}
 
 
 def save_event_priorities_for_noob(noob_id: str, events: list[dict], restart_service: bool = False) -> dict:

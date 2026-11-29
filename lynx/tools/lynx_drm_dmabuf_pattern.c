@@ -3405,6 +3405,12 @@ static int run(const char *action, unsigned int seconds)
 							page_changed = true;
 						}
 						if (target != page) {
+							if (page == PAGE_DEBUG && target != PAGE_POWER) {
+								/* Leaving debug screen: automatically restore active AI mode */
+								run_power_mode("active", "");
+								printf("debug_exit_auto_resume_active\n");
+								fflush(stdout);
+							}
 							page = target;
 							page_changed = true;
 							printf("page=%s\n", page == PAGE_HOME ?

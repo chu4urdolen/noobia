@@ -214,5 +214,47 @@ class TestMCPClientSubprocess(unittest.TestCase):
             self.assertIn("OK", text)
 
 
+class TestRoseRemoteHandler(unittest.TestCase):
+    """Rose's calls run on Syra over SSH, never as local scripts on Nexus."""
+
+    def _run(self, name, meta, args, returncode=0, stdout="", stderr=""):
+        fake = MagicMock(returncode=returncode, stdout=stdout, stderr=stderr)
+        with patch("noob_mcp.subprocess.run", return_value=fake) as run:
+            out = json.loads(NoobMCPServer._make_rose_remote_handler(name, meta)(args))
+        return out, run
+
+    def test_json_stdin_runs_wrapper_on_syra(self):
+        out, run = self._run("rose_microphone", {"protocol": "json-stdin"},
+                             {"action": "status"}, stdout='{"enabled": false}')
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[0], "ssh")
+        self.assertIn("BatchMode=yes", argv)
+        self.assertTrue(argv[-1].endswith("/rose_tools/calls/rose_microphone.sh"))
+        self.assertEqual(json.loads(run.call_args.kwargs["input"]), {"action": "status"})
+        self.assertEqual(out, {"ok": True, "result": {"enabled": False}})
+
+    def test_command_stdin_sends_raw_command(self):
+        out, run = self._run("rose_shell", {"protocol": "command-stdin"},
+                             {"command": "echo ok"}, stdout="ok")
+        self.assertEqual(run.call_args.kwargs["input"], "echo ok")
+        self.assertEqual(out, {"ok": True, "output": "ok"})
+
+    def test_shell_protocol_read_from_rose_manifest(self):
+        # The shared loader drops "protocol"; the handler must find it itself.
+        out, run = self._run("rose_shell", {}, {"command": "uname"}, stdout="Linux")
+        self.assertEqual(run.call_args.kwargs["input"], "uname")
+
+    def test_unreachable_syra_is_reported(self):
+        out, _ = self._run("rose_microphone", {}, {}, returncode=255, stderr="No route to host")
+        self.assertFalse(out["ok"])
+        self.assertIn("Cannot reach Rose", out["error"])
+
+    def test_rose_calls_are_registered_as_remote(self):
+        server = NoobMCPServer()
+        if "rose_microphone" not in server.handlers:
+            self.skipTest("Rose calls not present in this checkout")
+        self.assertIn("_make_rose_remote_handler", server.handlers["rose_microphone"].__qualname__)
+
+
 if __name__ == "__main__":
     unittest.main()

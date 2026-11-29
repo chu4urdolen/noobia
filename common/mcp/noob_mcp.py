@@ -25,6 +25,10 @@ ROOT = Path("/noobia")
 LYNX_TOOLS = ROOT / "lynx" / "tools"
 IRIS_TOOLS = ROOT / "iris" / "tools"
 ROSE_CALLS = ROOT / "rose" / "calls"
+# Rose's tools must run on her own machine, Syra, where their venv and devices
+# live. On Syra the calls directory is /noobia/rose_tools/calls.
+ROSE_SSH_HOST = os.environ.get("ROSE_SSH_HOST", "rose")  # ~/.ssh/config alias
+ROSE_REMOTE_CALLS = os.environ.get("ROSE_REMOTE_CALLS", "/noobia/rose_tools/calls")
 ARGUS_TOOLS = Path(os.environ.get("NOOBIA", "/noobia")) / "argus" / "tools"
 LOCAL_CALLS = LYNX_TOOLS / "local_calls"
 
@@ -727,6 +731,8 @@ class NoobMCPServer:
                 self.tools[name] = mcp_spec
                 if is_lynx_dir:
                     self.handlers[name] = self._make_lynx_remote_script_handler(script, mcp_spec)
+                elif dir_path.resolve() == ROSE_CALLS.resolve():
+                    self.handlers[name] = self._make_rose_remote_handler(name, mcp_spec)
                 else:
                     self.handlers[name] = self._make_local_script_handler(script, mcp_spec)
 
@@ -792,6 +798,65 @@ class NoobMCPServer:
                 return json.dumps({"ok": False, "error": f"Lynx remote tool execution timed out after {timeout}s"})
             except Exception as exc:
                 return json.dumps({"ok": False, "error": str(exc)})
+
+        return handler
+
+    @staticmethod
+    def _rose_ssh_argv(remote_cmd: str) -> List[str]:
+        return [
+            "ssh",
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=5",
+            "-o", "StrictHostKeyChecking=yes",
+            ROSE_SSH_HOST,
+            remote_cmd,
+        ]
+
+    @classmethod
+    def _make_rose_remote_handler(
+        cls, name: str, meta: Dict[str, Any]
+    ) -> Callable[[Dict[str, Any]], str]:
+        """Run one of Rose's call wrappers on Syra over SSH, like her own chatbot does."""
+        protocol = meta.get("protocol")
+        if not protocol:  # the shared loader keeps only MCP fields; read Rose's own manifest
+            try:
+                protocol = json.loads((ROSE_CALLS / f"{name}.json").read_text(encoding="utf-8")).get("protocol")
+            except Exception:
+                protocol = None
+        protocol = protocol or "json-stdin"
+        timeout = min(120, max(1, int(meta.get("timeout", 10))))
+
+        def handler(args: Dict[str, Any]) -> str:
+            import shlex
+            remote_script = f"{ROSE_REMOTE_CALLS}/{name}.sh"
+            if protocol == "command-stdin":
+                command = (args or {}).get("command")
+                if not isinstance(command, str) or not command:
+                    return json.dumps({"ok": False, "error": "command must be a nonempty string"})
+                stdin_data = command
+            else:
+                stdin_data = json.dumps(args or {})
+            argv = cls._rose_ssh_argv(f"exec /bin/sh {shlex.quote(remote_script)}")
+            try:
+                res = subprocess.run(
+                    argv, input=stdin_data, capture_output=True, text=True,
+                    timeout=timeout + 8, check=False,
+                )
+            except subprocess.TimeoutExpired:
+                return json.dumps({"ok": False, "error": f"Rose tool timed out after {timeout + 8}s"})
+            except Exception as exc:
+                return json.dumps({"ok": False, "error": str(exc)})
+            output = res.stdout.strip()
+            if res.returncode == 255:
+                return json.dumps({"ok": False, "exit_code": 255,
+                                   "error": "Cannot reach Rose on Syra over SSH: " + (res.stderr.strip() or "unknown")})
+            if res.returncode != 0:
+                err = res.stderr.strip() or output or f"exit code {res.returncode}"
+                return json.dumps({"ok": False, "exit_code": res.returncode, "error": err})
+            try:
+                return json.dumps({"ok": True, "result": json.loads(output)})
+            except Exception:
+                return json.dumps({"ok": True, "output": output})
 
         return handler
 

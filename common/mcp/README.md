@@ -104,6 +104,16 @@ Noobia tools natively adopt the Model Context Protocol:
 - `iris_time_now`: Monotonic millisecond counter.
 - `iris_raw_nrp`: Execute an arbitrary bounded NRP/1 command.
 
+### Rose tools (SSH to Syra)
+
+Every manifest in `rose/calls/` (`rose_*`, `syra_*`, `lolth_*`) is served as an
+MCP tool, but runs on Rose's machine Syra, not on Nexus: the server runs
+`/noobia/rose_tools/calls/NAME.sh` there over `ssh rose` (key-only, from
+`~/.ssh/config`), sending the JSON arguments on stdin, or the raw command for
+`rose_shell` (`command-stdin`). Override with `ROSE_SSH_HOST` and
+`ROSE_REMOTE_CALLS`. Exit 255 is reported as "Cannot reach Rose on Syra".
+Lolth tools still need Lolth's own Wi-Fi access point to be up.
+
 ### Argus historian tools (pinned SSH from Nexus)
 - `argus_status`: Read evidence and job counts.
 - `argus_collect_day`: Sync Forge evidence, then queue archive import and a dated ledger; returns job IDs.

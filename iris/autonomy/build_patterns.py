@@ -20,6 +20,7 @@ def rules() -> list[dict]:
         ("neo-journal-error", "iris_neo", "journal_error",
          "Neo could not read Iris's service journal.", 30),
         ("mic-rise", "iris_esp", "mic_rise", "Iris heard a sudden sound.", 5),
+        ("mic-loudness-rise", "iris_esp", "mic_loudness_rise", "Iris heard a sudden rise in sound.", 5),
         ("light-change", "iris_esp", "light_change",
          "The light around Iris changed.", 5),
         ("ultrasonic-change", "iris_esp", "ultrasonic_change",

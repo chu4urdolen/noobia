@@ -24,6 +24,15 @@ class NormalizeTest(unittest.TestCase):
                          (40, "iris_usb", "link_down"))
         self.assertEqual(parsed["fields"]["id"], event_id)
 
+    def test_capture_timestamp_reaches_agent_evidence(self):
+        utc = "2026-11-29T17:40:00Z"
+        line = sense_line({"id": "iris-" + "e" * 32, "utc": utc,
+                           "source": "iris.esp32", "kind": "mic_loudness_rise",
+                           "raw": "NRP/1 0 EVENT mic_loudness_rise"})
+        parsed = parse_line(line)
+        self.assertEqual(parsed["fields"]["utc"], utc)
+        self.assertEqual(parsed["event"], "mic_loudness_rise")
+
     def test_long_raw_is_bounded_but_original_id_remains(self):
         event_id = "iris-" + "b" * 32
         line = sense_line({"id": event_id, "source": "iris.esp32",
@@ -35,6 +44,14 @@ class NormalizeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             sense_line({"id": "iris-" + "c" * 32, "source": "other",
                         "kind": "LOG", "raw": "text"})
+
+    def test_routine_logs_are_explicitly_ignorable_but_failures_surface(self):
+        base = {"id": "iris-" + "d" * 32, "source": "neo.neo-reverse-ssh",
+                "kind": "LOG"}
+        routine = parse_line(sense_line({**base, "raw": "tunnel disconnected; retrying"}))
+        alert = parse_line(sense_line({**base, "raw": "tunnel failed to start"}))
+        self.assertEqual((routine["p"], routine["event"]), (0, "status_sample"))
+        self.assertEqual((alert["p"], alert["event"]), (20, "log_alert"))
 
 
 if __name__ == "__main__":

@@ -43,6 +43,19 @@ class IrisAdapterTest(unittest.TestCase):
             self.assertEqual(adapter.deliver(message)["status"], "disabled")
             self.assertFalse(list((root / "jobs").glob("*.pending")))
 
+    def test_crash_between_queue_write_and_adapter_receipt_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            message = make_message("iris", "ranker", "observation", "Link down",
+                                   event_ids=["iris-event-2"])
+            adapter = IrisAdapter(root / "adapter", kill_switch=root / "disable",
+                                  log=lambda _: None)
+            adapter._send(message)  # queue file survives; adapter receipt was not written
+            resumed = IrisAdapter(root / "adapter", kill_switch=root / "disable",
+                                   log=lambda _: None)
+            self.assertEqual(resumed.deliver(message)["status"], "delivered")
+            self.assertEqual(len(list((root / "jobs").glob("*.pending"))), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

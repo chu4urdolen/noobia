@@ -26,9 +26,14 @@ def sense_line(row: dict) -> str:
     else:
         raise ValueError("unrecognized Iris source")
     event = re.sub(r"[^a-z0-9_.]", "_", kind.lower())[:48]
+    raw = " ".join(str(row["raw"]).split())
+    if kind == "LOG":
+        event = "log_alert" if re.search(r"\b(error|failed|failure|warning|critical)\b", raw, re.I) else "status_sample"
     if not event or not re.fullmatch(r"[a-z0-9_.]{1,48}", event):
         raise ValueError("invalid Iris event kind")
     priority = {"LINK_DOWN": 40, "LINK_UP": 10, "OVERSIZE": 35,
-                "JOURNAL_ERROR": 30, "LOG": 5}.get(kind, 20)
-    raw = " ".join(str(row["raw"]).split())
-    return format_line(priority, sense, event, {"id": event_id}, raw)
+                "JOURNAL_ERROR": 30, "LOG": 20 if event == "log_alert" else 0}.get(kind, 20)
+    fields = {"id": event_id}
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", str(row.get("utc", ""))):
+        fields["utc"] = str(row["utc"])
+    return format_line(priority, sense, event, fields, raw)

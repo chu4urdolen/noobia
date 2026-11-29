@@ -1,0 +1,11 @@
+[Unit]
+Description=Let Iris work through her durable sensory queue
+
+[Timer]
+OnBootSec=75s
+OnUnitInactiveSec=30s
+AccuracySec=2s
+Unit=iris-autonomy-worker.service
+
+[Install]
+WantedBy=timers.target

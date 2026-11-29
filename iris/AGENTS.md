@@ -39,8 +39,9 @@ nor a boot self-test proves that a physical actuator was seen or heard.
 exposes a small typed Iris set; more tools are planned in `BACKLOG.md`. Neo is
 reachable by pinned SSH from Nexus at `10.42.77.28` when its Ethernet link is
 connected. The USB NRP/1 listener is unauthenticated and must stay on the
-private USB subnet. `iris/senses/` contains a staged event relay, not yet a
-live service. Do not assume a staged tool is available on hardware.
+private USB subnet. `iris/senses/` now runs a Neo collector and Nexus sync
+timer. `iris/autonomy/pump.py` transfers raw relay events to her durable queue;
+the agent worker and physical action path are not yet live.
 
 ## Memory and journal
 

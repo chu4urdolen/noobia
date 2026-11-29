@@ -1,0 +1,11 @@
+[Unit]
+Description=Queue Iris observations every ten seconds
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=10s
+AccuracySec=1s
+Unit=iris-autonomy-pump.service
+
+[Install]
+WantedBy=timers.target

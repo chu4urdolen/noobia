@@ -84,16 +84,29 @@ class JobQueue:
         except FileNotFoundError:
             return False
 
-    def create_job(self, prompt: str, event_ids: Optional[List[str]] = None) -> str:
+    def create_job(self, prompt: str, event_ids: Optional[List[str]] = None,
+                   job_id: Optional[str] = None) -> str:
         if not isinstance(prompt, str) or not 1 <= len(prompt.encode("utf-8")) <= 8000:
             raise QueueError("prompt must be 1..8000 UTF-8 bytes")
         with self._locked():
-            job_id = uuid.uuid4().hex
+            deterministic = job_id is not None
+            job_id = self._id(job_id) if deterministic else uuid.uuid4().hex
             path = self._path(job_id, "pending")
             if any(self._path(job_id, suffix).exists() or
                    self._path(job_id, suffix).is_symlink()
                    for suffix in ("pending", "running", "done")):
-                raise QueueError("job ID collision")
+                if not deterministic:
+                    raise QueueError("job ID collision")
+                for suffix in ("pending", "running", "done"):
+                    existing = self._path(job_id, suffix)
+                    if existing.is_symlink():
+                        raise QueueError("invalid existing job")
+                    if self._regular(existing):
+                        with existing.open("r", encoding="utf-8") as stream:
+                            old = json.load(stream)
+                        if old.get("event_ids") == (list(event_ids) if event_ids else None):
+                            return job_id
+                        raise QueueError("job ID collision")
             payload = {"prompt": prompt, "created_ns": time.time_ns()}
             if event_ids:
                 payload["event_ids"] = list(event_ids)
@@ -130,6 +143,8 @@ class JobQueue:
                     raise QueueError("malformed job prompt")
 
                 created_ns = payload.get("created_ns", path.lstat().st_mtime_ns)
+                if int(payload.get("not_before_ns", 0)) > now_ns:
+                    continue
                 age_s = (now_ns - created_ns) / 1e9
                 is_sense = prompt.lstrip().startswith(("SENSE:", "[sense]"))
                 if (max_pending_age_s is not None and age_s > max_pending_age_s) or \
@@ -142,6 +157,40 @@ class JobQueue:
                 self._sync_dir()
                 return path.stem, prompt
             return None
+
+    def retry(self, job_id: str, delay_s: float = 30.0) -> None:
+        """Return a failed running job to the durable queue after a bounded delay."""
+        if not 0 <= delay_s <= 3600:
+            raise QueueError("retry delay must be 0..3600 seconds")
+        with self._locked():
+            running = self._path(job_id, "running")
+            pending = self._path(job_id, "pending")
+            if not self._regular(running) or pending.exists() or pending.is_symlink():
+                raise QueueError("job is not exclusively running")
+            with running.open("r", encoding="utf-8") as stream:
+                data = json.load(stream)
+            data["attempts"] = int(data.get("attempts", 0)) + 1
+            data["not_before_ns"] = time.time_ns() + int(delay_s * 1e9)
+            self._write(running, data)
+            os.replace(running, pending)
+            self._sync_dir()
+
+    def recover_running(self) -> int:
+        """Recover after a crashed sole worker; caller must hold its process lock."""
+        count = 0
+        with self._locked():
+            for running in sorted(self.root.glob("*.running")):
+                self._id(running.stem)
+                if not self._regular(running):
+                    raise QueueError("invalid running job file")
+                pending = self._path(running.stem, "pending")
+                if pending.exists() or pending.is_symlink():
+                    raise QueueError("running and pending copies conflict")
+                os.replace(running, pending)
+                count += 1
+            if count:
+                self._sync_dir()
+        return count
 
     def finish(self, job_id: str, ok: bool, text: str, reply_pending: bool = False) -> None:
         if (not isinstance(ok, bool) or not isinstance(text, str) or len(text) > 8000

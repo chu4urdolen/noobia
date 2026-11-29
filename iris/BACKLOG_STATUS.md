@@ -6,12 +6,12 @@ as each phase is verified; the forge project spec holds the living system spec.
 
 | ID | State | Evidence and next gate |
 | --- | --- | --- |
-| IRIS-01 | Partial, staged | `senses/relay.py` captures USB NRP events and Iris-related Neo logs with IDs and UTC times. Live read-only USB status on 2026-11-29 found ultrasonic, light and mic detector threads running with zero drops at that instant. Add continuous hardware/connectivity sampling, detector overflow counters, and media references. |
-| IRIS-02 | Partial, staged | Neo SQLite queue and Nexus SSH pull have deduplication and acknowledgments; tests pass. Install and prove outage/replay; add disk-pressure and gap reports. |
-| IRIS-03 | Partial, staged | USB reconnect uses bounded retry and never reboots. Prove live unplug/replug and Ethernet loss; retain and test BLE/UART recovery. |
-| IRIS-04 | Partial, staged | `autonomy/iris_adapter.py` durably queues interpreted messages through the shared adapter interface. Common Iris config still has legacy paths; no Iris instance or worker is running. |
-| IRIS-05 | Partial, offline | `autonomy/normalize.py` retains source IDs in shared sense lines, and seven validated seed rules include an explicit IGNORE. Durable cursor/window wiring is open. The common harness currently drops the oldest window when its bounded Aigel queue fills; correct that before using it with Iris. |
-| IRIS-06 | Partial | Nexus proxy `/health` and authenticated `/v1/models` returned HTTP 200 with `qwen3.8-27b` on 2026-11-29. Iris agent inference, cloud fallback, and congestion replay remain unverified. Generic worker currently acknowledges failed jobs and must be fixed before Iris uses it. |
+| IRIS-01 | Partial, live | The Neo collector began capturing USB NRP events and selected Neo logs on 2026-11-29. ESP ping still works. Add continuous hardware/connectivity sampling, overflow counters, and media references. |
+| IRIS-02 | Partial, live | Nexus sync timer is active. Neo buffered events while it was stopped; Nexus pulled them after restart. Nexus had 20 distinct IDs for 20 rows. Add disk-pressure reporting and a longer outage trial. |
+| IRIS-03 | Partial, live | Collector reconnects after command-client preemption without reboot. Dushich passed the singleton boot wrapper and the `@reboot` entry is installed alongside reverse SSH. A post-reboot start, physical USB unplug/replug and Ethernet loss still need proof; retain/test BLE and UART recovery. |
+| IRIS-04 | Partial, offline | `autonomy/iris_adapter.py` and `pump.py` use a deterministic job ID per relay event; crash/replay test passes. `worker.py` retains failed inference jobs. No independent live worker yet. |
+| IRIS-05 | Partial, live | Eight validated patterns include IGNORE and the observed `mic_loudness_rise`; `pump.py` routes matched and unmatched rows to Iris's durable queue, with raw rows retained. The first actual ESP microphone event reached the Nexus queue. A 10-second USB handoff debounce recorded 218 transient links without flooding Iris. Time/count/priority windows and Aigel routing remain. Common harness queue overflow is still lossy, so Iris uses the relay DB as its durable source. |
+| IRIS-06 | Partial | Nexus proxy health/models returned HTTP 200. A direct Iris inference turn is being tested. Cloud fallback route and prolonged inference congestion remain unverified. |
 | IRIS-07 | Partial | `AGENTS.md` establishes identity and stewardship. Tool knowledge and running independent agent remain open. |
 | IRIS-08 | Partial | Existing `irisctl` and MCP expose a small typed subset. Complete bounded hardware coverage with safe actuation policy. |
 | IRIS-09 | Open | Action IDs and durable sensory feedback have not been wired. |
@@ -31,10 +31,12 @@ as each phase is verified; the forge project spec holds the living system spec.
 ## Current deployment gate
 
 The senses relay install packet is `senses/INSTALL.md`. Dushich passed the
-initial version and the privacy filter revision, including tests and hashes.
-The shared Noobia device rules require a second Noob reviewer and Aria to
-install. Until that review is complete, the Neo collector and Nexus timer are
-staged only.
+relay payload and privacy filter. Noob explicitly waived the second reviewer
+for this task. Nexus timer is installed and Neo collector is running for the
+current boot. Neo sudo and user linger are unavailable; root-free cron boot
+wrapper passed Dushich's review and is installed as a single `@reboot` entry.
+The boot path still needs observation after a future Neo reboot; no reboot was
+performed for this check.
 
 The installed firmware and Neo service must remain recoverable. No firmware
 flash or reboot is part of the first relay installation.

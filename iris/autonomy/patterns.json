@@ -85,6 +85,27 @@
    "origin": "iris"
   },
   {
+   "id": "iris-mic-loudness-rise",
+   "match": {
+    "sense": "iris_esp",
+    "event": "mic_loudness_rise"
+   },
+   "template": "Iris heard a sudden rise in sound.",
+   "message": "Iris heard a sudden rise in sound.",
+   "to_noob": true,
+   "cooldown_s": 5,
+   "examples": {
+    "must": [
+     "NOOBIA P20 iris_esp mic_loudness_rise id=iris-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | observed"
+    ],
+    "must_not": [
+     "NOOBIA P5 iris_neo log id=iris-ffffffffffffffffffffffffffffffff | Neo service message"
+    ]
+   },
+   "hits": 0,
+   "origin": "iris"
+  },
+  {
    "id": "iris-light-change",
    "match": {
     "sense": "iris_esp",

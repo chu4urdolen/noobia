@@ -1,0 +1,10 @@
+[Unit]
+Description=Queue Iris sensory observations on Nexus
+After=iris-senses-sync.service
+
+[Service]
+Type=oneshot
+User=aria
+WorkingDirectory=/noobia
+ExecStart=/usr/bin/python3 /noobia/iris/autonomy/pump.py --limit 500
+NoNewPrivileges=yes

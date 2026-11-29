@@ -19,7 +19,8 @@ class IrisAdapter(Adapter):
         lines = ["SENSE: " + message["text"]]
         lines.extend("Evidence: " + item for item in message["evidence"])
         prompt = "\n".join(lines)
-        self.queue.create_job(prompt, event_ids=message.get("event_ids"))
+        self.queue.create_job(prompt, event_ids=message.get("event_ids"),
+                              job_id=message["id"])
 
     def is_busy(self):
         return any(self.queue.root.glob("*.running"))

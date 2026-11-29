@@ -56,13 +56,14 @@ class Item:
 
 
 class Inbox:
-    def __init__(self, path=DEFAULT_PATH, *, max_open=500, max_attempts=3, retain_days=7.0,
-                 clock=time.time, recover=True):
+    def __init__(self, path=DEFAULT_PATH, *, max_open=500, human_reserve=50, max_attempts=3,
+                 retain_days=7.0, clock=time.time, recover=True):
         """``recover=True`` only in the one agent process: it re-opens items a crash
         left in flight. Other processes (adapters) open with ``recover=False`` and
         only ``put``."""
         self.path = Path(path)
         self.max_open = max_open
+        self.human_reserve = human_reserve   # extra room only human input may use
         self.max_attempts = max_attempts
         self.retain_days = retain_days
         self.clock = clock
@@ -108,7 +109,8 @@ class Inbox:
             try:
                 (open_count,) = self.db.execute(
                     "SELECT COUNT(*) FROM items WHERE state IN ('captured', 'delivered')").fetchone()
-                if open_count >= self.max_open:
+                limit = self.max_open + (self.human_reserve if kind == 'human' else 0)
+                if open_count >= limit:
                     raise InboxFull(f'Inbox full: {open_count} open items; nothing was dropped')
                 row = self.db.execute(
                     'INSERT INTO items (created_at, kind, source, text, priority) VALUES (?, ?, ?, ?, ?)',
@@ -148,12 +150,12 @@ class Inbox:
         return None
 
     def ack(self, item):
-        self._close(item, 'acked', None)
+        self._close(item, 'acked', None, from_states=('delivered',))
 
     def fail(self, item, error):
         """Return the item for another try, or mark it failed after max_attempts."""
         if item.attempts >= self.max_attempts:
-            self._close(item, 'failed', error)
+            self._close(item, 'failed', error, from_states=('delivered',))
             return False
         with self.lock:
             self.db.execute("UPDATE items SET state = 'captured', last_error = ? WHERE row = ? AND state = 'delivered'",
@@ -161,7 +163,7 @@ class Inbox:
         return True
 
     def discard(self, item, reason):
-        self._close(item, 'discarded', reason)
+        self._close(item, 'discarded', reason, from_states=OPEN_STATES)
 
     def discard_open(self, reason, kinds=KINDS):
         """Explicit, recorded operator discard of every open item of these kinds."""
@@ -173,11 +175,17 @@ class Inbox:
                 (str(reason)[:500], self.clock(), *kinds))
         return cursor.rowcount
 
-    def _close(self, item, state, error):
+    def _close(self, item, state, error, from_states):
+        """Close an item only from the expected states: a turn that finishes after an
+        operator discard must not turn 'discarded' back into 'acked'."""
+        marks = ','.join('?' * len(from_states))
         with self.lock:
-            self.db.execute('UPDATE items SET state = ?, last_error = ?, closed_at = ? WHERE row = ?',
-                            (state, None if error is None else str(error)[:500], self.clock(), item.row))
-        item.state = state
+            cursor = self.db.execute(
+                f'UPDATE items SET state = ?, last_error = ?, closed_at = ? WHERE row = ? AND state IN ({marks})',
+                (state, None if error is None else str(error)[:500], self.clock(), item.row, *from_states))
+        if cursor.rowcount:
+            item.state = state
+        return bool(cursor.rowcount)
 
     # -- inspection and retention ---------------------------------------
     def counts(self):

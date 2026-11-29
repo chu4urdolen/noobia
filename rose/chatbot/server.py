@@ -16,6 +16,7 @@ SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))
 # Present = autonomy paused: human input is still answered, other items wait.
 AUTONOMY_STOP = Path.home() / '.config/rose-chat/autonomy.disable'
 RETRY_SECONDS = 10
+PRUNE_SECONDS = 3600   # closed inbox items older than its retention are deleted hourly
 
 
 class SpeechBuffer:
@@ -123,7 +124,11 @@ class App:
         return True
 
     def worker(self):
+        pruned_at = time.monotonic()
         while True:
+            if time.monotonic() - pruned_at > PRUNE_SECONDS:
+                pruned_at = time.monotonic()
+                self.inbox.prune()
             if not self.process_one():
                 self.inbox.wakeup.wait(1)
                 self.inbox.wakeup.clear()

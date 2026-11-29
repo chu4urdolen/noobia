@@ -13,11 +13,11 @@ TAG=pre-r02
 r() { timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
 
 # New files (repo commit with this packet) and the files they replace on Syra.
-NEW_INBOX=a7fae7e7179d8dfe7059dce32b3bc270d51079de23765441aea1623939277350
-NEW_SERVER=d5e6825c6d062db7b6e3842d3d2da29a011eedcd949b38164aa6fc957ce6de36
-NEW_CORE=2c7b0cda91a6c4b5f520eeacb15a04c0760b4e1031e3f678bcd1f765e0d58ae6
+NEW_INBOX=4a4900e636166a40e8377064050e499c72441f91e0ba427a57f0647946933c76
+NEW_SERVER=201077ce84a3d666379093cb04c1ba0e31f0bc60a21ed5bd02ef5047903d8a23
+NEW_CORE=aa9aafb83831a3510e8b92d1b147192573b9a4d0429c609a373cb8c00c33b8e9
 NEW_README=41727622ccfcf109a33b8e4db53270e3ede366b02672a07c6ef59e7d0df8ce7d
-NEW_TEST=33ee177ce9357a24b43c5ca1f6ae079522e7343ccadfa8319125b4c66c3ce696
+NEW_TEST=2235dd0a908c82e74c7323e24d93009f147a1a307008dfff8386dde8989aecba
 OLD_SERVER=4c8a3e5ea6154e217669832a607cf4543b6fc20804df1ed3d020940ff259031b
 OLD_CORE=6bad221d243fe7eb05f790def1e5e39d89aedcdaf6fe07c5da88d060ff3ac9dc
 OLD_README=26dc6497650f28cf85f168b507677465bf4870738c0c6cabdfbda2df23b13917
@@ -49,9 +49,14 @@ install_() {
      printf '%s  .inbox.py.r02\n%s  .server.py.r02\n%s  .core.py.r02\n%s  .README.md.r02\n%s  .test_inbox.py.r02\n' \
        $NEW_INBOX $NEW_SERVER $NEW_CORE $NEW_README $NEW_TEST | sha256sum -c --quiet
      for f in server.py core.py README.md; do cp -p \$f \$f.$TAG; done
-     # Tests run against the staged copies before anything goes live.
-     t=\$(mktemp -d); cp -p *.py \$t/; for f in inbox server core test_inbox; do cp .\$f.py.r02 \$t/\$f.py; done
-     (cd \$t && $DST/.venv/bin/python -m unittest test_inbox test_chat 2>&1 | tail -3); rm -rf \$t
+     # Tests run against the staged copies, in a copy of Rose's real layout
+     # (chatbot/ beside calls/ and shell/), before anything goes live.
+     t=\$(mktemp -d); mkdir \$t/chatbot; cp -a ../calls ../shell \$t/; cp -p *.py \$t/chatbot/
+     for f in inbox server core test_inbox; do cp .\$f.py.r02 \$t/chatbot/\$f.py; done
+     if ! (cd \$t/chatbot && $DST/.venv/bin/python -m unittest test_inbox test_chat 2>&1 | tail -3 | tee /dev/stderr | grep -qx OK); then
+       rm -rf \$t; for f in server.py core.py README.md; do rm -f \$f.$TAG; done; rm -f .*.r02
+       echo 'STOP: staged tests failed; nothing changed'; exit 1; fi
+     rm -rf \$t
      for f in inbox.py server.py core.py README.md test_inbox.py; do mv .\$f.r02 \$f; chmod 664 \$f; done
      systemctl --user restart rose-chat.service; sleep 3
      systemctl --user is-active rose-chat.service
@@ -66,7 +71,7 @@ verify() {
      .venv/bin/python - <<'EOF'
 import json, socket
 s = socket.socket(socket.AF_UNIX); s.settimeout(5)
-s.connect('/run/user/1000/rose-chat.sock')
+s.connect('/run/user/%d/rose-chat.sock' % __import__('os').getuid())
 s.sendall(b'{\"type\":\"inbox_status\"}\n')
 print('inbox_status', s.makefile().readline().strip())
 EOF"

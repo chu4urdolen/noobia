@@ -156,6 +156,25 @@ class InboxTests(unittest.TestCase):
         self.assertEqual(acked, list(range(300)))
         self.assertEqual(box.counts(), {'acked': 300})
 
+    def test_late_ack_cannot_undo_an_operator_discard(self):
+        box = Inbox(self.path)
+        box.put('hello', 'keyboard')
+        item = box.next()
+        box.discard_open('operator cancel', kinds=('human',))
+        box.ack(item)                      # the turn finishes afterwards
+        self.assertEqual(box.counts(), {'discarded': 1})
+
+    def test_observations_cannot_lock_out_people(self):
+        box = Inbox(self.path, max_open=3, human_reserve=2)
+        for i in range(3):
+            box.put(f's{i}', 'camera', kind='sense')
+        with self.assertRaises(InboxFull):
+            box.put('s3', 'camera', kind='sense')
+        box.put('hello', 'keyboard')
+        box.put('are you there', 'keyboard')
+        with self.assertRaises(InboxFull):
+            box.put('third', 'keyboard')
+
     def test_concurrent_writers_lose_nothing(self):
         box = Inbox(self.path, max_open=10000)
         def write(n):
@@ -251,6 +270,20 @@ class CoreFramingTests(unittest.TestCase):
     def reply(self, text):
         return lambda payload, key: {'status': 'completed', 'output': [dict(
             type='message', role='assistant', content=[dict(type='output_text', text=text)])]}
+
+    def test_prompt_matches_the_kind_of_turn(self):
+        seen = []
+        def request(payload, key):
+            seen.append(payload['instructions'])
+            return self.reply('QUIET')(payload, key)
+        chat = Conversation(FakeTools(), request)
+        chat.respond('Hi', config={'api_key': 'k'})
+        chat.respond('door opened', 'camera', config={'api_key': 'k'}, kind='sense')
+        self.assertIn('spoken automatically', seen[0])
+        self.assertIn('conversing directly with Noob', seen[0])
+        self.assertNotIn('spoken automatically', seen[1])
+        self.assertNotIn('conversing directly', seen[1])
+        self.assertIn('NOT spoken', seen[1])
 
     def test_human_input_unchanged_and_spoken(self):
         tools = FakeTools()

@@ -26,12 +26,12 @@ only lines from the last second before an unclean reboot can be missed).
 
 ## Files
 
-41 files with hashes in [`MANIFEST.sha256`](MANIFEST.sha256) (list in
+30 files with hashes in [`MANIFEST.sha256`](MANIFEST.sha256) (list in
 [`FILES`](FILES)), destinations:
 
 | Source | Destination on Syra |
 |---|---|
-| `common/autonomy/{12 modules}.py`, `sensekit/`, `memory/{__init__,notes}.py`, `config/*.json` | `/noobia/common/autonomy/` (new; Syra's `/noobia` is owned by rose) |
+| `common/autonomy/{12 modules}.py`, `sensekit/`, `memory/{__init__,notes}.py`, `config/event_priorities.json` | `/noobia/common/autonomy/` (new; Syra's `/noobia` is owned by rose) |
 | `rose/autonomy/{senses.py, rose_aigel_adapter.py, patterns.json, README.md}` | `/noobia/rose_tools/autonomy/` |
 | `rose/memory/{rose_notes.py, README.md}` | `/noobia/rose_tools/memory/` |
 | `rose/calls/rose_note.{sh,json}` | `/noobia/rose_tools/calls/` (0775 / 0664) |

@@ -8,7 +8,7 @@ NOOBIA=${NOOBIA:-/noobia}
 P=rose/install/r04-senses
 HOST=${ROSE_SSH_HOST:-rose}
 STAGE=/home/rose/.cache/rose-r04-stage
-R02_INBOX=a7fae7e7179d8dfe7059dce32b3bc270d51079de23765441aea1623939277350
+R02_INBOX=4a4900e636166a40e8377064050e499c72441f91e0ba427a57f0647946933c76
 r() { timeout 120 ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
 
 sources() {

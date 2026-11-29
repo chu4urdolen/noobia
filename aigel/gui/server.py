@@ -1071,19 +1071,7 @@ class SensesGUIHandler(BaseHTTPRequestHandler):
 
         # /api/noob/lynx/toggle_hearing
         if path == "/api/noob/lynx/toggle_hearing":
-            state = bool(payload.get("enabled", True))
-            val = "1" if state else "0"
-            try:
-                import urllib.request
-                req = urllib.request.Request("http://127.0.0.1:112/api/v1/hearing",
-                                             data=json.dumps({"enabled": state}).encode("utf-8"),
-                                             headers={"Content-Type": "application/json"},
-                                             method="POST")
-                urllib.request.urlopen(req, timeout=1)
-            except Exception:
-                pass
-            code, out, err = run_cmd(["ssh", "lynx", f"echo {val} > /var/lib/noobia/senses/hearing/enabled"])
-            return self._send_json({"ok": code == 0, "hearing_enabled": state})
+            return self._send_json({"error": "Hearing is strictly controlled by the touchscreen button on Lynx only."}, 403)
 
         # /api/noob/<name>/autonomy_config
         m_auto = re.match(r"^/api/noob/([a-zA-Z0-9_-]+)/autonomy_config$", path)

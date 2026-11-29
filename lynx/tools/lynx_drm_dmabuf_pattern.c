@@ -1050,26 +1050,6 @@ static void toggle_hearing(void)
 		fprintf(f, "%d\n", new_state);
 		fclose(f);
 	}
-	/* Notify Nexus LAN endpoint in background asynchronously */
-	pid_t pid = fork();
-	if (pid == 0) {
-		int devnull = open("/dev/null", O_RDWR);
-		if (devnull >= 0) {
-			dup2(devnull, STDIN_FILENO);
-			dup2(devnull, STDOUT_FILENO);
-			dup2(devnull, STDERR_FILENO);
-			close(devnull);
-		}
-		execl("/usr/bin/python3", "python3", "-c",
-		      "import urllib.request\n"
-		      "try:\n"
-		      "    req = urllib.request.Request('http://192.168.100.106:112/api/v1/hearing/toggle', method='POST')\n"
-		      "    urllib.request.urlopen(req, timeout=1)\n"
-		      "except Exception:\n"
-		      "    pass\n",
-		      (char *)NULL);
-		_exit(0);
-	}
 }
 
 static void haptic_tick(int duration_ms)

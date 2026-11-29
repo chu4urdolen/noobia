@@ -105,6 +105,34 @@ header {
   font-family: var(--font-mono);
 }
 
+@keyframes pulse-dot {
+  0% { transform: scale(0.95); opacity: 0.8; }
+  50% { transform: scale(1.25); opacity: 1; box-shadow: 0 0 8px #10b981; }
+  100% { transform: scale(0.95); opacity: 0.8; }
+}
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  display: inline-block;
+  animation: pulse-dot 1.8s infinite ease-in-out;
+}
+.stream-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+  border-radius: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  transition: background 0.1s;
+}
+.stream-line:hover {
+  background: rgba(255,255,255,0.05);
+}
+
 /* Overview Bar */
 .overview-bar {
   display: grid;
@@ -556,6 +584,60 @@ textarea.form-control { resize: vertical; min-height: 70px; font-family: var(--f
     </table>
   </div>
 
+  <!-- Live Sensory Output Stream Panel -->
+  <div style="margin-top:1.5rem; background:var(--panel); border:1px solid var(--panel-border); border-radius:0.6rem; padding:1.2rem;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
+      <div style="display:flex; align-items:center; gap:0.8rem;">
+        <span style="font-weight:700; font-size:1.05rem; color:#fff;">📡 Live Sensory Output Stream</span>
+        <span id="stream-live-indicator" class="badge" style="background:rgba(16,185,129,0.15); border:1px solid #10b981; color:#10b981; font-weight:700; display:inline-flex; align-items:center; gap:0.4rem; padding:0.2rem 0.6rem;">
+          <span class="live-dot" id="stream-live-dot"></span>
+          <span id="stream-live-text">LIVE</span>
+        </span>
+        <span id="stream-count-badge" class="badge-count">0 lines</span>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+        <!-- Mode selector: Raw vs English -->
+        <div style="display:flex; background:rgba(0,0,0,0.3); border:1px solid var(--panel-border); border-radius:0.4rem; padding:2px;">
+          <button id="stream-mode-raw" class="btn-sm" style="background:var(--accent); color:#000; font-weight:600; border:none; border-radius:0.3rem;" onclick="setStreamMode('raw')">Raw Senses (NOOBIA Pn)</button>
+          <button id="stream-mode-trans" class="btn-sm" style="background:transparent; color:var(--text-muted); font-weight:600; border:none; border-radius:0.3rem;" onclick="setStreamMode('translated')">Interpreted English</button>
+        </div>
+
+        <!-- Auto-scroll toggle -->
+        <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer; font-size:0.85rem; color:var(--text-muted); margin-left:0.4rem;">
+          <input type="checkbox" id="stream-autoscroll" checked>
+          <span>Auto-scroll</span>
+        </label>
+
+        <!-- Pause / Resume button -->
+        <button id="btn-stream-toggle" class="btn-sm" onclick="toggleStreamPause()">⏸ Pause</button>
+
+        <!-- Clear button -->
+        <button class="btn-sm" onclick="clearStreamLog()">🗑 Clear</button>
+      </div>
+    </div>
+
+    <!-- Quick filter bar for the stream -->
+    <div style="display:flex; gap:0.6rem; align-items:center; margin-bottom:0.8rem; flex-wrap:wrap;">
+      <input type="text" id="stream-filter-text" class="search-input" style="flex:1; min-width:200px; font-size:0.85rem; padding:0.4rem 0.7rem;" placeholder="Filter stream (e.g. compass, P20, motion, dark)..." oninput="renderSensoryStream()">
+      <select id="stream-filter-prio" class="filter-select" style="font-size:0.85rem; padding:0.4rem 0.7rem;" onchange="renderSensoryStream()">
+        <option value="">All Priorities</option>
+        <option value="critical">Critical (P &gt;= 40)</option>
+        <option value="urgent">Urgent (P 20..39)</option>
+        <option value="standard">Standard (P 5..19)</option>
+        <option value="info">Info / Background (P 0..4)</option>
+      </select>
+      <span id="stream-last-updated" style="font-size:0.8rem; color:var(--text-muted); margin-left:auto;">Last poll: never</span>
+    </div>
+
+    <!-- Terminal Output Container -->
+    <div id="stream-console" style="background:#090d16; border:1px solid #1a2333; border-radius:0.5rem; height:360px; overflow-y:auto; padding:0.8rem; font-family:var(--font-mono); font-size:0.82rem; line-height:1.5;">
+      <div id="stream-lines-container">
+        <!-- Rendered lines -->
+      </div>
+    </div>
+  </div>
+
   <!-- Actions Bar -->
   <div style="margin-top:1.5rem; padding:1.2rem; background:var(--panel); border:1px solid var(--panel-border); border-radius:0.6rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
     <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer; font-size:0.9rem;">
@@ -711,7 +793,14 @@ function setupTabs() {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
       btn.classList.add('active');
-      document.getElementById('tab-' + btn.dataset.tab).style.display = 'block';
+      const targetTab = btn.dataset.tab;
+      document.getElementById('tab-' + targetTab).style.display = 'block';
+
+      if (targetTab === 'priorities') {
+        startStreamPolling();
+      } else {
+        stopStreamPolling();
+      }
     });
   });
 }
@@ -723,6 +812,10 @@ async function selectNoob(id) {
   });
   await Promise.all([loadSensesDB(), loadServices(), loadTools(), loadAutonomyConfig(), loadEventPriorities()]);
   updateOverview();
+  const activeTabBtn = document.querySelector('.tab-btn.active');
+  if (activeTabBtn && activeTabBtn.dataset.tab === 'priorities') {
+    pollSensoryStream();
+  }
 }
 
 async function loadSensesDB() {
@@ -1370,7 +1463,189 @@ async function saveEventPriorities() {
   }
 }
 
+// ----------------------------------------------------------------------
+// Real-Time Sensory Output Stream Logic
+// ----------------------------------------------------------------------
+let streamInterval = null;
+let streamPaused = false;
+let streamMode = 'raw';
+let streamLines = [];
+
+function setStreamMode(mode) {
+  streamMode = mode;
+  const rawBtn = document.getElementById('stream-mode-raw');
+  const transBtn = document.getElementById('stream-mode-trans');
+  if (rawBtn && transBtn) {
+    if (mode === 'raw') {
+      rawBtn.style.background = 'var(--accent)';
+      rawBtn.style.color = '#000';
+      transBtn.style.background = 'transparent';
+      transBtn.style.color = 'var(--text-muted)';
+    } else {
+      transBtn.style.background = 'var(--accent)';
+      transBtn.style.color = '#000';
+      rawBtn.style.background = 'transparent';
+      rawBtn.style.color = 'var(--text-muted)';
+    }
+  }
+  pollSensoryStream();
+}
+
+function toggleStreamPause() {
+  streamPaused = !streamPaused;
+  const btn = document.getElementById('btn-stream-toggle');
+  const ind = document.getElementById('stream-live-indicator');
+  const dot = document.getElementById('stream-live-dot');
+  const txt = document.getElementById('stream-live-text');
+  if (streamPaused) {
+    if (btn) btn.textContent = '▶ Resume';
+    if (ind) {
+      ind.style.borderColor = '#f59e0b';
+      ind.style.background = 'rgba(245,158,11,0.15)';
+      ind.style.color = '#f59e0b';
+    }
+    if (dot) {
+      dot.style.background = '#f59e0b';
+      dot.style.animation = 'none';
+    }
+    if (txt) txt.textContent = 'PAUSED';
+  } else {
+    if (btn) btn.textContent = '⏸ Pause';
+    if (ind) {
+      ind.style.borderColor = '#10b981';
+      ind.style.background = 'rgba(16,185,129,0.15)';
+      ind.style.color = '#10b981';
+    }
+    if (dot) {
+      dot.style.background = '#10b981';
+      dot.style.animation = 'pulse-dot 1.8s infinite ease-in-out';
+    }
+    if (txt) txt.textContent = 'LIVE';
+    pollSensoryStream();
+  }
+}
+
+function clearStreamLog() {
+  streamLines = [];
+  renderSensoryStream();
+}
+
+function filterPriorityTableTo(sense, event) {
+  const searchInput = document.getElementById('search-priorities');
+  if (searchInput) {
+    searchInput.value = event || sense || '';
+    renderPrioritiesTable();
+    searchInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    searchInput.focus();
+  }
+}
+
+async function pollSensoryStream() {
+  if (streamPaused) return;
+  const tabPrio = document.getElementById('tab-priorities');
+  if (!tabPrio || tabPrio.style.display === 'none') return;
+
+  try {
+    const res = await fetch(`/api/noob/${currentNoob}/sensory_stream?tail=50&mode=${streamMode}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data.ok) return;
+
+    streamLines = data.lines || [];
+    const lastUp = document.getElementById('stream-last-updated');
+    if (lastUp) {
+      const d = new Date();
+      lastUp.textContent = `Last poll: ${d.toTimeString().split(' ')[0]}.${String(d.getMilliseconds()).padStart(3, '0')}`;
+    }
+    renderSensoryStream();
+  } catch (err) {
+    console.error('Sensory stream poll error:', err);
+  }
+}
+
+function renderSensoryStream() {
+  const container = document.getElementById('stream-lines-container');
+  const countBadge = document.getElementById('stream-count-badge');
+  if (!container) return;
+
+  const query = (document.getElementById('stream-filter-text')?.value || '').toLowerCase().trim();
+  const prioFilter = document.getElementById('stream-filter-prio')?.value || '';
+
+  const filtered = streamLines.filter(item => {
+    if (prioFilter) {
+      const p = item.prio;
+      if (p === null || p === undefined) return false;
+      if (prioFilter === 'critical' && p < 40) return false;
+      if (prioFilter === 'urgent' && (p < 20 || p >= 40)) return false;
+      if (prioFilter === 'standard' && (p < 5 || p >= 20)) return false;
+      if (prioFilter === 'info' && p >= 5) return false;
+    }
+    if (query) {
+      const rawText = (item.raw || JSON.stringify(item)).toLowerCase();
+      if (!rawText.includes(query)) return false;
+    }
+    return true;
+  });
+
+  if (countBadge) {
+    countBadge.textContent = `${filtered.length} lines`;
+  }
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div style="padding:2rem; text-align:center; color:var(--text-muted); font-style:italic;">No sensory events received yet or matching filter.</div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(item => {
+    let prioBadge = '';
+    if (item.prio !== null && item.prio !== undefined) {
+      const p = item.prio;
+      let bg = '#6b7280';
+      if (p >= 40) bg = '#ef4444';
+      else if (p >= 20) bg = '#f97316';
+      else if (p >= 5) bg = '#10b981';
+      else if (p >= 1) bg = '#3b82f6';
+      prioBadge = `<span class="badge" style="background:${bg}; color:#fff; font-weight:700; font-size:0.75rem; padding:0.1rem 0.4rem; min-width:32px; text-align:center;">P${p}</span>`;
+    }
+
+    const keyLabel = item.key || (item.sense ? `${item.sense}.${item.event}` : '');
+    const keyHtml = keyLabel ? `<span style="color:var(--accent); font-weight:600; cursor:pointer;" onclick="filterPriorityTableTo('${escapeHtml(item.sense || '')}', '${escapeHtml(item.event || '')}')" title="Click to filter in table above">${escapeHtml(keyLabel)}</span>` : '';
+
+    return `
+      <div class="stream-line">
+        <span style="color:#64748b; font-size:0.75rem; min-width:55px;">${escapeHtml(item.time || '')}</span>
+        ${prioBadge}
+        ${keyHtml}
+        ${item.details ? `<span style="color:#94a3b8; font-size:0.8rem;">${escapeHtml(item.details)}</span>` : ''}
+        ${item.description ? `<span style="color:#cbd5e1; margin-left:auto; font-style:italic;">${escapeHtml(item.description)}</span>` : ''}
+        ${!item.key && !item.details && !item.description ? `<span style="color:#94a3b8;">${escapeHtml(item.raw || '')}</span>` : ''}
+      </div>
+    `;
+  }).join('');
+
+  if (document.getElementById('stream-autoscroll')?.checked) {
+    const consoleEl = document.getElementById('stream-console');
+    if (consoleEl) {
+      consoleEl.scrollTop = consoleEl.scrollHeight;
+    }
+  }
+}
+
+function startStreamPolling() {
+  if (streamInterval) clearInterval(streamInterval);
+  pollSensoryStream();
+  streamInterval = setInterval(pollSensoryStream, 1500);
+}
+
+function stopStreamPolling() {
+  if (streamInterval) {
+    clearInterval(streamInterval);
+    streamInterval = null;
+  }
+}
+
 window.onload = init;
 </script>
 </body>
 </html>
+

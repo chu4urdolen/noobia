@@ -127,6 +127,32 @@ class SensesGUITest(unittest.TestCase):
         self.assertEqual(res["count"], 1)
         self.assertEqual(res["events"][0]["priority"], 18)
 
+    def test_parse_sensory_stream_line(self):
+        # Raw NOOBIA line
+        raw = "15:28:19 [SENSE] NOOBIA P20 compass status.sample cardinal=North deg=322.9 mag_ut=154.6 | heading North (322.9°), flux 154.6 uT"
+        parsed = server.parse_sensory_stream_line(raw)
+        self.assertEqual(parsed["time"], "15:28:19")
+        self.assertEqual(parsed["tag"], "SENSE")
+        self.assertEqual(parsed["prio"], 20)
+        self.assertEqual(parsed["sense"], "compass")
+        self.assertEqual(parsed["event"], "status.sample")
+        self.assertEqual(parsed["key"], "compass.status.sample")
+        self.assertEqual(parsed["details"], "cardinal=North deg=322.9 mag_ut=154.6")
+        self.assertEqual(parsed["description"], "heading North (322.9°), flux 154.6 uT")
+
+        # Translated line
+        trans = "15:27:08 [SENSE] [compass-status-sample] Lynx checked its compass. Heading 322."
+        parsed_t = server.parse_sensory_stream_line(trans)
+        self.assertEqual(parsed_t["time"], "15:27:08")
+        self.assertEqual(parsed_t["sense"], "compass")
+        self.assertEqual(parsed_t["description"], "Lynx checked its compass. Heading 322.")
+
+    def test_get_sensory_stream_for_noob(self):
+        res = server.get_sensory_stream_for_noob("lynx", tail=10, mode="raw")
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["noob"], "lynx")
+        self.assertIsInstance(res["lines"], list)
+
 
 if __name__ == "__main__":
     unittest.main()

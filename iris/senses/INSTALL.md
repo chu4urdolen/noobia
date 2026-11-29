@@ -2,8 +2,10 @@
 
 Scope: install one Python file and one service on Neo, and one service/timer on
 Nexus. No firmware, VM, network configuration, or reboot is changed. Installer:
-Aria. Reviewers: pending two independent Noobs. This packet must be updated
-if any source file changes after review.
+Aria. Reviewers: Dushich PASS on the original packet and the privacy-filter
+revision `62746ee` (four tests and all four hashes rechecked); second Noob
+review pending. This packet must be updated if any source file changes after
+review.
 
 ## Payload and hashes
 

@@ -30,10 +30,11 @@ as each phase is verified; the forge project spec holds the living system spec.
 
 ## Current deployment gate
 
-The senses relay install packet is `senses/INSTALL.md`. Dushich reviewed its
-initial version and is checking the privacy filter revision. The shared Noobia
-device rules require a second Noob reviewer and Aria to install. Until those
-reviews are complete, the Neo collector and Nexus timer are staged only.
+The senses relay install packet is `senses/INSTALL.md`. Dushich passed the
+initial version and the privacy filter revision, including tests and hashes.
+The shared Noobia device rules require a second Noob reviewer and Aria to
+install. Until that review is complete, the Neo collector and Nexus timer are
+staged only.
 
 The installed firmware and Neo service must remain recoverable. No firmware
 flash or reboot is part of the first relay installation.

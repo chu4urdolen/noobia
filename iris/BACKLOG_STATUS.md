@@ -14,13 +14,13 @@ as each phase is verified; the forge project spec holds the living system spec.
 | IRIS-06 | Partial, local verified | Nexus proxy health/models returned HTTP 200. One real queued sense job completed through local Qwen: 301 bytes of final reply stored; a first attempt with `max_tokens=250` yielded no final text and remained pending, so worker now uses 1024. Cloud fallback route and prolonged inference congestion remain unverified. |
 | IRIS-07 | Partial | `AGENTS.md` establishes identity and stewardship. Tool knowledge and running independent agent remain open. |
 | IRIS-08 | Partial | Existing `irisctl` and MCP expose a small typed subset. Complete bounded hardware coverage with safe actuation policy. |
-| IRIS-09 | Open | Action IDs and durable sensory feedback have not been wired. |
-| IRIS-10 | Open | No persistent Neo regex-to-script rule engine installed. |
+| IRIS-09 | Partial, live read-only proof | `autonomy/actions.py` assigns stable action IDs, deduplicates execution, bounds RGB values and rate, supports a local stop file, and writes correlated result events to the senses DB. A live status call succeeded and its feedback reached the queue after the normalizer was extended. No autonomous action is enabled yet. |
+| IRIS-10 | Staged, offline verified | `senses/automation.py` implements durable Neo regex-to-script rules, five-run invocation bound, 3-second script timeout, local stop, feedback, and interrupted-action recovery. Offline tests pass; it is not installed on Neo. |
 | IRIS-11 | Partial, offline | Reusable `esp/common/tools/noob_vm_asm.py` assembles and validates the 12 existing `.asm` listings byte-identically. Live CAPS/native compatibility and deployment integration remain. |
-| IRIS-12 | Open | Remote VM workflow needs backup, staging, verification and rollback around the assembler. |
+| IRIS-12 | Partial, live read-only proof | `tools/vm_backup.py` read and validated the stored 138-byte autorun snapshot twice over Neo USB; SHA-256 `f25ced2738fd1668ad29d17632a5a75aaf60f65320743f36da23be8847bcf06e`, byte-identical to `vm_police_on_all.hex`. Exact private backup saved. Staged upload, verified run, and rollback remain. |
 | IRIS-13 | Open | Neo service coding and deployment workflow needs staging, review and rollback. |
 | IRIS-14 | Open | Independent Iris coding agent and request/result bridge are not running. |
-| IRIS-15 | Open | Separate Iris memory, processing markers and semantic recall are not running. |
+| IRIS-15 | Partial, local verified | Source processing markers and agent replies are durable in separate Iris databases. `autonomy/memory.py` imports completed replies idempotently and uses the local CPU embedding model for semantic recall; a live reply was imported and found by meaning. Automatic memory use at agent startup remains. |
 | IRIS-16 | Partial | `JOURNAL.md` exists; Iris must write her own entries. Argus collection remains paused. |
 | IRIS-17 | Open | Deterministic repair, Aigel diagnosis and Aria escalation need a tested hierarchy. |
 | IRIS-18 | Open | Human speaker/LED/IR checks, Hall wiring, USB cycling, coexistence and sustained tests remain. |
@@ -43,3 +43,9 @@ flash or reboot is part of the first relay installation.
 
 The Nexus autonomy install packet is `autonomy/INSTALL.md`. Its services and
 timers are staged but not installed while Dushich's queue review is pending.
+The queue review uses the committed baseline in an isolated checkout. A live
+action-feedback probe exposed an unrecognized source; `normalize.py` now
+accepts `iris.action`, its test passes, and a manual pump run handled 500
+backlogged rows (2 queued, 498 ignored) without dropping the raw record.
+That follow-up change needs inclusion in Dushich's final verdict before timer
+enablement.

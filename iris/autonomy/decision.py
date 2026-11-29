@@ -16,6 +16,8 @@ def parse_decision(text: str, *, allow_action: bool = True) -> tuple[str, dict |
     if not isinstance(item, dict) or not isinstance(item.get("response"), str):
         return str(text).strip(), None
     response = item["response"].strip()
+    if not response:
+        return "", None
     action = item.get("action")
     if not allow_action or not isinstance(action, dict):
         return response, None

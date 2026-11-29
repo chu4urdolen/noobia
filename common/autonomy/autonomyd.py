@@ -174,6 +174,12 @@ class Daemon:
             self.event_store = events.EventStore(ev_db, noob_name=config.get("host", "lynx"))
         except Exception as exc:
             self.log(f"autonomyd events store not initialized: {exc}")
+        if self.event_store is not None and hasattr(self.reader, "save_state"):
+            # Commit captured lines before the view position moves (Gwyn 2026-11-29).
+            self.reader.defer_save = True
+        retain_days = ev_cfg.get("retain_days")
+        self._retain_s = float(retain_days) * 86400 if retain_days else None
+        self._pruned_at = None
 
         r = config.get("ranker", {})
         store_file = r.get("store_file")
@@ -244,12 +250,33 @@ class Daemon:
     def _read_new_and_capture(self):
         lines = self.reader.read_new()
         if self.event_store and lines:
+            failed = 0
             for line in lines:
                 try:
                     self.event_store.capture(line, origin=self.config.get("host", "lynx"))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    failed += 1
+                    error = exc
+            if failed:
+                self.log(f"autonomyd events capture failed for {failed}/{len(lines)} lines: "
+                         f"{type(error).__name__}: {str(error)[:160]}")
+        if getattr(self.reader, "defer_save", False):
+            self.reader.save_state()
         return lines
+
+    def _maybe_prune(self):
+        if not self._retain_s or self.event_store is None:
+            return
+        now = time.monotonic()
+        if self._pruned_at is not None and now - self._pruned_at < 3600:
+            return
+        self._pruned_at = now
+        try:
+            removed = self.event_store.prune(time.time() - self._retain_s)
+            if removed:
+                self.log(f"autonomyd events pruned {removed} older than {self._retain_s / 86400:g} days")
+        except Exception as exc:
+            self.log(f"autonomyd events prune failed: {type(exc).__name__}: {str(exc)[:160]}")
 
     def _heartbeat_fields(self):
         if not self.prioritizer:
@@ -281,6 +308,7 @@ class Daemon:
         return emitted
 
     def step(self):
+        self._maybe_prune()
         now = self.harness.clock()
         if self.kill_switch.exists():
             # Kill switch: raw lines are read only to be discarded, so the prioritizer

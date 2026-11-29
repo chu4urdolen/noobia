@@ -166,6 +166,12 @@ class EventStore:
                 for r in rows
             ]
 
+    def prune(self, older_than: float) -> int:
+        """Delete events created before ``older_than`` (epoch seconds). Opt-in
+        retention: autonomyd calls it only when ``events.retain_days`` is set."""
+        with self._get_connection() as conn:
+            return conn.execute("DELETE FROM events WHERE created_at < ?;", (older_than,)).rowcount
+
     def count_by_state(self) -> Dict[str, int]:
         with self._get_connection() as conn:
             cur = conn.execute("SELECT state, COUNT(*) FROM events GROUP BY state;")

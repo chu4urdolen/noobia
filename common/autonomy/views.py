@@ -21,6 +21,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 from typing import Generator
 
@@ -107,7 +108,9 @@ class ViewReader:
         else:
             lines = self._read_new_fallback()
 
-        if self.state_file:
+        # defer_save: the caller (autonomyd with an event store) saves the
+        # position itself, after the lines are durably captured.
+        if self.state_file and not getattr(self, "defer_save", False):
             self.save_state()
         return lines
 
@@ -208,6 +211,29 @@ class ViewReader:
             if tmp.exists():
                 tmp.unlink(missing_ok=True)
 
+    REANCHOR_AFTER = 3   # consecutive journalctl failures before re-anchoring
+
+    def _journal_failed(self, attr: str, detail: str) -> None:
+        """A failing journalctl (e.g. a malformed or foreign cursor) must not leave the
+        follower reading nothing forever without a word. After REANCHOR_AFTER
+        consecutive failures, restart at the journal's end and say so. Lines between
+        the bad cursor and the end are skipped: they cannot be located any more."""
+        failures = getattr(self, "_journal_failures", {})
+        failures[attr] = failures.get(attr, 0) + 1
+        self._journal_failures = failures
+        if failures[attr] < self.REANCHOR_AFTER:
+            return
+        failures[attr] = 0
+        setattr(self, attr, self._get_journal_tail_cursor())
+        self.reanchored = getattr(self, "reanchored", 0) + 1
+        sys.stderr.write(f"views: {self.view} {attr} re-anchored at the journal end after "
+                         f"{self.REANCHOR_AFTER} journalctl failures: {detail[:160]}\n")
+
+    def _journal_ok(self, attr: str) -> None:
+        failures = getattr(self, "_journal_failures", None)
+        if failures:
+            failures[attr] = 0
+
     def _read_new_journald(self) -> list[str]:
         if not self._journal_cursor:
             tail_cur = self._get_journal_tail_cursor()
@@ -224,7 +250,9 @@ class ViewReader:
         try:
             res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0)
             if res.returncode != 0:
+                self._journal_failed("_journal_cursor", res.stderr.strip())
                 return []
+            self._journal_ok("_journal_cursor")
             lines = []
             for raw_line in res.stdout.splitlines():
                 if not raw_line.strip():
@@ -407,7 +435,9 @@ class ViewReader:
         try:
             res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0)
             if res.returncode != 0:
+                self._journal_failed("_tagged_journal_cursor", res.stderr.strip())
                 return []
+            self._journal_ok("_tagged_journal_cursor")
             lines = []
             for raw_line in res.stdout.splitlines():
                 if not raw_line.strip():

@@ -122,9 +122,8 @@ class SharedDaemonTests(unittest.TestCase):
             item = inbox.next()
             self.assertEqual(summary['delivered'], 1)
             self.assertIn('A person appeared in front of your camera', item.text)
-            # Known shared gap (reported to Banshee 2026-11-29): with Aigel disabled the
-            # harness clears unmatched chunks, so the thermal line never reaches Rose.
-            # When that is fixed this assertion should become 2 open items.
+            # Intended (Tom, 2026-11-29): only lines that match a pattern reach Rose;
+            # the unmatched thermal line does not.
             self.assertIsNone(inbox.next())
 
 

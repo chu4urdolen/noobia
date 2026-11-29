@@ -21,16 +21,16 @@ sense lines (journald, noobia-sense)
 - Tests: `python3 -m unittest discover -s /noobia/rose/autonomy -p 'test_*.py'`
   (unit tests plus one run of the real shared daemon with a fixture reader).
 
+Only lines that match a pattern reach Rose; unmatched lines are Aigel's
+business, not hers (Tom, 2026-11-29). With Aigel disabled they stay in
+`events.db` only.
+
 ## Not installed yet
 
 Nothing here runs on Syra. Before it can:
 
-1. Shared fix (Banshee's code): with Aigel disabled, `harness.py` clears
-   unmatched chunks instead of delivering them as labelled raw observations
-   (R03 requires the latter). `harness._enqueue` also drops the oldest chunk
-   when full.
-2. Syra needs `common/autonomy` (her `/noobia` checkout is from 2026-10-05),
+1. Syra needs `common/autonomy` (her `/noobia` checkout is from 2026-10-05),
    a persistent journal, and a Rose `autonomy.json`
    (`common/autonomy/config/rose.json` is a template: it names a log file
    Syra does not have; Syra uses journald).
-3. An install packet, two reviewers, Aria installs.
+2. An install packet, two reviewers, Aria installs.

@@ -93,10 +93,10 @@ Audit by Dushich (read-only, local GPU), spot-checked by Gwyn.
 | `profile.py` | REUSE-WITH-FIX | Lynx defaults for tool dir and name |
 | `asyncjob`, `route`, `memory/`, `reflex/`, `agent/` | later (R05–R08) | |
 
-Gwyn's correction: Dushich expected unmatched events to reach Rose as labelled
-raw observations while Aigel is off. They do not: `harness._flush` clears the
-queue when `aigel_enabled` is false (`harness.py:253-255`), verified by running
-the real daemon. That is the main shared blocker for R03.
+Unmatched lines: with Aigel off, `harness._flush` clears them
+(`harness.py:253-255`), verified by running the real daemon. Tom confirmed
+on 2026-11-29 that this is intended: only lines that match a pattern are
+sent to Rose. (Backlog R03's "labelled raw observations" is superseded.)
 
 `python3 -m unittest discover -s common/autonomy -p 'test_*.py'` from `/noobia`:
 172 tests OK (from inside `common/autonomy`, 10 files fail to import

@@ -1,7 +1,8 @@
 # R02-inbox: Rose's durable inbox on Syra
 
 Status: candidate, **not installed**. Author: Gwyn. Tom approved preparing
-the install on 2026-11-29. Two reviewers other than Gwyn; Aria installs.
+the install on 2026-11-29. Reviewer: Dushich. Tom approved (2026-11-29)
+that Gwyn installs this user-level packet after Dushich approves.
 Backlog item R02 of [`../../ROSE_AUTONOMY_BACKLOG.md`](../../ROSE_AUTONOMY_BACKLOG.md).
 
 ## What changes
@@ -87,5 +88,4 @@ restart does). The GUI reconnects by itself within a second.
 
 | Reviewer | Date | Verdict |
 |---|---|---|
-| | | |
-| | | |
+| Dushich | | |

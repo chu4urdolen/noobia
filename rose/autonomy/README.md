@@ -44,4 +44,4 @@ Nothing here runs on Syra. Before it can:
    a persistent journal, and a Rose `autonomy.json`
    (`common/autonomy/config/rose.json` is a template: it names a log file
    Syra does not have; Syra uses journald).
-2. An install packet, two reviewers, Aria installs.
+2. An install packet, reviewed by Dushich (`rose/install/`).

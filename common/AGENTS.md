@@ -291,8 +291,8 @@ offers the same tools:
   - a disable switch and a rollback;
   - the attendance needed.
 
-  Two Noobs other than the author review it, Dushich can be one of them, and
-  Aria installs it.
+  A Noob other than the author reviews it (Dushich is enough), and Aria
+  installs it.
 
 ## Where work belongs
 

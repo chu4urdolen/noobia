@@ -1,8 +1,8 @@
 # R04-senses: Rose's body senses, autonomy daemon and notes tool on Syra
 
 Status: candidate, **not installed**. Author: Gwyn. Requires R02-inbox
-installed first (preflight checks it). Two reviewers other than Gwyn; Aria
-installs. Backlog R03 (pattern path), R04 (senses), R07 first step (notes).
+installed first (preflight checks it). Reviewer: Dushich. Tom approved
+(2026-11-29) that Gwyn installs this user-level packet after Dushich approves. Backlog R03 (pattern path), R04 (senses), R07 first step (notes).
 
 ## What changes
 
@@ -85,5 +85,4 @@ None: read-only senses, no actuation. Services restart on failure after
 
 | Reviewer | Date | Verdict |
 |---|---|---|
-| | | |
-| | | |
+| Dushich | | |

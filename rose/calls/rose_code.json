@@ -1,0 +1,46 @@
+{
+  "description": "Entity: Rose. Ask Codex to write or change code in your own workspace ~/rose-code, and hear the result later. Thinks on Nexus first, else your ChatGPT login. Every task is a Git commit.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "start",
+          "status",
+          "list"
+        ],
+        "description": "start gives Codex a task and returns a job id at once; the result (changed files, commit, Codex's answer) reaches you later as an observation. status reads one job; list shows recent ones. One coding job at a time, at most 15 minutes."
+      },
+      "task": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 4000,
+        "description": "For start: what to build or change, in plain words. Codex can only write inside ~/rose-code. Null otherwise."
+      },
+      "job_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 64,
+        "description": "For status: the id start returned. Null otherwise."
+      }
+    },
+    "required": [
+      "action",
+      "task",
+      "job_id"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 15,
+  "example": {
+    "action": "start",
+    "task": "Write hue_blink.sh that flashes my Hue strip twice using my rose_hue_strip tool's command line.",
+    "job_id": null
+  }
+}

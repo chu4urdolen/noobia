@@ -148,9 +148,18 @@ class AigelIntake:
             return {}
         try:
             data = json.loads(self.state_file.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
+            if isinstance(data, dict):
+                self.hearing_enabled = bool(data.get("settings", {}).get("hearing_enabled", False))
+                return data
+            return {}
         except (OSError, ValueError):
             return {}
+
+    def set_hearing_enabled(self, enabled: bool) -> None:
+        with self._lock:
+            self.hearing_enabled = bool(enabled)
+            self._state.setdefault("settings", {})["hearing_enabled"] = self.hearing_enabled
+            self._save_state()
 
     def _save_state(self, strict: bool = False) -> None:
         if not self.state_file:
@@ -424,8 +433,16 @@ def make_handler(intake: AigelIntake, web: AigelWeb | None = None,
         def do_POST(self):  # noqa: N802
             path = self.path.split("?")[0]
             if path == "/api/v1/hearing/toggle":
-                intake.hearing_enabled = not intake.hearing_enabled
+                intake.set_hearing_enabled(not intake.hearing_enabled)
                 self._send(200, {"enabled": intake.hearing_enabled})
+                return
+            if path == "/api/v1/hearing":
+                try:
+                    data = json.loads(self._read_body(int(self.headers.get("Content-Length") or 0)))
+                    intake.set_hearing_enabled(data.get("enabled", True))
+                    self._send(200, {"enabled": intake.hearing_enabled})
+                except Exception as exc:
+                    self._send(400, {"error": str(exc)})
                 return
             if path not in ("/api/v1/chunk", "/api/v1/chat", "/api/v1/agent_response"):
                 self._send(404, {"error": "not found"})

@@ -30,7 +30,7 @@
   "trigger": {
     "window_s": 120.0,
     "max_lines": 15,
-    "uniform_priority": 20,
+    "uniform_priority": 0,
     "carry_priority": false,
     "priority_mode": "sum",
     "priority_threshold": 20,

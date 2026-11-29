@@ -1074,22 +1074,8 @@ static void toggle_hearing(void)
 
 static void haptic_tick(int duration_ms)
 {
-	int fd = open("/sys/class/leds/vibrator/duration", O_WRONLY);
-	if (fd >= 0) {
-		char buf[16];
-		int n = snprintf(buf, sizeof(buf), "%d\n", duration_ms);
-		if (n > 0) {
-			ssize_t ret = write(fd, buf, (size_t)n);
-			(void)ret;
-		}
-		close(fd);
-	}
-	fd = open("/sys/class/leds/vibrator/activate", O_WRONLY);
-	if (fd >= 0) {
-		ssize_t ret = write(fd, "1\n", 2);
-		(void)ret;
-		close(fd);
-	}
+	(void)duration_ms;
+	/* Vibration on tap removed per Noob request */
 }
 
 static void draw_text_shadow(uint32_t *pixels, const char *word, unsigned int x,

@@ -22,6 +22,15 @@ HEALTH = "/usr/local/bin/lynx-status"
 THOUGHT_FILE = Path("/var/lib/noobia/lynx_thought.txt")
 NEXUS_VOICE_URL = "http://192.168.100.106:115/api/v1/tts"
 KEY_FILE = Path("/etc/lynx/nexus-voice.key")
+SPEAKING_FILE = Path("/run/lynx/speaking.active")
+
+
+def mark_speaking(duration_s: float):
+    try:
+        SPEAKING_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SPEAKING_FILE.write_text(str(time.time() + duration_s), encoding="utf-8")
+    except OSError:
+        pass
 
 MIXER = [
     ("I2S3_CH1 DL1_CH1", "on"),
@@ -181,12 +190,14 @@ def speak(text: str) -> dict:
 
     played_count = 0
     try:
+        mark_speaking(30.0)
         unmute()
         while True:
             wav_path = wav_queue.get()
             if wav_path is None:
                 break
             try:
+                mark_speaking(15.0)
                 subprocess.run([
                     "aplay", "-D", "hw:0,0",
                     "--period-size=1024", "--buffer-size=4096",
@@ -197,6 +208,7 @@ def speak(text: str) -> dict:
                 wav_path.unlink(missing_ok=True)
     finally:
         mute()
+        mark_speaking(1.5)
 
     prod_thread.join(timeout=1)
     return {"ok": True, "spoken": clean_text, "sentences": len(sentences),

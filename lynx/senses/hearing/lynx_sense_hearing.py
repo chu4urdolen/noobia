@@ -65,6 +65,19 @@ QUIET_SOUNDS = {"speech", "silence", "inside, small room", "inside, large room o
 _listen = {"thread": None, "last_end": 0.0, "last_sound": {}}
 HEARING_RMS_THRESHOLD = 25.0
 HEARING_SAMPLE_EVERY = 15
+SPEAKING_FILE = Path(os.environ.get("LYNX_SPEAKING_FILE", "/run/lynx/speaking.active"))
+
+
+def is_speaking(speaking_file: str | Path | None = None, now: float | None = None) -> bool:
+    p = Path(speaking_file) if speaking_file is not None else SPEAKING_FILE
+    if not p.exists():
+        return False
+    try:
+        until = float(p.read_text(encoding="utf-8").strip())
+        current = now if now is not None else time.time()
+        return current <= until
+    except (ValueError, OSError):
+        return False
 
 
 def is_hearing_enabled(enabled_file: str | Path = DEFAULT_ENABLED_FILE,
@@ -147,11 +160,14 @@ def heard_lines(sense, answer: dict, now: float, dry_run: bool) -> list[str]:
     return lines
 
 
-def _listen_worker(sense, dry_run: bool, recorder, asker, enabled_check=None) -> None:
+def _listen_worker(sense, dry_run: bool, recorder, asker, enabled_check=None, is_speaking_check=None) -> None:
     try:
         # Tom 2026-11-24: record only while hearing is on - re-checked at the
         # last moment, so switching it off also stops a clip about to start.
         if not (enabled_check or is_hearing_enabled)():
+            _listen["error"] = None
+            return
+        if (is_speaking_check or is_speaking)():
             _listen["error"] = None
             return
         pcm = recorder()
@@ -172,8 +188,10 @@ def _listen_worker(sense, dry_run: bool, recorder, asker, enabled_check=None) ->
 def start_listening(sense, dry_run: bool = False, recorder=None, asker=None, now=None,
                     background: bool = True) -> bool:
     """Start one clip+hear in the background unless one is running or too soon."""
-    import threading
     t = now if now is not None else now_ts()
+    if is_speaking(now=t):
+        return False
+    import threading
     th = _listen.get("thread")
     if th is not None and th.is_alive():
         return False
@@ -204,6 +222,10 @@ def run(dry_run: bool = False, state_file: str | None = None,
     is_on = is_hearing_enabled() if enabled is None else enabled
     if not is_on:
         return base_result("hearing", enabled=False, emitted=[], dry_run=dry_run), 0
+
+    # Self-speech mute guard: do not sample mic while Lynx is speaking or playing sound
+    if is_speaking(now=t):
+        return base_result("hearing", emitted=[], dry_run=dry_run, detail="speaking"), 0
 
     try:
         sense = import_sense()

@@ -89,6 +89,17 @@ class Listen(unittest.TestCase):
         startles = [l for l in self.lines if " startle " in l]
         self.assertEqual(len(startles), 1, self.lines)
 
+    def test_speaking_mutes_hearing(self):
+        spk_file = Path(self.tmp.name) / "speaking.active"
+        h.SPEAKING_FILE = spk_file
+        spk_file.write_text("1200.0")  # active until t=1200
+        res, code = h.run(state_file=self.sf, reader=lambda: {"captured": True, "late_rms": 60.0, "late_peak": 300},
+                          now=1100, enabled=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(res.get("detail"), "speaking")
+        self.assertEqual(self.lines, [])
+        self.assertFalse(h.start_listening(object(), now=1100.0))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3047,7 +3047,7 @@ static int run(const char *action, unsigned int seconds)
 	time_t shown_minute = 0;
 	enum lynx_page page = read_power_saving(NULL, 0) ? PAGE_POWER : PAGE_HOME;
 	struct touch_state touch_state = { 0 };
-	bool page_changed = false;
+	bool page_changed = false, suppress_tap = false;
 
 	if (touch_idle) {
 		touch_fd = verify_touch_device();
@@ -3243,6 +3243,7 @@ static int run(const char *action, unsigned int seconds)
 				}
 				if (touch && !stop_requested) {
 					if (!lit) {
+						suppress_tap = true;
 						if (set_brightness(250) < 0) {
 							fail("wake status screen");
 							goto cleanup;
@@ -3254,7 +3255,7 @@ static int run(const char *action, unsigned int seconds)
 					fflush(stdout);
 				}
 				if (released) {
-					if (portrait && lit &&
+					if (portrait && lit && !suppress_tap &&
 					    tap_x >= 0 && tap_x <= 12399 &&
 					    tap_y >= 0 && tap_y <= 27719) {
 						haptic_tick(25);
@@ -3271,16 +3272,18 @@ static int run(const char *action, unsigned int seconds)
 								target = PAGE_HOME;
 							}
 						} else if (y >= 2550 && y < 2710) {
-							if (x >= 40 && x < 300)
+							if (x >= 40 && x < 300) {
+								if (page == PAGE_DEBUG)
+									run_power_mode("active", "return home");
 								target = PAGE_HOME;
-							else if (x >= 340 && x < 600)
+							} else if (x >= 340 && x < 600)
 								target = PAGE_CHAT;
 							else if (x >= 640 && x < 900)
 								target = PAGE_STATUS;
 							else if (x >= 940 && x < 1200)
 								target = PAGE_DEBUG;
 						} else if (page == PAGE_HOME &&
-							   y >= 2360 && y < 2490) {
+							   y >= 2320 && y < 2520) {
 							if (x >= 50 && x < 605) {
 								toggle_hearing();
 								page_changed = true;
@@ -3334,7 +3337,7 @@ static int run(const char *action, unsigned int seconds)
 							page_changed = true;
 						} else if (page == PAGE_DEBUG && y < 2550) {
 							debug_touch(x, y, &target, &page_changed);
-						} else if (page == PAGE_HOME && y < 2360) {
+						} else if (page == PAGE_HOME && y < 2320) {
 							/* Tapped on portrait: trigger tactile tick and emit instant P1 sense (throttled to >= 5s) */
 							haptic_tick(25);
 							static uint64_t last_portrait_touch_ms = 0;
@@ -3412,6 +3415,7 @@ static int run(const char *action, unsigned int seconds)
 							fflush(stdout);
 						}
 					}
+					suppress_tap = false;
 				}
 				if (lit && monotonic_milliseconds() >= lit_until) {
 					if (set_brightness(0) < 0) {

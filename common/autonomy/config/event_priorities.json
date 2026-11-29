@@ -1,7 +1,41 @@
 {
   "version": 1,
-  "description": "Universal priority assignments (0..99) for sensory log events across Noobia inhabitants.",
   "events": [
+    {
+      "sense": "asyncjob",
+      "event": "job.",
+      "priority": 20,
+      "description": "Defined in asyncjob.py",
+      "default_priority": 20
+    },
+    {
+      "sense": "asyncjob",
+      "event": "job.done",
+      "priority": 20,
+      "description": "Defined in asyncjob.py",
+      "default_priority": 20
+    },
+    {
+      "sense": "asyncjob",
+      "event": "job.failed",
+      "priority": 20,
+      "description": "Defined in asyncjob.py",
+      "default_priority": 20
+    },
+    {
+      "sense": "asyncjob",
+      "event": "job.progress",
+      "priority": 5,
+      "description": "Defined in asyncjob.py",
+      "default_priority": 20
+    },
+    {
+      "sense": "asyncjob",
+      "event": "job.started",
+      "priority": 1,
+      "description": "Defined in asyncjob.py",
+      "default_priority": 20
+    },
     {
       "sense": "autonomy",
       "event": "heartbeat",
@@ -11,10 +45,45 @@
     },
     {
       "sense": "autonomy",
+      "event": "route",
+      "priority": 0,
+      "description": "Defined in route.py",
+      "default_priority": 0
+    },
+    {
+      "sense": "autonomy",
       "event": "view.silent",
       "priority": 20,
       "description": "Sensory log went completely silent for silence_s",
       "default_priority": 20
+    },
+    {
+      "sense": "bench",
+      "event": "alert",
+      "priority": 1,
+      "description": "Defined in runner.py",
+      "default_priority": 1
+    },
+    {
+      "sense": "bench",
+      "event": "event",
+      "priority": 0,
+      "description": "Defined in runner.py",
+      "default_priority": 0
+    },
+    {
+      "sense": "bench",
+      "event": "tap",
+      "priority": 1,
+      "description": "Defined in runner.py",
+      "default_priority": 1
+    },
+    {
+      "sense": "bench",
+      "event": "test",
+      "priority": 0,
+      "description": "Defined in runner.py",
+      "default_priority": 0
     },
     {
       "sense": "bluetooth",
@@ -26,9 +95,9 @@
     {
       "sense": "body",
       "event": "slider.change",
-      "priority": 15,
-      "description": "Alert slider moved between ring, vibrate, silent",
-      "default_priority": 15
+      "priority": 10,
+      "description": "Your alert slider moved to {to}.",
+      "default_priority": 20
     },
     {
       "sense": "body",
@@ -41,8 +110,8 @@
       "sense": "camera",
       "event": "dark",
       "priority": 2,
-      "description": "Camera scene is too dark to resolve objects (cam=wide/front)",
-      "default_priority": 2
+      "description": "It is too dark to see much with your {cam} camera.",
+      "default_priority": 20
     },
     {
       "sense": "camera",
@@ -53,10 +122,24 @@
     },
     {
       "sense": "camera",
+      "event": "frame.analyzed",
+      "priority": 0,
+      "description": "Defined in lynx_sense_camera.py",
+      "default_priority": 0
+    },
+    {
+      "sense": "camera",
       "event": "object.seen",
-      "priority": 1,
-      "description": "Identified object in camera field of view",
-      "default_priority": 1
+      "priority": 20,
+      "description": "You see a {label}.",
+      "default_priority": 20
+    },
+    {
+      "sense": "camera",
+      "event": "objects.seen",
+      "priority": 20,
+      "description": "With your {cam} camera you see {label*}. It looks like this: {caption}",
+      "default_priority": 20
     },
     {
       "sense": "camera",
@@ -69,8 +152,8 @@
       "sense": "camera",
       "event": "scene.seen",
       "priority": 5,
-      "description": "High-level visual scene classification (Florence-2 / YOLO)",
-      "default_priority": 5
+      "description": "With your {cam} camera you see this: {caption}",
+      "default_priority": 20
     },
     {
       "sense": "camera",
@@ -97,27 +180,27 @@
       "sense": "compass",
       "event": "heading",
       "priority": 5,
-      "description": "Compass turned to a new cardinal heading (North/East/South/West)",
-      "default_priority": 5
+      "description": "You turned to face {to} ({deg} degrees).",
+      "default_priority": 20
     },
     {
       "sense": "compass",
       "event": "status.sample",
       "priority": 0,
-      "description": "Compass heading and magnetic field periodic sample",
+      "description": "Lynx checked its compass. It's pointing at {cardinal} at roughly {deg} degrees, magnetic field reading {mag_ut} microtesla. All steady.",
       "default_priority": 0
     },
     {
       "sense": "guard",
       "event": "alarm",
-      "priority": 40,
+      "priority": 20,
       "description": "Security guard subsystem alarm triggered",
       "default_priority": 40
     },
     {
       "sense": "guard",
       "event": "probe.detected",
-      "priority": 15,
+      "priority": 20,
       "description": "Network scanning probe or unauthorized access detected",
       "default_priority": 15
     },
@@ -125,29 +208,29 @@
       "sense": "hearing",
       "event": "sound",
       "priority": 5,
-      "description": "Classified environmental sound event (AST)",
-      "default_priority": 5
+      "description": "You hear a sound: {what}.",
+      "default_priority": 20
     },
     {
       "sense": "hearing",
       "event": "sound.heard",
       "priority": 5,
-      "description": "Classified ambient sound (AST acoustic classification)",
-      "default_priority": 5
+      "description": "You heard a sound, loudness {peak}.",
+      "default_priority": 20
     },
     {
       "sense": "hearing",
       "event": "speech",
       "priority": 20,
-      "description": "Spoken human voice detected via microphone",
+      "description": "You heard someone say: \"{said}\"",
       "default_priority": 20
     },
     {
       "sense": "hearing",
       "event": "startle",
-      "priority": 25,
-      "description": "Sudden loud sharp noise or startle impulse",
-      "default_priority": 25
+      "priority": 20,
+      "description": "A sudden loud sound startled you!",
+      "default_priority": 20
     },
     {
       "sense": "hearing",
@@ -167,21 +250,21 @@
       "sense": "light",
       "event": "bright",
       "priority": 5,
-      "description": "Sudden increase in ambient illuminance",
-      "default_priority": 5
+      "description": "The light around you became bright.",
+      "default_priority": 20
     },
     {
       "sense": "light",
       "event": "dark",
       "priority": 2,
-      "description": "Ambient illuminance dropped to dark level",
-      "default_priority": 2
+      "description": "It became dark around you.",
+      "default_priority": 20
     },
     {
       "sense": "light",
       "event": "status.sample",
       "priority": 0,
-      "description": "Ambient light sensor illuminance sample",
+      "description": "You perceive: light status.sample.",
       "default_priority": 0
     },
     {
@@ -201,51 +284,51 @@
     {
       "sense": "magnet",
       "event": "wand",
-      "priority": 15,
-      "description": "Magnetic wand or external field hovered near device",
-      "default_priority": 15
+      "priority": 20,
+      "description": "A magnet is hovering near you ({mag_ut} uT)!",
+      "default_priority": 20
     },
     {
       "sense": "mesh",
       "event": "telepathy",
       "priority": 20,
-      "description": "Direct peer-to-peer Noobia mesh packet received",
+      "description": "Your friend {friend} is {state}.",
       "default_priority": 20
     },
     {
       "sense": "motion",
       "event": "freefall",
-      "priority": 30,
-      "description": "Device in freefall or dropped",
-      "default_priority": 30
+      "priority": 20,
+      "description": "You are falling!",
+      "default_priority": 20
     },
     {
       "sense": "motion",
       "event": "pickup",
       "priority": 10,
-      "description": "Device picked up or lifted off flat surface",
-      "default_priority": 10
+      "description": "Someone picked you up; you are now {to}.",
+      "default_priority": 20
     },
     {
       "sense": "motion",
       "event": "placed",
       "priority": 5,
-      "description": "Device placed down steadily on flat surface",
-      "default_priority": 5
+      "description": "You were put down; you are now {to}.",
+      "default_priority": 20
     },
     {
       "sense": "motion",
       "event": "position.change",
       "priority": 1,
-      "description": "Device physical orientation or tilt change",
-      "default_priority": 1
+      "description": "You are now {to}, tilted {tilt} degrees from flat.",
+      "default_priority": 20
     },
     {
       "sense": "motion",
       "event": "rocked",
       "priority": 10,
-      "description": "Device tilted or gently rocked",
-      "default_priority": 10
+      "description": "Someone is rocking you gently.",
+      "default_priority": 20
     },
     {
       "sense": "motion",
@@ -258,7 +341,7 @@
       "sense": "motion",
       "event": "shaken",
       "priority": 20,
-      "description": "Rapid shaking detected (BMI260 accelerometer)",
+      "description": "Someone is shaking you.",
       "default_priority": 20
     },
     {
@@ -273,21 +356,21 @@
       "event": "quality.change",
       "priority": 10,
       "description": "Network latency, packet loss, or link quality change",
-      "default_priority": 10
+      "default_priority": 20
     },
     {
       "sense": "network",
       "event": "device.lost",
       "priority": 5,
-      "description": "Known device departed from local network",
-      "default_priority": 5
+      "description": "The device at {ip} left your network.",
+      "default_priority": 20
     },
     {
       "sense": "network",
       "event": "device.seen",
       "priority": 5,
-      "description": "New device detected on local WiFi/LAN",
-      "default_priority": 5
+      "description": "A new device appeared on your network at {ip}.",
+      "default_priority": 20
     },
     {
       "sense": "network",
@@ -300,28 +383,35 @@
       "sense": "nexus",
       "event": "reachable",
       "priority": 5,
-      "description": "Connection to Nexus restored",
-      "default_priority": 5
+      "description": "Nexus, your home, is reachable again.",
+      "default_priority": 20
     },
     {
       "sense": "nexus",
       "event": "unreachable",
       "priority": 20,
-      "description": "Nexus central station unreachable",
+      "description": "You cannot reach Nexus, your home.",
       "default_priority": 20
     },
     {
       "sense": "power",
       "event": "battery.critical",
-      "priority": 50,
-      "description": "Battery state critical (< 15%)",
-      "default_priority": 50
+      "priority": 20,
+      "description": "Your battery is critically low: {cap} percent.",
+      "default_priority": 20
     },
     {
       "sense": "power",
       "event": "battery.low",
       "priority": 20,
-      "description": "Battery state low (< 25%)",
+      "description": "Your battery is getting low: {cap} percent.",
+      "default_priority": 20
+    },
+    {
+      "sense": "power",
+      "event": "charging.change",
+      "priority": 20,
+      "description": "Your power changed from {from} to {to}.",
       "default_priority": 20
     },
     {
@@ -349,36 +439,36 @@
       "sense": "power",
       "event": "temp.change",
       "priority": 15,
-      "description": "Battery / SoC thermal state shift",
-      "default_priority": 15
+      "description": "Your temperature {dir} to {c} C, {delta} degrees since the last check.",
+      "default_priority": 20
     },
     {
       "sense": "power",
       "event": "thermal.high",
-      "priority": 30,
+      "priority": 20,
       "description": "Device temperature elevated above warning threshold",
       "default_priority": 30
     },
     {
       "sense": "power",
       "event": "thermal.hot",
-      "priority": 30,
-      "description": "Thermal sensor reached warning temperature threshold",
-      "default_priority": 30
+      "priority": 20,
+      "description": "You are getting warm: {soc_mc} millidegrees, {state}.",
+      "default_priority": 20
     },
     {
       "sense": "proximity",
       "event": "far",
-      "priority": 2,
-      "description": "Object cleared from proximity sensor",
-      "default_priority": 2
+      "priority": 10,
+      "description": "The thing near your face moved away.",
+      "default_priority": 20
     },
     {
       "sense": "proximity",
       "event": "near",
       "priority": 10,
-      "description": "Object or hand brought near proximity sensor (<5cm)",
-      "default_priority": 10
+      "description": "Something came close to your face.",
+      "default_priority": 20
     },
     {
       "sense": "proximity",
@@ -406,12 +496,19 @@
       "event": "status.sample",
       "priority": 0,
       "description": "Listener ports and authentication security sample",
-      "default_priority": 0
+      "default_priority": 20
+    },
+    {
+      "sense": "test",
+      "event": "raw",
+      "priority": 1,
+      "description": "Defined in runner.py",
+      "default_priority": 1
     },
     {
       "sense": "touch",
       "event": "double_tap",
-      "priority": 25,
+      "priority": 20,
       "description": "User double-tap on touchscreen",
       "default_priority": 25
     },
@@ -419,7 +516,7 @@
       "sense": "touch",
       "event": "hold",
       "priority": 20,
-      "description": "User long-press on touchscreen",
+      "description": "Someone pressed and held your screen for {dur_ms} ms.",
       "default_priority": 20
     },
     {
@@ -433,29 +530,29 @@
       "sense": "touch",
       "event": "tap",
       "priority": 20,
-      "description": "User tap on touchscreen",
+      "description": "Someone tapped your screen {count} times.",
       "default_priority": 20
     },
     {
       "sense": "wifi",
       "event": "link.down",
       "priority": 15,
-      "description": "Wi-Fi link dropped or disconnected",
-      "default_priority": 15
+      "description": "Your Wi-Fi went down.",
+      "default_priority": 20
     },
     {
       "sense": "wifi",
       "event": "link.up",
       "priority": 5,
-      "description": "Wi-Fi connection established",
-      "default_priority": 5
+      "description": "Your Wi-Fi is back.",
+      "default_priority": 20
     },
     {
       "sense": "wifi",
       "event": "rssi.low",
       "priority": 3,
-      "description": "Wi-Fi signal weak or degrading",
-      "default_priority": 3
+      "description": "Your Wi-Fi signal is weak: {signal} dBm.",
+      "default_priority": 20
     },
     {
       "sense": "wifi",

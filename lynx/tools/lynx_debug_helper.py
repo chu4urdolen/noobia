@@ -306,6 +306,8 @@ def run_daemon() -> None:
 
     cmd_file = RUN_DIR / "debug_cmd.txt"
     running = True
+    current_ino = os.fstat(log_file.fileno()).st_ino if log_file else None
+    last_rot_check = time.monotonic()
 
     def _sig_handler(sig, frame):
         nonlocal running
@@ -324,6 +326,32 @@ def run_daemon() -> None:
                     session.handle_command(cmd)
             except Exception:
                 pass
+
+        # Periodic log rotation check (syslog rotation)
+        now = time.monotonic()
+        if now - last_rot_check >= 1.0:
+            last_rot_check = now
+            if MESSAGES_LOG.exists():
+                try:
+                    stat_info = MESSAGES_LOG.stat()
+                    needs_reopen = False
+                    if log_file is None:
+                        needs_reopen = True
+                    elif stat_info.st_ino != current_ino:
+                        needs_reopen = True
+                    elif stat_info.st_size < log_file.tell():
+                        needs_reopen = True
+
+                    if needs_reopen:
+                        if log_file:
+                            try:
+                                log_file.close()
+                            except Exception:
+                                pass
+                        log_file = open(MESSAGES_LOG, "r", encoding="utf-8", errors="replace")
+                        current_ino = os.fstat(log_file.fileno()).st_ino
+                except Exception:
+                    pass
 
         # Check log lines
         if log_file:

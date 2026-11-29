@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# noob-senses-gui - Launcher for the Noob Senses DB, Services & Tools Manager
+set -euo pipefail
+
+ROOT="${NOOBIA:-/noobia}"
+GUI_DIR="$ROOT/aigel/gui"
+PORT="${SENSES_GUI_PORT:-5055}"
+
+exec /usr/bin/python3 "$GUI_DIR/server.py" --port "$PORT" "$@"

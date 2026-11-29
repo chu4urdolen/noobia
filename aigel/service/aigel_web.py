@@ -85,6 +85,13 @@ button { padding: .5rem .8rem; font: inherit; cursor: pointer; }
 <h1>Aigel <small>- nurse angel of Noobia</small></h1>
 <p>This page is read-only on every host: Aigel describes the world;
 she never commands it.</p>
+<div style="margin: 1rem 0; padding: 0.75rem 1rem; background: rgba(0, 255, 213, 0.1); border: 1px solid rgba(0, 255, 213, 0.3); border-radius: 0.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
+  <div>
+    <strong>🛠️ Senses DB &amp; Tools Manager</strong>
+    <div class="meta" style="font-size: 0.85em;">Unified GUI to edit sensory DB patterns, inspect sensory services, and view tools for any Noob.</div>
+  </div>
+  <a href="http://192.168.100.106:5055" target="_blank" style="padding: 0.45rem 0.85rem; background: #00ffd5; color: #000; font-weight: 600; text-decoration: none; border-radius: 0.3rem; display: inline-block;">Open Manager &rarr;</a>
+</div>
 
 <h2>Hosts</h2>
 <p class="meta">Learned Ranker Patterns: <b id="pat-count">0</b> / 100 entries (<a href="/api/v1/patterns?host=lynx" target="_blank" style="color:#5c90d2">view top ranker patterns</a>)</p>

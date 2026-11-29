@@ -7,5 +7,5 @@ Type=oneshot
 User=aria
 WorkingDirectory=/noobia
 ExecStart=/usr/bin/python3 /noobia/iris/autonomy/worker.py
-TimeoutStartSec=110s
+TimeoutStartSec=210s
 NoNewPrivileges=yes

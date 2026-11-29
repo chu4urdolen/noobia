@@ -23,10 +23,10 @@ ENDPOINT = "http://127.0.0.1:8080/v1/chat/completions"
 MODEL = "qwen3.8-27b"
 
 
-def infer(prompt: str, *, endpoint=ENDPOINT, key_file=KEY_FILE, timeout=90) -> str:
+def infer(prompt: str, *, endpoint=ENDPOINT, key_file=KEY_FILE, timeout=180) -> str:
     key = Path(key_file).read_text(encoding="utf-8").strip()
     identity = (ROOT / "iris/AGENTS.md").read_text(encoding="utf-8")[:8000]
-    payload = {"model": MODEL, "max_tokens": 250,
+    payload = {"model": MODEL, "max_tokens": 1024, "stream": False,
                "messages": [{"role": "system", "content": identity +
                              "\nSpeak to the observation in your own voice. Choose no physical action unless an authorized tool is available. Keep your response brief."},
                             {"role": "user", "content": prompt[:7500]}]}

@@ -7,8 +7,9 @@ new delivery, and the base adapter deduplicates message IDs and rate limits
 delivery. `pump.py` transfers relay observations with durable processing
 markers; an actual ESP microphone detector event reached the queue on
 2026-11-29. `worker.py` is an independent, single-instance local inference
-worker with retry and response persistence. Its periodic service is not yet
-enabled, and a successful local model reply still needs proof.
+worker with retry and response persistence. A manual turn produced and
+persisted a local Qwen reply on 2026-11-29; its periodic service is not yet
+enabled. See `INSTALL.md` for the review and activation gate.
 
 The worker finishes a job only after recording the response and recovers
 in-flight jobs after a crash. The current generic worker in

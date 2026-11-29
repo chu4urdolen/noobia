@@ -9,9 +9,9 @@ as each phase is verified; the forge project spec holds the living system spec.
 | IRIS-01 | Partial, live | The Neo collector began capturing USB NRP events and selected Neo logs on 2026-11-29. ESP ping still works. Add continuous hardware/connectivity sampling, overflow counters, and media references. |
 | IRIS-02 | Partial, live | Nexus sync timer is active. Neo buffered events while it was stopped; Nexus pulled them after restart. Nexus had 20 distinct IDs for 20 rows. Add disk-pressure reporting and a longer outage trial. |
 | IRIS-03 | Partial, live | Collector reconnects after command-client preemption without reboot. Dushich passed the singleton boot wrapper and the `@reboot` entry is installed alongside reverse SSH. A post-reboot start, physical USB unplug/replug and Ethernet loss still need proof; retain/test BLE and UART recovery. |
-| IRIS-04 | Partial, offline | `autonomy/iris_adapter.py` and `pump.py` use a deterministic job ID per relay event; crash/replay test passes. `worker.py` retains failed inference jobs. No independent live worker yet. |
+| IRIS-04 | Partial, live manual | `autonomy/iris_adapter.py` and `pump.py` use a deterministic job ID per relay event; crash/replay test passes. `worker.py` retained a failed inference job, then produced one local reply and stored it in `responses.sqlite3` before marking the job done. Periodic worker timer awaits Dushich review and enablement. |
 | IRIS-05 | Partial, live | Eight validated patterns include IGNORE and the observed `mic_loudness_rise`; `pump.py` routes matched and unmatched rows to Iris's durable queue, with raw rows retained. The first actual ESP microphone event reached the Nexus queue. A 10-second USB handoff debounce recorded 218 transient links without flooding Iris. Time/count/priority windows and Aigel routing remain. Common harness queue overflow is still lossy, so Iris uses the relay DB as its durable source. |
-| IRIS-06 | Partial | Nexus proxy health/models returned HTTP 200. A direct Iris inference turn is being tested. Cloud fallback route and prolonged inference congestion remain unverified. |
+| IRIS-06 | Partial, local verified | Nexus proxy health/models returned HTTP 200. One real queued sense job completed through local Qwen: 301 bytes of final reply stored; a first attempt with `max_tokens=250` yielded no final text and remained pending, so worker now uses 1024. Cloud fallback route and prolonged inference congestion remain unverified. |
 | IRIS-07 | Partial | `AGENTS.md` establishes identity and stewardship. Tool knowledge and running independent agent remain open. |
 | IRIS-08 | Partial | Existing `irisctl` and MCP expose a small typed subset. Complete bounded hardware coverage with safe actuation policy. |
 | IRIS-09 | Open | Action IDs and durable sensory feedback have not been wired. |
@@ -40,3 +40,6 @@ performed for this check.
 
 The installed firmware and Neo service must remain recoverable. No firmware
 flash or reboot is part of the first relay installation.
+
+The Nexus autonomy install packet is `autonomy/INSTALL.md`. Its services and
+timers are staged but not installed while Dushich's queue review is pending.

@@ -1,0 +1,61 @@
+# Iris Nexus autonomy install packet
+
+Scope: two user `aria` oneshot services and timers on Nexus. Installer: Aria.
+This packet leaves the ESP32 firmware, Neo services and active VM untouched.
+No tool actions are exposed to Iris yet. Noob waived a second reviewer for this
+task on 2026-11-29; Dushich reviews this packet and the code before enablement.
+
+| Payload | Installed path | Mode | SHA-256 |
+| --- | --- | --- | --- |
+| `pump.py` | `/noobia/iris/autonomy/pump.py` | 0644 | `b3e9bc6804b13141c7ba1435dc48e8159b6fa8ddfe9ac523022e4e112403f5ad` |
+| `worker.py` | `/noobia/iris/autonomy/worker.py` | 0644 | `1040a939d2b2b2f742d0a3b7e51680ba2a4a707bb09634b7e2a45aefe8c62a98` |
+| `iris-autonomy-pump.service` | `/etc/systemd/system/iris-autonomy-pump.service` | 0644 | `8e1408c7db6268ada1d8ee5355229945ac13e63711bb90d5c8b60722d1baa08b` |
+| `iris-autonomy-pump.timer` | `/etc/systemd/system/iris-autonomy-pump.timer` | 0644 | `1b2311e524d6a52005d632f54000ba700687500fce236df7e81f8af7ed967914` |
+| `iris-autonomy-worker.service` | `/etc/systemd/system/iris-autonomy-worker.service` | 0644 | `ba7be70e417e37eb54f4999fddca76e1e58a9d8154207832d2d7db3b1fd641f5` |
+| `iris-autonomy-worker.timer` | `/etc/systemd/system/iris-autonomy-worker.timer` | 0644 | `3d6bf3e99328d370a0ecc7b7c43d499bbf70a36abe018a2c60469e20914e06f1` |
+
+State stays in ignored `/noobia/iris/private/`: `senses.sqlite3` with raw
+observations and processing markers, and `autonomy/jobs` plus
+`autonomy/responses.sqlite3`. Back up state before removal or rollback.
+
+## Preflight
+
+1. Verify the six hashes, `systemd-analyze verify` on the four unit sources,
+   and `python3 -m unittest discover -s iris/autonomy -p 'test_*.py' -q`.
+2. Confirm `iris-senses-sync.timer` active, `python3 iris/senses/relay.py status`
+   healthy, and the inference proxy `/health` returns `ok`.
+3. Confirm `iris/private` is mode 0700 and the key file is readable by `aria`.
+   Never print the key. Confirm Dushich PASS on replay and queue recovery.
+4. Record the pending and done job counts and active VM status.
+
+## Install and verify
+
+Run from `/noobia` after the review:
+
+```sh
+sudo -n install -m 0644 iris/autonomy/iris-autonomy-pump.service /etc/systemd/system/
+sudo -n install -m 0644 iris/autonomy/iris-autonomy-pump.timer /etc/systemd/system/
+sudo -n install -m 0644 iris/autonomy/iris-autonomy-worker.service /etc/systemd/system/
+sudo -n install -m 0644 iris/autonomy/iris-autonomy-worker.timer /etc/systemd/system/
+sudo -n systemctl daemon-reload
+sudo -n systemctl enable --now iris-autonomy-pump.timer iris-autonomy-worker.timer
+```
+
+`systemctl is-active` must return `active` for both timers. Run each service
+once, inspect their bounded JSON output in the journal, and check that every
+`processing.state=queued` event has one durable job ID. The worker must move
+a job to `.done` only after a response row exists; inference errors leave it
+pending for retry. The Neo collector and ESP32 VM must remain responsive.
+
+## Disable and rollback
+
+`sudo -n systemctl disable --now iris-autonomy-pump.timer
+iris-autonomy-worker.timer` stops new processing. Wait for active oneshot
+services to finish or stop only those two units. To roll back service files,
+restore the prior copies if any, or remove only these four newly installed
+units and reload systemd. Keep the SQLite and job state for recovery; never
+delete pending jobs as part of rollback. A local stop file at
+`/noobia/iris/private/autonomy/disable` blocks new adapter delivery while
+preserving relay events for later replay.
+
+Attendance: Aria at installation. No physical action is needed.

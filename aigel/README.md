@@ -132,9 +132,10 @@ Tests: `cd /noobia && python3 -m unittest discover -s aigel/service -p 'test_*.p
 * Log entries should be written to `/noobia/aigel/logs/aigel.log` if it
   exists; otherwise, use standard output. `aigel_sentinel` follows exactly
   this convention for its `ALERT` lines.
-* The Lighthouse LAN roster is a shared config at
-  [`/noobia/common/lighthouse_roster.json`](../common/lighthouse_roster.json);
-  onboarding a new LAN inhabitant is a one-line edit there.
+* The Lighthouse LAN roster comes from Noobia's one contact book,
+  [`/noobia/common/CONTACT-BOOK.md`](../common/CONTACT-BOOK.md) (its Address
+  and Probe ports columns and Machines table); onboarding a new LAN
+  inhabitant is a one-row edit there.
 * Do not interfere with other agents' tasks unless a direct request is
   received.
 

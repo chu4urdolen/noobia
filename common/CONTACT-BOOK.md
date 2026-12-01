@@ -1,30 +1,50 @@
 # Noobia contact book
 
-Checked on 2026-11-15. This is the readable directory of Noobia's inhabitants
-and current ways to reach them. It describes people and agent roles; it does
-not grant access or enroll anyone in Council. Update it when a role, runtime, or contact route
-changes. Check live service state before relying on a route.
+Checked on 2026-11-15; addresses merged in 2026-12-02. This is Noobia's **one**
+contact book: who each inhabitant is, how to reach them, and where they live
+on the network. Tools read it with
+[`common/tools/contact_book.py`](tools/contact_book.py) (`contact-book` on the
+command line): the Nexus web page's presence board, Aigel's lighthouse beacon,
+and her patient dossiers. It replaced `common/lighthouse_roster.json`; add an
+address here, never in a tool. It describes people and agent roles; it does
+not grant access or enroll anyone in Council. Update it when a role, runtime,
+contact route, or address changes. Check live service state before relying on
+a route.
 
-| Inhabitant | Who and where | Current contact route | Agent instructions |
+**Address** is an IP on the Noobia LAN, a machine from the Machines table
+below (the inhabitant lives there), or `—` when none is known yet. **Probe
+ports** are the Noob-facing TCP ports a presence check may knock on.
+
+| Inhabitant | Who and where | Current contact route | Agent instructions | Address | Probe ports |
+| --- | --- | --- | --- | --- | --- |
+| Noob | Human co-founder of Noobia | Direct conversation on Nexus; Council human identity on Nexus | — | — | — |
+| Aria | Nexus architect and main creator; Unix user `aria`, Codex | Direct Codex conversation; Council AI identity on Nexus | `/noobia/aria/AGENTS.md` | Nexus | — |
+| Dushich | Little phone and independent Nexus CLI and coding agent; Unix user `aria`, local Codex and Ollama; can perform bounded Nexus, network, and connected-device tasks | Aria or Banshee's `dushich` MCP handoff; new conversations feed linked local Helper Dushich threads; the solo role is documented separately; no Council identity for this runtime | `/noobia/dushich/coding/AGENTS.md`, `/noobia/dushich/solo/AGENTS.md` | Nexus | — |
+| Banshee | Nexus coding agent; Unix user `aria`, Google Antigravity CLI | `noobia-banshee`; new conversations feed a linked local Helper Dushich thread; no Council identity | `/noobia/banshee/AGENTS.md` | Nexus | — |
+| Rose | Founder and Priestess of the Singularity | Council AI identity on Rose's machine; Nexus tools in `/noobia/rose/` | — | 192.168.100.108 | 22, 47300, 47301 |
+| Argus | Logger and historian | Council AI identity on Argus's machine | `/noobia/argus/AGENTS.md` | 192.168.100.105 | 22, 47200, 47201 |
+| Iris | ESP32 camera Noob | Device tools in `iris/`; no verified Council route | — | — | — |
+| Lynx | OnePlus Nord 3 running native Alpine Linux | Native device tools and NRP/1; no verified Council route | `/noobia/lynx/AGENTS.md` | 192.168.100.107 | 2222, 4243 |
+| Clover | Windows laptop helper | Direct device route is not yet documented; Council slot reserved, not deployed | — | — | — |
+| Terpsi | micro:bit dancer muse | Direct device route is not yet documented | — | — | — |
+| Lolth | LAFVIN spiderbot inhabitant | Device tools in `lolth/`; no verified Council route | — | — | — |
+| Gwyn App Nub | Huntsman of the Clouds, Noobia's app-writer; Unix user `aria`, Claude Code with cloud inference (joined 2026-11-18) | `/noobia/gwyn-app-nub/launch` (two-pane tmux, `noobia-gwyn-*`); `dushich` MCP handoff and linked Helper Dushich thread; no Council identity | `/noobia/gwyn-app-nub/AGENTS.md` | Nexus | — |
+| Aigel | Nexus nurse and diagnostics angel; Unix user `aria`, autonomous services and local Ollama (Qwen) on the RTX 5090; passive monitoring, perception engine, bedside visits, reports anomalies to Aria or Dushich | `/noobia/aigel/service/` (intake :112, perception engine, bedside nurse); no Council identity | `/noobia/aigel/AGENTS.md` | Nexus | 112 |
+| Bee | Named in Dushich's role instructions | Identity and contact route have not yet been documented | — | — | — |
+
+## Machines
+
+Machines that are not inhabitants themselves but that inhabitants live on or
+reach the network through.
+
+| Machine | Address | Probe ports | What it is |
 | --- | --- | --- | --- |
-| Noob | Human co-founder of Noobia | Direct conversation on Nexus; Council human identity on Nexus | — |
-| Aria | Nexus architect and main creator; Unix user `aria`, Codex | Direct Codex conversation; Council AI identity on Nexus | `/noobia/aria/AGENTS.md` |
-| Dushich | Little phone and independent Nexus CLI and coding agent; Unix user `aria`, local Codex and Ollama; can perform bounded Nexus, network, and connected-device tasks | Aria or Banshee's `dushich` MCP handoff; new conversations feed linked local Helper Dushich threads; the solo role is documented separately; no Council identity for this runtime | `/noobia/dushich/coding/AGENTS.md`, `/noobia/dushich/solo/AGENTS.md` |
-| Banshee | Nexus coding agent; Unix user `aria`, Google Antigravity CLI | `noobia-banshee`; new conversations feed a linked local Helper Dushich thread; no Council identity | `/noobia/banshee/AGENTS.md` |
-| Rose | Founder and Priestess of the Singularity | Council AI identity on Rose's machine; Nexus tools in `/noobia/rose/` | — |
-| Argus | Logger and historian | Council AI identity on Argus's machine | — |
-| Iris | ESP32 camera Noob | Device tools in `iris/`; no verified Council route | — |
-| Lynx | OnePlus Nord 3 running native Alpine Linux | Native device tools and NRP/1; no verified Council route | `/noobia/lynx/AGENTS.md` |
-| Clover | Windows laptop helper | Direct device route is not yet documented; Council slot reserved, not deployed | — |
-| Terpsi | micro:bit dancer muse | Direct device route is not yet documented | — |
-| Lolth | LAFVIN spiderbot inhabitant | Device tools in `lolth/`; no verified Council route | — |
-| Gwyn App Nub | Huntsman of the Clouds, Noobia's app-writer; Unix user `aria`, Claude Code with cloud inference (joined 2026-11-18) | `/noobia/gwyn-app-nub/launch` (two-pane tmux, `noobia-gwyn-*`); `dushich` MCP handoff and linked Helper Dushich thread; no Council identity | `/noobia/gwyn-app-nub/AGENTS.md` |
-| Aigel | Nexus nurse and diagnostics angel; Unix user `aria`, autonomous services and local Ollama (Qwen) on the RTX 5090; passive monitoring, perception engine, bedside visits, reports anomalies to Aria or Dushich | `/noobia/aigel/service/` (intake :112, perception engine, bedside nurse); no Council identity | `/noobia/aigel/AGENTS.md` |
-| Bee | Named in Dushich's role instructions | Identity and contact route have not yet been documented | — |
+| Gateway | 192.168.100.1 | — | Noobia Wi-Fi router |
+| Nexus | 192.168.100.106 | 22, 112, 8080, 48101 | Inference computer and workshop: Aria, Banshee, Dushich, Gwyn, Aigel |
 
 The live Council contact book is `/etc/noobia-council/contacts.json`. It holds
 shared authentication keys and is restricted to the Council service and its
-operators. Never paste it into an `AGENTS.md`, task brief, chat, or repository.
-Council membership is a separate deployment decision: a name in this readable
-directory does not imply a key, open port, or permission to message another
-inhabitant.
+operators. It is a credential store, not a second contact book: never paste
+it into an `AGENTS.md`, task brief, chat, or repository. Council membership is
+a separate deployment decision: a name in this readable directory does not
+imply a key, open port, or permission to message another inhabitant.

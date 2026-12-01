@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ollama · Nexus</title>
+<style>
+  :root {
+    --bg: #111214; --surface: #191919; --surface-2: #222326; --line: #2e3033; --grid: #2a2c2f;
+    --text: #efefef; --muted: #9c9c9c; --series: #338ced;
+    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f4f5f7; --surface: #ffffff; --surface-2: #f0f1f3; --line: #dfe1e5; --grid: #eceef1;
+            --text: #191919; --muted: #666666; --series: #257de0; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 20px 18px 48px; }
+  a { color: var(--series); }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 24px; margin: 0; }
+  h2 { font-size: 14px; margin: 28px 0 10px; color: var(--muted); font-weight: 600;
+       text-transform: uppercase; letter-spacing: .08em; }
+  .back { text-decoration: none; font-size: 14px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; padding: 2px 8px;
+          border-radius: 999px; background: var(--surface-2); white-space: nowrap; }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .stamp { color: var(--muted); font-size: 13px; margin-left: auto; }
+  .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); margin-top: 16px; }
+  .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .tile .k { color: var(--muted); font-size: 12.5px; }
+  .tile .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tile .s { color: var(--muted); font-size: 12.5px; }
+  .charts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+  .chart { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 8px;
+           position: relative; }
+  .chart .title { font-size: 13.5px; font-weight: 600; }
+  .chart .now { color: var(--muted); font-size: 12.5px; float: right; font-variant-numeric: tabular-nums; }
+  .chart svg { display: block; width: 100%; height: 120px; margin-top: 6px; touch-action: none; }
+  .chart .axis { fill: var(--muted); font-size: 10px; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-2); border: 1px solid var(--line);
+         border-radius: 6px; padding: 3px 7px; font-size: 12px; white-space: nowrap; display: none;
+         font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+  th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); font-size: 14px;
+           font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; background: var(--surface-2); }
+  tr:last-child td { border-bottom: 0; }
+  .two { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
+  .muted { color: var(--muted); }
+  .empty { color: var(--muted); padding: 12px; background: var(--surface); border: 1px solid var(--line);
+           border-radius: 10px; }
+  code { font-size: 12.5px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="back" href="/">← Nexus</a>
+    <h1>Ollama</h1>
+    <span id="up"></span>
+    <span class="stamp" id="stamp"></span>
+  </header>
+
+  <div class="tiles" id="tiles"></div>
+
+  <h2>Ollama's line</h2>
+  <div id="line"></div>
+  <p class="muted" style="font-size:13px">Ollama answers one request at a time (<code>OLLAMA_NUM_PARALLEL=1</code>), in arrival order:
+    the first is in progress (▶ answering once its reply streams), the rest wait.
+    Read from Ollama's own sockets: who opened each connection, and whether Ollama is answering it or it still waits.</p>
+
+  <h2>Dushich for each agent</h2>
+  <div class="tiles" id="agents"></div>
+
+  <h2>Last 10 minutes</h2>
+  <div class="charts" id="charts"></div>
+
+  <div class="two">
+    <div>
+      <h2>Loaded models</h2>
+      <div id="models"></div>
+    </div>
+    <div>
+      <h2>Finished requests, last <span id="window">10</span> min</h2>
+      <div id="recent"></div>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const STATUS = {
+  answering: { icon: "▶", label: "answering", color: "var(--good)" },
+  waiting:   { icon: "⏳", label: "waiting",   color: "var(--warning)" },
+  busy:      { icon: "▶", label: "working",   color: "var(--good)" },
+  wait:      { icon: "⏳", label: "waiting",   color: "var(--warning)" },
+  error:     { icon: "✕", label: "offline",   color: "var(--critical)" },
+  idle_busy: { icon: "○", label: "idle",      color: "var(--muted)" },
+  idle:      { icon: "○", label: "idle",      color: "var(--muted)" },
+};
+const WHO = { aria: "Aria", banshee: "Banshee", gwyn: "Gwyn", dushich: "Solo Dushich",
+              aigel: "Aigel", lan: "LAN (Lynx & others)", "?": "unknown" };
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") node.className = v; else node.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+function svg(tag, attrs) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+  return node;
+}
+function chip(key, text) {
+  const s = STATUS[key] || { icon: "?", label: key, color: "var(--muted)" };
+  const dot = el("span", { class: "dot" }); dot.style.background = s.color;
+  return el("span", { class: "chip" }, dot, s.icon + " " + (text || s.label));
+}
+function fmt(v, digits = 0) { return v == null ? "—" : Number(v).toFixed(digits); }
+function ago(seconds) {
+  if (seconds < 60) return seconds + " s";
+  const m = Math.floor(seconds / 60), s = seconds % 60;
+  return m + " min " + (s ? s + " s" : "");
+}
+
+// -- charts: one series each, own scale, crosshair + tooltip -------------------------
+const CHARTS = [
+  { key: "util",  title: "GPU load",   unit: "%",   digits: 0, max: () => 100 },
+  { key: "power", title: "GPU power",  unit: " W",  digits: 0, max: d => (d.gpu && d.gpu.power_limit_w) || 450 },
+  { key: "mem",   title: "VRAM used",  unit: " GiB", digits: 1, max: d => d.gpu && d.gpu.mem_total_mib ? d.gpu.mem_total_mib / 1024 : 32 },
+  { key: "temp",  title: "GPU temperature", unit: " °C", digits: 0, max: () => 100 },
+  { key: "queue", title: "Requests in line", unit: "", digits: 0, max: (d, vals) => Math.max(4, ...vals.filter(v => v != null)) },
+];
+const W = 330, H = 120, PAD = { l: 34, r: 8, t: 8, b: 18 };
+const charts = {};
+
+function buildCharts() {
+  const host = document.getElementById("charts");
+  for (const c of CHARTS) {
+    const now = el("span", { class: "now" });
+    const box = el("div", { class: "chart" }, now, el("div", { class: "title" }, c.title));
+    const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img",
+                           "aria-label": c.title + " over the last 10 minutes" });
+    const grid = svg("g"), path = svg("path", { fill: "none", stroke: "var(--series)", "stroke-width": 2,
+                                               "stroke-linejoin": "round", "stroke-linecap": "round",
+                                               "vector-effect": "non-scaling-stroke" });
+    const cross = svg("line", { stroke: "var(--muted)", "stroke-width": 1, "vector-effect": "non-scaling-stroke",
+                                visibility: "hidden" });
+    const dot = svg("circle", { r: 4, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2,
+                                visibility: "hidden" });
+    const hit = svg("rect", { x: PAD.l, y: 0, width: W - PAD.l - PAD.r, height: H, fill: "transparent" });
+    s.append(grid, path, cross, dot, hit);
+    const tip = el("div", { class: "tip" });
+    box.append(s, tip);
+    host.append(box);
+    charts[c.key] = { c, s, grid, path, cross, dot, hit, tip, now, pts: [] };
+    const move = ev => hover(charts[c.key], ev);
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerdown", move);
+    hit.addEventListener("pointerleave", () => { for (const n of [cross, dot]) n.setAttribute("visibility", "hidden"); tip.style.display = "none"; });
+  }
+}
+
+function drawChart(ch, data) {
+  const t = data.history.t, vals = data.history[ch.c.key] || [];
+  const max = ch.c.max(data, vals) || 1;
+  const end = t.length ? t[t.length - 1] : 0, WINDOW = 600;  // a fixed 10-minute window ending now
+  const x = i => PAD.l + Math.max(0, (t[i] - (end - WINDOW)) / WINDOW) * (W - PAD.l - PAD.r);
+  const y = v => PAD.t + (1 - Math.min(v, max) / max) * (H - PAD.t - PAD.b);
+  ch.grid.replaceChildren();
+  for (const frac of [0, 0.5, 1]) {
+    const v = max * frac, yy = y(v);
+    ch.grid.append(svg("line", { x1: PAD.l, x2: W - PAD.r, y1: yy, y2: yy, stroke: "var(--grid)", "stroke-width": 1,
+                                 "vector-effect": "non-scaling-stroke" }));
+    const label = svg("text", { x: PAD.l - 5, y: yy + 3, "text-anchor": "end", class: "axis" });
+    label.textContent = fmt(v, ch.c.digits && max < 10 ? 1 : 0);
+    ch.grid.append(label);
+  }
+  for (const [txt, xx, anchor] of [["−10 min", PAD.l, "start"], ["now", W - PAD.r, "end"]]) {
+    const label = svg("text", { x: xx, y: H - 4, "text-anchor": anchor, class: "axis" });
+    label.textContent = txt; ch.grid.append(label);
+  }
+  let d = "", pen = false;
+  ch.pts = [];
+  vals.forEach((v, i) => {
+    if (v == null) { pen = false; return; }
+    d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1);
+    pen = true;
+    ch.pts.push({ x: x(i), y: y(v), v, t: t[i] });
+  });
+  ch.path.setAttribute("d", d);
+  const last = vals.length ? vals[vals.length - 1] : null;
+  ch.now.textContent = "now " + fmt(last, ch.c.digits) + ch.c.unit;
+}
+
+function hover(ch, ev) {
+  if (!ch.pts.length) return;
+  const box = ch.s.getBoundingClientRect();
+  const vx = (ev.clientX - box.left) / box.width * W;
+  let best = ch.pts[0];
+  for (const p of ch.pts) if (Math.abs(p.x - vx) < Math.abs(best.x - vx)) best = p;
+  ch.cross.setAttribute("x1", best.x); ch.cross.setAttribute("x2", best.x);
+  ch.cross.setAttribute("y1", PAD.t); ch.cross.setAttribute("y2", H - PAD.b);
+  ch.dot.setAttribute("cx", best.x); ch.dot.setAttribute("cy", best.y);
+  ch.cross.setAttribute("visibility", "visible"); ch.dot.setAttribute("visibility", "visible");
+  ch.tip.textContent = new Date(best.t * 1000).toLocaleTimeString() + " · " + fmt(best.v, ch.c.digits) + ch.c.unit;
+  ch.tip.style.display = "block";
+  const px = best.x / W * box.width, chartBox = ch.s.parentElement.getBoundingClientRect();
+  const left = box.left - chartBox.left + px;
+  ch.tip.style.left = Math.min(Math.max(4, left - ch.tip.offsetWidth / 2), chartBox.width - ch.tip.offsetWidth - 4) + "px";
+  ch.tip.style.top = (box.top - chartBox.top - 4) + "px";
+}
+
+// -- sections --------------------------------------------------------------------------------
+function tile(k, v, s) { return el("div", { class: "tile" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v), el("div", { class: "s" }, s || "")); }
+
+function render(d) {
+  document.getElementById("stamp").textContent = "updated " + new Date(d.time * 1000).toLocaleTimeString() + " · every " + d.interval_s + " s";
+  document.getElementById("up").replaceChildren(d.ollama.up
+    ? chip("answering", "up · v" + d.ollama.version) : chip("error", "Ollama offline"));
+
+  const g = d.gpu || {};
+  const running = d.line.find(r => r.place === 1);
+  document.getElementById("tiles").replaceChildren(
+    tile("Requests in line", String(d.line.length), running ? "now: " + (WHO[running.agent] || running.agent) : "Ollama is idle"),
+    tile("GPU load", fmt(g.util_pct) + "%", g.name || ""),
+    tile("Power", fmt(g.power_w) + " W", "cap " + fmt(g.power_limit_w) + " W"),
+    tile("VRAM", fmt(g.mem_used_mib / 1024, 1) + " GiB", "of " + fmt(g.mem_total_mib / 1024, 1) + " GiB"),
+    tile("Temperature", fmt(g.temp_c) + " °C", "fan " + fmt(g.fan_pct) + "% · " + fmt(g.sm_clock_mhz) + " MHz"),
+    tile("Answered, 10 min", String(d.recent.count), d.recent.count ? "mean " + d.recent.mean_s + " s · max " + d.recent.max_s + " s" : "nothing finished"));
+
+  const lineBox = document.getElementById("line");
+  if (!d.line.length) lineBox.replaceChildren(el("div", { class: "empty" }, "Nobody is waiting: Ollama is idle."));
+  else lineBox.replaceChildren(el("div", { class: "tablewrap" }, el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Who"), el("th", {}, "Doing"),
+                      el("th", {}, "State"), el("th", {}, "Waited"))),
+    el("tbody", {}, ...d.line.map(r => el("tr", {},
+      el("td", {}, String(r.place)), el("td", {}, WHO[r.agent] || r.agent), el("td", {}, r.label),
+      el("td", {}, r.place === 1 && r.state === "waiting" ? chip("answering", "in progress") : chip(r.state)),
+      el("td", {}, ago(r.waited_s))))))));
+
+  document.getElementById("agents").replaceChildren(...Object.entries(d.agents).map(([name, a]) =>
+    el("div", { class: "tile" }, el("div", { class: "k" }, WHO[name] || name),
+       el("div", { style: "margin-top:6px" }, chip(a.level, a.text.replace(/^Dushich: /, ""))))));
+
+  for (const ch of Object.values(charts)) drawChart(ch, d);
+
+  const models = d.ollama.loaded;
+  document.getElementById("models").replaceChildren(!models.length ? el("div", { class: "empty" }, "No model loaded.") :
+    el("div", { class: "tablewrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "Model"), el("th", {}, "Size"), el("th", {}, "VRAM"), el("th", {}, "Context"))),
+      el("tbody", {}, ...models.map(m => el("tr", {},
+        el("td", {}, m.name, el("div", { class: "muted", style: "font-size:12px" }, [m.params, m.quant].filter(Boolean).join(" · "))),
+        el("td", {}, m.size_gib + " GiB"), el("td", {}, m.size_vram_gib + " GiB"),
+        el("td", {}, m.context ? m.context.toLocaleString() : "—")))))),
+    el("div", { class: "muted", style: "font-size:12.5px;margin-top:6px" }, (d.ollama.installed ?? "?") + " models installed"));
+
+  const r = d.recent;
+  document.getElementById("window").textContent = r.window_min;
+  const byEndpoint = Object.entries(r.by_endpoint).map(([k, v]) => k + " × " + v).join(" · ") || "none";
+  document.getElementById("recent").replaceChildren(
+    el("div", { class: "muted", style: "font-size:13px;margin-bottom:8px" },
+      `${r.count} finished · ${r.errors} errors · ${byEndpoint}`),
+    !r.last.length ? el("div", { class: "empty" }, "Nothing finished in this window.") :
+    el("div", { class: "tablewrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "Finished"), el("th", {}, "Endpoint"), el("th", {}, "Took"), el("th", {}, "Status"))),
+      el("tbody", {}, ...r.last.map(q => el("tr", {},
+        el("td", {}, q.time.slice(11)), el("td", {}, q.endpoint),
+        el("td", {}, q.seconds < 1 ? Math.round(q.seconds * 1000) + " ms" : ago(Math.round(q.seconds))),
+        el("td", {}, String(q.status))))))));
+}
+
+async function refresh() {
+  try {
+    const reply = await fetch("/api/v1/ollama", { cache: "no-store" });
+    const d = await reply.json();
+    if (d.ready) render(d);
+    else document.getElementById("stamp").textContent = "collecting the first sample…";
+  } catch (err) {
+    document.getElementById("stamp").textContent = "Nexus web service unreachable: " + err.message;
+  }
+}
+buildCharts();
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus</title>
+<style>
+  :root {
+    --bg: #111214; --surface: #191919; --surface-2: #222326; --line: #2e3033;
+    --text: #efefef; --muted: #9c9c9c; --accent: #338ced;
+    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f4f5f7; --surface: #ffffff; --surface-2: #f0f1f3; --line: #dfe1e5;
+            --text: #191919; --muted: #666666; --accent: #257de0; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 18px 48px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: .02em; }
+  h2 { font-size: 16px; margin: 30px 0 10px; color: var(--muted); font-weight: 600;
+       text-transform: uppercase; letter-spacing: .08em; }
+  .sub { color: var(--muted); }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  a.tile, .card { display: block; background: var(--surface); border: 1px solid var(--line);
+                  border-radius: 10px; padding: 14px 16px; color: inherit; text-decoration: none; }
+  a.tile:hover, a.tile:focus-visible { border-color: var(--accent); outline: none; }
+  .tile .name, .card .name { font-weight: 650; font-size: 17px; }
+  .tile .live, .card .detail { color: var(--muted); font-size: 13.5px; margin-top: 4px;
+                               overflow-wrap: anywhere; }
+  .tile .go { color: var(--accent); font-size: 13px; margin-top: 8px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; padding: 2px 8px;
+          border-radius: 999px; background: var(--surface-2); color: var(--text); white-space: nowrap; }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .where { color: var(--muted); font-size: 12.5px; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface);
+          border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; background: var(--surface-2); }
+  tr:last-child td { border-bottom: 0; }
+  td.unit { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 13px; }
+  td.desc { color: var(--muted); }
+  .tablewrap { overflow-x: auto; border-radius: 10px; }
+  .counts { color: var(--muted); font-size: 14px; margin: -4px 0 10px; }
+  .error { color: var(--critical); }
+  footer { color: var(--muted); font-size: 12.5px; margin-top: 28px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>☁ Nexus</h1>
+    <span class="sub">Noobia's workshop: pages, Noobs, and services</span>
+  </header>
+
+  <h2>Pages</h2>
+  <div class="grid">
+    <a class="tile" href="/ollama">
+      <div class="name">Ollama</div>
+      <div class="live" id="ollama-live">Loading…</div>
+      <div class="go">Open the Ollama view →</div>
+    </a>
+    <a class="tile" href="/aigel">
+      <div class="name">Aigel</div>
+      <div class="live" id="aigel-live">Loading…</div>
+      <div class="go">Open Aigel's page →</div>
+    </a>
+    <a class="tile" id="senses-link" href="#">
+      <div class="name">Senses &amp; tools</div>
+      <div class="live">Senses database, patterns, and tool manifests (its own service, port 5055)</div>
+      <div class="go">Open →</div>
+    </a>
+  </div>
+
+  <h2>Noobs</h2>
+  <div class="counts" id="noob-counts"></div>
+  <div class="grid" id="noobs"></div>
+
+  <h2>Noobia services</h2>
+  <div class="counts" id="service-counts"></div>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Service</th><th>State</th><th>Ports</th><th>What it does</th></tr></thead>
+      <tbody id="services"></tbody>
+    </table>
+  </div>
+
+  <footer id="footer">Noobs and services refresh every 30 s; the Ollama and Aigel lines every 5 s.
+    Names and addresses come from the one contact book, <code>common/CONTACT-BOOK.md</code>.</footer>
+</main>
+<script>
+"use strict";
+const STATE = {
+  online:    { icon: "●", label: "online",    color: "var(--good)" },
+  reachable: { icon: "◐", label: "reachable", color: "var(--warning)" },
+  offline:   { icon: "○", label: "offline",   color: "var(--critical)" },
+  unknown:   { icon: "?", label: "no address", color: "var(--muted)" },
+  human:     { icon: "♥", label: "human",     color: "var(--accent)" },
+  active:    { icon: "●", label: "running",   color: "var(--good)" },
+  activating:{ icon: "◐", label: "starting",  color: "var(--warning)" },
+  failed:    { icon: "✕", label: "failed",    color: "var(--critical)" },
+  inactive:  { icon: "○", label: "stopped",   color: "var(--muted)" },
+};
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") node.className = v; else node.setAttribute(k, v);
+  }
+  for (const child of children) {
+    if (child == null) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function chip(state, labelOverride) {
+  const s = STATE[state] || { icon: "?", label: state, color: "var(--muted)" };
+  const dot = el("span", { class: "dot" }); dot.style.background = s.color;
+  return el("span", { class: "chip" }, dot, labelOverride || s.label);
+}
+
+async function getJSON(url) {
+  const reply = await fetch(url, { cache: "no-store" });
+  if (!reply.ok) throw new Error(url + " → HTTP " + reply.status);
+  return reply.json();
+}
+
+const host = location.hostname;
+document.getElementById("senses-link").href = "//" + host + ":5055";
+
+async function refreshPresence() {
+  try {
+    const data = await getJSON("/api/v1/presence");
+    if (!data.ready) { document.getElementById("noob-counts").textContent = "Checking who is around…"; return; }
+    const noobs = document.getElementById("noobs");
+    noobs.replaceChildren(...data.noobs.map(n => el("div", { class: "card" },
+      el("div", { class: "row" }, el("span", { class: "name" }, n.name), chip(n.state)),
+      el("div", { class: "where" }, n.where === "—" ? "" : n.where),
+      el("div", { class: "detail" }, n.detail))));
+    const online = data.noobs.filter(n => n.state === "online").length;
+    const tracked = data.noobs.filter(n => !["unknown", "human"].includes(n.state)).length;
+    document.getElementById("noob-counts").textContent =
+      `${online} of ${tracked} reachable Noobs online · ${data.noobs.length} in the contact book`;
+
+    const rows = data.services.map(u => {
+      const ports = u.ports.length ? u.ports.map(p => {
+        const link = el("a", { href: "//" + host + ":" + p }, String(p));
+        link.style.color = "var(--accent)";
+        return link;
+      }) : ["—"];
+      const portCell = el("td");
+      ports.forEach((p, i) => { if (i) portCell.append(", "); portCell.append(p); });
+      return el("tr", {},
+        el("td", { class: "unit" }, u.unit.replace(/\.service$/, ""), u.scope === "user" ? " (user)" : ""),
+        el("td", {}, chip(u.active, u.active === "active" ? "running" : u.sub && u.sub !== u.active && u.sub !== "dead" ? `${STATE[u.active] ? STATE[u.active].label : u.active} (${u.sub})` : null)),
+        portCell,
+        el("td", { class: "desc" }, u.description));
+    });
+    document.getElementById("services").replaceChildren(...rows);
+    const running = data.services.filter(u => u.active === "active").length;
+    const failed = data.services.filter(u => u.active === "failed").length;
+    document.getElementById("service-counts").textContent =
+      `${running} running · ${failed} failed · ${data.services.length} services run Noobia code` +
+      ` · checked ${new Date(data.time * 1000).toLocaleTimeString()}`;
+  } catch (err) {
+    document.getElementById("noob-counts").replaceChildren(el("span", { class: "error" }, "Could not load presence: " + err.message));
+  }
+}
+
+async function refreshLines() {
+  try {
+    const o = await getJSON("/api/v1/ollama");
+    if (o.ready) {
+      const g = o.gpu || {};
+      const queue = o.line.length;
+      document.getElementById("ollama-live").textContent = !o.ollama.up ? "Ollama is offline" :
+        `${queue ? `${queue} request${queue > 1 ? "s" : ""} in line` : "idle"} · GPU ${g.util_pct ?? "?"}% · ` +
+        `${Math.round(g.power_w ?? 0)} W · ${o.ollama.loaded.length} model${o.ollama.loaded.length === 1 ? "" : "s"} loaded`;
+    }
+  } catch (err) { document.getElementById("ollama-live").textContent = "Ollama view unavailable"; }
+  try {
+    const a = await getJSON("/api/v1/status");
+    const hosts = Object.keys(a.hosts || {}).length;
+    document.getElementById("aigel-live").textContent =
+      `${hosts} host${hosts === 1 ? "" : "s"} reporting · ${a.patterns_count ?? 0} patterns · hearing ${a.hearing_enabled ? "on" : "off"}`;
+  } catch (err) { document.getElementById("aigel-live").textContent = "Aigel is not part of this server"; }
+}
+
+refreshPresence(); refreshLines();
+setInterval(refreshPresence, 30000);
+setInterval(refreshLines, 5000);
+</script>
+</body>
+</html>

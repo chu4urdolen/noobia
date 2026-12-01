@@ -28,32 +28,58 @@ KNOWN_INHABITANTS = {
     "nexus": {"ip": "192.168.100.106", "role": "Nexus (Aria, Banshee, Dushich)", "tcp_ports": [22, 8080, 48101]},
     "lynx": {"ip": "192.168.100.107", "role": "Lynx (Alpine / NRP/1)", "tcp_ports": [2222, 4243]},
     "argus": {"ip": "192.168.100.105", "role": "Argus (Historian)", "tcp_ports": [22, 47200, 47201]},
-    "rose": {"ip": "192.168.100.7", "role": "Rose", "tcp_ports": [22, 47300, 47301]},
+    "rose": {"ip": "192.168.100.108", "role": "Rose", "tcp_ports": [22, 47300, 47301]},
 }
 
-DEFAULT_ROSTER_FILE = NOOBIA + "/common/lighthouse_roster.json"
+CONTACT_BOOK_TOOL = NOOBIA + "/common/tools/contact_book.py"
+
+
+def roster_from_contact_book() -> dict | None:
+    """The roster from Noobia's one contact book (common/CONTACT-BOOK.md).
+
+    Every machine from its Machines table, plus every inhabitant with an
+    address of their own (inhabitants who live on a machine are probed with it).
+    """
+    sys.path.insert(0, str(Path(CONTACT_BOOK_TOOL).parent))
+    try:
+        import contact_book
+        book = contact_book.read()
+    except (ImportError, OSError, ValueError):
+        return None
+    roster = {}
+    for machine in book["machines"]:
+        if machine["ip"]:
+            roster[machine["name"].lower()] = {"ip": machine["ip"], "role": f"{machine['name']} ({machine['role']})",
+                                               "tcp_ports": machine["ports"]}
+    for person in book["inhabitants"]:
+        if person["ip"] and not person["machine"]:
+            roster[person["name"].lower()] = {"ip": person["ip"], "role": f"{person['name']} ({person['who']})",
+                                              "tcp_ports": person["ports"]}
+    return roster or None
 
 
 def load_roster(path: str | None = None) -> dict:
-    """Load the inhabitant roster from the shared JSON config.
+    """Load the inhabitant roster.
 
-    Precedence: explicit ``path`` argument, the ``LIGHTHOUSE_ROSTER``
-    environment variable, then ``DEFAULT_ROSTER_FILE``. Falls back to the
-    built-in ``KNOWN_INHABITANTS`` table when the file is missing, unreadable,
-    or malformed. Every entry needs at least an ``ip``.
+    Precedence: an explicit ``path`` argument or the ``LIGHTHOUSE_ROSTER``
+    environment variable (a JSON roster, for tests and experiments), then
+    Noobia's contact book. Falls back to the built-in ``KNOWN_INHABITANTS``
+    table when the source is missing, unreadable, or malformed. Every entry
+    needs at least an ``ip``.
     """
-    candidate = path or os.environ.get("LIGHTHOUSE_ROSTER") or DEFAULT_ROSTER_FILE
-    if candidate:
-        try:
-            data = json.loads(Path(candidate).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return dict(KNOWN_INHABITANTS)
-        inhabitants = data.get("inhabitants", data) if isinstance(data, dict) else None
-        if isinstance(inhabitants, dict) and inhabitants and all(
-            isinstance(info, dict) and "ip" in info
-            for info in inhabitants.values()
-        ):
-            return {name: dict(info) for name, info in inhabitants.items()}
+    candidate = path or os.environ.get("LIGHTHOUSE_ROSTER")
+    if not candidate:
+        return roster_from_contact_book() or dict(KNOWN_INHABITANTS)
+    try:
+        data = json.loads(Path(candidate).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return dict(KNOWN_INHABITANTS)
+    inhabitants = data.get("inhabitants", data) if isinstance(data, dict) else None
+    if isinstance(inhabitants, dict) and inhabitants and all(
+        isinstance(info, dict) and "ip" in info
+        for info in inhabitants.values()
+    ):
+        return {name: dict(info) for name, info in inhabitants.items()}
     return dict(KNOWN_INHABITANTS)
 
 

@@ -55,7 +55,7 @@ STREAMING_MS = 3000  # Ollama sent reply data this recently: it is answering now
 RUN = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{8}$")
 LABELS = {"task": "task", "ask": "answering", "mirror": "reading", "explore": "exploring",
           "summarize": "summarizing", "exec": "working", "solo": "solo", "lan": "LAN",
-          "other": "busy"}
+          "aigel": "Aigel", "other": "busy"}
 
 
 # -- processes ----------------------------------------------------------------
@@ -103,6 +103,8 @@ def classify(argv: list[str]) -> tuple[str, str] | None:
     joined = " ".join(argv[:3])
     if "ollama-proxy.py" in joined:
         return "lan", "lan"
+    if "aigel_intake.py" in joined or "nexus_web.py" in joined:  # Aigel thinking on Qwen
+        return "aigel", "aigel"
     if os.path.basename(argv[0]) == "codex" and "--oss" in argv and "exec" not in argv:
         return "dushich", "solo"
     if "bridge.py" in joined and "--agent" in argv:
@@ -234,10 +236,40 @@ def ollama_line(requests: list[dict]) -> list[dict]:
     return sorted(requests, key=lambda r: (r["state"] != "answering", -r["waited_ms"]))
 
 
+def hidden_owner(procs: dict[int, dict], proc: str = "/proc") -> int | None:
+    """The one recognizable process of ours whose sockets `ss` cannot show.
+
+    A service granted a capability (Aigel's port-112 server has
+    CAP_NET_BIND_SERVICE) is not dumpable, so its /proc/PID/fd is closed to
+    its own user and `ss -p` shows its sockets with no owner. When exactly one
+    such process is also one `classify` recognizes, an ownerless socket is its.
+    """
+    uid, found = os.getuid(), []
+    for pid, p in procs.items():
+        if pid == os.getpid() or classify(p["argv"]) is None:
+            continue
+        try:
+            if os.stat(f"{proc}/{pid}").st_uid != uid:
+                continue
+            fds = os.listdir(f"{proc}/{pid}/fd")
+            if fds:
+                os.readlink(f"{proc}/{pid}/fd/{fds[0]}")
+        except PermissionError:
+            found.append(pid)
+        except OSError:
+            continue
+    return found[0] if len(found) == 1 else None
+
+
 def requests_now(procs: dict[int, dict]) -> list[dict]:
     """Ollama's current line with every request attributed to its agent."""
     clis = agent_clis(procs)
     line = ollama_line(parse_sockets(*read_sockets()))
+    if any(r["pid"] is None for r in line):
+        hidden = hidden_owner(procs)
+        for request in line:
+            if request["pid"] is None and hidden is not None:
+                request["pid"] = hidden
     for request in line:
         request["agent"], request["kind"] = (attribute(request["pid"], procs, clis)
                                              if request["pid"] else ("", "other"))

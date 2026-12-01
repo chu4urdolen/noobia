@@ -279,10 +279,12 @@ python3 /noobia/aigel/tools/noob_lighthouse.py --once --json   # JSON for script
 python3 /noobia/aigel/tools/noob_lighthouse.py --watch --interval 15
 ```
 
-**Roster**: the inhabited-LAN roster is a shared config at
-`/noobia/common/lighthouse_roster.json` (override with the `LIGHTHOUSE_ROSTER`
-environment variable). Onboarding a new inhabitant is a one-line edit there —
-the tool falls back to a built-in roster if the file is missing or malformed.
+**Roster**: the inhabited-LAN roster comes from Noobia's one contact book,
+`/noobia/common/CONTACT-BOOK.md` (Address and Probe ports columns, plus its
+Machines table), read through `common/tools/contact_book.py`. A JSON roster
+can still be given for tests with the `LIGHTHOUSE_ROSTER` environment
+variable. Onboarding a new inhabitant is a one-row edit in the contact book;
+the tool falls back to a built-in roster if the book cannot be read.
 
 ### `nexus_net_guard.py` — network defense audit & Wi-Fi watchdog
 

@@ -48,7 +48,7 @@ class TestKnownInhabitants(unittest.TestCase):
         self.assertEqual(KNOWN_INHABITANTS["lynx"]["tcp_ports"], [2222, 4243])
         self.assertEqual(KNOWN_INHABITANTS["argus"]["ip"], "192.168.100.105")
         self.assertEqual(KNOWN_INHABITANTS["argus"]["tcp_ports"], [22, 47200, 47201])
-        self.assertEqual(KNOWN_INHABITANTS["rose"]["ip"], "192.168.100.7")
+        self.assertEqual(KNOWN_INHABITANTS["rose"]["ip"], "192.168.100.108")
         self.assertEqual(KNOWN_INHABITANTS["rose"]["tcp_ports"], [22, 47300, 47301])
 
 
@@ -156,6 +156,12 @@ class TestLoadRoster(unittest.TestCase):
             os.environ.pop("LIGHTHOUSE_ROSTER", None)
             Path(env_name).unlink()
             Path(path_name).unlink()
+
+    def test_default_reads_the_contact_book(self) -> None:
+        roster = load_roster()
+        self.assertTrue({"gateway", "nexus", "lynx"} <= set(roster), roster)
+        self.assertNotIn("aria", roster)  # lives on Nexus: probed with the machine
+        self.assertTrue(all("ip" in info and "tcp_ports" in info for info in roster.values()))
 
     def test_missing_file_falls_back_to_builtin(self) -> None:
         roster = load_roster("/nonexistent/roster.json")

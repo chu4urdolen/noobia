@@ -2,6 +2,7 @@
 """One-shot Lynx Responses agent. Local inference first; cloud on link loss."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -548,7 +549,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     for _ in range(1 if one_round else 3):
         payload = {'model': model, 'instructions': instructions,
             'input': turn, 'tools': catalog.definitions(exclude, notes),
-            'parallel_tool_calls': one_round,   # one call may speak AND buzz
+            'parallel_tool_calls': True,   # run speech, sensors, and captures in parallel
             'store': False, 'max_output_tokens': 600 if one_round else 1200}
         if 'api.openai.com' not in base:
             payload['reasoning'] = NO_THINKING   # Qwen on Ollama: answer, do not think aloud
@@ -561,13 +562,20 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         turn.extend(output)
         calls = [item for item in output if item.get('type') == 'function_call']
         if calls:
-            for call in calls:
+            def _exec_one(call):
                 try:
                     args = json.loads(call.get('arguments', '{}'))
                 except (ValueError, TypeError):
-                    answer = {'ok': False, 'error': 'Invalid JSON arguments'}
-                else:
-                    answer = catalog.run(call['name'], args, exclude)
+                    return {'ok': False, 'error': 'Invalid JSON arguments'}
+                return catalog.run(call['name'], args, exclude)
+
+            if len(calls) > 1:
+                with ThreadPoolExecutor(max_workers=min(len(calls), 6)) as pool:
+                    answers = list(pool.map(_exec_one, calls))
+            else:
+                answers = [_exec_one(calls[0])]
+
+            for call, answer in zip(calls, answers):
                 if record:
                     record({'event': 'tool', 'name': call['name'], 'ok': answer.get('ok', False)})
                 turn.append({'type': 'function_call_output', 'call_id': call['call_id'],

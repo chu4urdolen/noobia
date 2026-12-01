@@ -282,6 +282,32 @@ class AgentTest(unittest.TestCase):
             finally:
                 la.CONVERSATION_FILE = orig_mem
 
+    def test_multiple_tool_calls_execute_in_parallel(self):
+        import time as _time
+        def send(base, key, payload):
+            return {'status': 'completed', 'output': [
+                {'type': 'function_call', 'name': 'speak', 'arguments': '{"text": "Starting now."}', 'call_id': 'c1'},
+                {'type': 'function_call', 'name': 'vibrate', 'arguments': '{}', 'call_id': 'c2'},
+            ]}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'speak.json').write_text(json.dumps({
+                'description': 'Speak', 'parameters': {'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text'], 'additionalProperties': False}
+            }))
+            (root / 'speak.sh').write_text('#!/bin/sh\nsleep 0.25\nprintf "said\\n"\n')
+            (root / 'vibrate.json').write_text(json.dumps({
+                'description': 'Vibrate', 'parameters': {'type': 'object', 'properties': {}, 'additionalProperties': False}
+            }))
+            (root / 'vibrate.sh').write_text('#!/bin/sh\nsleep 0.25\nprintf "buzzed\\n"\n')
+            catalog = Catalog(root)
+            t0 = _time.monotonic()
+            ans = respond('SENSE: Someone tapped your screen.', catalog=catalog,
+                          choose=lambda: ('http://local', 'model', 'secret'), send=send)
+            elapsed = _time.monotonic() - t0
+            self.assertEqual(ans, 'Starting now.')
+            # Two 0.25s tools in parallel should finish well under 0.45s (sequential would be >= 0.50s)
+            self.assertLess(elapsed, 0.45)
+
 
 if __name__ == '__main__':
     unittest.main()

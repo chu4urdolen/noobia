@@ -2630,7 +2630,7 @@ static int paint_lynx_page(uint32_t *pixels, enum lynx_page page,
 	rectangle(pixels, 345, 2405, 3, 95, 0x00d080ff);
 	rectangle(pixels, 602, 2405, 3, 95, 0x00d080ff);
 	draw_text(pixels, "DEBUG MODE", 365, 2418, 3, 0x00e0a0ff);
-	draw_text(pixels, "AI OFF * LAB", 365, 2462, 3, white);
+	draw_text(pixels, "TOOL & LAB", 365, 2462, 3, white);
 
 	/* Power saving: one tap stops everything non-essential (Tom, 2026-11-23). */
 	rectangle(pixels, 615, 2405, 260, 95, 0x00102a3a);
@@ -3272,11 +3272,9 @@ static int run(const char *action, unsigned int seconds)
 								target = PAGE_HOME;
 							}
 						} else if (y >= 2550 && y < 2710) {
-							if (x >= 40 && x < 300) {
-								if (page == PAGE_DEBUG)
-									run_power_mode("active", "return home");
+							if (x >= 40 && x < 300)
 								target = PAGE_HOME;
-							} else if (x >= 340 && x < 600)
+							else if (x >= 340 && x < 600)
 								target = PAGE_CHAT;
 							else if (x >= 640 && x < 900)
 								target = PAGE_STATUS;
@@ -3302,8 +3300,7 @@ static int run(const char *action, unsigned int seconds)
 						} else if (page == PAGE_STATUS &&
 							   y >= 2380 && y < 2525 && x >= 340 && x < 610) {
 							haptic_tick(45);
-							run_power_mode("debug", "debug button");
-							printf("debug_mode_started\n");
+							printf("debug_page_opened\n");
 							fflush(stdout);
 							target = PAGE_DEBUG;
 						} else if (page == PAGE_STATUS &&
@@ -3405,12 +3402,6 @@ static int run(const char *action, unsigned int seconds)
 							page_changed = true;
 						}
 						if (target != page) {
-							if (page == PAGE_DEBUG && target != PAGE_POWER) {
-								/* Leaving debug screen: automatically restore active AI mode */
-								run_power_mode("active", "");
-								printf("debug_exit_auto_resume_active\n");
-								fflush(stdout);
-							}
 							page = target;
 							page_changed = true;
 							printf("page=%s\n", page == PAGE_HOME ?

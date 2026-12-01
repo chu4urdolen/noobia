@@ -148,13 +148,17 @@ Git.
      is doing for that quadrant's agent, refreshed every 4 seconds from
      [`common/dushich/status.py`](dushich/status.py) (`dushich-status` on the
      command line): `task`, `answering`, `reading` (mirroring the transcript),
-     `exploring`, `summarizing` or `working` in green; `queued #N` (behind
-     another agent's job: Qwen serves one request at a time), `loading` (Qwen
-     not yet in VRAM) or `needs <agent>` (last handoff blocked, < 12 h) in
-     amber; `idle · busy` (busy only for others) in blue; `idle` in gray;
-     `offline` (Ollama down) in red. The Solo quadrant shows `Helpers: N jobs`.
-     It reads `/proc` and Ollama's `/api/ps` only; queue order is estimated
-     from process start times.
+     `exploring`, `summarizing` or `working` in green; `queued #N` (N-th in
+     Ollama's line), `loading` (Qwen not yet in VRAM) or `needs <agent>` (last
+     handoff blocked, < 12 h) in amber; `idle · busy` (busy only for others)
+     in blue; `idle` in gray; `offline` (Ollama down) in red. The Solo quadrant
+     shows Ollama's whole line (`GPU: busy +2 queued`). The line is read from
+     Ollama's own sockets, the same way for every agent: `ss` maps each
+     connection to 127.0.0.1:11434 to its process (whose parents name the
+     agent, or the LAN proxy), and Ollama's side of the socket shows whether a
+     request is being answered, still waiting, or idle. With
+     `OLLAMA_NUM_PARALLEL=1` the streaming (or longest-waiting) request is
+     being worked on and the rest queue by waiting time.
    - **Configuration & Installer:** Customize quadrants with `--config` or
      `~/.config/nexus-forge/config.json`. Set up dependencies, provision local
      Dushich configs, and put Noobia's commands on `PATH` using `./install.sh`

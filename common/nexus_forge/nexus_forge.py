@@ -1268,7 +1268,7 @@ def _verify_dushich_line() -> None:
     assert dushich_status is not None, "common/dushich/status.py did not import"
     for agent in ("Aria", "Banshee", "Gwyn", "Dushich"):
         line = resolve_dushich_line(agent)
-        assert line["text"].startswith(("Dushich: ", "Helpers: ")), line
+        assert line["text"].startswith(("Dushich: ", "GPU: ")), line
         assert line["level"] in DUSHICH_LEVEL_COLORS, line
     assert resolve_dushich_line("")["text"] == ""
 

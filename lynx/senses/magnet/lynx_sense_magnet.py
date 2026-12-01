@@ -43,6 +43,13 @@ SAMPLE_INTERVAL = 30
 # A neodymium magnet or strong external field brought near spikes the delta significantly above baseline (>= +150 uT delta or absolute >= 450 uT).
 WAND_DELTA_UT = 150.0
 WAND_ABS_THRESHOLD_UT = 450.0
+HEADING_HYSTERESIS_DEG = 10.0
+CARDINAL_CENTERS = {"North": 0.0, "East": 90.0, "South": 180.0, "West": 270.0}
+
+
+def _angular_dist(a: float, b: float) -> float:
+    d = abs(a - b) % 360.0
+    return min(d, 360.0 - d)
 
 
 def read_hardware_mag() -> dict:
@@ -136,20 +143,24 @@ def run(dry_run: bool = False, state_file: str | None = None,
         # Exponential moving average of baseline resting field
         state["baseline_ut"] = round(0.95 * float(baseline_ut) + 0.05 * mag_ut, 1)
 
-    # Event 2: Cardinal compass heading transition
+    # Event 2: Cardinal compass heading transition (with hysteresis deadband around quadrant boundaries)
     if prev_cardinal is None:
         state["cardinal"] = cardinal
         state["heading_deg"] = heading_deg
     elif prev_cardinal != cardinal and not wand_now:
-        line = emit_line(
-            sense, 1, "compass", "heading",
-            fields={"to": cardinal, "from": prev_cardinal, "deg": heading_deg},
-            text=f"Compass heading turned to {cardinal} ({heading_deg}°)",
-            dry_run=dry_run,
-        )
-        emitted.append(line)
-        state["cardinal"] = cardinal
-        state["heading_deg"] = heading_deg
+        center = CARDINAL_CENTERS.get(prev_cardinal)
+        if center is not None and _angular_dist(heading_deg, center) <= 45.0 + HEADING_HYSTERESIS_DEG:
+            cardinal = prev_cardinal
+        else:
+            line = emit_line(
+                sense, 1, "compass", "heading",
+                fields={"to": cardinal, "from": prev_cardinal, "deg": heading_deg},
+                text=f"Compass heading turned to {cardinal} ({heading_deg}°)",
+                dry_run=dry_run,
+            )
+            emitted.append(line)
+            state["cardinal"] = cardinal
+            state["heading_deg"] = heading_deg
 
     if not dry_run:
         save_state(path, state)

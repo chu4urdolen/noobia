@@ -105,6 +105,29 @@ class TestMagnetSense(unittest.TestCase):
         self.assertIn("to=East", line)
         self.assertIn("from=North", line)
 
+    def test_compass_boundary_jitter_suppressed(self):
+        import math
+        def _vec(deg):
+            rad = math.radians(deg)
+            return {"raw": [int(400 * math.cos(rad)), int(400 * math.sin(rad)), -200]}
+
+        # Baseline at 316 deg (North)
+        mag.run(state_file=str(self.state_file), read_mag=lambda: _vec(316.0), now=1000)
+
+        # Jitter across 315 deg boundary (313.5 -> 316.2 -> 314.0) should not emit
+        for i, d in enumerate([313.5, 316.2, 314.0, 315.8]):
+            res, code = mag.run(state_file=str(self.state_file), read_mag=lambda d=d: _vec(d), now=1002 + i * 2)
+            self.assertEqual(code, 0)
+            self.assertEqual(res["emitted"], [], f"Unexpected emit at {d} deg")
+            self.assertEqual(res["state"]["cardinal"], "North")
+
+        # Real turn past hysteresis deadband (300 deg -> West) should emit
+        res, code = mag.run(state_file=str(self.state_file), read_mag=lambda: _vec(300.0), now=1020)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(res["emitted"]), 1)
+        self.assertIn("to=West", res["emitted"][0])
+        self.assertEqual(res["state"]["cardinal"], "West")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -198,9 +198,9 @@ def _emit_sense(res: dict) -> None:
             f"Air traffic capture on {iface} captured {count} packets "
             f"and detected {aps} Wi-Fi networks{ssid_note}."
         )
-        syslog.openlog(ident="noobia-sense", facility=syslog.LOG_LOCAL0)
+        syslog.openlog(ident="noobia-sense", facility=syslog.LOG_USER)
         syslog.syslog(
-            syslog.LOG_INFO,
+            syslog.LOG_NOTICE,
             f"NOOBIA P20 netdiag air_capture iface={iface} count={count} aps={aps} | {text}",
         )
         syslog.closelog()

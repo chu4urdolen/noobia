@@ -75,18 +75,8 @@ def is_gibberish_hallucination(text: str) -> bool:
 
 
 def reload_whisper() -> bool:
-    """Re-initialize the Whisper model in-place after a gibberish hallucination (capped at 5/hour)."""
+    """Re-initialize the Whisper model in-place after a gibberish hallucination."""
     import sys
-    now = time.monotonic()
-    reloads = [t for t in _state.setdefault("whisper_reloads", []) if now - t < 3600.0]
-    _state["whisper_reloads"] = reloads
-    if len(reloads) >= MAX_WHISPER_RELOADS_PER_HOUR:
-        sys.stderr.write(
-            f"[nexus_hear] Whisper reload cap reached ({MAX_WHISPER_RELOADS_PER_HOUR}/hr); skipping reload.\n"
-        )
-        sys.stderr.flush()
-        return False
-    reloads.append(now)
     try:
         from transformers import WhisperForConditionalGeneration, WhisperProcessor
         sys.stderr.write("[nexus_hear] gibberish detected; reloading Whisper model...\n")
@@ -100,13 +90,15 @@ def reload_whisper() -> bool:
     except Exception as exc:  # noqa: BLE001
         _state["errors"]["whisper"] = repr(exc)
         return False
+
+
 SPEECHY = {"speech", "male speech, man speaking", "female speech, woman speaking",
            "child speech, kid speaking", "conversation", "narration, monologue"}
 
 _state = {"whisper": None, "wproc": None, "ast": None, "aproc": None,
-          "errors": {}, "loading": True, "whisper_reloads": []}
+          "errors": {}, "loading": True}
 _lock = threading.Lock()      # one clip at a time; CPU inference
-MAX_WHISPER_RELOADS_PER_HOUR = 5
+MAX_GIBBERISH_RETRIES = 5
 
 
 def load_models() -> None:
@@ -202,12 +194,15 @@ def hear(body: bytes, rate: int) -> dict:
         t = time.monotonic()
         try:
             text, lang = transcribe(audio)
-            if is_gibberish_hallucination(text):
+            retries = 0
+            while is_gibberish_hallucination(text) and retries < MAX_GIBBERISH_RETRIES:
                 result["errors"]["whisper_gibberish"] = text[:80]
-                if reload_whisper():
-                    text, lang = transcribe(audio)
-                if is_gibberish_hallucination(text):
-                    text, lang = "", ""
+                retries += 1
+                if not reload_whisper():
+                    break
+                text, lang = transcribe(audio)
+            if is_gibberish_hallucination(text):
+                text, lang = "", ""
             if (text.lower() in HALLUCINATIONS or is_prompt_hallucination(text)) and speech_score < 0.5:
                 text = ""
             result["speech"], result["language"] = text[:300], lang

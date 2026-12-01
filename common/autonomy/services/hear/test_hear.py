@@ -93,6 +93,13 @@ class HearTest(unittest.TestCase):
         self.assertEqual(out["speech"], "Hello Lynx")
         self.assertEqual(out["language"], "en")
 
+        # Caps at MAX_GIBBERISH_RETRIES (5) consecutive retries if gibberish persists
+        reloads.clear()
+        service.transcribe = lambda audio: ("ლლლლლლლლლლლლ", "nn")
+        out2 = service.hear(tone(), 48000)
+        self.assertEqual(len(reloads), service.MAX_GIBBERISH_RETRIES)
+        self.assertEqual(out2["speech"], "")
+
     def test_http_contract(self):
         Fakes([{"label": "Speech", "score": 0.8}]).install(self)
         server = ThreadingHTTPServer(("127.0.0.1", 0), service.Handler)

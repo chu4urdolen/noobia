@@ -230,7 +230,14 @@ def main():
                 "status": "started",
                 "sentence": f"All-channel air traffic capture detached for {args.seconds}s on {args.interface}."
             }))
-            sys.exit(0)
+            sys.stdout.flush()
+            os._exit(0)
+        os.setsid()
+        devnull = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(devnull, fd)
+        if devnull > 2:
+            os.close(devnull)
         res = run(seconds=args.seconds, iface=args.interface, max_packets=args.max_packets)
         _emit_sense(res)
         sys.exit(0)

@@ -5,7 +5,7 @@ import json, sys, subprocess
 payload = json.loads(sys.stdin.read(4096) or "{}")
 cmd = ["/usr/local/bin/lynx-capture-air-traffic"]
 
-if payload.get("fork"):
+if payload.get("fork", True):
     cmd.append("--fork")
 if "seconds" in payload:
     cmd.extend(["--seconds", str(payload["seconds"])])

@@ -83,6 +83,8 @@ class Harness:
         self.queue = deque()
         self.queue_max = queue_max
         self.dropped = 0
+        self.pending_deliveries = deque()
+        self.delivery_timeout_s = 1800.0
         self.sent_times = deque()
         self.failures = 0              # consecutive send failures
         self.retry_at = 0.0            # no send attempt before this time
@@ -125,19 +127,20 @@ class Harness:
                     continue
             closed += self.chunker.feed(line, now)
         closed += self.chunker.tick(now)
-        delivered = 0
+        delivered = self._flush_pending_deliveries(now)
         for chunk in closed:
             delivered += self._route(chunk, now)
         self._check_silence(now)
         delivered += self._flush(now)
         return {"lines": len(lines), "chunks": len(closed), "delivered": delivered,
-                "queued": len(self.queue), "dropped": self.dropped}
+                "queued": len(self.queue) + len(self.pending_deliveries), "dropped": self.dropped}
 
     def _step_disabled(self, now):
         discarded = len(self.read_new())         # advance past them: never replayed later
-        dropped_now = len(self.queue)
+        dropped_now = len(self.queue) + len(self.pending_deliveries)
         if dropped_now:
             self.queue.clear()
+            self.pending_deliveries.clear()
             self.dropped += dropped_now
         if not self._was_disabled:
             self._was_disabled = True
@@ -340,16 +343,71 @@ class Harness:
         except (ValueError, TypeError, KeyError) as exc:
             self.log(f"harness pattern rejected id={pid}: {str(exc)[:160]}")
 
-    def _deliver(self, source, text, evidence, pattern_id):
+    def snapshot_pending(self):
+        return [dict(item) for item in self.pending_deliveries]
+
+    def restore_pending(self, items):
+        if not isinstance(items, list):
+            return
+        for item in items:
+            if isinstance(item, dict) and item.get("text"):
+                self.pending_deliveries.append(item)
+
+    def _flush_pending_deliveries(self, now):
+        if not self.pending_deliveries:
+            return 0
+        is_busy = getattr(self.adapter, "is_busy", None)
+        delivered = 0
+        while self.pending_deliveries:
+            if callable(is_busy) and is_busy():
+                break
+            item = self.pending_deliveries[0]
+            enqueued_at = float(item.get("enqueued_at", now))
+            if self.delivery_timeout_s > 0 and now - enqueued_at > self.delivery_timeout_s:
+                self.pending_deliveries.popleft()
+                self.dropped += 1
+                self.log(f"harness delivery timed out after {int(now - enqueued_at)}s: "
+                         f"{str(item.get('text', ''))[:80]}")
+                continue
+            ok = self._deliver(
+                item["source"], item["text"], item.get("evidence", []),
+                item.get("pattern_id"), requeue_on_fail=False,
+            )
+            if ok == 1:
+                self.pending_deliveries.popleft()
+                delivered += 1
+            elif ok == -1:
+                # Duplicate / invalid: remove from pending queue
+                self.pending_deliveries.popleft()
+            else:
+                # Still busy / transient failure: keep at head and retry next step
+                break
+        return delivered
+
+    def _deliver(self, source, text, evidence, pattern_id, requeue_on_fail=True):
         try:
             message = agent_link.make_message(self.host, source, "observation",
                                               str(text)[:agent_link.MAX_TEXT_CHARS].replace("\n", " "),
                                               [e for e in evidence if e][:MAX_EVIDENCE], pattern_id)
         except agent_link.MessageError as exc:
             self.log(f"harness message invalid: {exc}")
-            return 0
+            return -1 if not requeue_on_fail else 0
         receipt = self.adapter.deliver(message)
-        return 1 if receipt["status"] == "delivered" else 0
+        status = receipt.get("status")
+        if status == "delivered":
+            return 1
+        if status == "duplicate":
+            return -1 if not requeue_on_fail else 0
+        if requeue_on_fail:
+            self.pending_deliveries.append({
+                "source": source,
+                "text": str(text),
+                "evidence": list(evidence or []),
+                "pattern_id": pattern_id,
+                "enqueued_at": self.clock(),
+            })
+            self.log(f"harness delivery deferred ({status}): queued for retry (pending={len(self.pending_deliveries)})")
+        return 0
 
     # -------------------------------------------------------------- liveness
     def _heartbeat(self, now):

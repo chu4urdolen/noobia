@@ -50,8 +50,8 @@ NEXUS_HEARING_URL = "http://192.168.100.106:112/api/v1/hearing"
 HEARING_PEAK_THRESHOLD = 80
 CLIP_BIN = os.environ.get("LYNX_MIC_CLIP_BIN", "/usr/local/bin/lynx_microphone_clip.py")
 HEAR_URL = os.environ.get("NOOBIA_HEAR_URL", "http://192.168.100.106:5052/hear?rate=48000")
-LISTEN_S = 6
-LISTEN_COOLDOWN_S = 0.5       # between clips
+LISTEN_S = 10
+LISTEN_COOLDOWN_S = 0.2       # between clips
 HEAR_TIMEOUT_S = 40
 SOUND_MIN_SCORE = 0.3
 SOUND_REPEAT_S = 120          # the same sound label again only after this
@@ -141,7 +141,27 @@ def heard_lines(sense, answer: dict, now: float, dry_run: bool) -> list[str]:
     return lines
 
 
-def _listen_worker(sense, dry_run: bool, recorder, asker, enabled_check=None, is_speaking_check=None) -> None:
+def _pcm_level(pcm: bytes) -> tuple[int, float]:
+    """Compute (peak, rms) on raw S16LE mono PCM in memory."""
+    import array
+    import math
+    n = len(pcm) // 2
+    if n == 0:
+        return 0, 0.0
+    samples = array.array("h")
+    samples.frombytes(pcm[:n * 2])
+    # Skip initial 200ms transient if clip is longer than 0.5s
+    start = 9600 if n > 24000 else 0
+    window = samples[start:]
+    if not window:
+        return 0, 0.0
+    peak = max(abs(x) for x in window)
+    rms = math.sqrt(sum(x * x for x in window) / len(window))
+    return int(peak), float(rms)
+
+
+def _listen_worker(sense, dry_run: bool, recorder, asker, enabled_check=None,
+                   is_speaking_check=None, skip_silent: bool = False) -> None:
     try:
         # Tom 2026-11-24: record only while hearing is on - re-checked at the
         # last moment, so switching it off also stops a clip about to start.
@@ -153,6 +173,12 @@ def _listen_worker(sense, dry_run: bool, recorder, asker, enabled_check=None, is
             return
         pcm = recorder()
         try:
+            if skip_silent:
+                peak, rms = _pcm_level(pcm)
+                if peak < HEARING_PEAK_THRESHOLD and rms < HEARING_RMS_THRESHOLD:
+                    _listen["error"] = None
+                    _listen["ok"] = True
+                    return
             answer = asker(pcm)
         finally:
             del pcm                      # the clip never outlives this request
@@ -167,7 +193,7 @@ def _listen_worker(sense, dry_run: bool, recorder, asker, enabled_check=None, is
 
 
 def start_listening(sense, dry_run: bool = False, recorder=None, asker=None, now=None,
-                    background: bool = True) -> bool:
+                    background: bool = True, skip_silent: bool = False) -> bool:
     """Start one clip+hear in the background unless one is running or too soon."""
     t = now if now is not None else now_ts()
     if is_speaking(now=t):
@@ -179,7 +205,8 @@ def start_listening(sense, dry_run: bool = False, recorder=None, asker=None, now
     if t - _listen.get("last_end", 0.0) < LISTEN_COOLDOWN_S:
         return False
     args = (sense, dry_run, recorder or record_clip, asker or ask_nexus,
-            (lambda: True) if recorder is not None else None)   # tests inject a recorder
+            (lambda: True) if recorder is not None else None,   # tests inject a recorder
+            None, skip_silent)
     if not background:
         _listen_worker(*args)
         return True
@@ -218,14 +245,19 @@ def run(dry_run: bool = False, state_file: str | None = None,
         # The clip holds the microphone; the level sample waits its turn.
         return base_result("hearing", emitted=[], dry_run=dry_run, detail="listening"), 0
 
-    # On OFF -> ON toggle, start recording immediately instead of spending 1s on a
-    # throwaway level sample that clips the user's opening words.
+    # In live hardware mode (reader is None), whenever HEARING is ON, record
+    # continuous full-sentence clips directly without spending 1s on a throwaway
+    # lynx_microphone_level.sh probe (which cuts off speech and can hit mixer lock).
     just_enabled = not _listen.get("was_enabled", False)
     _listen["was_enabled"] = True
-    if just_enabled and listen_enabled and reader is None:
-        started = start_listening(sense, dry_run=dry_run, recorder=recorder, asker=asker)
-        if started:
-            return base_result("hearing", emitted=[], dry_run=dry_run, detail="listening_immediate"), 0
+    if listen_enabled and reader is None:
+        started = start_listening(
+            sense, dry_run=dry_run, recorder=recorder, asker=asker,
+            skip_silent=(recorder is None),
+        )
+        detail = "listening_immediate" if just_enabled else "listening_direct"
+        return base_result("hearing", emitted=[], dry_run=dry_run,
+                           detail=detail if started else "cooldown"), 0
 
     try:
         data = (reader or read_microphone_level)()

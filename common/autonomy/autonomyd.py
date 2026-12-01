@@ -246,6 +246,40 @@ class Daemon:
             async_aigel=bool(h.get("async_aigel", False)))
         self.interval_s = float(config.get("interval_s", 1.0))
         self._dirty = False
+        self._pending_state_file = (
+            Path(config["ranker"]["store_file"]).parent / "pending_state.json"
+            if config.get("ranker", {}).get("store_file") else None
+        )
+        self._load_pending_state()
+
+    def _load_pending_state(self):
+        if not self._pending_state_file or not self._pending_state_file.is_file():
+            return
+        try:
+            data = json.loads(self._pending_state_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                if hasattr(self.harness.chunker, "restore") and data.get("chunker"):
+                    self.harness.chunker.restore(data["chunker"])
+                if hasattr(self.harness, "restore_pending") and data.get("pending_deliveries"):
+                    self.harness.restore_pending(data["pending_deliveries"])
+                self.log("autonomyd restored pending chunker/delivery state")
+        except Exception as exc:
+            self.log(f"autonomyd pending state restore failed: {type(exc).__name__}: {str(exc)[:120]}")
+
+    def _save_pending_state(self):
+        if not self._pending_state_file:
+            return
+        try:
+            data = {
+                "chunker": self.harness.chunker.snapshot() if hasattr(self.harness.chunker, "snapshot") else {},
+                "pending_deliveries": self.harness.snapshot_pending() if hasattr(self.harness, "snapshot_pending") else [],
+            }
+            self._pending_state_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._pending_state_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            os.replace(tmp, self._pending_state_file)
+        except Exception:
+            pass
 
     def _read_new_and_capture(self):
         lines = self.reader.read_new()
@@ -325,6 +359,8 @@ class Daemon:
         summary["prioritized"] = emitted
         if self._dirty or summary.get("delivered") or summary.get("chunks"):
             self.save()
+        if summary.get("lines") or summary.get("chunks") or summary.get("delivered") or summary.get("queued"):
+            self._save_pending_state()
         return summary
 
     def save(self):
@@ -332,6 +368,7 @@ class Daemon:
             self.ranker.save_patterns(self.store_file)
         if self.prioritizer is not None and self.map_file:
             self.prioritizer.save_map(self.map_file)
+        self._save_pending_state()
         self._dirty = False
 
     def check(self):

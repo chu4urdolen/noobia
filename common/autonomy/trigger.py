@@ -103,6 +103,39 @@ class Chunker:
         self._last_line_time = None
         self._silence_reported = False
 
+    def snapshot(self) -> dict:
+        """Serialize buffered lines so restarts (e.g. Debug mode) never drop events."""
+        return {
+            "carried": [[t, l] for t, l in self._carried],
+            "current": [[t, l] for t, l in self._current],
+            "overflow_carried": list(self._overflow_carried),
+            "chunk_open_time": self._chunk_open_time,
+            "last_line_time": self._last_line_time,
+        }
+
+    def restore(self, data: dict) -> None:
+        """Restore buffered lines from a snapshot."""
+        if not isinstance(data, dict):
+            return
+        self._carried = [
+            (float(item[0]), item[1])
+            for item in (data.get("carried") or [])
+            if isinstance(item, list) and len(item) == 2 and isinstance(item[1], dict)
+        ]
+        self._current = [
+            (float(item[0]), item[1])
+            for item in (data.get("current") or [])
+            if isinstance(item, list) and len(item) == 2 and isinstance(item[1], dict)
+        ]
+        self._overflow_carried = [
+            item for item in (data.get("overflow_carried") or [])
+            if isinstance(item, dict)
+        ]
+        cot = data.get("chunk_open_time")
+        self._chunk_open_time = float(cot) if isinstance(cot, (int, float)) else None
+        llt = data.get("last_line_time")
+        self._last_line_time = float(llt) if isinstance(llt, (int, float)) else None
+
     def feed(self, line: str | dict, now: float) -> list[dict]:
         """Feed a sense line at time `now`. Returns a list of Closed chunks."""
         if self.disabled():

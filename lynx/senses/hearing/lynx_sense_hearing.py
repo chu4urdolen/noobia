@@ -51,7 +51,7 @@ HEARING_PEAK_THRESHOLD = 80
 CLIP_BIN = os.environ.get("LYNX_MIC_CLIP_BIN", "/usr/local/bin/lynx_microphone_clip.py")
 HEAR_URL = os.environ.get("NOOBIA_HEAR_URL", "http://192.168.100.106:5052/hear?rate=48000")
 LISTEN_S = 4
-LISTEN_COOLDOWN_S = 2.0       # between clips
+LISTEN_COOLDOWN_S = 0.5       # between clips
 HEAR_TIMEOUT_S = 40
 SOUND_MIN_SCORE = 0.3
 SOUND_REPEAT_S = 120          # the same sound label again only after this
@@ -63,7 +63,7 @@ QUIET_SOUNDS = {"speech", "silence", "inside, small room", "inside, large room o
                 "male speech, man speaking", "female speech, woman speaking",
                 "conversation", "narration, monologue"}
 
-_listen = {"thread": None, "last_end": 0.0, "last_sound": {}}
+_listen = {"thread": None, "last_end": 0.0, "last_sound": {}, "was_enabled": False}
 HEARING_RMS_THRESHOLD = 25.0
 HEARING_SAMPLE_EVERY = 15
 SPEAKING_FILE = Path(os.environ.get("LYNX_SPEAKING_FILE", "/run/lynx/speaking.active"))
@@ -202,6 +202,7 @@ def run(dry_run: bool = False, state_file: str | None = None,
     # Disabled by default
     is_on = is_hearing_enabled() if enabled is None else enabled
     if not is_on:
+        _listen["was_enabled"] = False
         return base_result("hearing", enabled=False, emitted=[], dry_run=dry_run), 0
 
     # Self-speech mute guard: do not sample mic while Lynx is speaking or playing sound
@@ -216,6 +217,15 @@ def run(dry_run: bool = False, state_file: str | None = None,
     if listening():
         # The clip holds the microphone; the level sample waits its turn.
         return base_result("hearing", emitted=[], dry_run=dry_run, detail="listening"), 0
+
+    # On OFF -> ON toggle, start recording immediately instead of spending 1s on a
+    # throwaway level sample that clips the user's opening words.
+    just_enabled = not _listen.get("was_enabled", False)
+    _listen["was_enabled"] = True
+    if just_enabled and listen_enabled and reader is None:
+        started = start_listening(sense, dry_run=dry_run, recorder=recorder, asker=asker)
+        if started:
+            return base_result("hearing", emitted=[], dry_run=dry_run, detail="listening_immediate"), 0
 
     try:
         data = (reader or read_microphone_level)()

@@ -21,7 +21,7 @@ class Listen(unittest.TestCase):
         self._emit = h.emit_line
         self.lines = []
         h.emit_line = lambda *a, **k: (self.lines.append(fake_emit(*a, **k)), self.lines[-1])[1]
-        h._listen.update(thread=None, last_end=0.0, last_sound={}, error=None, ok=False)
+        h._listen.update(thread=None, last_end=0.0, last_sound={}, error=None, ok=False, was_enabled=False)
 
     def tearDown(self):
         h.emit_line = self._emit
@@ -104,6 +104,25 @@ class Listen(unittest.TestCase):
         self.assertTrue(h.is_speaking())
         spk_file.write_text(str(h.time.time() - 100))
         self.assertFalse(h.is_speaking())
+
+    def test_toggle_on_starts_listening_immediately_without_level_delay(self):
+        # Hearing starts OFF
+        res, code = h.run(state_file=self.sf, enabled=False, now=1000)
+        self.assertEqual(code, 0)
+        self.assertFalse(h._listen["was_enabled"])
+
+        # Toggling ON should immediately launch clip recording without calling read_microphone_level
+        calls = []
+        asker = lambda pcm: (calls.append(len(pcm)), {"speech": "Hello Lynx", "language": "en", "sounds": []})[1]
+        res, code = h.run(state_file=self.sf, enabled=True, now=1001,
+                          recorder=lambda: b"\x01\x00" * 50, asker=asker)
+        self.assertEqual(code, 0)
+        self.assertEqual(res.get("detail"), "listening_immediate")
+        th = h._listen.get("thread")
+        self.assertIsNotNone(th)
+        th.join(5)
+        self.assertEqual(calls, [100])
+        self.assertIn("P1 hearing speech lang=en | Hello Lynx", self.lines)
 
 
 if __name__ == "__main__":

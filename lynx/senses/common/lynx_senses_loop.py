@@ -138,8 +138,12 @@ def run_loop(*args, **kwargs) -> int:
     last_sample = 0.0
     while not _stop:
         now = time.monotonic()
+        # Check hearing on every fast tick (~0.25s) so toggling HEARING ON starts
+        # recording immediately without cutting off the user's opening words.
+        if senses.get("hearing"):
+            call("hearing", senses["hearing"].run)
         if now - last_touch >= TOUCH_EVERY_S:
-            for name in ("touch", "slider", "hearing"):
+            for name in ("touch", "slider"):
                 if senses.get(name):
                     call(name, senses[name].run)
             last_touch = now
@@ -161,7 +165,7 @@ def run_loop(*args, **kwargs) -> int:
             last_sample = now
         # The camera runs in its own process (OpenRC lynx-camera-sense) so a
         # 6 s look never blocks touch, hearing or motion (Gwyn 2026-11-22).
-        time.sleep(0.5)
+        time.sleep(0.25)
     return 0
 
 

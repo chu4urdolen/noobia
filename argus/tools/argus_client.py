@@ -13,6 +13,7 @@ import sys
 from zoneinfo import ZoneInfo
 
 from argus_forge_sync import sync
+from argus_journal_sync import sync as sync_journals
 
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
@@ -93,9 +94,11 @@ def call(action, *, date=None, job_id=None, query=None, project=None, actor=None
     if action == "collect-day":
         date = valid_date(date)
         exported = sync("1970-01-01T00:00:00+00:00")
+        journals = sync_journals()
         archive = remote("jobs", "enqueue", "archive-import")
         ledger = remote("jobs", "enqueue", "ledger-day", "--date", date)
-        return {"date": date, "forge": exported, "archive_job": archive,
+        return {"date": date, "forge": exported, "journals": journals,
+                "archive_job": archive,
                 "job": ledger}
     if action == "ledger":
         return remote("history", "ledger", valid_date(date))

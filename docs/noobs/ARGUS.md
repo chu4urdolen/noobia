@@ -20,8 +20,11 @@ notes, and versioned daily evidence ledgers. The [named-job worker](../../argus/
 handles archive import and ledger construction on demand. The Nexus MCP server
 exposes authenticated Argus status, collection, ledger, and job tools over pinned
 SSH. A verified off-device backup lives in Argus's ignored private area on Nexus.
-Journal collection is paused until the coding Noobs have continuity features;
-Council work is outside this historian slice.
+Journal collection now copies the coding Noobs' journals into versioned,
+read-only snapshots on Argus. It never removes the source journals. The Forge
+archive is copied into Argus's evidence index and summarized in his history
+database while its original notes remain in Forge. Council work is outside
+this historian slice.
 
 For a live conversation, [Argus's tmux launcher](../../argus/SESSION.md) keeps
 one Codex terminal alive across SSH disconnects and can resume a saved session.

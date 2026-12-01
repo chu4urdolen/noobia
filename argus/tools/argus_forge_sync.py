@@ -2,6 +2,7 @@
 """Send Forge's public changes feed to Argus over pinned SSH, on demand."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ from argus_forge_feed import MAX_FEED_BYTES, aware_utc, parse_feed
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 FORGE_DB = NOOBIA / "common/bin/forge-db"
 REMOTE_HISTORY = NOOBIA / "argus/tools/argus_history.py"
+REMOTE_SUMMARY = NOOBIA / "argus/tools/argus_archive_summary.py"
 DEFAULT_SINCE = "1970-01-01T00:00:00+00:00"
 
 
@@ -52,6 +54,51 @@ def sync(since):
         raise ValueError("Argus returned invalid JSON") from error
     if result.get("sha256") != digest:
         raise ValueError("Argus Forge export hash mismatch")
+    # The inclusive export contains exact archived notes, while the ordinary
+    # export identifies active IDs. Keep both sources intact on Nexus.
+    try:
+        active = subprocess.run(
+            [str(FORGE_DB), "--json", "changes", "--since", since_utc],
+            capture_output=True, timeout=30, check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise ValueError("Forge active-note export timed out") from error
+    if active.returncode:
+        detail = active.stderr.decode("utf-8", errors="replace").strip()[:300]
+        raise ValueError(f"Forge active-note export failed: {detail}")
+    _, active_records = parse_feed(active.stdout)
+    inclusive_notes = {int(row["source_id"]): row["content_sha256"]
+                       for row in records if row["kind"] == "note"}
+    active_notes = {int(row["source_id"]): row["content_sha256"]
+                    for row in active_records if row["kind"] == "note"}
+    if any(inclusive_notes.get(note_id) != sha for note_id, sha in active_notes.items()):
+        raise ValueError("Forge changed between inclusive and active exports; retry")
+    archived = [{"id": note_id, "sha256": sha}
+                for note_id, sha in sorted(inclusive_notes.items())
+                if note_id not in active_notes]
+    manifest = json.dumps({"export_sha256": digest, "archived": archived},
+                          sort_keys=True, separators=(",", ":")).encode()
+    summary_command = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                       "-o", "ConnectTimeout=5", "argus", "python3", str(REMOTE_SUMMARY),
+                       "capture"]
+    try:
+        summary_result = subprocess.run(summary_command, input=manifest,
+                                        capture_output=True, timeout=30, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError("Argus Forge archive summary timed out") from error
+    if summary_result.returncode:
+        detail = summary_result.stderr.decode("utf-8", errors="replace").strip()[:300]
+        raise ValueError(f"Argus Forge archive summary failed: {detail}")
+    try:
+        summary = json.loads(summary_result.stdout)
+    except json.JSONDecodeError as error:
+        raise ValueError("Argus returned invalid archive summary result") from error
+    archive_digest = hashlib.sha256(json.dumps(archived, sort_keys=True,
+                                               separators=(",", ":")).encode()).hexdigest()
+    if summary.get("note_count") != len(archived) or \
+            summary.get("source_digest") != archive_digest:
+        raise ValueError("Argus archive summary verification mismatch")
+    result["archive_summary"] = summary
     result["rows_validated"] = len(records)
     return result
 

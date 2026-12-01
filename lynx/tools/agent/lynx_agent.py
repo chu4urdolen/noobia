@@ -501,21 +501,23 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         kind = 'nexus' if '192.168.100.106' in base or base == LOCAL else ('cloud' if 'api.openai.com' in base or base == CLOUD else 'local')
         record({'event': 'backend', 'kind': kind, 'model': model})
     conv = load_conversation()
-    instructions = INSTRUCTIONS
+    mem_parts = []
     if conv['summary']:
+        mem_parts.append(f"Earlier summary: {conv['summary']}")
+    if conv['turns']:
+        recent_lines = []
+        for prev in conv['turns']:
+            recent_lines.append(f"- Perceived: {prev['prompt']} | Replied: {prev['reply']}")
+        mem_parts.append("Recent turns:\n" + "\n".join(recent_lines))
+    instructions = INSTRUCTIONS
+    if mem_parts:
         instructions = (
             f"{INSTRUCTIONS}\n\n"
-            f"PERSISTENT MEMORY (summary of earlier conversation):\n{conv['summary']}"
+            "PERSISTENT MEMORY (read-only background context from earlier turns; "
+            "always use real function calls to act and speak, never write bracketed tool lists in text):\n"
+            + "\n".join(mem_parts)
         )
-    turn = []
-    for prev in conv['turns']:
-        turn.append({'role': 'user', 'content': prev['prompt']})
-        prev_reply = prev['reply']
-        prev_tools = prev.get('tools')
-        if prev_tools:
-            prev_reply = f"{prev_reply} [tools: {', '.join(prev_tools)}]"
-        turn.append({'role': 'assistant', 'content': prev_reply})
-    turn.append({'role': 'user', 'content': prompt})
+    turn = [{'role': 'user', 'content': prompt}]
     sense = is_sense(prompt)
     notes = {}
     if sense:
@@ -597,6 +599,15 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             if item.get('type') == 'message' for part in item.get('content', [])
             if part.get('type') == 'output_text').strip()
         if answer:
+            if sense and not calls and ('speak' in catalog.entries() or 'lynx_speech' in catalog.entries()):
+                sp_tool = 'speak' if 'speak' in catalog.entries() else 'lynx_speech'
+                clean_answer = re.sub(r'\s*\[tools:[^\]]*\]', '', answer).strip()
+                if clean_answer:
+                    sp_ans = catalog.run(sp_tool, {'text': clean_answer}, exclude)
+                    if record:
+                        record({'event': 'tool', 'name': sp_tool, 'ok': sp_ans.get('ok', False)})
+                    calls.append({'type': 'function_call', 'name': sp_tool, 'arguments': json.dumps({'text': clean_answer})})
+                    answer = clean_answer
             record_conversation_turn(prompt, answer, [c.get('name') for c in calls],
                                      base=base, model=model, key=key, send=send)
             _log_stream_agent(prompt, model, calls, answer, time.time() - t0, "CHAT" if not sense else "SENSE")

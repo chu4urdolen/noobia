@@ -250,11 +250,12 @@ class AgentTest(unittest.TestCase):
                 catalog = Catalog(Path(directory))
                 respond('CHAT: What did we just talk about?', catalog=catalog,
                         choose=lambda: ('http://local', 'qwen', 'k'), send=capture_send)
-                self.assertIn('PERSISTENT MEMORY (summary of earlier conversation):', seen_payloads[0]['instructions'])
+                self.assertIn('PERSISTENT MEMORY', seen_payloads[0]['instructions'])
                 self.assertIn('inspect air traffic', seen_payloads[0]['instructions'])
-                self.assertEqual(seen_payloads[0]['input'][-1]['content'], 'CHAT: What did we just talk about?')
-                # Active turns + current prompt = 2 * len(state['turns']) + 1
-                self.assertEqual(len(seen_payloads[0]['input']), 2 * len(state['turns']) + 1)
+                self.assertIn(f'SENSE: turn {la.SHIFT_BATCH}', seen_payloads[0]['instructions'])
+                # Input stays a clean single user message so Qwen always emits real tool calls
+                self.assertEqual(len(seen_payloads[0]['input']), 1)
+                self.assertEqual(seen_payloads[0]['input'][0]['content'], 'CHAT: What did we just talk about?')
 
                 # 3. Fallback deterministic compaction when LLM fails
                 def failing_send(base, key, payload):

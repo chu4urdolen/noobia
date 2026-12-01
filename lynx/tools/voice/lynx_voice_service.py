@@ -6,7 +6,7 @@ volume-attenuated 48kHz stereo WAV for Lynx's speaker hardware safety.
 Reuses the Rose distributed voice design and authenticates via Lynx's key.
 """
 
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import json
 import os
 from pathlib import Path
@@ -119,7 +119,7 @@ class LynxVoiceHandler(BaseHTTPRequestHandler):
 def main():
     key = load_key()
     LynxVoiceHandler.key = key
-    server = HTTPServer((HOST, PORT), LynxVoiceHandler)
+    server = ThreadingHTTPServer((HOST, PORT), LynxVoiceHandler)
     sys.stderr.write(f"[lynx_voice] Serving Piper TTS on {HOST}:{PORT}\n")
     server.serve_forever()
 

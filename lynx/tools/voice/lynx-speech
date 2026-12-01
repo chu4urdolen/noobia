@@ -175,24 +175,35 @@ def speak(text: str) -> dict:
 
     # Parallel pipeline: queue WAV files for each sentence
     wav_queue = queue.Queue(maxsize=4)
+    engines_used = []
+    fallback_errors = []
 
     def producer():
         for sent in sentences:
             wav_bytes = None
+            last_err = None
             if token:
-                try:
-                    wav_bytes = fetch_nexus_wav(sent, token)
-                except Exception:
-                    wav_bytes = None
+                for attempt in range(2):
+                    try:
+                        wav_bytes = fetch_nexus_wav(sent, token)
+                        break
+                    except Exception as exc:
+                        last_err = f"{type(exc).__name__}: {str(exc)[:120]}"
+                        if attempt == 0:
+                            time.sleep(0.3)
 
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
                 path = Path(f.name)
 
             if wav_bytes:
+                engines_used.append("piper")
                 path.write_bytes(wav_bytes)
                 wav_queue.put(path)
             else:
                 # Fallback to local Flite slt
+                engines_used.append("flite")
+                if last_err:
+                    fallback_errors.append(last_err)
                 ok = synthesize_flite_safe(sent, path)
                 if ok:
                     wav_queue.put(path)
@@ -226,8 +237,12 @@ def speak(text: str) -> dict:
         mark_speaking(1.5)
 
     prod_thread.join(timeout=1)
-    return {"ok": True, "spoken": clean_text, "sentences": len(sentences),
-            "played": played_count, "boot_id": boot_id}
+    result = {"ok": True, "spoken": clean_text, "sentences": len(sentences),
+              "played": played_count, "boot_id": boot_id,
+              "engines": engines_used}
+    if fallback_errors:
+        result["fallback_errors"] = fallback_errors
+    return result
 
 
 def main():

@@ -257,6 +257,20 @@ class AgentTest(unittest.TestCase):
                 self.assertEqual(len(seen_payloads[0]['input']), 1)
                 self.assertEqual(seen_payloads[0]['input'][0]['content'], 'CHAT: What did we just talk about?')
 
+                # 2b. Air capture SENSE prompt attaches full pcap report
+                rep_file = Path(directory) / 'air_capture_report.txt'
+                rep_file.write_text('[1] 192.168.100.106.44994 > 192.168.100.107.2222: tcp 42\n * Ch 6 SSID: NOOBIA\n')
+                orig_rep = la.AIR_CAPTURE_REPORT
+                la.AIR_CAPTURE_REPORT = rep_file
+                try:
+                    seen_payloads.clear()
+                    respond('SENSE: Air traffic capture on any captured 60 packets.', catalog=catalog,
+                            choose=lambda: ('http://local', 'qwen', 'k'), send=capture_send)
+                    self.assertIn('FULL PCAP & AIRSPACE DATA', seen_payloads[0]['input'][0]['content'])
+                    self.assertIn('192.168.100.106.44994 > 192.168.100.107.2222', seen_payloads[0]['input'][0]['content'])
+                finally:
+                    la.AIR_CAPTURE_REPORT = orig_rep
+
                 # 3. Fallback deterministic compaction when LLM fails
                 def failing_send(base, key, payload):
                     raise RuntimeError('ollama busy')

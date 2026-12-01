@@ -19,8 +19,9 @@ import sys
 import time
 
 PCAP_PATH = Path("/run/lynx/air_capture.pcap")
+REPORT_PATH = Path("/run/lynx/air_capture_report.txt")
 DEFAULT_SECONDS = 30
-MAX_PACKETS = 60
+MAX_PACKETS = 120
 TCPDUMP_BIN = "/usr/bin/tcpdump" if Path("/usr/bin/tcpdump").exists() else "/usr/sbin/tcpdump"
 
 
@@ -96,7 +97,7 @@ def capture_packets(iface: str = "any", seconds: int = 30, max_packets: int = 50
 
 
 def parse_pcap() -> list[str]:
-    """Parse PCAP_PATH into readable one-line summaries."""
+    """Parse ALL packets from PCAP_PATH into readable one-line summaries."""
     if not PCAP_PATH.exists():
         return []
 
@@ -104,7 +105,7 @@ def parse_pcap() -> list[str]:
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
         lines = []
-        for raw in res.stdout.strip().splitlines()[:MAX_PACKETS]:
+        for raw in res.stdout.strip().splitlines():
             line = raw.strip()
             if not line or "reading from file" in line or "Warning:" in line:
                 continue
@@ -118,7 +119,7 @@ def parse_pcap() -> list[str]:
         return []
 
 
-def run(seconds: int = 30, iface: str = "any", max_packets: int = 50) -> dict:
+def run(seconds: int = 30, iface: str = "any", max_packets: int = MAX_PACKETS) -> dict:
     # 1. Sweep all Wi-Fi channels for over-the-air beacons
     aps = sweep_channels()
 
@@ -128,21 +129,16 @@ def run(seconds: int = 30, iface: str = "any", max_packets: int = 50) -> dict:
     parsed = parse_pcap()
     count = len(parsed)
 
-    # Format header exactly as requested
-    header = "You captured those packets in monitor mode:"
-    packet_entries = []
-    for i, line in enumerate(parsed[:30]):
-        packet_entries.append(f"[{i+1}] {line}")
+    # Format ALL captured packets
+    header = f"Full air traffic capture ({count} packets from {PCAP_PATH}, {size} bytes, interface={iface}):"
+    packet_entries = [f"[{i+1}] {line}" for i, line in enumerate(parsed)]
 
-    if count > 30:
-        packet_entries.append(f"... and {count - 30} more packets recorded to {PCAP_PATH}")
-
-    # Airspace channels summary
+    # Airspace channels summary (ALL detected APs sorted by signal strength)
     airspace_summary = []
     if aps:
-        top_aps = sorted(aps, key=lambda a: a.get("signal", -100), reverse=True)[:10]
-        airspace_summary.append("All Airspace Channels & SSIDs Detected (without dropping connection):")
-        for ap in top_aps:
+        all_aps = sorted(aps, key=lambda a: a.get("signal", -100), reverse=True)
+        airspace_summary.append(f"All {len(all_aps)} Wi-Fi Networks & Channels Detected:")
+        for ap in all_aps:
             freq = ap.get("freq", 0)
             ch = int((freq - 2407) / 5) if 2412 <= freq <= 2484 else (int((freq - 5000) / 5) if freq >= 5000 else 0)
             airspace_summary.append(f" * Ch {ch:2d} ({freq:.0f} MHz) [{ap.get('signal', 0):.0f} dBm] SSID: {ap.get('ssid')} (BSSID: {ap.get('bssid')})")
@@ -151,13 +147,23 @@ def run(seconds: int = 30, iface: str = "any", max_packets: int = 50) -> dict:
     if packet_entries:
         body_parts.extend(packet_entries)
     else:
-        body_parts.append("(Passive capture window completed: live air traffic monitored, 0 unicast payloads during window)")
+        body_parts.append("(Passive capture window completed: 0 packets captured)")
 
     if airspace_summary:
         body_parts.append("")
         body_parts.extend(airspace_summary)
 
     sentence = "\n".join(body_parts)
+
+    # Write full report for Lynx's agent to read directly without syslog truncation
+    try:
+        REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp_rep = REPORT_PATH.with_suffix(".tmp")
+        tmp_rep.write_text(sentence + "\n", encoding="utf-8")
+        os.chmod(tmp_rep, 0o644)
+        os.replace(tmp_rep, REPORT_PATH)
+    except OSError:
+        pass
 
     summary = {
         "packets_captured": count,

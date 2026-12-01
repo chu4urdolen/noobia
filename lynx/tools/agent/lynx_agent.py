@@ -32,6 +32,7 @@ BRAIN_CONFIG_PATH = Path(os.environ.get("LYNX_BRAIN_CONFIG", "/etc/lynx/brain.js
 TOOLS = Path('/usr/local/share/lynx/agent-tools')
 AUDIT = Path(os.environ.get('LYNX_AGENT_AUDIT', '/var/log/lynx-agent.jsonl'))
 CONVERSATION_FILE = Path(os.environ.get('LYNX_CONVERSATION_FILE', '/var/lib/lynx-agent/memory/conversation.json'))
+AIR_CAPTURE_REPORT = Path(os.environ.get('LYNX_AIR_CAPTURE_REPORT', '/run/lynx/air_capture_report.txt'))
 ACTIVE_TURNS_MAX = 12
 ACTIVE_CHARS_MAX = 6000
 SHIFT_BATCH = 6
@@ -517,7 +518,19 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             "always use real function calls to act and speak, never write bracketed tool lists in text):\n"
             + "\n".join(mem_parts)
         )
-    turn = [{'role': 'user', 'content': prompt}]
+    user_content = prompt
+    if is_sense(prompt) and 'air traffic capture' in prompt.lower() and AIR_CAPTURE_REPORT.is_file():
+        try:
+            full_report = AIR_CAPTURE_REPORT.read_text(encoding='utf-8', errors='replace').strip()
+            if full_report:
+                user_content = (
+                    f"{prompt}\n\n"
+                    f"FULL PCAP & AIRSPACE DATA (read and summarize what you actually observed in these packets and networks):\n"
+                    f"{full_report[:24000]}"
+                )
+        except OSError:
+            pass
+    turn = [{'role': 'user', 'content': user_content}]
     sense = is_sense(prompt)
     notes = {}
     if sense:

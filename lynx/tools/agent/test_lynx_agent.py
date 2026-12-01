@@ -207,6 +207,46 @@ class AgentTest(unittest.TestCase):
                           choose=lambda: ('http://local', 'model', 'secret'), send=send)
             self.assertIn('Scouting my cellular airspace', ans)
 
+    def test_rolling_short_term_memory_injects_and_expires(self):
+        import lynx_agent as la
+        with tempfile.TemporaryDirectory() as directory:
+            mem_file = Path(directory) / 'recent_turns.json'
+            orig_mem = la.RECENT_TURNS_FILE
+            la.RECENT_TURNS_FILE = mem_file
+            try:
+                # Expired turn should be ignored
+                la.save_recent_turn('SENSE: Old event', 'Old reply', path=mem_file, now=100.0)
+                self.assertEqual(la.load_recent_turns(path=mem_file, now=100.0 + la.RECENT_TURNS_TTL_S + 10), [])
+
+                # Cap at RECENT_TURNS_MAX (5)
+                for i in range(7):
+                    la.save_recent_turn(f'SENSE: turn {i}', f'reply {i}', tools=['speak'], path=mem_file, now=1000.0 + i)
+                loaded = la.load_recent_turns(path=mem_file, now=1010.0)
+                self.assertEqual(len(loaded), la.RECENT_TURNS_MAX)
+                self.assertEqual(loaded[0]['prompt'], 'SENSE: turn 2')
+                self.assertEqual(loaded[-1]['prompt'], 'SENSE: turn 6')
+
+                # respond() injects prior turns and appends the new turn
+                mem_file.unlink()
+                seen_inputs = []
+                def send(base, key, payload):
+                    seen_inputs.append(list(payload['input']))
+                    return {'status': 'completed', 'output': [
+                        {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Got it.'}]}
+                    ]}
+                catalog = Catalog(Path(directory))
+                respond('CHAT: Run air capture', catalog=catalog,
+                        choose=lambda: ('http://local', 'model', 'secret'), send=send)
+                respond('SENSE: Air capture found 5 networks.', catalog=catalog,
+                        choose=lambda: ('http://local', 'model', 'secret'), send=send)
+                # Second call should include prior user + assistant + current user
+                self.assertEqual(len(seen_inputs[1]), 3)
+                self.assertEqual(seen_inputs[1][0]['content'], 'CHAT: Run air capture')
+                self.assertEqual(seen_inputs[1][1]['content'], 'Got it.')
+                self.assertEqual(seen_inputs[1][2]['content'], 'SENSE: Air capture found 5 networks.')
+            finally:
+                la.RECENT_TURNS_FILE = orig_mem
+
 
 if __name__ == '__main__':
     unittest.main()

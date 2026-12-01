@@ -31,6 +31,9 @@ CLOUD_KEY = Path('/etc/lynx/openai.key')
 BRAIN_CONFIG_PATH = Path(os.environ.get("LYNX_BRAIN_CONFIG", "/etc/lynx/brain.json"))
 TOOLS = Path('/usr/local/share/lynx/agent-tools')
 AUDIT = Path(os.environ.get('LYNX_AGENT_AUDIT', '/var/log/lynx-agent.jsonl'))
+RECENT_TURNS_FILE = Path(os.environ.get('LYNX_RECENT_TURNS_FILE', '/var/lib/lynx-agent/memory/recent_turns.json'))
+RECENT_TURNS_MAX = 5
+RECENT_TURNS_TTL_S = 900.0
 # LNX-73: when the agent runs unprivileged, tools go through the root broker.
 BROKER = Path(os.environ.get('LYNX_TOOL_BROKER', '/run/lynx-agent/tool-broker.sock'))
 NAME = re.compile(r'[a-z][a-z0-9_]{0,63}\Z')
@@ -360,6 +363,58 @@ def _log_stream_agent(prompt, model, calls, answer, duration_s, input_kind):
     })
 
 
+def load_recent_turns(path=None, now=None):
+    """Load non-expired rolling short-term turns (up to RECENT_TURNS_MAX)."""
+    p = Path(path) if path is not None else RECENT_TURNS_FILE
+    if not p.is_file():
+        return []
+    t_now = time.time() if now is None else float(now)
+    try:
+        data = json.loads(p.read_text(encoding='utf-8'))
+        if not isinstance(data, list):
+            return []
+    except (OSError, ValueError):
+        return []
+    valid = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        ts = item.get('ts')
+        pr = item.get('prompt')
+        rp = item.get('reply')
+        if not (isinstance(ts, (int, float)) and isinstance(pr, str) and isinstance(rp, str)):
+            continue
+        if t_now - float(ts) <= RECENT_TURNS_TTL_S and pr.strip() and rp.strip():
+            valid.append(item)
+    return valid[-RECENT_TURNS_MAX:]
+
+
+def save_recent_turn(prompt, reply, tools=None, path=None, now=None):
+    """Append one compact turn to the rolling short-term memory file."""
+    p = Path(path) if path is not None else RECENT_TURNS_FILE
+    t_now = time.time() if now is None else float(now)
+    if not isinstance(prompt, str) or not isinstance(reply, str):
+        return
+    pr = ' '.join(prompt.split())[:240]
+    rp = ' '.join(reply.split())[:240]
+    if not pr or not rp:
+        return
+    entry = {'ts': round(t_now, 2), 'prompt': pr, 'reply': rp}
+    clean_tools = [str(t) for t in (tools or []) if t]
+    if clean_tools:
+        entry['tools'] = clean_tools[:6]
+    turns = load_recent_turns(path=p, now=t_now)
+    turns.append(entry)
+    turns = turns[-RECENT_TURNS_MAX:]
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix('.tmp')
+        tmp.write_text(json.dumps(turns, ensure_ascii=True), encoding='utf-8')
+        os.replace(tmp, p)
+    except OSError:
+        pass
+
+
 def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     if is_power_saving():
         raise RuntimeError('power saving quiescence active')
@@ -371,7 +426,15 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     if record:
         kind = 'nexus' if '192.168.100.106' in base or base == LOCAL else ('cloud' if 'api.openai.com' in base or base == CLOUD else 'local')
         record({'event': 'backend', 'kind': kind, 'model': model})
-    turn = [{'role': 'user', 'content': prompt}]
+    turn = []
+    for prev in load_recent_turns():
+        turn.append({'role': 'user', 'content': prev['prompt']})
+        prev_reply = prev['reply']
+        prev_tools = prev.get('tools')
+        if prev_tools:
+            prev_reply = f"{prev_reply} [tools: {', '.join(prev_tools)}]"
+        turn.append({'role': 'assistant', 'content': prev_reply})
+    turn.append({'role': 'user', 'content': prompt})
     sense = is_sense(prompt)
     notes = {}
     if sense:
@@ -434,12 +497,14 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
 
             if one_round:
                 final_answer = one_round_answer(output, calls)
+                save_recent_turn(prompt, final_answer, [c.get('name') for c in calls])
                 _log_stream_agent(prompt, model, calls, final_answer, time.time() - t0, "SENSE")
                 return final_answer
             # In CHAT mode: if action and speech were both delivered, finish turn cleanly
             has_action = any(c.get('name') not in SPEECH_TOOLS for c in calls)
             if has_speech and has_action:
                 final_answer = one_round_answer(output, calls)
+                save_recent_turn(prompt, final_answer, [c.get('name') for c in calls])
                 _log_stream_agent(prompt, model, calls, final_answer, time.time() - t0, "CHAT")
                 return final_answer
             continue
@@ -449,6 +514,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             if item.get('type') == 'message' for part in item.get('content', [])
             if part.get('type') == 'output_text').strip()
         if answer:
+            save_recent_turn(prompt, answer, [c.get('name') for c in calls])
             _log_stream_agent(prompt, model, calls, answer, time.time() - t0, "CHAT" if not sense else "SENSE")
             return answer
         raise RuntimeError('Inference response was empty')

@@ -159,20 +159,53 @@ def run(seconds: int = 30, iface: str = "any", max_packets: int = 50) -> dict:
 
     sentence = "\n".join(body_parts)
 
+    summary = {
+        "packets_captured": count,
+        "airspace_networks_found": len(aps),
+        "interface": iface,
+        "window_seconds": seconds,
+        "pcap_size_bytes": size,
+    }
+    top_ssids = []
+    if aps:
+        for ap in sorted(aps, key=lambda a: a.get("signal", -100), reverse=True)[:5]:
+            s = str(ap.get("ssid") or "").strip()
+            if s and s != "<hidden>" and s not in top_ssids:
+                top_ssids.append(s)
+    summary["top_ssids"] = top_ssids
+
     return {
         "ok": True,
         "pcap_file": str(PCAP_PATH),
         "packets_count": count,
         "airspace_aps_count": len(aps),
         "sentence": sentence,
-        "summary": {
-            "packets_captured": count,
-            "airspace_networks_found": len(aps),
-            "interface": iface,
-            "window_seconds": seconds,
-            "pcap_size_bytes": size,
-        }
+        "summary": summary,
     }
+
+
+def _emit_sense(res: dict) -> None:
+    """Emit a single-line NOOBIA P20 sense so Lynx always sees her air capture results."""
+    try:
+        import syslog
+        s = res.get("summary") or {}
+        iface = s.get("interface", "any")
+        count = int(res.get("packets_count", 0))
+        aps = int(res.get("airspace_aps_count", 0))
+        ssids = s.get("top_ssids") or []
+        ssid_note = f" (top SSIDs: {', '.join(ssids[:4])})" if ssids else ""
+        text = (
+            f"Air traffic capture on {iface} captured {count} packets "
+            f"and detected {aps} Wi-Fi networks{ssid_note}."
+        )
+        syslog.openlog(ident="noobia-sense", facility=syslog.LOG_LOCAL0)
+        syslog.syslog(
+            syslog.LOG_INFO,
+            f"NOOBIA P20 netdiag air_capture iface={iface} count={count} aps={aps} | {text}",
+        )
+        syslog.closelog()
+    except Exception:
+        pass
 
 
 def main():
@@ -193,16 +226,11 @@ def main():
             }))
             sys.exit(0)
         res = run(seconds=args.seconds, iface=args.interface, max_packets=args.max_packets)
-        try:
-            import syslog
-            syslog.openlog(ident="noobia-sense", facility=syslog.LOG_LOCAL0)
-            syslog.syslog(syslog.LOG_INFO, f"NOOBIA P20 air.traffic captured count={res['packets_count']} | {res['sentence'][:200]}")
-            syslog.closelog()
-        except Exception:
-            pass
+        _emit_sense(res)
         sys.exit(0)
 
     res = run(seconds=args.seconds, iface=args.interface, max_packets=args.max_packets)
+    _emit_sense(res)
     print(json.dumps(res, indent=2))
 
 

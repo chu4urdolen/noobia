@@ -1025,6 +1025,30 @@
    "priority": 20
   },
   {
+   "id": "netdiag-air-capture",
+   "match": {
+    "sense": "netdiag",
+    "event": "air_capture"
+   },
+   "template": "{summary}",
+   "message": "Air traffic capture completed.",
+   "to_noob": true,
+   "cooldown_s": 0.0,
+   "examples": {
+    "must": [
+     "NOOBIA P20 netdiag air_capture iface=any count=42 aps=5 | Air traffic capture on any captured 42 packets and detected 5 Wi-Fi networks (top SSIDs: NOOBIA)."
+    ],
+    "must_not": [
+     "NOOBIA P20 netdiag lan count=2 | scan"
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "Over-the-air packet capture and multi-channel Wi-Fi airspace sweep.",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
+  },
+  {
    "id": "netdiag-trace",
    "match": {
     "sense": "netdiag",

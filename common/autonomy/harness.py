@@ -127,6 +127,11 @@ class Harness:
                     continue
             closed += self.chunker.feed(line, now)
         closed += self.chunker.tick(now)
+        if self.combine and len(closed) > 1:
+            merged_lines = []
+            for ch in closed:
+                merged_lines.extend(ch.get("lines") or [])
+            closed = [{"reason": closed[-1].get("reason", "priority"), "lines": merged_lines}]
         delivered = self._flush_pending_deliveries(now)
         for chunk in closed:
             delivered += self._route(chunk, now)
@@ -357,18 +362,51 @@ class Harness:
         if not self.pending_deliveries:
             return 0
         is_busy = getattr(self.adapter, "is_busy", None)
+        if callable(is_busy) and is_busy():
+            return 0
+
+        # Prune any timed-out entries first (only reasonable reason to skip)
+        kept = deque()
+        while self.pending_deliveries:
+            item = self.pending_deliveries.popleft()
+            enqueued_at = float(item.get("enqueued_at", now))
+            if self.delivery_timeout_s > 0 and now - enqueued_at > self.delivery_timeout_s:
+                self.dropped += 1
+                self.log(f"harness delivery timed out after {int(now - enqueued_at)}s: "
+                         f"{str(item.get('text', ''))[:80]}")
+            else:
+                kept.append(item)
+        self.pending_deliveries = kept
+        if not self.pending_deliveries:
+            return 0
+
+        # Concatenate all pending post-regex observations into ONE combined delivery
+        if self.combine and len(self.pending_deliveries) > 1:
+            items = list(self.pending_deliveries)
+            texts = list(dict.fromkeys(
+                str(it.get("text", "")).strip() for it in items if str(it.get("text", "")).strip()
+            ))
+            sentences = [t if t[-1] in ".!?" else t + "." for t in texts]
+            combined_text = " ".join(sentences)
+            evidence = []
+            for it in items:
+                for ev in (it.get("evidence") or []):
+                    if ev and ev not in evidence and len(evidence) < MAX_EVIDENCE:
+                        evidence.append(ev)
+            pids = list(dict.fromkeys(it.get("pattern_id") for it in items if it.get("pattern_id")))
+            pid = pids[0] if len(pids) == 1 else "combined"
+            source = items[0].get("source", "ranker")
+            ok = self._deliver(source, combined_text, evidence, pid, requeue_on_fail=False)
+            if ok == 1 or ok == -1:
+                self.pending_deliveries.clear()
+                return 1 if ok == 1 else 0
+            return 0
+
         delivered = 0
         while self.pending_deliveries:
             if callable(is_busy) and is_busy():
                 break
             item = self.pending_deliveries[0]
-            enqueued_at = float(item.get("enqueued_at", now))
-            if self.delivery_timeout_s > 0 and now - enqueued_at > self.delivery_timeout_s:
-                self.pending_deliveries.popleft()
-                self.dropped += 1
-                self.log(f"harness delivery timed out after {int(now - enqueued_at)}s: "
-                         f"{str(item.get('text', ''))[:80]}")
-                continue
             ok = self._deliver(
                 item["source"], item["text"], item.get("evidence", []),
                 item.get("pattern_id"), requeue_on_fail=False,
@@ -377,10 +415,8 @@ class Harness:
                 self.pending_deliveries.popleft()
                 delivered += 1
             elif ok == -1:
-                # Duplicate / invalid: remove from pending queue
                 self.pending_deliveries.popleft()
             else:
-                # Still busy / transient failure: keep at head and retry next step
                 break
         return delivered
 

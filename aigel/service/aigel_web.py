@@ -90,7 +90,7 @@ she never commands it.</p>
     <strong>🛠️ Senses DB &amp; Tools Manager</strong>
     <div class="meta" style="font-size: 0.85em;">Unified GUI to edit sensory DB patterns, inspect sensory services, and view tools for any Noob.</div>
   </div>
-  <a href="//192.168.100.106:5055" target="_blank" style="padding: 0.45rem 0.85rem; background: #00ffd5; color: #000; font-weight: 600; text-decoration: none; border-radius: 0.3rem; display: inline-block;">Open Manager &rarr;</a>
+  <a href="/senses" style="padding: 0.45rem 0.85rem; background: #00ffd5; color: #000; font-weight: 600; text-decoration: none; border-radius: 0.3rem; display: inline-block;">Open Manager &rarr;</a>
 </div>
 
 <h2>Hosts</h2>

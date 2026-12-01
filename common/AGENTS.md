@@ -351,7 +351,7 @@ and cost no cloud tokens.
 | Audio, video, databases | `ffmpeg`, `sqlite3` |
 | Lynx, Iris, Rose, Lolth hardware | the `noobia` MCP server (`common/mcp/`); `lynx/tools/lynx_remote.py` |
 | Who is in Noobia and how do I reach them (name, route, address, ports)? | `contact-book` (`get NAME`, `--json`): reads the one contact book, `common/CONTACT-BOOK.md` |
-| Ollama, GPU, Noobs online, and running services at a glance | the Nexus web page, `http://192.168.100.106:112/` (`/ollama` for Ollama; source `common/nexus_web/`) |
+| Nexus at a glance: Noobs online, health, resets, open ports, services, recent work | the Nexus web page, `http://192.168.100.106:112/` (`/ollama` Ollama, `/aigel` Aigel, `/senses` Senses & Tools; one port for all; source `common/nexus_web/`) |
 | Is Dushich busy, and for whom? | `dushich-status` (per agent: working / queued / idle / offline; `--agent NAME`, `--json`; read-only) |
 | Lynx's live status, tool coverage, and drift at a glance | `lynx-board` (read-only refresh; opens nothing on Lynx but status reads; writes `lynx/tools/ui/state/board.html`) |
 

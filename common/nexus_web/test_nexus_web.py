@@ -16,6 +16,7 @@ NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(NOOBIA / "common/tools"))
 import contact_book  # noqa: E402
+import host_stats  # noqa: E402
 import nexus_web  # noqa: E402
 import ollama_stats  # noqa: E402
 import presence  # noqa: E402
@@ -53,6 +54,38 @@ class ParserTest(unittest.TestCase):
     def test_systemctl_show_blocks(self):
         text = "Id=a.service\nActiveState=active\n\nId=b.service\nActiveState=failed\n"
         self.assertEqual([u["Id"] for u in presence.parse_show(text)], ["a.service", "b.service"])
+
+
+class HostStatsTest(unittest.TestCase):
+    def test_vitals_parsers(self):
+        self.assertEqual(host_stats.cpu_times("cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 2 3 4"), (150, 1000))
+        mem = host_stats.meminfo("MemTotal: 2097152 kB\nMemAvailable: 1048576 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB")
+        self.assertEqual((mem["mem_used_gib"], mem["mem_total_gib"]), (1.0, 2.0))
+        dev = "Inter-|\n face |bytes\n  wlan0: 1000 5 0 0 0 0 0 0 2000 6 0 0 0 0 0 0\n"
+        self.assertEqual(host_stats.net_bytes(dev, "wlan0"), (1000, 2000))
+        self.assertIsNone(host_stats.net_bytes(dev, "eth9"))
+        stats = " 259 0 nvme0n1 10 0 400 0 20 0 800 0 0 0 0\n 259 1 nvme0n1p1 1 0 9 0 1 0 9 0 0 0 0\n"
+        self.assertEqual(host_stats.disk_sectors(stats), (400, 800))
+
+    def test_socket_addresses(self):
+        self.assertEqual(host_stats._hex_addr("0100007F:0070"), "127.0.0.1:112")
+        self.assertEqual(host_stats._hex_addr("00000000000000000000000000000000:0016"), ":::22")
+        self.assertEqual(host_stats._hex_addr("00000000000000000000000001000000:0277"), "::1:631")
+
+    def test_live_ports_include_ssh(self):
+        self.assertIn(22, {p["port"] for p in host_stats.ports({})["ports"]})
+
+    def test_last_reading_per_boot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "reset.jsonl"
+            log.write_text("\n".join(json.dumps(r) for r in (
+                {"time": 1, "boot_id": "aaaaaaaa-0000-0000-0000-000000000001", "cpu_mC": 70000, "gpu": ["60", "300.5", "80"]},
+                {"time": 2, "boot_id": "aaaaaaaa-0000-0000-0000-000000000001", "cpu_mC": 77000, "gpu": ["68", "399.9", "91"]},
+                {"time": 3, "boot_id": "bbbbbbbb-0000-0000-0000-000000000002", "cpu_mC": 50000, "gpu": []})) + "\n")
+            found = host_stats.last_readings(log, {"aaaaaaaa000000000000000000000001"})
+        self.assertEqual(list(found), ["aaaaaaaa000000000000000000000001"])
+        r = found["aaaaaaaa000000000000000000000001"]
+        self.assertEqual((r["time"], r["cpu_c"], r["gpu_w"], r["gpu_util"]), (2, 77.0, 399.9, 91.0))
 
 
 class ContactBookTest(unittest.TestCase):
@@ -105,8 +138,8 @@ class ServerTest(unittest.TestCase):
         args = type("Args", (), dict(hosts=str(root / "hosts.json"), state=str(root / "state.json"),
                                      view_dir=str(root), force_file_log=True, chat_token="t"))
         aigel, _, _ = nexus_web.build_aigel(args)
-        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0),
-                                        nexus_web.make_handler(FakeSampler(), aigel, FakeSampler()))
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), nexus_web.make_handler(
+            FakeSampler(), aigel, FakeSampler(), FakeSampler(), nexus_web.load_senses()))
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
 
@@ -129,7 +162,26 @@ class ServerTest(unittest.TestCase):
             self.assertEqual((code, kind.split(";")[0]), (200, "text/html"), path)
             self.assertIn(marker, body, path)
 
+    def test_static_files(self):
+        self.assertEqual(self.get("/static/nexus.css")[1].split(";")[0], "text/css")
+        self.assertIn(b"NexusChart", self.get("/static/charts.js")[2])
+        self.assertEqual(self.get("/static/../nexus_web.py")[0], 404)
+
+    def test_senses_manager_is_mounted(self):
+        code, kind, body = self.get("/senses")
+        self.assertEqual((code, kind.split(";")[0]), (200, "text/html"))
+        self.assertIn(b"/api/noobs", body)
+        code, _, body = self.get("/api/noobs")
+        self.assertEqual(code, 200)
+        self.assertIsInstance(json.loads(body), (list, dict))
+        request = urllib.request.Request(self.base + "/api/noobs", method="OPTIONS")
+        with urllib.request.urlopen(request, timeout=5) as reply:
+            self.assertEqual((reply.status, reply.headers["Content-Length"]), (204, "0"))
+
     def test_data_endpoints(self):
+        self.assertTrue(json.loads(self.get("/api/v1/host")[2])["fake"])
+        nexus = json.loads(self.get("/api/v1/nexus")[2])
+        self.assertEqual(nexus["pages"], ["/", "/ollama", "/aigel", "/senses"])
         self.assertTrue(json.loads(self.get("/api/v1/ollama")[2])["fake"])
         self.assertTrue(json.loads(self.get("/api/v1/presence")[2])["fake"])
         self.assertTrue(json.loads(self.get("/api/v1/nexus")[2])["aigel"])

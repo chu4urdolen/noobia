@@ -1,25 +1,30 @@
 # Nexus web service (port 112)
 
 One web service for Nexus's pages, so each page does not take its own TCP port.
+Live since 2026-12-02 as `nexus_web.service`; it replaced `aigel_intake.service`
+(:112) and `noob_senses_gui.service` (:5055), which are disabled.
 
 | Path | What |
 | --- | --- |
-| `/` | Hub: links to every page; which Noobs are online (from the one contact book, `common/CONTACT-BOOK.md`); every running Noobia systemd service with its ports |
+| `/` | Hub: pages; Noobs online (from the one contact book, `common/CONTACT-BOOK.md`); Nexus health (CPU, RAM, temperatures, LAN and NVMe traffic, with 10-minute charts); boots in the last week with unexpected resets and the last power/temperature readings before each; disks; every open port with its service, process, and LAN reach; every Noobia systemd service; recent commits and forge-db notes |
 | `/ollama` | Ollama view: Ollama's line per agent, Dushich's state for each agent, GPU load/power/VRAM/temperature, 10-minute charts, loaded models, finished requests |
 | `/aigel` | Aigel's page (hers, unchanged) |
-| `/api/v1/ollama`, `/api/v1/presence`, `/api/v1/nexus` | The pages' JSON |
+| `/senses` | The Senses & Tools manager (`aigel/gui`, unchanged) |
+| `/api/v1/host`, `/api/v1/presence`, `/api/v1/ollama`, `/api/v1/nexus` | The pages' JSON |
+| `/api/noobs`, `/api/noob/...` | The Senses manager's API, unchanged |
 | everything else | Aigel's intake and API, unchanged (`/api/v1/chunk`, `/api/v1/status`, `/api/v1/chat`, ...) |
 
 Aigel's intake keeps its address, so Lynx and other hosts need no change. The
-service builds Aigel exactly as `aigel/service/aigel_intake.py` does and
-subclasses her request handler.
+handler inherits Aigel's request handler (built exactly as
+`aigel/service/aigel_intake.py` builds her) and the Senses manager's.
 
-- `nexus_web.py`: the server. `ollama_stats.py`: a 2 s sampler (Ollama API,
+- `nexus_web.py`: the server. `ollama_stats.py`: 2 s sampler (Ollama API,
   `nvidia-smi`, Ollama's journal, `common/dushich/status.py`). `presence.py`:
-  a 30 s sampler (tmux sessions, TCP probes from the contact book,
-  `systemctl show`). Everything is read-only with bounded timeouts.
-- Service: `common/services/nexus_web.sh`, unit source
-  `common/services/units/nexus_web.service` (replaces `aigel_intake.service`
-  on the same port).
-- Try it on a spare port: `python3 nexus_web.py --port 18112 --no-aigel`.
+  30 s sampler (tmux sessions, TCP probes from the contact book, `systemctl
+  show`). `host_stats.py`: 5 s vitals plus slower ports, disks, boots, and
+  recent work. `pages/`: the pages, shared `nexus.css` and `charts.js`.
+  Everything is read-only with bounded timeouts.
+- Service: `common/services/nexus_web.sh`, unit `common/services/units/nexus_web.service`.
+  Rollback: `systemctl disable --now nexus_web && systemctl enable --now aigel_intake noob_senses_gui`.
+- Try changes on a spare port first: `python3 nexus_web.py --port 18112 --bind 127.0.0.1 --no-aigel`.
 - Tests: `python3 -m unittest discover -s common/nexus_web -p 'test_*.py'`.

@@ -1,33 +1,40 @@
 #!/usr/bin/env python3
-"""nexus-web: Nexus's one web service (port 112) — hub, Ollama view, and Aigel.
+"""nexus-web: Nexus's one web service (port 112) — hub, Ollama, Aigel, Senses.
 
 One port for Nexus's pages instead of one per page:
 
-    /                 hub: pages, Noobs online (from the contact book), and
-                      every running Noobia service
-    /api/v1/presence  the hub's Noobs and services (JSON, refreshed every 30 s)
-    /ollama           Ollama view: models, Ollama's line per agent, GPU, history
-    /api/v1/ollama    the Ollama view's data (JSON, refreshed every 2 s)
-    /aigel            Aigel's page (her web page, unchanged)
-    everything else   Aigel's intake and API, unchanged (/api/v1/chunk,
-                      /api/v1/status, /api/v1/chat, /api/v1/hearing, ...)
+    /                    hub: pages, Noobs online (from the contact book), Nexus
+                         health, boots and resets, disks, open ports, services,
+                         recent work
+    /ollama              Ollama view: Ollama's line per agent, GPU, models, history
+    /aigel               Aigel's page (hers, unchanged)
+    /senses              the Senses & Tools manager (aigel/gui, unchanged; was :5055)
+    /api/v1/presence     the hub's Noobs and services (JSON, every 30 s)
+    /api/v1/host         the hub's health, ports, boots, disks, work (JSON, every 5 s)
+    /api/v1/ollama       the Ollama view's data (JSON, every 2 s)
+    /api/noobs, /api/noob/...   the Senses manager's API, unchanged
+    /static/nexus.css, /static/charts.js   shared look and charts
+    everything else      Aigel's intake and API, unchanged (/api/v1/chunk,
+                         /api/v1/status, /api/v1/chat, /api/v1/hearing, ...)
 
 Aigel's intake keeps its address, so Lynx and other hosts need no change.
-The service builds Aigel exactly as aigel/service/aigel_intake.py's main()
-does (same hosts, state, thinker, log, chat token, reply-auth switch) and
-subclasses her request handler, so her behaviour is hers, not a copy.
+Aigel is built exactly as aigel/service/aigel_intake.py's main() builds her,
+and the handler inherits both her request handler and the Senses manager's,
+so their behaviour is theirs, not a copy.
 
     nexus_web.py --port 112 --hosts FILE --state FILE --chat-token TOKEN
-    nexus_web.py --port 18112 --no-aigel        # hub + Ollama only (testing)
+    nexus_web.py --port 18112 --no-aigel --no-senses     # pages only (testing)
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
@@ -35,27 +42,44 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(NOOBIA / "aigel/service"))
 
+import host_stats  # noqa: E402
 import ollama_stats  # noqa: E402
 import presence  # noqa: E402
 
 PAGES = {"/": "hub.html", "/ollama": "ollama.html"}
+STATIC = {"/static/nexus.css": ("nexus.css", "text/css; charset=utf-8"),
+          "/static/charts.js": ("charts.js", "text/javascript; charset=utf-8")}
+SENSES_API = re.compile(r"^/api/(noobs$|noob/)")
 
 
 def read_page(name: str) -> bytes:
     return (HERE / "pages" / name).read_bytes()
 
 
-def make_handler(sampler: ollama_stats.Sampler, aigel=None, people=None):
-    """aigel: (intake, web, require_signed_agent_replies) or None for no Aigel."""
+def load_senses():
+    """The Senses & Tools manager's handler class (aigel/gui/server.py), or None."""
+    path = NOOBIA / "aigel/gui/server.py"
+    spec = importlib.util.spec_from_file_location("senses_gui_server", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.SensesGUIHandler
+
+
+def make_handler(sampler, aigel=None, people=None, host=None, senses=None):
+    """aigel: (intake, web, require_signed_agent_replies) or None; senses: handler class or None."""
+    bases = []
+    web = None
     if aigel is not None:
         import aigel_intake
         intake, web, signed = aigel
-        base = aigel_intake.make_handler(intake, web, require_signed_agent_replies=signed)
-    else:
-        intake = web = None
-        base = BaseHTTPRequestHandler
+        bases.append(aigel_intake.make_handler(intake, web, require_signed_agent_replies=signed))
+    if senses is not None:
+        bases.append(senses)
+    has_aigel = aigel is not None
+    if not bases:
+        bases.append(BaseHTTPRequestHandler)
 
-    class Handler(base):
+    class Handler(*bases):
         server_version = "Nexus/1.0"
         protocol_version = "HTTP/1.1"
 
@@ -75,6 +99,21 @@ def make_handler(sampler: ollama_stats.Sampler, aigel=None, people=None):
             self._reply(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
                         "application/json; charset=utf-8")
 
+        def _senses(self, method: str, path: str) -> bool:
+            """Hand Senses manager paths to its own handler; True when handled."""
+            if senses is None:
+                return False
+            if path in ("/senses", "/senses/"):
+                if method != "GET":
+                    return False
+                self.path = "/"
+                senses.do_GET(self)
+                return True
+            if SENSES_API.match(path):
+                getattr(senses, f"do_{method}")(self)
+                return True
+            return False
+
         def do_GET(self):  # noqa: N802
             path = self.path.split("?")[0]
             if path in ("/aigel", "/aigel/"):
@@ -92,26 +131,49 @@ def make_handler(sampler: ollama_stats.Sampler, aigel=None, people=None):
             if path in PAGES:
                 self._reply(200, read_page(PAGES[path]), "text/html; charset=utf-8")
                 return
+            if path in STATIC:
+                name, kind = STATIC[path]
+                self._reply(200, read_page(name), kind)
+                return
             if path == "/api/v1/ollama":
                 self._json(200, sampler.current())
                 return
             if path == "/api/v1/presence":
                 self._json(200, people.current() if people else {"ready": False})
                 return
+            if path == "/api/v1/host":
+                self._json(200, host.current() if host else {"ready": False})
+                return
             if path == "/api/v1/nexus":
-                self._json(200, {"service": "nexus-web", "aigel": web is not None,
-                                 "pages": ["/", "/ollama"] + (["/aigel"] if web else [])})
+                self._json(200, {"service": "nexus-web", "aigel": has_aigel, "senses": senses is not None,
+                                 "pages": ["/", "/ollama"] + (["/aigel"] if has_aigel else [])
+                                          + (["/senses"] if senses is not None else [])})
                 return
-            if base is BaseHTTPRequestHandler:
-                self._json(404, {"error": "not found"})
+            if self._senses("GET", path):
                 return
-            super().do_GET()
+            if has_aigel:
+                super().do_GET()
+                return
+            self._json(404, {"error": "not found"})
 
         def do_POST(self):  # noqa: N802
-            if base is BaseHTTPRequestHandler:
-                self._json(404, {"error": "not found"})
+            if self._senses("POST", self.path.split("?")[0]):
                 return
-            super().do_POST()
+            if has_aigel:
+                super().do_POST()
+                return
+            self._json(404, {"error": "not found"})
+
+        def do_DELETE(self):  # noqa: N802
+            if not self._senses("DELETE", self.path.split("?")[0]):
+                self._json(404, {"error": "not found"})
+
+        def do_OPTIONS(self):  # noqa: N802
+            # Every page is same-origin now; answer a stray preflight with an empty, sized reply.
+            self.send_response(204)
+            self.send_header("Allow", "GET, POST, DELETE, OPTIONS")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
     return Handler
 
@@ -132,10 +194,11 @@ def build_aigel(args):
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="nexus-web: Nexus hub, Ollama view, and Aigel on one port")
+    ap = argparse.ArgumentParser(description="nexus-web: Nexus hub, Ollama view, Aigel, and Senses on one port")
     ap.add_argument("--bind", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=112)
-    ap.add_argument("--no-aigel", action="store_true", help="serve only the hub and the Ollama view")
+    ap.add_argument("--no-aigel", action="store_true", help="leave out Aigel's page and intake")
+    ap.add_argument("--no-senses", action="store_true", help="leave out the Senses & Tools manager")
     ap.add_argument("--chat-token", default=os.environ.get("AIGEL_CHAT_TOKEN"))
     ap.add_argument("--hosts", default=str(NOOBIA / "aigel/private/intake_hosts.json"))
     ap.add_argument("--state", default=str(NOOBIA / "aigel/private/intake_state.json"))
@@ -143,28 +206,36 @@ def main() -> int:
     ap.add_argument("--force-file-log", action="store_true")
     args = ap.parse_args()
 
-    aigel = None
+    aigel = log = None
     if not args.no_aigel:
         try:
             aigel, log, hosts = build_aigel(args)
         except ValueError as exc:
             print(f"nexus-web: Aigel: {exc}")
             return 2
+    senses = None
+    if not args.no_senses:
+        try:
+            senses = load_senses()
+        except Exception as exc:  # noqa: BLE001 - the rest of Nexus's pages still serve
+            print(f"nexus-web: Senses manager not loaded: {type(exc).__name__}: {exc}", flush=True)
     sampler = ollama_stats.Sampler().start()
     people = presence.PresenceSampler().start()
-    httpd = ThreadingHTTPServer((args.bind, args.port), make_handler(sampler, aigel, people))
+    host = host_stats.HostSampler(unit_descriptions=lambda: {
+        u["unit"]: u["description"] for u in people.current().get("services", [])}).start()
+    httpd = ThreadingHTTPServer((args.bind, args.port), make_handler(sampler, aigel, people, host, senses))
     httpd.daemon_threads = True
-    if aigel is not None:
+    if log is not None:
         log.write(f"aigel intake listening on {args.bind}:{args.port} (nexus-web) hosts={sorted(hosts)}")
     print(f"nexus-web: listening on http://{args.bind}:{args.port} "
-          f"(aigel {'on' if aigel else 'off'})", flush=True)
+          f"(aigel {'on' if aigel else 'off'}, senses {'on' if senses else 'off'})", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        sampler.stop()
-        people.stop()
+        for s in (sampler, people, host):
+            s.stop()
         httpd.server_close()
     return 0
 

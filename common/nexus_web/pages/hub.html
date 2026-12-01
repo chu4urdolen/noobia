@@ -4,56 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nexus</title>
-<style>
-  :root {
-    --bg: #111214; --surface: #191919; --surface-2: #222326; --line: #2e3033;
-    --text: #efefef; --muted: #9c9c9c; --accent: #338ced;
-    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
-  }
-  @media (prefers-color-scheme: light) {
-    :root { --bg: #f4f5f7; --surface: #ffffff; --surface-2: #f0f1f3; --line: #dfe1e5;
-            --text: #191919; --muted: #666666; --accent: #257de0; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 1120px; margin: 0 auto; padding: 24px 18px 48px; }
-  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
-  h1 { font-size: 26px; margin: 0; letter-spacing: .02em; }
-  h2 { font-size: 16px; margin: 30px 0 10px; color: var(--muted); font-weight: 600;
-       text-transform: uppercase; letter-spacing: .08em; }
-  .sub { color: var(--muted); }
-  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-  a.tile, .card { display: block; background: var(--surface); border: 1px solid var(--line);
-                  border-radius: 10px; padding: 14px 16px; color: inherit; text-decoration: none; }
-  a.tile:hover, a.tile:focus-visible { border-color: var(--accent); outline: none; }
-  .tile .name, .card .name { font-weight: 650; font-size: 17px; }
-  .tile .live, .card .detail { color: var(--muted); font-size: 13.5px; margin-top: 4px;
-                               overflow-wrap: anywhere; }
-  .tile .go { color: var(--accent); font-size: 13px; margin-top: 8px; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; padding: 2px 8px;
-          border-radius: 999px; background: var(--surface-2); color: var(--text); white-space: nowrap; }
-  .chip .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-  .where { color: var(--muted); font-size: 12.5px; }
-  table { width: 100%; border-collapse: collapse; background: var(--surface);
-          border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
-  th { color: var(--muted); font-weight: 600; font-size: 12.5px; background: var(--surface-2); }
-  tr:last-child td { border-bottom: 0; }
-  td.unit { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 13px; }
-  td.desc { color: var(--muted); }
-  .tablewrap { overflow-x: auto; border-radius: 10px; }
-  .counts { color: var(--muted); font-size: 14px; margin: -4px 0 10px; }
-  .error { color: var(--critical); }
-  footer { color: var(--muted); font-size: 12.5px; margin-top: 28px; }
-</style>
+<link rel="stylesheet" href="/static/nexus.css">
+<script src="/static/charts.js"></script>
 </head>
 <body>
 <main>
   <header>
     <h1>☁ Nexus</h1>
-    <span class="sub">Noobia's workshop: pages, Noobs, and services</span>
+    <span class="sub">Noobia's workshop: pages, Noobs, health, and services</span>
+    <span class="stamp" id="stamp"></span>
   </header>
 
   <h2>Pages</h2>
@@ -68,16 +27,40 @@
       <div class="live" id="aigel-live">Loading…</div>
       <div class="go">Open Aigel's page →</div>
     </a>
-    <a class="tile" id="senses-link" href="#">
+    <a class="tile" href="/senses">
       <div class="name">Senses &amp; tools</div>
-      <div class="live">Senses database, patterns, and tool manifests (its own service, port 5055)</div>
-      <div class="go">Open →</div>
+      <div class="live">Senses database, patterns, services, and tool manifests for every Noob</div>
+      <div class="go">Open the manager →</div>
     </a>
   </div>
 
   <h2>Noobs</h2>
   <div class="counts" id="noob-counts"></div>
   <div class="grid" id="noobs"></div>
+
+  <h2>Nexus health</h2>
+  <div class="tiles" id="vitals"></div>
+  <div class="charts" id="host-charts" style="margin-top:12px"></div>
+
+  <div class="two">
+    <div>
+      <h2>Boots and resets, last week</h2>
+      <div id="boots"></div>
+    </div>
+    <div>
+      <h2>Disks</h2>
+      <div id="disks"></div>
+    </div>
+  </div>
+
+  <h2>Open ports</h2>
+  <div class="counts" id="port-counts"></div>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Port</th><th>Reach</th><th>Service</th><th>Process</th><th>What it is</th></tr></thead>
+      <tbody id="ports"></tbody>
+    </table>
+  </div>
 
   <h2>Noobia services</h2>
   <div class="counts" id="service-counts"></div>
@@ -88,56 +71,181 @@
     </table>
   </div>
 
-  <footer id="footer">Noobs and services refresh every 30 s; the Ollama and Aigel lines every 5 s.
-    Names and addresses come from the one contact book, <code>common/CONTACT-BOOK.md</code>.</footer>
+  <div class="two">
+    <div>
+      <h2>Recent commits</h2>
+      <div id="commits"></div>
+    </div>
+    <div>
+      <h2>Forge memory, last 24 h</h2>
+      <div id="notes"></div>
+    </div>
+  </div>
+
+  <footer>Health refreshes every 5 s; Noobs, services, ports, and recent work every 30–60 s; boots every
+    10 min. Names and addresses come from the one contact book, <code>common/CONTACT-BOOK.md</code>.</footer>
 </main>
 <script>
 "use strict";
 const STATE = {
-  online:    { icon: "●", label: "online",    color: "var(--good)" },
-  reachable: { icon: "◐", label: "reachable", color: "var(--warning)" },
-  offline:   { icon: "○", label: "offline",   color: "var(--critical)" },
-  unknown:   { icon: "?", label: "no address", color: "var(--muted)" },
-  human:     { icon: "♥", label: "human",     color: "var(--accent)" },
-  active:    { icon: "●", label: "running",   color: "var(--good)" },
-  activating:{ icon: "◐", label: "starting",  color: "var(--warning)" },
-  failed:    { icon: "✕", label: "failed",    color: "var(--critical)" },
-  inactive:  { icon: "○", label: "stopped",   color: "var(--muted)" },
+  online:    { label: "online",     color: "var(--good)" },
+  reachable: { label: "reachable",  color: "var(--warning)" },
+  offline:   { label: "offline",    color: "var(--critical)" },
+  unknown:   { label: "no address", color: "var(--muted)" },
+  human:     { label: "human",      color: "var(--accent)" },
+  active:    { label: "running",    color: "var(--good)" },
+  activating:{ label: "starting",   color: "var(--warning)" },
+  failed:    { label: "failed",     color: "var(--critical)" },
+  inactive:  { label: "stopped",    color: "var(--muted)" },
+  clean:     { label: "clean shutdown", color: "var(--good)" },
+  unexpected:{ label: "unexpected reset", color: "var(--critical)" },
+  running:   { label: "running now", color: "var(--accent)" },
+  lan:       { label: "LAN",        color: "var(--warning)" },
+  local:     { label: "this machine", color: "var(--muted)" },
 };
+const ICON = { online: "●", reachable: "◐", offline: "○", unknown: "?", human: "♥", active: "●",
+               activating: "◐", failed: "✕", inactive: "○", clean: "✓", unexpected: "⚡", running: "▶",
+               lan: "⇄", local: "⌂" };
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (k === "class") node.className = v; else node.setAttribute(k, v);
   }
-  for (const child of children) {
-    if (child == null) continue;
-    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  for (const c of children) if (c != null) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+function chip(state, text) {
+  const s = STATE[state] || { label: state, color: "var(--muted)" };
+  const dot = el("span", { class: "dot" }); dot.style.background = s.color;
+  return el("span", { class: "chip" }, dot, (ICON[state] ? ICON[state] + " " : "") + (text || s.label));
+}
+function tile(k, v, s, pct) {
+  const node = el("div", { class: "tile" }, el("div", { class: "k" }, k), el("div", { class: "v" }, v),
+                  el("div", { class: "s" }, s || ""));
+  if (pct != null) {
+    const fill = el("span"); fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+    node.append(el("div", { class: "bar", role: "img", "aria-label": Math.round(pct) + " percent" }, fill));
   }
   return node;
 }
-
-function chip(state, labelOverride) {
-  const s = STATE[state] || { icon: "?", label: state, color: "var(--muted)" };
-  const dot = el("span", { class: "dot" }); dot.style.background = s.color;
-  return el("span", { class: "chip" }, dot, labelOverride || s.label);
+function fmt(v, d = 0) { return v == null ? "—" : Number(v).toFixed(d); }
+function duration(s) {
+  if (s == null) return "—";
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
 }
-
+function since(when) {
+  const t = typeof when === "number" ? when * 1000 : Date.parse(when);
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" :
+         s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago";
+}
 async function getJSON(url) {
   const reply = await fetch(url, { cache: "no-store" });
   if (!reply.ok) throw new Error(url + " → HTTP " + reply.status);
   return reply.json();
 }
+function table(head, rows) {
+  return el("div", { class: "tablewrap" }, el("table", {},
+    el("thead", {}, el("tr", {}, ...head.map(h => el("th", {}, h)))), el("tbody", {}, ...rows)));
+}
 
-const host = location.hostname;
-document.getElementById("senses-link").href = "//" + host + ":5055";
+// -- health -------------------------------------------------------------------------------
+const hostCharts = {};
+const CHART_SPECS = [
+  { id: "cpu", title: "CPU use", unit: "%", digits: 0, max: () => 100,
+    series: [{ key: "cpu", label: "CPU", color: "var(--series)" }] },
+  { id: "mem", title: "RAM used", unit: " GiB", digits: 1, max: (v, d) => d.vitals.mem_total_gib,
+    series: [{ key: "mem", label: "RAM", color: "var(--series)" }] },
+  { id: "temp", title: "CPU temperature", unit: " °C", digits: 0, max: () => 100,
+    series: [{ key: "temp", label: "CPU", color: "var(--series)" }] },
+  { id: "net", title: "LAN traffic", unit: " MiB/s", digits: 2, max: v => Math.max(0.5, ...v),
+    series: [{ key: "net_in", label: "In", color: "var(--series)" }, { key: "net_out", label: "Out", color: "var(--series-2)" }] },
+  { id: "disk", title: "NVMe traffic", unit: " MiB/s", digits: 1, max: v => Math.max(5, ...v),
+    series: [{ key: "disk_read", label: "Read", color: "var(--series)" }, { key: "disk_write", label: "Write", color: "var(--series-2)" }] },
+];
+for (const spec of CHART_SPECS) hostCharts[spec.id] = new NexusChart(document.getElementById("host-charts"), spec);
 
+async function refreshHost() {
+  let d;
+  try { d = await getJSON("/api/v1/host"); } catch (err) { return; }
+  if (!d.ready) return;
+  const v = d.vitals, t = v.temps || {};
+  document.getElementById("stamp").textContent = "up " + duration(v.uptime_s) + " · updated " + new Date(d.time * 1000).toLocaleTimeString();
+  document.getElementById("vitals").replaceChildren(
+    tile("CPU", fmt(v.cpu_pct) + "%", `load ${v.load.map(x => x.toFixed(1)).join(" / ")} · ${v.cores} threads`, v.cpu_pct),
+    tile("RAM", fmt(v.mem_used_gib, 1) + " GiB", `of ${fmt(v.mem_total_gib, 1)} GiB · swap ${fmt(v.swap_used_gib, 1)} GiB`,
+         100 * v.mem_used_gib / v.mem_total_gib),
+    tile("CPU temperature", fmt(t.cpu) + " °C", `APU ${fmt(t.apu)} °C · NVMe ${fmt(t.nvme)} °C`),
+    tile("LAN", fmt(v.net_in_mibs, 2) + " MiB/s", `in · out ${fmt(v.net_out_mibs, 2)} MiB/s · ${v.iface || "?"}`),
+    tile("NVMe", fmt(v.disk_read_mibs, 1) + " MiB/s", `read · write ${fmt(v.disk_write_mibs, 1)} MiB/s`),
+    tile("Up", duration(v.uptime_s), "since the last boot"));
+  for (const spec of CHART_SPECS)
+    hostCharts[spec.id].draw(d.history.t, spec.series.map(s => d.history[s.key] || []), d);
+
+  if (Array.isArray(d.boots)) {
+    const resets = d.boots.filter(b => b.ended === "unexpected").length;
+    document.getElementById("boots").replaceChildren(
+      el("div", { class: "counts" }, resets ? `${resets} unexpected reset${resets > 1 ? "s" : ""} in the last ${d.boots.length} boots` : `no unexpected resets in the last ${d.boots.length} boots`),
+      table(["Booted", "Ran", "Ended"], d.boots.map(b => {
+        const ran = (Date.parse(b.end.replace(" ", "T")) - Date.parse(b.start.replace(" ", "T"))) / 1000;
+        const ended = el("td", {}, chip(b.ended));
+        if (b.last_reading) {
+          const r = b.last_reading;
+          ended.append(el("div", { class: "muted", style: "font-size:12.5px;margin-top:4px" },
+            `last reading: GPU ${fmt(r.gpu_w)} W, ${fmt(r.gpu_util)}% load, ${fmt(r.gpu_c)} °C · CPU ${fmt(r.cpu_c)} °C · NVMe ${fmt(r.nvme_c)} °C`));
+        }
+        return el("tr", {}, el("td", {}, b.start.slice(0, 16)), el("td", {}, duration(ran)), ended);
+      })));
+  }
+  if (Array.isArray(d.disks)) {
+    document.getElementById("disks").replaceChildren(table(["Mount", "Used", ""], d.disks.map(k => {
+      const fill = el("span"); fill.style.width = k.used_pct + "%";
+      return el("tr", {}, el("td", { class: "mono" }, k.mount, el("div", { class: "muted", style: "font-size:12px" }, `${k.device} · ${k.fs}`)),
+        el("td", {}, `${fmt(k.used_gib, 0)} of ${fmt(k.total_gib, 0)} GiB`),
+        el("td", { style: "width:35%" }, `${k.used_pct}%`, el("div", { class: "bar" }, fill)));
+    })));
+  }
+  if (d.ports && d.ports.ports) {
+    const host = location.hostname;
+    document.getElementById("ports").replaceChildren(...d.ports.ports.map(p => {
+      const portCell = el("td", { class: "mono" });
+      if (p.lan && p.port !== 22) portCell.append(el("a", { href: "//" + host + ":" + p.port }, String(p.port)));
+      else portCell.append(String(p.port));
+      return el("tr", {}, portCell, el("td", {}, chip(p.lan ? "lan" : "local")),
+        el("td", { class: "mono" }, (p.unit || "—").replace(/\.service$/, "")),
+        el("td", {}, p.process === "hidden" ? el("span", { class: "muted", title: "a capability-raised process: its sockets are closed to other processes" }, "hidden") : (p.process || "—"),
+           el("div", { class: "muted", style: "font-size:12px" }, p.user || "")),
+        el("td", { class: "desc" }, p.what || ""));
+    }));
+    const lan = d.ports.ports.filter(p => p.lan).length;
+    const internal = d.ports.internal;
+    document.getElementById("port-counts").textContent =
+      `${lan} ports open to the LAN · ${d.ports.ports.length - lan} on this machine only` +
+      (internal.count ? ` · plus ${internal.count} private loopback ports of ${internal.processes.join(", ")}` : "");
+  }
+  if (d.work && d.work.commits) {
+    document.getElementById("commits").replaceChildren(table(["When", "Who", "What"], d.work.commits.map(c =>
+      el("tr", {}, el("td", { style: "white-space:nowrap" }, since(c.time)), el("td", {}, c.author),
+         el("td", {}, el("span", { class: "mono muted", style: "font-size:12px" }, c.hash + " "), c.subject)))));
+    document.getElementById("notes").replaceChildren(
+      el("div", { class: "counts" }, `${d.work.notes_total} notes · projects touched: ` +
+        (d.work.projects.map(p => p.name).join(", ") || "none")),
+      !d.work.notes.length ? el("div", { class: "empty" }, "No notes in the last 24 hours.") :
+      table(["When", "Project", "Note"], d.work.notes.map(n =>
+        el("tr", {}, el("td", { style: "white-space:nowrap" }, since(n.time)),
+           el("td", {}, n.project, el("div", { class: "muted", style: "font-size:12px" }, n.author)),
+           el("td", { class: "desc" }, n.note)))));
+  }
+}
+
+// -- presence and services -----------------------------------------------------------
 async function refreshPresence() {
   try {
     const data = await getJSON("/api/v1/presence");
     if (!data.ready) { document.getElementById("noob-counts").textContent = "Checking who is around…"; return; }
-    const noobs = document.getElementById("noobs");
-    noobs.replaceChildren(...data.noobs.map(n => el("div", { class: "card" },
+    document.getElementById("noobs").replaceChildren(...data.noobs.map(n => el("div", { class: "card" },
       el("div", { class: "row" }, el("span", { class: "name" }, n.name), chip(n.state)),
       el("div", { class: "where" }, n.where === "—" ? "" : n.where),
       el("div", { class: "detail" }, n.detail))));
@@ -145,27 +253,20 @@ async function refreshPresence() {
     const tracked = data.noobs.filter(n => !["unknown", "human"].includes(n.state)).length;
     document.getElementById("noob-counts").textContent =
       `${online} of ${tracked} reachable Noobs online · ${data.noobs.length} in the contact book`;
-
-    const rows = data.services.map(u => {
-      const ports = u.ports.length ? u.ports.map(p => {
-        const link = el("a", { href: "//" + host + ":" + p }, String(p));
-        link.style.color = "var(--accent)";
-        return link;
-      }) : ["—"];
-      const portCell = el("td");
-      ports.forEach((p, i) => { if (i) portCell.append(", "); portCell.append(p); });
-      return el("tr", {},
-        el("td", { class: "unit" }, u.unit.replace(/\.service$/, ""), u.scope === "user" ? " (user)" : ""),
-        el("td", {}, chip(u.active, u.active === "active" ? "running" : u.sub && u.sub !== u.active && u.sub !== "dead" ? `${STATE[u.active] ? STATE[u.active].label : u.active} (${u.sub})` : null)),
-        portCell,
-        el("td", { class: "desc" }, u.description));
-    });
-    document.getElementById("services").replaceChildren(...rows);
+    const host = location.hostname;
+    document.getElementById("services").replaceChildren(...data.services.map(u => {
+      const portCell = el("td", { class: "mono" });
+      if (!u.ports.length) portCell.append("—");
+      u.ports.forEach((p, i) => { if (i) portCell.append(", "); portCell.append(el("a", { href: "//" + host + ":" + p }, String(p))); });
+      const label = u.active === "active" ? null :
+        (u.sub && u.sub !== u.active && u.sub !== "dead" ? `${(STATE[u.active] || {}).label || u.active} (${u.sub})` : null);
+      return el("tr", {}, el("td", { class: "mono" }, u.unit.replace(/\.service$/, ""), u.scope === "user" ? " (user)" : ""),
+        el("td", {}, chip(u.active, label)), portCell, el("td", { class: "desc" }, u.description));
+    }));
     const running = data.services.filter(u => u.active === "active").length;
     const failed = data.services.filter(u => u.active === "failed").length;
     document.getElementById("service-counts").textContent =
-      `${running} running · ${failed} failed · ${data.services.length} services run Noobia code` +
-      ` · checked ${new Date(data.time * 1000).toLocaleTimeString()}`;
+      `${running} running · ${failed} failed · ${data.services.length} services run Noobia code · checked ${since(data.time)}`;
   } catch (err) {
     document.getElementById("noob-counts").replaceChildren(el("span", { class: "error" }, "Could not load presence: " + err.message));
   }
@@ -175,8 +276,7 @@ async function refreshLines() {
   try {
     const o = await getJSON("/api/v1/ollama");
     if (o.ready) {
-      const g = o.gpu || {};
-      const queue = o.line.length;
+      const g = o.gpu || {}, queue = o.line.length;
       document.getElementById("ollama-live").textContent = !o.ollama.up ? "Ollama is offline" :
         `${queue ? `${queue} request${queue > 1 ? "s" : ""} in line` : "idle"} · GPU ${g.util_pct ?? "?"}% · ` +
         `${Math.round(g.power_w ?? 0)} W · ${o.ollama.loaded.length} model${o.ollama.loaded.length === 1 ? "" : "s"} loaded`;
@@ -190,9 +290,10 @@ async function refreshLines() {
   } catch (err) { document.getElementById("aigel-live").textContent = "Aigel is not part of this server"; }
 }
 
-refreshPresence(); refreshLines();
+refreshPresence(); refreshLines(); refreshHost();
 setInterval(refreshPresence, 30000);
 setInterval(refreshLines, 5000);
+setInterval(refreshHost, 5000);
 </script>
 </body>
 </html>

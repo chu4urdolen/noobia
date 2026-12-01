@@ -27,6 +27,7 @@ import json
 import os
 import signal
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -136,12 +137,23 @@ def run_loop(*args, **kwargs) -> int:
     last_camera = 0.0
     last_fast = 0.0
     last_sample = 0.0
+
+    # Dedicated thread for hearing so slow blocking senses (motion 1.1s, magnet 0.4s,
+    # netwatch 1.1s, wifi/power 1.3s) never delay HEARING: ON pickup.
+    hearing_mod = senses.get("hearing")
+    hearing_thread = None
+    if hearing_mod is not None:
+        def _hearing_watcher():
+            while not _stop:
+                call("hearing", hearing_mod.run)
+                time.sleep(0.1)
+        hearing_thread = threading.Thread(
+            target=_hearing_watcher, name="lynx-hearing-watch", daemon=True
+        )
+        hearing_thread.start()
+
     while not _stop:
         now = time.monotonic()
-        # Check hearing on every fast tick (~0.25s) so toggling HEARING ON starts
-        # recording immediately without cutting off the user's opening words.
-        if senses.get("hearing"):
-            call("hearing", senses["hearing"].run)
         if now - last_touch >= TOUCH_EVERY_S:
             for name in ("touch", "slider"):
                 if senses.get(name):

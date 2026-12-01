@@ -50,7 +50,7 @@ NEXUS_HEARING_URL = "http://192.168.100.106:112/api/v1/hearing"
 HEARING_PEAK_THRESHOLD = 80
 CLIP_BIN = os.environ.get("LYNX_MIC_CLIP_BIN", "/usr/local/bin/lynx_microphone_clip.py")
 HEAR_URL = os.environ.get("NOOBIA_HEAR_URL", "http://192.168.100.106:5052/hear?rate=48000")
-LISTEN_S = 4
+LISTEN_S = 6
 LISTEN_COOLDOWN_S = 0.5       # between clips
 HEAR_TIMEOUT_S = 40
 SOUND_MIN_SCORE = 0.3

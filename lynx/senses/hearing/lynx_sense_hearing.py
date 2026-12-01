@@ -168,9 +168,6 @@ def _listen_worker(sense, dry_run: bool, recorder, asker, enabled_check=None,
         if not (enabled_check or is_hearing_enabled)():
             _listen["error"] = None
             return
-        if (is_speaking_check or is_speaking)():
-            _listen["error"] = None
-            return
         pcm = recorder()
         try:
             if skip_silent:
@@ -196,8 +193,6 @@ def start_listening(sense, dry_run: bool = False, recorder=None, asker=None, now
                     background: bool = True, skip_silent: bool = False) -> bool:
     """Start one clip+hear in the background unless one is running or too soon."""
     t = now if now is not None else now_ts()
-    if is_speaking(now=t):
-        return False
     import threading
     th = _listen.get("thread")
     if th is not None and th.is_alive():
@@ -231,10 +226,6 @@ def run(dry_run: bool = False, state_file: str | None = None,
     if not is_on:
         _listen["was_enabled"] = False
         return base_result("hearing", enabled=False, emitted=[], dry_run=dry_run), 0
-
-    # Self-speech mute guard: do not sample mic while Lynx is speaking or playing sound
-    if is_speaking(now=t):
-        return base_result("hearing", emitted=[], dry_run=dry_run, detail="speaking"), 0
 
     try:
         sense = import_sense()

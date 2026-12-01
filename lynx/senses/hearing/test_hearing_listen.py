@@ -89,21 +89,14 @@ class Listen(unittest.TestCase):
         startles = [l for l in self.lines if " startle " in l]
         self.assertEqual(len(startles), 1, self.lines)
 
-    def test_speaking_mutes_hearing(self):
+    def test_hearing_not_blocked_while_speaking_file_present(self):
         spk_file = Path(self.tmp.name) / "speaking.active"
         h.SPEAKING_FILE = spk_file
         spk_file.write_text("1200.0")  # active until t=1200
-        res, code = h.run(state_file=self.sf, reader=lambda: {"captured": True, "late_rms": 60.0, "late_peak": 300},
+        res, code = h.run(state_file=self.sf, reader=lambda: {"captured": True, "late_rms": 5.0, "late_peak": 10},
                           now=1100, enabled=True)
         self.assertEqual(code, 0)
-        self.assertEqual(res.get("detail"), "speaking")
-        self.assertEqual(self.lines, [])
-        self.assertFalse(h.start_listening(object(), now=1100.0))
-        # Ensure is_speaking without now argument uses time.time() without error
-        spk_file.write_text(str(h.time.time() + 100))
-        self.assertTrue(h.is_speaking())
-        spk_file.write_text(str(h.time.time() - 100))
-        self.assertFalse(h.is_speaking())
+        self.assertNotEqual(res.get("detail"), "speaking")
 
     def test_toggle_on_starts_listening_immediately_without_level_delay(self):
         # Hearing starts OFF

@@ -216,13 +216,13 @@ def speak(text: str) -> dict:
 
     played_count = 0
     try:
-        mark_speaking(30.0)
         unmute()
         while True:
             wav_path = wav_queue.get()
             if wav_path is None:
                 break
             try:
+                # Sync speaking.active tightly to actual aplay playback window
                 mark_speaking(15.0)
                 subprocess.run([
                     "aplay", "-D", "hw:0,0",
@@ -231,10 +231,11 @@ def speak(text: str) -> dict:
                 ], capture_output=True, timeout=15)
                 played_count += 1
             finally:
+                mark_speaking(0.2)
                 wav_path.unlink(missing_ok=True)
     finally:
         mute()
-        mark_speaking(1.5)
+        mark_speaking(0.2)
 
     prod_thread.join(timeout=1)
     result = {"ok": True, "spoken": clean_text, "sentences": len(sentences),

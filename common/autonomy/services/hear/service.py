@@ -50,6 +50,46 @@ PROMPT_NAMES = {"lynx", "tom", "noobia", "gwyn", "aria", "banshee", "dushich", "
 def is_prompt_hallucination(text: str) -> bool:
     tokens = [w.strip(".,!?:;\"'").lower() for w in text.split()]
     return bool(tokens and all(t in PROMPT_NAMES for t in tokens))
+
+
+def is_gibberish_hallucination(text: str) -> bool:
+    """Detect non-human/repeated-character Whisper hallucinations (e.g. 'ლლლლ...')."""
+    s = (text or "").strip()
+    if not s:
+        return False
+    compact = re.sub(r"\s+", "", s)
+    if re.search(r"(.)\1{5,}", compact):
+        return True
+    if len(compact) >= 6 and len(set(compact)) <= 2:
+        return True
+    letters = [ch for ch in compact if ch.isalpha()]
+    if letters:
+        # Allow Latin (ASCII + extended) and Cyrillic; flag other scripts (Georgian, etc.)
+        allowed = sum(
+            1 for ch in letters
+            if ("\u0041" <= ch <= "\u024F") or ("\u0400" <= ch <= "\u04FF")
+        )
+        if allowed / len(letters) < 0.7:
+            return True
+    return False
+
+
+def reload_whisper() -> bool:
+    """Re-initialize the Whisper model in-place after a gibberish hallucination."""
+    import sys
+    try:
+        from transformers import WhisperForConditionalGeneration, WhisperProcessor
+        sys.stderr.write("[nexus_hear] gibberish detected; reloading Whisper model...\n")
+        sys.stderr.flush()
+        _state["wproc"] = WhisperProcessor.from_pretrained(WHISPER_ID)
+        _state["whisper"] = WhisperForConditionalGeneration.from_pretrained(WHISPER_ID).eval()
+        _state["errors"].pop("whisper", None)
+        sys.stderr.write("[nexus_hear] Whisper model reloaded cleanly.\n")
+        sys.stderr.flush()
+        return True
+    except Exception as exc:  # noqa: BLE001
+        _state["errors"]["whisper"] = repr(exc)
+        return False
 SPEECHY = {"speech", "male speech, man speaking", "female speech, woman speaking",
            "child speech, kid speaking", "conversation", "narration, monologue"}
 
@@ -119,6 +159,7 @@ def transcribe(audio) -> tuple[str, str]:
     prompt = proc.get_prompt_ids(NAMES_PROMPT, return_tensors="pt") if NAMES_PROMPT else None
     with torch.no_grad():
         ids = model.generate(feats, max_new_tokens=96, task="transcribe",
+                             no_repeat_ngram_size=4,
                              **({"prompt_ids": prompt} if prompt is not None else {}))
     text = proc.batch_decode(ids, skip_special_tokens=True)[0].strip()
     if NAMES_PROMPT and text.startswith(NAMES_PROMPT.strip()):
@@ -150,6 +191,12 @@ def hear(body: bytes, rate: int) -> dict:
         t = time.monotonic()
         try:
             text, lang = transcribe(audio)
+            if is_gibberish_hallucination(text):
+                result["errors"]["whisper_gibberish"] = text[:80]
+                if reload_whisper():
+                    text, lang = transcribe(audio)
+                if is_gibberish_hallucination(text):
+                    text, lang = "", ""
             if (text.lower() in HALLUCINATIONS or is_prompt_hallucination(text)) and speech_score < 0.5:
                 text = ""
             result["speech"], result["language"] = text[:300], lang

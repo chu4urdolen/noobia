@@ -74,6 +74,25 @@ class HearTest(unittest.TestCase):
         Fakes([{"label": "Speech", "score": 0.3}], text=("Thank you.", "en")).install(self)
         self.assertEqual(service.hear(tone(), 48000)["speech"], "")
 
+    def test_gibberish_triggers_whisper_reload_and_retries(self):
+        self.assertTrue(service.is_gibberish_hallucination("ლლლლლლლლლლლლ"))
+        self.assertTrue(service.is_gibberish_hallucination("aaaaaaaaaa"))
+        self.assertFalse(service.is_gibberish_hallucination("Hey Lynx, run air capture."))
+        self.assertFalse(service.is_gibberish_hallucination("Здравей Линкс, чуваш ли ме?"))
+
+        Fakes([{"label": "Speech", "score": 0.9}]).install(self)
+        responses = iter([("ლლლლლლლლლლლლ", "nn"), ("Hello Lynx", "en")])
+        reloads = []
+        orig_reload = service.reload_whisper
+        service.transcribe = lambda audio: next(responses)
+        service.reload_whisper = lambda: (reloads.append(1), True)[1]
+        self.addCleanup(setattr, service, "reload_whisper", orig_reload)
+
+        out = service.hear(tone(), 48000)
+        self.assertEqual(len(reloads), 1)
+        self.assertEqual(out["speech"], "Hello Lynx")
+        self.assertEqual(out["language"], "en")
+
     def test_http_contract(self):
         Fakes([{"label": "Speech", "score": 0.8}]).install(self)
         server = ThreadingHTTPServer(("127.0.0.1", 0), service.Handler)

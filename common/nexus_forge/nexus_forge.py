@@ -67,7 +67,7 @@ DUSHICH_LEVEL_COLORS = {
     "busy": (0.25, 0.85, 0.4),       # green: working for this agent
     "wait": (0.95, 0.72, 0.25),      # amber: queued, loading, or blocked on review
     "error": (0.95, 0.40, 0.35),     # red: Ollama offline
-    "idle_busy": (0.45, 0.60, 0.80),  # soft blue: idle here, busy for others
+    "idle_busy": (0.45, 0.60, 0.80),  # soft blue: "with <who>", working for someone else
     "idle": (0.55, 0.60, 0.66),      # dim gray
 }
 

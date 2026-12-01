@@ -150,7 +150,7 @@ Git.
      command line): `task`, `answering`, `reading` (mirroring the transcript),
      `exploring`, `summarizing` or `working` in green; `queued #N` (N-th in
      Ollama's line), `loading` (Qwen not yet in VRAM) or `needs <agent>` (last
-     handoff blocked, < 12 h) in amber; `idle · busy` (busy only for others)
+     handoff blocked, < 12 h) in amber; `with <who>` (working for another agent, named)
      in blue; `idle` in gray; `offline` (Ollama down) in red. The Solo quadrant
      shows Ollama's whole line (`GPU: busy +2 queued`). The line is read from
      Ollama's own sockets, the same way for every agent: `ss` maps each

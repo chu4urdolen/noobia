@@ -22,7 +22,8 @@ States, per agent (Aria, Banshee, Gwyn):
   queued #N       this agent's request is N-th in Ollama's line
   loading         this agent's request is first but Qwen is not in VRAM yet
   needs <agent>   nothing live; this agent's last handoff ended blocked < 12 h ago
-  idle · busy     nothing for this agent, but Ollama is busy for others
+  with <who>      nothing for this agent: Dushich is working for <who> (the
+                  request Ollama is on now), so this agent's next call waits
   idle            Ollama has nothing to do
   offline         Ollama does not answer on 127.0.0.1:11434
 
@@ -52,6 +53,8 @@ MODEL = "qwen3.8:27b"
 AGENTS = ("aria", "banshee", "gwyn")
 REVIEW_HOURS = 12
 STREAMING_MS = 3000  # Ollama sent reply data this recently: it is answering now
+NAMES = {"aria": "Aria", "banshee": "Banshee", "gwyn": "Gwyn", "dushich": "Solo",
+         "aigel": "Aigel", "lan": "LAN"}  # who Dushich is with, on a status line
 RUN = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{8}$")
 LABELS = {"task": "task", "ask": "answering", "mirror": "reading", "explore": "exploring",
           "summarize": "summarizing", "exec": "working", "solo": "solo", "lan": "LAN",
@@ -341,8 +344,9 @@ def agent_state(agent: str, line: list[dict], live: list[dict], ollama: dict, bl
     if blocked:
         return {"state": "needs_review", "text": f"Dushich: needs {agent.capitalize()}", "level": "wait"}
     if line:
-        return {"state": "idle_busy", "text": "Dushich: idle · busy", "level": "idle_busy",
-                "others": len(line)}
+        who = NAMES.get(line[0]["agent"], "others")
+        return {"state": "busy_other", "text": f"Dushich: with {who}", "level": "idle_busy",
+                "with": who, "others": len(line)}
     return {"state": "idle", "text": "Dushich: idle", "level": "idle"}
 
 

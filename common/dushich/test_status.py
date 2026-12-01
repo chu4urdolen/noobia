@@ -103,7 +103,8 @@ class StateTest(unittest.TestCase):
     def test_states(self):
         self.assertEqual(self.s("banshee")["text"], "Dushich: reading")
         self.assertEqual(self.s("gwyn")["text"], "Dushich: queued #3")
-        self.assertEqual(self.s("Aria")["text"], "Dushich: idle · busy")
+        self.assertEqual(self.s("Aria")["text"], "Dushich: with Banshee")
+        self.assertEqual(self.s("aria", line=[{"agent": "", "kind": "other"}])["text"], "Dushich: with others")
         self.assertEqual(self.s("aria", line=[])["text"], "Dushich: idle")
         self.assertEqual(self.s("aria", line=[], blocked=True)["text"], "Dushich: needs Aria")
         self.assertEqual(self.s("aria", line=[], live=[{"agent": "aria", "kind": "task"}])["text"], "Dushich: task")
@@ -120,7 +121,7 @@ class StateTest(unittest.TestCase):
         self.assertEqual(status.ollama_summary(self.line, UP)["text"], "GPU: busy +2 queued")
         self.assertEqual(status.ollama_summary([], UP)["text"], "GPU: idle")
         texts = [self.s("banshee", line=[{"agent": "banshee", "kind": k}])["text"] for k in status.LABELS]
-        texts += ["Dushich: needs Banshee", "Dushich: queued #10", "GPU: busy +10 queued"]
+        texts += ["Dushich: needs Banshee", "Dushich: with Banshee", "Dushich: with others", "Dushich: queued #10", "GPU: busy +10 queued"]
         self.assertLessEqual(max(map(len, texts)), 22, texts)
 
 

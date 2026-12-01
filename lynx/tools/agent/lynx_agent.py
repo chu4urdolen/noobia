@@ -31,9 +31,11 @@ CLOUD_KEY = Path('/etc/lynx/openai.key')
 BRAIN_CONFIG_PATH = Path(os.environ.get("LYNX_BRAIN_CONFIG", "/etc/lynx/brain.json"))
 TOOLS = Path('/usr/local/share/lynx/agent-tools')
 AUDIT = Path(os.environ.get('LYNX_AGENT_AUDIT', '/var/log/lynx-agent.jsonl'))
-RECENT_TURNS_FILE = Path(os.environ.get('LYNX_RECENT_TURNS_FILE', '/var/lib/lynx-agent/memory/recent_turns.json'))
-RECENT_TURNS_MAX = 5
-RECENT_TURNS_TTL_S = 900.0
+CONVERSATION_FILE = Path(os.environ.get('LYNX_CONVERSATION_FILE', '/var/lib/lynx-agent/memory/conversation.json'))
+ACTIVE_TURNS_MAX = 12
+ACTIVE_CHARS_MAX = 6000
+SHIFT_BATCH = 6
+SUMMARY_MAX_CHARS = 1800
 # LNX-73: when the agent runs unprivileged, tools go through the root broker.
 BROKER = Path(os.environ.get('LYNX_TOOL_BROKER', '/run/lynx-agent/tool-broker.sock'))
 NAME = re.compile(r'[a-z][a-z0-9_]{0,63}\Z')
@@ -363,56 +365,128 @@ def _log_stream_agent(prompt, model, calls, answer, duration_s, input_kind):
     })
 
 
-def load_recent_turns(path=None, now=None):
-    """Load non-expired rolling short-term turns (up to RECENT_TURNS_MAX)."""
-    p = Path(path) if path is not None else RECENT_TURNS_FILE
+def load_conversation(path=None):
+    """Load persistent conversation state: {'summary': str, 'turns': list, 'compactions': int}."""
+    p = Path(path) if path is not None else CONVERSATION_FILE
+    empty = {'summary': '', 'turns': [], 'compactions': 0}
     if not p.is_file():
-        return []
-    t_now = time.time() if now is None else float(now)
+        return empty
     try:
         data = json.loads(p.read_text(encoding='utf-8'))
-        if not isinstance(data, list):
-            return []
+        if not isinstance(data, dict):
+            return empty
     except (OSError, ValueError):
-        return []
-    valid = []
-    for item in data:
+        return empty
+    summary = data.get('summary') if isinstance(data.get('summary'), str) else ''
+    raw_turns = data.get('turns') if isinstance(data.get('turns'), list) else []
+    turns = []
+    for item in raw_turns:
         if not isinstance(item, dict):
             continue
-        ts = item.get('ts')
         pr = item.get('prompt')
         rp = item.get('reply')
-        if not (isinstance(ts, (int, float)) and isinstance(pr, str) and isinstance(rp, str)):
-            continue
-        if t_now - float(ts) <= RECENT_TURNS_TTL_S and pr.strip() and rp.strip():
-            valid.append(item)
-    return valid[-RECENT_TURNS_MAX:]
+        if isinstance(pr, str) and isinstance(rp, str) and pr.strip() and rp.strip():
+            turns.append(item)
+    compactions = int(data.get('compactions', 0)) if isinstance(data.get('compactions'), int) else 0
+    return {'summary': summary.strip(), 'turns': turns, 'compactions': compactions}
 
 
-def save_recent_turn(prompt, reply, tools=None, path=None, now=None):
-    """Append one compact turn to the rolling short-term memory file."""
-    p = Path(path) if path is not None else RECENT_TURNS_FILE
-    t_now = time.time() if now is None else float(now)
+def _write_conversation(state, path=None):
+    p = Path(path) if path is not None else CONVERSATION_FILE
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix('.tmp')
+        tmp.write_text(json.dumps(state, ensure_ascii=True), encoding='utf-8')
+        os.replace(tmp, p)
+    except OSError:
+        pass
+
+
+def _fallback_compact(prev_summary, shifted_turns):
+    """Deterministic fallback compaction if LLM summarization is unavailable."""
+    parts = []
+    if prev_summary:
+        parts.append(prev_summary.strip())
+    for item in shifted_turns:
+        pr = ' '.join(str(item.get('prompt', '')).split())[:120]
+        rp = ' '.join(str(item.get('reply', '')).split())[:120]
+        parts.append(f"Heard/Saw: {pr} -> Replied: {rp}")
+    joined = ' | '.join(parts)
+    if len(joined) > SUMMARY_MAX_CHARS:
+        joined = '...' + joined[-(SUMMARY_MAX_CHARS - 3):]
+    return joined
+
+
+def _summarize_shift(prev_summary, shifted_turns, base, model, key, send):
+    """Context-shift oldest turns into the running persistent summary via the LLM."""
+    lines = []
+    for item in shifted_turns:
+        tools = item.get('tools') or []
+        t_note = f" [tools: {', '.join(tools)}]" if tools else ""
+        lines.append(f"- Input: {item.get('prompt', '')}\n  Lynx: {item.get('reply', '')}{t_note}")
+    chunk = "\n".join(lines)
+    compact_prompt = (
+        "Update Lynx's persistent memory summary by merging the older conversation turns below "
+        "into the existing summary. Keep key facts, what Noob asked, promises, discoveries, "
+        "and ongoing context in concise plain ASCII (under 1400 characters). "
+        "Drop repetitive routine noise.\n\n"
+        f"EXISTING SUMMARY:\n{prev_summary or '(none)'}\n\n"
+        f"TURNS TO FOLD IN:\n{chunk}"
+    )
+    payload = {
+        'model': model,
+        'instructions': 'You are a concise memory compactor for Lynx. Output only the updated plain-ASCII summary.',
+        'input': [{'role': 'user', 'content': compact_prompt}],
+        'store': False,
+        'max_output_tokens': 400,
+    }
+    if 'api.openai.com' not in base:
+        payload['reasoning'] = NO_THINKING
+    try:
+        res = send(base, key, payload)
+        output = res.get('output', [])
+        text = '\n'.join(
+            part.get('text', '')
+            for item in output if item.get('type') == 'message'
+            for part in item.get('content', []) if part.get('type') == 'output_text'
+        ).strip()
+        if text:
+            return text[:SUMMARY_MAX_CHARS]
+    except Exception:
+        pass
+    return _fallback_compact(prev_summary, shifted_turns)
+
+
+def record_conversation_turn(prompt, reply, tools=None, base=None, model=None, key=None,
+                             send=None, path=None, now=None):
+    """Append a turn to persistent memory and context-shift oldest turns when window fills."""
     if not isinstance(prompt, str) or not isinstance(reply, str):
         return
-    pr = ' '.join(prompt.split())[:240]
-    rp = ' '.join(reply.split())[:240]
+    pr = ' '.join(prompt.split())[:320]
+    rp = ' '.join(reply.split())[:320]
     if not pr or not rp:
         return
+    t_now = time.time() if now is None else float(now)
     entry = {'ts': round(t_now, 2), 'prompt': pr, 'reply': rp}
     clean_tools = [str(t) for t in (tools or []) if t]
     if clean_tools:
         entry['tools'] = clean_tools[:6]
-    turns = load_recent_turns(path=p, now=t_now)
-    turns.append(entry)
-    turns = turns[-RECENT_TURNS_MAX:]
-    try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix('.tmp')
-        tmp.write_text(json.dumps(turns, ensure_ascii=True), encoding='utf-8')
-        os.replace(tmp, p)
-    except OSError:
-        pass
+
+    state = load_conversation(path=path)
+    state['turns'].append(entry)
+
+    total_chars = sum(len(t.get('prompt', '')) + len(t.get('reply', '')) for t in state['turns'])
+    if len(state['turns']) > ACTIVE_TURNS_MAX or total_chars > ACTIVE_CHARS_MAX:
+        shift_n = min(SHIFT_BATCH, max(1, len(state['turns']) - 2))
+        shifted = state['turns'][:shift_n]
+        state['turns'] = state['turns'][shift_n:]
+        if send is not None and base and model and key:
+            state['summary'] = _summarize_shift(state['summary'], shifted, base, model, key, send)
+        else:
+            state['summary'] = _fallback_compact(state['summary'], shifted)
+        state['compactions'] = int(state.get('compactions', 0)) + 1
+
+    _write_conversation(state, path=path)
 
 
 def respond(prompt, catalog=None, choose=backend, send=request, record=None):
@@ -426,8 +500,15 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     if record:
         kind = 'nexus' if '192.168.100.106' in base or base == LOCAL else ('cloud' if 'api.openai.com' in base or base == CLOUD else 'local')
         record({'event': 'backend', 'kind': kind, 'model': model})
+    conv = load_conversation()
+    instructions = INSTRUCTIONS
+    if conv['summary']:
+        instructions = (
+            f"{INSTRUCTIONS}\n\n"
+            f"PERSISTENT MEMORY (summary of earlier conversation):\n{conv['summary']}"
+        )
     turn = []
-    for prev in load_recent_turns():
+    for prev in conv['turns']:
         turn.append({'role': 'user', 'content': prev['prompt']})
         prev_reply = prev['reply']
         prev_tools = prev.get('tools')
@@ -450,7 +531,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     # ("what is your battery?") before replying, so it keeps a few rounds.
     one_round = ONE_ROUND and sense
     for _ in range(1 if one_round else 3):
-        payload = {'model': model, 'instructions': INSTRUCTIONS,
+        payload = {'model': model, 'instructions': instructions,
             'input': turn, 'tools': catalog.definitions(exclude, notes),
             'parallel_tool_calls': one_round,   # one call may speak AND buzz
             'store': False, 'max_output_tokens': 600 if one_round else 1200}
@@ -497,14 +578,16 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
 
             if one_round:
                 final_answer = one_round_answer(output, calls)
-                save_recent_turn(prompt, final_answer, [c.get('name') for c in calls])
+                record_conversation_turn(prompt, final_answer, [c.get('name') for c in calls],
+                                         base=base, model=model, key=key, send=send)
                 _log_stream_agent(prompt, model, calls, final_answer, time.time() - t0, "SENSE")
                 return final_answer
             # In CHAT mode: if action and speech were both delivered, finish turn cleanly
             has_action = any(c.get('name') not in SPEECH_TOOLS for c in calls)
             if has_speech and has_action:
                 final_answer = one_round_answer(output, calls)
-                save_recent_turn(prompt, final_answer, [c.get('name') for c in calls])
+                record_conversation_turn(prompt, final_answer, [c.get('name') for c in calls],
+                                         base=base, model=model, key=key, send=send)
                 _log_stream_agent(prompt, model, calls, final_answer, time.time() - t0, "CHAT")
                 return final_answer
             continue
@@ -514,7 +597,8 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             if item.get('type') == 'message' for part in item.get('content', [])
             if part.get('type') == 'output_text').strip()
         if answer:
-            save_recent_turn(prompt, answer, [c.get('name') for c in calls])
+            record_conversation_turn(prompt, answer, [c.get('name') for c in calls],
+                                     base=base, model=model, key=key, send=send)
             _log_stream_agent(prompt, model, calls, answer, time.time() - t0, "CHAT" if not sense else "SENSE")
             return answer
         raise RuntimeError('Inference response was empty')

@@ -207,45 +207,65 @@ class AgentTest(unittest.TestCase):
                           choose=lambda: ('http://local', 'model', 'secret'), send=send)
             self.assertIn('Scouting my cellular airspace', ans)
 
-    def test_rolling_short_term_memory_injects_and_expires(self):
+    def test_persistent_conversation_memory_with_context_shifting(self):
         import lynx_agent as la
         with tempfile.TemporaryDirectory() as directory:
-            mem_file = Path(directory) / 'recent_turns.json'
-            orig_mem = la.RECENT_TURNS_FILE
-            la.RECENT_TURNS_FILE = mem_file
+            mem_file = Path(directory) / 'conversation.json'
+            orig_mem = la.CONVERSATION_FILE
+            la.CONVERSATION_FILE = mem_file
             try:
-                # Expired turn should be ignored
-                la.save_recent_turn('SENSE: Old event', 'Old reply', path=mem_file, now=100.0)
-                self.assertEqual(la.load_recent_turns(path=mem_file, now=100.0 + la.RECENT_TURNS_TTL_S + 10), [])
-
-                # Cap at RECENT_TURNS_MAX (5)
-                for i in range(7):
-                    la.save_recent_turn(f'SENSE: turn {i}', f'reply {i}', tools=['speak'], path=mem_file, now=1000.0 + i)
-                loaded = la.load_recent_turns(path=mem_file, now=1010.0)
-                self.assertEqual(len(loaded), la.RECENT_TURNS_MAX)
-                self.assertEqual(loaded[0]['prompt'], 'SENSE: turn 2')
-                self.assertEqual(loaded[-1]['prompt'], 'SENSE: turn 6')
-
-                # respond() injects prior turns and appends the new turn
-                mem_file.unlink()
-                seen_inputs = []
-                def send(base, key, payload):
-                    seen_inputs.append(list(payload['input']))
+                # 1. Fill past ACTIVE_TURNS_MAX with LLM compaction mock
+                compact_calls = []
+                def fake_send(base, key, payload):
+                    if 'memory compactor' in payload.get('instructions', ''):
+                        compact_calls.append(payload['input'][0]['content'])
+                        return {'status': 'completed', 'output': [
+                            {'type': 'message', 'content': [{'type': 'output_text',
+                                                             'text': 'Noob asked Lynx to inspect air traffic and check the LAN.'}]}
+                        ]}
                     return {'status': 'completed', 'output': [
                         {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Got it.'}]}
                     ]}
+
+                for i in range(la.ACTIVE_TURNS_MAX + 1):
+                    la.record_conversation_turn(
+                        f'SENSE: turn {i}', f'reply {i}', tools=['speak'],
+                        base='http://local', model='qwen', key='k', send=fake_send,
+                        path=mem_file, now=1000.0 + i * 60,
+                    )
+
+                state = la.load_conversation(path=mem_file)
+                self.assertEqual(state['compactions'], 1)
+                self.assertEqual(len(compact_calls), 1)
+                self.assertEqual(state['summary'], 'Noob asked Lynx to inspect air traffic and check the LAN.')
+                self.assertEqual(len(state['turns']), la.ACTIVE_TURNS_MAX + 1 - la.SHIFT_BATCH)
+                self.assertEqual(state['turns'][0]['prompt'], f'SENSE: turn {la.SHIFT_BATCH}')
+
+                # 2. Subsequent respond() injects both persistent summary AND active turns
+                seen_payloads = []
+                def capture_send(base, key, payload):
+                    seen_payloads.append({'instructions': payload['instructions'], 'input': list(payload['input'])})
+                    return fake_send(base, key, payload)
+
                 catalog = Catalog(Path(directory))
-                respond('CHAT: Run air capture', catalog=catalog,
-                        choose=lambda: ('http://local', 'model', 'secret'), send=send)
-                respond('SENSE: Air capture found 5 networks.', catalog=catalog,
-                        choose=lambda: ('http://local', 'model', 'secret'), send=send)
-                # Second call should include prior user + assistant + current user
-                self.assertEqual(len(seen_inputs[1]), 3)
-                self.assertEqual(seen_inputs[1][0]['content'], 'CHAT: Run air capture')
-                self.assertEqual(seen_inputs[1][1]['content'], 'Got it.')
-                self.assertEqual(seen_inputs[1][2]['content'], 'SENSE: Air capture found 5 networks.')
+                respond('CHAT: What did we just talk about?', catalog=catalog,
+                        choose=lambda: ('http://local', 'qwen', 'k'), send=capture_send)
+                self.assertIn('PERSISTENT MEMORY (summary of earlier conversation):', seen_payloads[0]['instructions'])
+                self.assertIn('inspect air traffic', seen_payloads[0]['instructions'])
+                self.assertEqual(seen_payloads[0]['input'][-1]['content'], 'CHAT: What did we just talk about?')
+                # Active turns + current prompt = 2 * len(state['turns']) + 1
+                self.assertEqual(len(seen_payloads[0]['input']), 2 * len(state['turns']) + 1)
+
+                # 3. Fallback deterministic compaction when LLM fails
+                def failing_send(base, key, payload):
+                    raise RuntimeError('ollama busy')
+                fb = la._summarize_shift('Earlier summary.', [{'prompt': 'P1', 'reply': 'R1'}],
+                                         'http://local', 'qwen', 'k', failing_send)
+                self.assertIn('Earlier summary.', fb)
+                self.assertIn('P1', fb)
+                self.assertIn('R1', fb)
             finally:
-                la.RECENT_TURNS_FILE = orig_mem
+                la.CONVERSATION_FILE = orig_mem
 
 
 if __name__ == '__main__':

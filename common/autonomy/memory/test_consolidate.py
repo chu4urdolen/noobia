@@ -42,7 +42,7 @@ class ConsolidateTest(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.root = Path(self.folder.name)
         NotesDB(self.root / "notes.db")  # creates the real schema
-        self.store = consolidate.Store(str(self.root))
+        self.store = consolidate.Store.for_dir(self.root)
         self.mind = FakeMind()
 
     def tearDown(self):

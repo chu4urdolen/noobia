@@ -69,3 +69,19 @@ class TestRoute(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrainConfigSelectTest(unittest.TestCase):
+    """select_backend() used to call a get_key() that Backend never had."""
+
+    def test_select_backend_reads_the_key_file(self):
+        import tempfile, json as _json
+        from route import Backend, Router, BrainConfig
+        with tempfile.TemporaryDirectory() as folder:
+            key = Path(folder) / "k"
+            key.write_text("secret\n")
+            cfg = BrainConfig.__new__(BrainConfig)
+            backend = Backend(name="nexus-qwen", tier="nexus", endpoint="http://127.0.0.1:9/v1", key_file=str(key))
+            backend.is_healthy = lambda now=None: True
+            cfg.router = Router(custom_backends={"inference": [backend]})
+            self.assertEqual(cfg.select_backend(), ("http://127.0.0.1:9/v1", "qwen3.8:27b", "secret"))

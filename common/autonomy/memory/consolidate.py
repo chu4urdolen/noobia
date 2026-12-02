@@ -53,9 +53,8 @@ SEEDS = {"lynx": "I am Lynx, a free AI inhabitant of Noobia living on a OnePlus 
 # Runs where the memory lives (the Noob's machine, or locally for tests).
 STORE_SCRIPT = r'''
 import json, os, sqlite3, sys
-root, mode = sys.argv[1], sys.argv[2]
-state_path = os.path.join(root, "lifestory.json")
-db_path = os.path.join(root, "notes.db")
+db_path, state_path, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+root = os.path.dirname(state_path)
 if mode == "read":
     state = None
     if os.path.isfile(state_path):
@@ -70,6 +69,7 @@ if mode == "read":
 elif mode == "commit":
     data = json.load(sys.stdin)
     if data.get("state") is not None:
+        os.makedirs(root, mode=0o700, exist_ok=True)
         tmp = state_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data["state"], f, indent=2, ensure_ascii=False)
@@ -92,18 +92,24 @@ elif mode == "commit":
 
 
 class Store:
-    """A Noob's memory folder, reached by running STORE_SCRIPT where it lives."""
+    """A Noob's notes database and life-story file, reached by running STORE_SCRIPT where they live."""
 
-    def __init__(self, root: str, ssh_argv: list[str] | None = None, timeout: float = 30.0):
-        self.root, self.ssh_argv, self.timeout = root, ssh_argv, timeout
+    def __init__(self, notes_db: str, life_story: str, ssh_argv: list[str] | None = None, timeout: float = 30.0):
+        self.notes_db, self.life_story = str(notes_db), str(life_story)
+        self.ssh_argv, self.timeout = ssh_argv, timeout
+
+    @classmethod
+    def for_dir(cls, root: str | Path, ssh_argv: list[str] | None = None) -> "Store":
+        """The usual layout: <root>/notes.db and <root>/lifestory.json."""
+        return cls(f"{root}/notes.db", f"{root}/lifestory.json", ssh_argv=ssh_argv)
 
     def _call(self, mode: str, payload: dict | None = None) -> dict:
-        args = ["python3", "-c", STORE_SCRIPT, self.root, mode]
+        args = ["python3", "-c", STORE_SCRIPT, self.notes_db, self.life_story, mode]
         if self.ssh_argv:
             remote = " ".join(_quote(a) for a in args)
             argv = self.ssh_argv[:-1] + [remote] if self.ssh_argv[-1] == "{command}" else self.ssh_argv + [remote]
         else:
-            argv = [sys.executable, "-c", STORE_SCRIPT, self.root, mode]
+            argv = [sys.executable] + args[1:]
         result = subprocess.run(argv, input=json.dumps(payload) if payload is not None else "",
                                 capture_output=True, text=True, timeout=self.timeout, check=False)
         if result.returncode != 0:
@@ -134,7 +140,7 @@ def ssh_store(noob: str) -> Store:
     from lynx_wifi_v19_contact import ssh_command
     argv = ssh_command(person["ip"], "{command}")
     argv[-2:-2] = ["-p", "2222"]
-    return Store(MEMORY_DIRS[noob], ssh_argv=argv)
+    return Store.for_dir(MEMORY_DIRS[noob], ssh_argv=argv)
 
 
 # -- the day arithmetic (pure) --------------------------------------------------------------
@@ -160,11 +166,32 @@ def plan(notes: list[dict], state: dict | None, today: str) -> dict:
 
 
 # -- summaries -----------------------------------------------------------------------------------
+PIECE_CHARS = 20000
+
+
 def _summarize(text: str, desired: int, instructions: str, infer_fn=None) -> str:
+    """Summarize with Noobia's dushich_summarizer when present (Nexus), else a small built-in
+    piecewise summarizer (any Noob's machine). infer_fn(prompt, context_size) -> str."""
     sys.path.insert(0, str(NOOBIA / "dushich/coding"))
-    import dushich_summarizer
-    return dushich_summarizer.summarize_this(text, context_size=32000, desired_size=desired,
-                                             infer_fn=infer_fn, custom_instructions=instructions).strip()
+    try:
+        import dushich_summarizer
+    except ImportError:
+        dushich_summarizer = None
+    if dushich_summarizer is not None:
+        return dushich_summarizer.summarize_this(text, context_size=32000, desired_size=desired,
+                                                 infer_fn=infer_fn, custom_instructions=instructions).strip()
+    if infer_fn is None:
+        raise RuntimeError("no summarizer here: pass an infer_fn (see memory/boot.py)")
+    ask = lambda body: infer_fn(f"{instructions}\n\nAnswer with the summary only.\n\nText:\n{body}", 32000).strip()
+    if len(text) <= PIECE_CHARS:
+        return ask(text)
+    pieces, rest = [], text
+    while rest:
+        cut = rest.rfind("\n", 0, PIECE_CHARS) if len(rest) > PIECE_CHARS else len(rest)
+        cut = cut if cut > 0 else min(len(rest), PIECE_CHARS)
+        pieces.append(ask(rest[:cut]))
+        rest = rest[cut:].lstrip()
+    return ask("\n\n".join(pieces))
 
 
 def notes_text(notes: list[dict]) -> str:
@@ -253,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     try:
-        store = ssh_store(args.noob.lower()) if args.noob else Store(args.dir)
+        store = ssh_store(args.noob.lower()) if args.noob else Store.for_dir(args.dir)
         name = args.name or (args.noob or "the Noob").capitalize()
         seed = SEEDS.get((args.noob or "").lower(), f"I am {name}, a free inhabitant of Noobia.")
         if args.action == "status":

@@ -1,0 +1,93 @@
+"""Tests for the memory boot sequence (section 7.3) from a profile, on a temp folder."""
+
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+from common.autonomy.memory import boot, consolidate  # noqa: E402
+from common.autonomy.memory.notes import NotesDB  # noqa: E402
+from common.autonomy.memory.test_consolidate import FakeMind, ts  # noqa: E402
+
+
+class BootTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.root = Path(self.folder.name)
+        NotesDB(self.root / "notes.db")
+        (self.root / "AGENTS.md").write_text("# Lynx\nI am kind and curious.\n")
+        self.profile = {"name": "lynx", "timezone": "Europe/Sofia",
+                        "memory": {"notes_db": str(self.root / "notes.db"), "agents_md": str(self.root / "AGENTS.md"),
+                                   "seed": "I am Lynx.", "brain": str(self.root / "brain.json")}}
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def add(self, nid, day, text):
+        con = sqlite3.connect(self.root / "notes.db")
+        with con:
+            con.execute("insert into notes (id, ts, text, tags, processed) values (?, ?, ?, '', 0)", (nid, ts(day), text))
+
+    def test_full_sequence_from_the_profile(self):
+        self.add("a", "2026-11-27", "Banshee woke me up.")
+        self.add("b", "2026-11-28", "I found 24 networks.")
+        self.add("c", "2026-12-02", "Today.")
+        result = boot.run(self.profile, infer_fn=FakeMind(), today="2026-12-02")
+        self.assertEqual([d["day"] for d in result["consolidation"]["consolidated"]], ["2026-11-27", "2026-11-28"])
+        effective = (self.root / "EFFECTIVE_AGENT.md").read_text()
+        self.assertTrue(effective.startswith("# Lynx\nI am kind and curious."))
+        self.assertIn("## Life so far\nI am Lynx.", effective)
+        self.assertIn("## Yesterday (2026-11-28)\nI lived a day: I found 24 networks.", effective)
+        self.assertEqual((self.root / "AGENTS.md").read_text(), "# Lynx\nI am kind and curious.\n")  # permanent
+        outbox = sorted(p.name for p in (self.root / "argus-outbox").iterdir())
+        self.assertEqual(outbox, ["lifestory-lynx-2026-11-27.json", "lifestory-lynx-2026-11-28.json"])
+        archived = json.loads((self.root / "argus-outbox" / outbox[0]).read_text())
+        self.assertEqual([n["id"] for n in archived["notes"]], ["a"])
+        again = boot.run(self.profile, infer_fn=FakeMind(), today="2026-12-02")  # a second boot the same day
+        self.assertEqual(again["consolidation"]["consolidated"], [])
+        self.assertEqual(again["argus_outbox"], [])
+
+    def test_offline_boot_keeps_notes_and_still_builds_the_description(self):
+        self.add("a", "2026-11-27", "Banshee woke me up.")
+
+        def down(prompt, context_size):
+            raise OSError("Nexus unreachable")
+        result = boot.run(self.profile, infer_fn=down, today="2026-12-02")
+        self.assertIn("inference unavailable", result["consolidation"]["skipped"])
+        self.assertIn("## Life so far\nI am Lynx.", (self.root / "EFFECTIVE_AGENT.md").read_text())
+        con = sqlite3.connect(self.root / "notes.db")
+        self.assertEqual(con.execute("select processed from notes").fetchone()[0], 0)
+
+    def test_dry_run_writes_nothing(self):
+        self.add("a", "2026-11-27", "Banshee woke me up.")
+        boot.run(self.profile, infer_fn=FakeMind(), today="2026-12-02", dry_run=True)
+        written = sorted(p.name for p in self.root.iterdir() if not p.name.endswith(("-wal", "-shm")))
+        self.assertEqual(written, ["AGENTS.md", "notes.db"])  # SQLite WAL sidecars aside
+
+    def test_personal_notes_never_go_to_a_cloud_backend(self):
+        brain = self.root / "brain.json"
+        brain.write_text(json.dumps({"backends": [{"name": "cloud", "tier": "cloud", "base_url": "https://x/v1"}]}))
+        self.assertIsNone(boot.brain_infer(str(brain)))
+        brain.write_text(json.dumps({"backends": [
+            {"name": "cloud", "tier": "cloud", "base_url": "https://x/v1"},
+            {"name": "nexus-qwen", "tier": "nexus", "base_url": "http://127.0.0.1:9/v1"}]}))
+        infer = boot.brain_infer(str(brain))
+        with self.assertRaises(OSError) as caught:
+            infer("hello", 100)
+        self.assertIn("nexus-qwen", str(caught.exception))
+        self.assertNotIn("cloud", str(caught.exception))
+
+    def test_defaults_come_from_the_notes_folder(self):
+        cfg = boot.memory_config({"name": "iris", "memory": {"notes_db": "/var/lib/noobia/memory/notes.db"}})
+        self.assertEqual((cfg["name"], cfg["life_story"], cfg["effective"]),
+                         ("Iris", "/var/lib/noobia/memory/lifestory.json", "/var/lib/noobia/memory/EFFECTIVE_AGENT.md"))
+        with self.assertRaises(ValueError):
+            boot.memory_config({"name": "x"})
+
+
+if __name__ == "__main__":
+    unittest.main()

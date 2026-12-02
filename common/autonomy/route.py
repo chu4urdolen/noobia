@@ -284,5 +284,5 @@ class BrainConfig:
         backend = self.router.route("inference")
         base_url = backend.endpoint
         model = "qwen3.8:27b" if "qwen" in backend.name else "gpt-5.4-mini"
-        key = backend.get_key()
+        key = backend.read_key()
         return base_url, model, key

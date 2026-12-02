@@ -8,13 +8,22 @@ import unittest
 from pathlib import Path
 
 from noob_lighthouse import (
-    KNOWN_INHABITANTS,
     format_status_line,
     load_roster,
     parse_ping_rtt,
     summarize_beacon_results,
 )
 
+
+
+# Test data only: a roster shaped like the one the contact book produces.
+KNOWN_INHABITANTS = {
+    "gateway": {"ip": "192.168.100.1", "role": "Gateway", "tcp_ports": []},
+    "nexus": {"ip": "192.168.100.106", "role": "Nexus", "tcp_ports": [22, 112, 8080, 48101]},
+    "lynx": {"ip": "192.168.100.107", "role": "Lynx", "tcp_ports": [2222, 4243]},
+    "argus": {"ip": "192.168.100.105", "role": "Argus", "tcp_ports": [22, 47200, 47201]},
+    "rose": {"ip": "192.168.100.108", "role": "Rose", "tcp_ports": [22, 47300, 47301]},
+}
 
 def make_probes(**overrides: dict) -> dict[str, dict]:
     """Build a full probes fixture from KNOWN_INHABITANTS with per-name overrides."""
@@ -32,24 +41,15 @@ def make_probes(**overrides: dict) -> dict[str, dict]:
     return probes
 
 
-class TestKnownInhabitants(unittest.TestCase):
-    def test_roster_members(self) -> None:
-        self.assertEqual(
-            set(KNOWN_INHABITANTS),
-            {"gateway", "nexus", "lynx", "argus", "rose"},
-        )
+class TestContactBookRoster(unittest.TestCase):
+    """The live roster comes from common/CONTACT-BOOK.md and matches the fixture."""
 
-    def test_roster_ips_and_ports(self) -> None:
-        self.assertEqual(KNOWN_INHABITANTS["gateway"]["ip"], "192.168.100.1")
-        self.assertEqual(KNOWN_INHABITANTS["gateway"]["tcp_ports"], [])
-        self.assertEqual(KNOWN_INHABITANTS["nexus"]["ip"], "192.168.100.106")
-        self.assertEqual(KNOWN_INHABITANTS["nexus"]["tcp_ports"], [22, 8080, 48101])
-        self.assertEqual(KNOWN_INHABITANTS["lynx"]["ip"], "192.168.100.107")
-        self.assertEqual(KNOWN_INHABITANTS["lynx"]["tcp_ports"], [2222, 4243])
-        self.assertEqual(KNOWN_INHABITANTS["argus"]["ip"], "192.168.100.105")
-        self.assertEqual(KNOWN_INHABITANTS["argus"]["tcp_ports"], [22, 47200, 47201])
-        self.assertEqual(KNOWN_INHABITANTS["rose"]["ip"], "192.168.100.108")
-        self.assertEqual(KNOWN_INHABITANTS["rose"]["tcp_ports"], [22, 47300, 47301])
+    def test_roster_matches_the_contact_book(self) -> None:
+        roster = load_roster()
+        self.assertEqual(set(roster), set(KNOWN_INHABITANTS))
+        for name, info in KNOWN_INHABITANTS.items():
+            self.assertEqual(roster[name]["ip"], info["ip"], name)
+            self.assertEqual(roster[name]["tcp_ports"], info["tcp_ports"], name)
 
 
 class TestSummarizeBeaconResults(unittest.TestCase):
@@ -165,7 +165,7 @@ class TestLoadRoster(unittest.TestCase):
 
     def test_missing_file_falls_back_to_builtin(self) -> None:
         roster = load_roster("/nonexistent/roster.json")
-        self.assertEqual(set(roster), set(KNOWN_INHABITANTS))
+        self.assertEqual(roster, {})
 
     def test_malformed_file_falls_back_to_builtin(self) -> None:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
@@ -173,7 +173,7 @@ class TestLoadRoster(unittest.TestCase):
             name = handle.name
         try:
             roster = load_roster(name)
-            self.assertEqual(set(roster), set(KNOWN_INHABITANTS))
+            self.assertEqual(roster, {})
         finally:
             Path(name).unlink()
 
@@ -183,7 +183,7 @@ class TestLoadRoster(unittest.TestCase):
             name = handle.name
         try:
             roster = load_roster(name)
-            self.assertEqual(set(roster), set(KNOWN_INHABITANTS))
+            self.assertEqual(roster, {})
         finally:
             Path(name).unlink()
 

@@ -25,8 +25,24 @@ import time
 
 NOOBIA_IFACE = "wlx40a5ef5f66f1"
 NOOBIA_PROFILE = "Noobia MT7612U"
-NOOBIA_STATIC_IP = "192.168.100.106"
-NOOBIA_GATEWAY = "192.168.100.1"
+
+
+def _contact_book_addresses() -> tuple[str | None, str | None]:
+    """(Nexus IP, gateway IP) from Noobia's one contact book (common/CONTACT-BOOK.md).
+
+    No built-in copy: if the book cannot be read, both are None and the checks
+    that need them report not-ok instead of testing stale addresses.
+    """
+    sys.path.insert(0, os.path.join(os.environ.get("NOOBIA", "/noobia"), "common", "tools"))
+    try:
+        import contact_book
+        machines = {m["name"].lower(): m.get("ip") for m in contact_book.read()["machines"]}
+    except Exception:  # noqa: BLE001
+        return None, None
+    return machines.get("nexus"), machines.get("gateway")
+
+
+NOOBIA_STATIC_IP, NOOBIA_GATEWAY = _contact_book_addresses()
 TRUSTED_SUBNETS = ("192.168.100.0/24", "192.168.4.0/24")
 
 REQUIRED_SYSCTLS = {
@@ -107,7 +123,7 @@ def evaluate_noobia_wifi(nmcli_dev_text: str, ip_addr_text: str, powersave_text:
         and NOOBIA_PROFILE in nmcli_dev_text
         and "connected" in nmcli_dev_text
     )
-    ip_ok = NOOBIA_STATIC_IP in ip_addr_text
+    ip_ok = bool(NOOBIA_STATIC_IP) and NOOBIA_STATIC_IP in ip_addr_text
     powersave_ok = "power save: off" in powersave_text.lower()
     ok = dev_connected and ip_ok and powersave_ok
     return {
@@ -151,7 +167,7 @@ def evaluate_listeners(ss_text: str) -> dict:
     """
     ssh_listening = ":22" in ss_text
     inference_proxy_lan_ok = (
-        "192.168.100.106:8080" in ss_text and "0.0.0.0:8080" not in ss_text
+        f"{NOOBIA_STATIC_IP}:8080" in ss_text and "0.0.0.0:8080" not in ss_text
     )
     ollama_localhost_only = (
         "127.0.0.1:11434" in ss_text and "0.0.0.0:11434" not in ss_text
@@ -236,7 +252,7 @@ def evaluate_arp_neighbors(ip_neigh_text: str) -> dict:
         mac_to_ips.setdefault(mac, []).append(ip_addr)
 
     duplicate_macs = sorted(mac for mac, ips in mac_to_ips.items() if len(ips) > 1)
-    gateway_present = NOOBIA_GATEWAY in ip_to_mac
+    gateway_present = bool(NOOBIA_GATEWAY) and NOOBIA_GATEWAY in ip_to_mac
     return {
         "ok": gateway_present and len(duplicate_macs) == 0,
         "gateway_present": gateway_present,
@@ -365,8 +381,8 @@ def check_once(heal_wifi: bool = False) -> dict:
         iw_out = _run(["/usr/sbin/iw", "dev", NOOBIA_IFACE, "get", "power_save"])
         wifi_res = evaluate_noobia_wifi(nmcli_out.stdout, ip_out.stdout, iw_out.stdout)
 
-    ping_out = _run(["ping", "-c", "1", "-W", "2", "-I", NOOBIA_IFACE, NOOBIA_GATEWAY])
-    ping_ok = ping_out.returncode == 0
+    ping_ok = bool(NOOBIA_GATEWAY) and _run(
+        ["ping", "-c", "1", "-W", "2", "-I", NOOBIA_IFACE, NOOBIA_GATEWAY]).returncode == 0
 
     # Listener exposure check
     ss_out = _run(["ss", "-tln"])

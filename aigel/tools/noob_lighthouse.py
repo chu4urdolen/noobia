@@ -23,13 +23,6 @@ from pathlib import Path
 
 NOOBIA = os.environ.get("NOOBIA", "/noobia")
 
-KNOWN_INHABITANTS = {
-    "gateway": {"ip": "192.168.100.1", "role": "Noobia Wi-Fi Router", "tcp_ports": []},
-    "nexus": {"ip": "192.168.100.106", "role": "Nexus (Aria, Banshee, Dushich)", "tcp_ports": [22, 8080, 48101]},
-    "lynx": {"ip": "192.168.100.107", "role": "Lynx (Alpine / NRP/1)", "tcp_ports": [2222, 4243]},
-    "argus": {"ip": "192.168.100.105", "role": "Argus (Historian)", "tcp_ports": [22, 47200, 47201]},
-    "rose": {"ip": "192.168.100.108", "role": "Rose", "tcp_ports": [22, 47300, 47301]},
-}
 
 CONTACT_BOOK_TOOL = NOOBIA + "/common/tools/contact_book.py"
 
@@ -63,24 +56,25 @@ def load_roster(path: str | None = None) -> dict:
 
     Precedence: an explicit ``path`` argument or the ``LIGHTHOUSE_ROSTER``
     environment variable (a JSON roster, for tests and experiments), then
-    Noobia's contact book. Falls back to the built-in ``KNOWN_INHABITANTS``
-    table when the source is missing, unreadable, or malformed. Every entry
+    Noobia's contact book. There is no built-in copy of the addresses: when
+    the source is missing, unreadable, or malformed the roster is empty and
+    nothing is probed, rather than probing stale addresses. Every entry
     needs at least an ``ip``.
     """
     candidate = path or os.environ.get("LIGHTHOUSE_ROSTER")
     if not candidate:
-        return roster_from_contact_book() or dict(KNOWN_INHABITANTS)
+        return roster_from_contact_book() or {}
     try:
         data = json.loads(Path(candidate).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return dict(KNOWN_INHABITANTS)
+        return {}
     inhabitants = data.get("inhabitants", data) if isinstance(data, dict) else None
     if isinstance(inhabitants, dict) and inhabitants and all(
         isinstance(info, dict) and "ip" in info
         for info in inhabitants.values()
     ):
         return {name: dict(info) for name, info in inhabitants.items()}
-    return dict(KNOWN_INHABITANTS)
+    return {}
 
 
 def parse_ping_rtt(stdout: str) -> float | None:

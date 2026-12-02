@@ -85,7 +85,7 @@ jobqueue) that nothing runs.
 | Step | Where | What |
 | --- | --- | --- |
 | H1 | Nexus | **done 2026-12-02**: `noob.py` loader (+ `contacts.py`, the one contact-book parser, now shipped with autonomy) and `memory/store.py` (one memory DB, migration from the four stores); Lynx's real configs round-trip to her live autonomy.json with zero differences; a rehearsal migration of copies of her memory matched exactly (24 notes, 12 consolidated, 4 life-story days, journal, conversation) |
-| H2 | Lynx | install the loader and the contact book; write v2 `noob.json` beside the old files; memory boot and lynx-note on memory.db |
+| H2 | Lynx | **done 2026-12-02 11:27** (packet LNX-H2, Dushich #688): loader + contact book on Lynx; `noob.json` v2 written from her files (`noob.json.v1` kept); memory.db holds her 28 notes, life story, journal, conversation; lynx-note and memory boot on memory.db (her first note after the switch landed there); old files frozen as fallback |
 | H3 | Lynx | autonomyd reads `noob.json` v2; retire `autonomy.json`, `brain.json`, the dead events.db, the drifted repo copy |
 | H4 | Lynx | the agent on the common agent stack; retire the Lynx-only agent, worker, broker |
 | H5 | any Noob | a new Noob = one `noob.json` + `common/autonomy` |

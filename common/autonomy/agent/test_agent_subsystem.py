@@ -109,9 +109,11 @@ class TestAgentSubsystem(unittest.TestCase):
         script_file.write_text("#!/bin/sh\necho ok\n")
         script_file.chmod(0o755)
 
-        script, meta = manifest("sample_tool", tools_dir)
+        (script, meta), why = manifest("sample_tool", tools_dir)   # H4b: Lynx's proven broker API
+        self.assertIsNone(why)
         self.assertIsNotNone(script)
         self.assertEqual(meta["name"], "sample_tool")
+        self.assertEqual(manifest("../sh", tools_dir), (None, "invalid tool name"))
 
         # Validate args
         self.assertIsNone(validate_args(meta["inputSchema"], {"count": 5, "mode": "fast"}))

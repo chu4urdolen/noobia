@@ -1,45 +1,122 @@
-"""Universal supervised agent worker loop for any Noob (NA-81).
+#!/usr/bin/env python3
+"""The common agent worker: one supervised loop that runs a Noob's agent jobs (HARNESS.md H4b).
 
-Executes claimed queue jobs with:
-- Privilege dropping (no_new_privs, non-root user)
-- Inference backend validation
-- Signed Aigel outbox reply delivery
-- Principle 10 thermal/battery quiescence compliance
-- Event ID acknowledgment back into events.db upon completion
+It claims jobs from the Noob's durable queue (jobqueue.py), runs her agent once
+per job (dropping to an unprivileged user when one is set), records her
+thought, acknowledges the events the job answered, and delivers her reply to
+Aigel, signed with her Aigel key. It waits instead of working when her body
+says so (power saving, battery, heat: Principle 10 quiescence) and when her
+inference is not reachable (never spending cloud credits because Nexus is busy).
+
+Everything Noob-specific comes from her noob.json:
+    paths.jobs, paths.events_db, paths.power_mode, services.aigel, keys.aigel,
+    services.brain / cloud_brain + keys (as the agent uses them), and
+    agent.worker: {command, stop_file, thought_file, user_env, timeout_s,
+                   ready: {command, skip_if, min_battery_percent, max_battery_temp_mC,
+                           max_thermal_mC, charging_mA, enough_battery_percent}}
+
+Grown from Lynx's lynx-agent-worker (LNX-73 privilege drop, spawn recovery,
+inference gate, signed replies).
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import hashlib
 import hmac
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
+import sys
 import time
 import unicodedata
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional, Tuple
 
-from .jobqueue import JobQueue, QueueError
+HERE = Path(__file__).resolve().parent
+for _p in (str(HERE), str(HERE.parent), str(HERE.parent.parent)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from jobqueue import JobQueue, QueueError  # noqa: E402
 
 PR_SET_NO_NEW_PRIVS = 38
 
 
+@dataclass
+class WorkerSettings:
+    name: str = "noob"
+    jobs: Path = Path("/var/lib/noobia/agent/jobs")
+    stop_file: Path = Path("/var/lib/noobia/agent/stop")
+    thought_file: Path = Path("/var/lib/noobia/thought.txt")
+    command: list = field(default_factory=lambda: ["/usr/bin/python3", str(HERE / "agent.py"), "--stdin"])
+    user_env: str = "NOOBIA_AGENT_USER"
+    timeout_s: float = 360.0
+    power_mode: Path = Path("/var/lib/noobia/power-mode")
+    events_db: Path | None = None
+    reply_url: str | None = None          # Aigel's agent_response endpoint
+    reply_key: Path | None = None         # the Noob's Aigel key (signs replies)
+    backends: list = field(default_factory=list)
+    ready: dict = field(default_factory=dict)
+
+    @classmethod
+    def from_noob(cls, noob) -> "WorkerSettings":
+        cfg = noob.config
+        w = (cfg.get("agent") or {}).get("worker") or {}
+        paths = cfg.get("paths") or {}
+        s = cls(name=noob.name, backends=noob.brain_backends(private=False))
+        if paths.get("jobs"):
+            s.jobs = Path(paths["jobs"])
+        for attr in ("stop_file", "thought_file"):
+            if w.get(attr):
+                setattr(s, attr, Path(w[attr]))
+        for attr in ("command", "user_env", "timeout_s", "ready"):
+            if attr in w:
+                setattr(s, attr, w[attr])
+        if paths.get("power_mode"):
+            s.power_mode = Path(paths["power_mode"])
+        if paths.get("events_db"):
+            s.events_db = Path(paths["events_db"])
+        aigel = noob.url("aigel")
+        if aigel:
+            s.reply_url = aigel.rstrip("/") + "/api/v1/agent_response"
+        if (cfg.get("keys") or {}).get("aigel"):
+            s.reply_key = Path(cfg["keys"]["aigel"])
+        return s
+
+
+_SETTINGS: WorkerSettings | None = None
+
+
+def settings() -> WorkerSettings:
+    global _SETTINGS
+    if _SETTINGS is None:
+        try:
+            from autonomy.noob import Noob
+        except ImportError:
+            from common.autonomy.noob import Noob  # type: ignore
+        _SETTINGS = WorkerSettings.from_noob(Noob.load())
+    return _SETTINGS
+
+
+def use(new: WorkerSettings) -> None:
+    global _SETTINGS
+    _SETTINGS = new
+
+
 def sanitize_text(text: str) -> str:
-    """Sanitize text: remove emojis and replace em-dashes/en-dashes with comma."""
-    import re
+    """Remove emojis and symbols; replace em- and en-dashes with a comma."""
     text = text.replace("—", ",").replace("–", ",")
-    text = re.sub(r'\s*,\s*', ', ', text)
-    out = []
-    for ch in text:
-        cat = unicodedata.category(ch)
-        if cat.startswith("S") or cat in ("So", "Sk", "Sm", "Sc"):
-            continue
-        out.append(ch)
-    return "".join(out).strip()
+    text = re.sub(r"\s*,\s*", ", ", text)
+    return "".join(ch for ch in text if not unicodedata.category(ch).startswith("S")).strip()
+
+
+# -- privileges ------------------------------------------------------------------------------
+def agent_command(user=None):
+    return list(settings().command)
 
 
 def _no_new_privs():
@@ -48,113 +125,245 @@ def _no_new_privs():
         raise OSError(ctypes.get_errno(), "prctl(NO_NEW_PRIVS) failed")
 
 
-class AgentWorker:
-    def __init__(
-        self,
-        queue_root: Path | str,
-        stop_path: Path | str,
-        agent_bin: Path | str,
-        agent_user: str = "",
-        thought_path: Optional[Path | str] = None,
-        aigel_key_path: Optional[Path | str] = None,
-    ):
-        self.queue = JobQueue(queue_root)
-        self.stop_path = Path(stop_path)
-        self.agent_bin = str(agent_bin)
-        self.agent_user = agent_user
-        self.thought_path = Path(thought_path) if thought_path else None
-        self.aigel_key_path = Path(aigel_key_path) if aigel_key_path else None
-        self.current_process: Optional[subprocess.Popen] = None
-        self.stopping = False
+def agent_privileges(user=None):
+    """Popen arguments that run the agent as USER: setgroups([]), setgid, setuid.
+    A root process that switches to a non-zero uid loses every capability.
+    Empty user (the default) = as today (root). BusyBox setpriv has no --reuid,
+    so Python drops the privileges itself."""
+    import pwd
+    user = os.environ.get(settings().user_env, "") if user is None else user
+    if not user:
+        return {}
+    pw = pwd.getpwnam(user)
+    if pw.pw_uid == 0:
+        raise ValueError("the agent user must not be root")
+    return {"user": pw.pw_uid, "group": pw.pw_gid, "extra_groups": [], "preexec_fn": _no_new_privs}
 
-    def agent_privileges(self) -> Dict[str, Any]:
-        if not self.agent_user:
-            return {}
-        import pwd
-        pw = pwd.getpwnam(self.agent_user)
-        if pw.pw_uid == 0:
-            raise ValueError("Agent user must not be root")
-        return {
-            "user": pw.pw_uid,
-            "group": pw.pw_gid,
-            "extra_groups": [],
-            "preexec_fn": _no_new_privs,
-        }
 
-    def sign_headers(self, payload: bytes) -> Dict[str, str]:
-        if not self.aigel_key_path or not self.aigel_key_path.exists():
-            return {"Content-Type": "application/json"}
-        secret = self.aigel_key_path.read_text(encoding="utf-8").strip()
-        if not secret:
-            return {"Content-Type": "application/json"}
-        sig = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
-        return {"Content-Type": "application/json", "X-Noobia-Signature": sig}
+# -- may she work now? -------------------------------------------------------------------------
+def is_power_saving() -> bool:
+    try:
+        path = settings().power_mode
+        if path.is_file():
+            return path.read_text(encoding="utf-8", errors="ignore").strip().lower().startswith("saving")
+    except Exception:
+        pass
+    return False
 
-    def execute_job(self, prompt: str, timeout: float = 120.0) -> Tuple[bool, str]:
-        if not os.path.exists(self.agent_bin) or not os.access(self.agent_bin, os.X_OK):
-            return False, "executable_unavailable"
 
-        cmd = ["/usr/bin/python3", self.agent_bin, "--stdin"]
-        kwargs = self.agent_privileges()
-        try:
-            proc = subprocess.Popen(
-                cmd,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                start_new_session=True,
-                **kwargs,
-            )
-            self.current_process = proc
-            out, err = proc.communicate(input=prompt, timeout=timeout)
-            ok = (proc.returncode == 0)
-            text = out.strip() or err.strip()
-            return ok, text
-        except subprocess.TimeoutExpired:
-            if self.current_process:
-                try:
-                    os.killpg(self.current_process.pid, signal.SIGKILL)
-                except OSError:
-                    pass
-            return False, "inference_timeout"
-        except Exception as exc:
-            return False, f"worker_error: {exc}"
-        finally:
-            self.current_process = None
-
-    def run_one(self) -> bool:
-        """Claim and execute one pending job. Return True if work was done."""
-        if self.stop_path.exists():
-            return False
-        claimed = self.queue.claim_next()
-        if not claimed:
-            return False
-        job_id, prompt = claimed
-        event_ids = self.queue.get_event_ids(job_id)
-
-        print(json.dumps({"event": "job_started", "job_id": job_id}), flush=True)
-        ok, text = self.execute_job(prompt)
-
-        # Ack events in events.db if any
-        if event_ids:
-            try:
-                from common.autonomy.events import EventStore
-                store = EventStore()
-                for eid in event_ids:
-                    store.ack(eid)
-            except Exception:
-                pass
-
-        # Update thought if output generated
-        if ok and self.thought_path and text:
-            clean_thought = sanitize_text(text)
-            try:
-                self.thought_path.parent.mkdir(parents=True, exist_ok=True)
-                self.thought_path.write_text(clean_thought, encoding="utf-8")
-            except OSError:
-                pass
-
-        self.queue.finish(job_id, ok, text)
-        print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": ok, "event_ids": event_ids}), flush=True)
+def ready() -> bool:
+    """Her body allows work: not power saving, and her ready check (battery, heat) passes."""
+    if is_power_saving():
+        return False
+    r = settings().ready or {}
+    if not r.get("command") or (r.get("skip_if") and Path(r["skip_if"]).exists()):
         return True
+    try:
+        result = subprocess.run(r["command"], capture_output=True, timeout=8, check=True)
+        state = json.loads(result.stdout)
+        battery = state["battery"]
+        return (not state["issues"]
+                and battery["capacity_percent"] >= r.get("min_battery_percent", 0)
+                and battery["temperature_mC"] < r.get("max_battery_temp_mC", 10**9)
+                and state["thermal"]["max_mC"] < r.get("max_thermal_mC", 10**9)
+                and (battery["current_mA_signed"] >= r.get("charging_mA", 0)
+                     or battery["capacity_percent"] >= r.get("enough_battery_percent", 0)))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return False
+
+
+def read_key(path) -> str:
+    key = Path(path).read_text().strip()
+    if not key or len(key) > 512 or "\n" in key or "\r" in key:
+        raise RuntimeError("Invalid inference credential")
+    return key
+
+
+def inference_ready() -> bool:
+    """Keep a job pending until her inference can start. A private brain that answers
+    but is unhealthy means wait: never fall through to cloud credits for that."""
+    for b in settings().backends:
+        tier, base, key_path = b.get("tier"), b.get("base_url", ""), b.get("key_path")
+        if tier in ("nexus", "local"):
+            health = (base[:-3] if base.endswith("/v1") else base).rstrip("/") + "/health"
+            try:
+                with urllib.request.urlopen(health, timeout=2) as response:
+                    if response.status != 200:
+                        return False
+                if key_path:
+                    read_key(key_path)
+                return True
+            except urllib.error.HTTPError:
+                return False
+            except (OSError, urllib.error.URLError):
+                continue
+            except RuntimeError:
+                return False
+        elif tier == "cloud" and key_path:
+            try:
+                read_key(key_path)
+                return True
+            except (OSError, RuntimeError):
+                continue
+    return False
+
+
+# -- one job ---------------------------------------------------------------------------------
+current = None
+stopping = False
+
+
+def stop(_signum, _frame):
+    global stopping
+    stopping = True
+    if current is not None and current.poll() is None:
+        try:
+            os.killpg(current.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
+def ack_events(event_ids) -> None:
+    """Mark the events this job answered as handled in her events store."""
+    db = settings().events_db
+    if not event_ids or not db:
+        return
+    try:
+        from events import EventStore
+        EventStore(str(db), noob_name=settings().name).ack(event_ids)
+    except Exception as exc:
+        print(json.dumps({"event": "event_ack_failed", "reason": type(exc).__name__}), flush=True)
+
+
+def record_thought(text: str, written_by_tool: bool) -> None:
+    """Append her final words to her thought file, unless a tool (her speech) already did."""
+    path = settings().thought_file
+    clean = sanitize_text(text.strip()) if text else ""
+    if written_by_tool or not clean:
+        return
+    try:
+        existing = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        if not existing.strip().endswith(clean):
+            with path.open("a", encoding="utf-8") as f:
+                if existing and not existing.endswith("\n"):
+                    f.write("\n")
+                f.write(clean + "\n")
+    except Exception:
+        pass
+
+
+def _mark(path: Path):
+    return (path.stat().st_mtime_ns, path.stat().st_size) if path.is_file() else (0, 0)
+
+
+def run_job(queue, job_id, prompt):
+    global current
+    print(json.dumps({"event": "job_started", "job_id": job_id}), flush=True)
+    try:
+        if stopping:
+            queue.finish(job_id, False, "Agent stopped")
+            return
+        try:
+            current = subprocess.Popen(agent_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, start_new_session=True, **agent_privileges())
+        except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+            queue.finish(job_id, False, "Agent executable unavailable")
+            print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": False,
+                              "reason": "executable_unavailable"}), flush=True)
+            return
+        if stopping and current.poll() is None:
+            try:
+                os.killpg(current.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        before = _mark(settings().thought_file)
+        try:
+            output, errors = current.communicate(input=prompt.encode("utf-8"), timeout=settings().timeout_s)
+        except subprocess.TimeoutExpired:
+            os.killpg(current.pid, signal.SIGKILL)
+            current.communicate()
+            queue.finish(job_id, False, "Agent job timed out")
+            print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": False, "reason": "timeout"}), flush=True)
+            return
+        after = _mark(settings().thought_file)
+        written_by_tool = after[0] > before[0] or after[1] > before[1]
+        ok = current.returncode == 0 and not stopping
+        text = (output if ok else errors or output).decode(errors="replace")[-8000:]
+        eids = queue.get_event_ids(job_id)
+        queue.finish(job_id, ok, text or ("Agent stopped" if stopping else "No response"),
+                     reply_pending=bool(ok and text and settings().reply_url))
+        ack_events(eids)
+        print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": ok, "event_ids": eids}), flush=True)
+        if ok and text:
+            record_thought(text, written_by_tool)
+    finally:
+        current = None
+
+
+def agent_response_headers(payload: bytes, key_path=None) -> dict:
+    """Sign the exact response body with her Aigel host key."""
+    secret = Path(key_path or settings().reply_key).read_text(encoding="utf-8").strip()
+    if not secret:
+        raise ValueError("Aigel host key is empty")
+    signature = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    return {"Content-Type": "application/json", "X-Noobia-Signature": signature}
+
+
+def deliver_replies(queue):
+    """Retry durable results; the server deduplicates by job ID after ambiguous sends."""
+    s = settings()
+    if not s.reply_url or not s.reply_key:
+        return
+    try:
+        pending = queue.pending_replies(limit=2)
+    except (OSError, ValueError, QueueError) as exc:
+        print(json.dumps({"event": "reply_queue_error", "reason": type(exc).__name__}), flush=True)
+        return
+    for job_id, text in pending:
+        try:
+            payload = json.dumps({"host": s.name, "job_id": job_id, "text": text.strip(),
+                                  "t": time.time()}).encode("utf-8")
+            req = urllib.request.Request(s.reply_url, data=payload, headers=agent_response_headers(payload))
+            with urllib.request.urlopen(req, timeout=3) as response:
+                if response.status != 200:
+                    raise RuntimeError("Aigel reply rejected")
+            queue.mark_reply_sent(job_id)
+        except (OSError, ValueError, RuntimeError, urllib.error.URLError, QueueError) as exc:
+            print(json.dumps({"event": "reply_retry_pending", "job_id": job_id,
+                              "reason": type(exc).__name__}), flush=True)
+            break
+
+
+def main():
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    s = settings()
+    queue = JobQueue(s.jobs)
+    for orphan in sorted(s.jobs.glob("*.running")):
+        try:
+            queue.finish(orphan.stem, False, "Worker restarted before completion")
+        except QueueError:
+            print(json.dumps({"event": "orphan_recovery_failed", "job_id": orphan.stem}), flush=True)
+    next_reply_attempt = 0.0
+    while not stopping:
+        if time.monotonic() >= next_reply_attempt:
+            deliver_replies(queue)
+            next_reply_attempt = time.monotonic() + 30
+        if s.stop_file.exists() or not any(s.jobs.glob("*.pending")):
+            time.sleep(2)
+            continue
+        if is_power_saving() or not ready():
+            time.sleep(5)
+            continue
+        if not inference_ready():
+            time.sleep(10)
+            continue
+        job = queue.claim_next()
+        if job is None:
+            time.sleep(2)
+            continue
+        run_job(queue, *job)
+
+
+if __name__ == "__main__":
+    main()

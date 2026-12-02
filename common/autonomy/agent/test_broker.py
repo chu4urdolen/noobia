@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LNX-73: the broker runs only catalogued tools with schema-valid arguments, for allowed callers."""
+"""LNX-73 on the common broker (H4b): only catalogued tools with schema-valid arguments, for allowed callers."""
 import json
 import os
 from pathlib import Path
@@ -13,10 +13,9 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import lynx_tool_broker as b  # noqa: E402
-sys.path.insert(0, str(HERE.parents[2] / "common/autonomy/agent"))
-import agent as lynx_agent  # noqa: E402  her agent is the common one since H4
-import lynx_agent_worker as w  # noqa: E402
+import broker as b  # noqa: E402
+import agent as lynx_agent  # noqa: E402
+import worker as w  # noqa: E402
 
 
 def make_tool(root: Path, name: str, props: dict, required=(), body='cat'):
@@ -116,7 +115,8 @@ class BrokerTest(unittest.TestCase):
 
 class WorkerTest(unittest.TestCase):
     def test_agent_runs_unprivileged_when_a_user_is_set(self):
-        self.assertEqual(w.agent_command(), ["/usr/bin/python3", w.AGENT, "--stdin"])
+        w.use(w.WorkerSettings(command=["/usr/bin/python3", "/usr/local/bin/lynx-agent", "--stdin"]))
+        self.assertEqual(w.agent_command(), ["/usr/bin/python3", "/usr/local/bin/lynx-agent", "--stdin"])
         self.assertEqual(w.agent_privileges(""), {})
         import pwd
         me = pwd.getpwuid(os.getuid()).pw_name if os.getuid() else "nobody"
@@ -132,6 +132,24 @@ class WorkerTest(unittest.TestCase):
         r = subprocess.run([sys.executable, "-c", "print(open('/proc/self/status').read())"],
                            capture_output=True, text=True, preexec_fn=w._no_new_privs)
         self.assertIn("NoNewPrivs:\t1", r.stdout)
+
+
+class ConfigTest(unittest.TestCase):
+    def test_lynx_paths_come_from_her_noob_json(self):
+        import json as _json
+        sys.path.insert(0, str(HERE.parents[1]))
+        from autonomy.noob import Noob
+        section = _json.loads((HERE.parents[2] / "lynx/autonomy/noob-agent.json").read_text())
+        cfg = {"version": 2, "name": "lynx", "tools": {"dir": "/usr/local/share/lynx/agent-tools"}, "agent": section["agent"]}
+        saved = (b.TOOLS, b.SOCKET, b.LOG, b.GROUP)
+        try:
+            b.configure(Noob.from_v2(cfg))
+            self.assertEqual((str(b.TOOLS), str(b.SOCKET), str(b.LOG), b.GROUP),
+                             ("/usr/local/share/lynx/agent-tools", "/run/lynx-agent/tool-broker.sock",
+                              "/var/log/lynx-tool-broker.jsonl", "lynx-agent"))
+        finally:
+            b.TOOLS, b.SOCKET, b.LOG, b.GROUP = saved
+
 
 if __name__ == "__main__":
     unittest.main()

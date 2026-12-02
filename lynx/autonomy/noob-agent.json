@@ -1,23 +1,54 @@
 {
-  "_about": "Lynx's agent section, merged into /etc/noobia/noob.json by packet LNX-H4 (common/autonomy/agent/agent.py reads it). Her words and her body's vocabulary; the code is common.",
+  "_about": "Lynx's agent section, merged into /etc/noobia/noob.json by packets LNX-H4 and LNX-H4b. The common agent, worker and broker (common/autonomy/agent/) read it. Her words and her body's vocabulary; the code is common.",
   "agent": {
     "audit": "/var/log/lynx-agent.jsonl",
     "broker": "/run/lynx-agent/tool-broker.sock",
     "conversation_file": "/var/lib/lynx-agent/memory/conversation.json",
     "one_round": true,
-    "sense_excluded": ["lynx_codex"],
+    "sense_excluded": [
+      "lynx_codex"
+    ],
     "sense_tools": [
-      "lynx_speech", "lynx_haptic_pulse", "lynx_flashlight_pulse", "lynx_display_pose", "lynx_media_play",
-      "lynx_net_diag", "lynx_cellular_diag", "lynx_note", "lynx_reflex", "speak", "lynx_speak",
-      "take_photo", "lynx_take_photo", "turn_on_flashlight", "turn_off_flashlight", "vibrate", "stop_vibration",
-      "play_sound", "stop_sound", "set_display_pose", "save_memory_note", "manage_reflexes",
-      "scan_network", "scan_cellular", "capture_air_traffic", "lynx_capture_air_traffic"
+      "lynx_speech",
+      "lynx_haptic_pulse",
+      "lynx_flashlight_pulse",
+      "lynx_display_pose",
+      "lynx_media_play",
+      "lynx_net_diag",
+      "lynx_cellular_diag",
+      "lynx_note",
+      "lynx_reflex",
+      "speak",
+      "lynx_speak",
+      "take_photo",
+      "lynx_take_photo",
+      "turn_on_flashlight",
+      "turn_off_flashlight",
+      "vibrate",
+      "stop_vibration",
+      "play_sound",
+      "stop_sound",
+      "set_display_pose",
+      "save_memory_note",
+      "manage_reflexes",
+      "scan_network",
+      "scan_cellular",
+      "capture_air_traffic",
+      "lynx_capture_air_traffic"
     ],
     "data_tools": [
-      "read_motion_sensors", "read_light_sensor", "read_proximity_sensor", "read_compass_sensor",
-      "scan_network", "scan_cellular"
+      "read_motion_sensors",
+      "read_light_sensor",
+      "read_proximity_sensor",
+      "read_compass_sensor",
+      "scan_network",
+      "scan_cellular"
     ],
-    "speech_tools": ["lynx_speech", "speak", "lynx_speak"],
+    "speech_tools": [
+      "lynx_speech",
+      "speak",
+      "lynx_speak"
+    ],
     "action_phrases": {
       "scan_cellular": "Scouting my cellular airspace.",
       "lynx_cellular_diag": "Scouting my cellular airspace.",
@@ -41,22 +72,111 @@
       "lynx_capture_air_traffic": "Capturing air traffic and inspecting radio packets."
     },
     "feeling_phrases": [
-      [["rocking", "rocked"], "That gentle rocking feels comforting."],
-      [["picked you up", "pickup"], "I felt someone pick me up."],
-      [["put down", "rests", "placed"], "Resting comfortably now."],
-      [["dark"], "It is quite dark around me."],
-      [["tapped", "tap", "pressed"], "I felt your touch on my screen."],
-      [["face", "turned", "heading"], "I felt my heading turn."],
-      [["warm", "temperature"], "Noticing a change in my temperature."],
-      [["sound", "heard"], "I heard that sound."],
-      [["shaken"], "Whoa, that was quite a shake."]
+      [
+        [
+          "rocking",
+          "rocked"
+        ],
+        "That gentle rocking feels comforting."
+      ],
+      [
+        [
+          "picked you up",
+          "pickup"
+        ],
+        "I felt someone pick me up."
+      ],
+      [
+        [
+          "put down",
+          "rests",
+          "placed"
+        ],
+        "Resting comfortably now."
+      ],
+      [
+        [
+          "dark"
+        ],
+        "It is quite dark around me."
+      ],
+      [
+        [
+          "tapped",
+          "tap",
+          "pressed"
+        ],
+        "I felt your touch on my screen."
+      ],
+      [
+        [
+          "face",
+          "turned",
+          "heading"
+        ],
+        "I felt my heading turn."
+      ],
+      [
+        [
+          "warm",
+          "temperature"
+        ],
+        "Noticing a change in my temperature."
+      ],
+      [
+        [
+          "sound",
+          "heard"
+        ],
+        "I heard that sound."
+      ],
+      [
+        [
+          "shaken"
+        ],
+        "Whoa, that was quite a shake."
+      ]
     ],
     "context_files": [
-      {"when": "air traffic capture", "file": "/run/lynx/air_capture_report.txt", "max_chars": 24000,
-       "label": "FULL PCAP & AIRSPACE DATA (read and summarize what you actually observed in these packets and networks)"}
-    ]
+      {
+        "when": "air traffic capture",
+        "file": "/run/lynx/air_capture_report.txt",
+        "max_chars": 24000,
+        "label": "FULL PCAP & AIRSPACE DATA (read and summarize what you actually observed in these packets and networks)"
+      }
+    ],
+    "broker_log": "/var/log/lynx-tool-broker.jsonl",
+    "broker_group": "lynx-agent",
+    "worker": {
+      "command": [
+        "/usr/bin/python3",
+        "/usr/local/bin/lynx-agent",
+        "--stdin"
+      ],
+      "stop_file": "/var/lib/lynx-agent/stop",
+      "thought_file": "/var/lib/noobia/lynx_thought.txt",
+      "user_env": "LYNX_AGENT_USER",
+      "timeout_s": 360,
+      "ready": {
+        "command": [
+          "/usr/local/bin/lynx-status",
+          "--assert-ready"
+        ],
+        "skip_if": "/etc/lynx/power-thermal-guard.disable",
+        "min_battery_percent": 25,
+        "max_battery_temp_mC": 35000,
+        "max_thermal_mC": 50000,
+        "charging_mA": 100,
+        "enough_battery_percent": 40
+      }
+    }
   },
   "cloud_model": "gpt-5.4-mini",
-  "keys": {"cloud_brain": "/etc/lynx/openai.key", "local_brain": "/etc/lynx/local-inference.key"},
-  "paths": {"power_mode": "/var/lib/noobia/power-mode"}
+  "keys": {
+    "cloud_brain": "/etc/lynx/openai.key",
+    "local_brain": "/etc/lynx/local-inference.key"
+  },
+  "paths": {
+    "power_mode": "/var/lib/noobia/power-mode"
+  }
 }

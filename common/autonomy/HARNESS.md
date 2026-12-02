@@ -88,7 +88,7 @@ jobqueue) that nothing runs.
 | H2 | Lynx | **done 2026-12-02 11:27** (packet LNX-H2, Dushich #688): loader + contact book on Lynx; `noob.json` v2 written from her files (`noob.json.v1` kept); memory.db holds her 28 notes, life story, journal, conversation; lynx-note and memory boot on memory.db (her first note after the switch landed there); old files frozen as fallback |
 | H3 | Lynx | **done 2026-12-02 ~13:00** autonomyd and the Senses manager read `noob.json` v2; retire `autonomy.json`, the dead `events/` store, and the repo's `lynx/autonomy/autonomy.lynx.json` (packet LNX-H3). `common/autonomy/config/lynx.json` stays only as the Senses manager's offline mirror, refreshed from Lynx on every read |
 | H4a | Lynx | **done 2026-12-02 ~15:45** her agent is the common engine `common/autonomy/agent/agent.py`; her words and body vocabulary in noob.json (`lynx/autonomy/noob-agent.json`); conversation in memory.db; retire `brain.json` and `brain_config.py` (packet LNX-H4) |
-| H4b | Lynx | her worker, job queue, and tool broker move to common code the same way |
+| H4b | Lynx | her worker, job queue, and tool broker are the common ones (`common/autonomy/agent/worker.py`, `jobqueue.py`, `broker.py`); her settings in noob.json `agent.worker`; all four `lynx_agent_queue.py` copies become one shim (packet LNX-H4b) |
 | H5 | any Noob | a new Noob = one `noob.json` + `common/autonomy` |
 
 Banshee is working on Lynx's spectrum analyzer in parallel; we coordinate in

@@ -1,29 +1,70 @@
-"""Offline integration of Lynx's private queue with its one-shot worker."""
-
+"""The common worker (worker.py) with Lynx's settings: her worker's tests, ported (H4b)."""
 import hashlib
 import hmac
-from pathlib import Path
+import json
 import multiprocessing
 import os
+from pathlib import Path
 import signal
+import sys
 import tempfile
 import time
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
-from lynx_agent_queue import JobQueue
-import lynx_agent_worker as worker
+HERE = Path(__file__).resolve().parent
+NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
+sys.path.insert(0, str(HERE))
+from jobqueue import JobQueue  # noqa: E402
+import worker  # noqa: E402
+
+NEXUS = "http://nexus.test:8080/v1"
+LYNX = json.loads((NOOBIA / "lynx/autonomy/noob-agent.json").read_text())["agent"]["worker"]
+
+
+def lynx_settings(**over):
+    s = worker.WorkerSettings(name="lynx", user_env=LYNX["user_env"], timeout_s=LYNX["timeout_s"],
+                              thought_file=Path("/nonexistent/thought.txt"), reply_url="http://aigel.test/api/v1/agent_response",
+                              reply_key=Path("/nonexistent/aigel.key"),
+                              backends=[{"tier": "nexus", "base_url": NEXUS, "key_path": "/nonexistent/nexus.key"},
+                                        {"tier": "cloud", "base_url": "https://api.openai.com/v1", "key_path": "/nonexistent/openai.key"}])
+    for k, v in over.items():
+        setattr(s, k, v)
+    return s
+
+
+def with_agent(agent, **over):
+    return lynx_settings(command=["/usr/bin/python3", str(agent), "--stdin"], **over)
 
 
 def run_stoppable_job(queue_root, agent, job):
     """Run the real worker handler in an isolated test process."""
     signal.signal(signal.SIGTERM, worker.stop)
-    with patch.object(worker, 'AGENT', str(agent)):
-        worker.run_job(JobQueue(queue_root), job[0], job[1])
+    worker.use(with_agent(agent))
+    worker.run_job(JobQueue(queue_root), job[0], job[1])
 
 
 class WorkerTest(unittest.TestCase):
+    def setUp(self):
+        worker.use(lynx_settings())
+
+    def test_lynx_settings_come_from_her_noob_json(self):
+        self.assertEqual(LYNX["command"], ["/usr/bin/python3", "/usr/local/bin/lynx-agent", "--stdin"])
+        self.assertEqual(LYNX["ready"]["min_battery_percent"], 25)
+
+    def test_ready_applies_her_body_rules(self):
+        state = {"issues": [], "battery": {"capacity_percent": 30, "temperature_mC": 30000, "current_mA_signed": 150},
+                 "thermal": {"max_mC": 40000}}
+        class Done:
+            stdout = json.dumps(state)
+        worker.use(lynx_settings(ready=LYNX["ready"], power_mode=Path("/nonexistent")))
+        with patch.object(worker.subprocess, "run", return_value=Done()):
+            self.assertTrue(worker.ready())
+            state["battery"]["current_mA_signed"] = -200     # 30% and discharging: below 40%, so wait
+            Done.stdout = json.dumps(state)
+            self.assertFalse(worker.ready())
+
     def test_agent_response_uses_existing_host_key(self):
         with tempfile.TemporaryDirectory() as directory:
             key = Path(directory) / 'aigel.key'
@@ -96,13 +137,13 @@ class WorkerTest(unittest.TestCase):
     def test_inference_gate_waits_for_nexus_without_cloud_key(self):
         with patch.object(worker.urllib.request, 'urlopen',
                           side_effect=URLError('offline')), \
-             patch.object(worker, 'key_from', side_effect=FileNotFoundError):
+             patch.object(worker, 'read_key', side_effect=FileNotFoundError):
             self.assertFalse(worker.inference_ready())
 
     def test_inference_gate_does_not_fallback_on_nexus_error(self):
         with patch.object(worker.urllib.request, 'urlopen',
-                          side_effect=HTTPError(worker.LOCAL, 503, 'unavailable', {}, None)), \
-             patch.object(worker, 'key_from') as key:
+                          side_effect=HTTPError(NEXUS, 503, 'unavailable', {}, None)), \
+             patch.object(worker, 'read_key') as key:
             self.assertFalse(worker.inference_ready())
             key.assert_not_called()
 
@@ -117,8 +158,8 @@ class WorkerTest(unittest.TestCase):
             job_id = queue.create_job('private prompt')
             claim = queue.claim_next()
             self.assertEqual(claim[0], job_id)
-            with patch.object(worker, 'AGENT', str(agent)):
-                worker.run_job(queue, *claim)
+            worker.use(with_agent(agent))
+            worker.run_job(queue, *claim)
             self.assertEqual(queue.status(job_id), {'status': 'finished', 'ok': True})
             self.assertEqual((queue.root / (job_id + '.done')).stat().st_mode & 0o777, 0o600)
             self.assertIn('agent ready', (queue.root / (job_id + '.done')).read_text())
@@ -169,9 +210,8 @@ class WorkerTest(unittest.TestCase):
                              f'print("Assistant final summary")\n')
             queue = JobQueue(root / 'jobs')
             job_id = queue.create_job('test prompt')
-            with patch.object(worker, 'AGENT', str(agent)), \
-                 patch.object(worker, 'THOUGHT_PATH', thought_file), \
-                 patch.object(worker.urllib.request, 'urlopen'):
+            worker.use(with_agent(agent, thought_file=thought_file))
+            with patch.object(worker.urllib.request, 'urlopen'):
                 worker.run_job(queue, *queue.claim_next())
             # Thought file should have "Spoken aloud" and NOT "Assistant final summary"
             content = thought_file.read_text()
@@ -186,12 +226,12 @@ class WorkerTest(unittest.TestCase):
             agent.write_text('print("Silent thought — feeling good! 💙")\n')
             queue = JobQueue(root / 'jobs')
             job_id = queue.create_job('test prompt')
-            with patch.object(worker, 'AGENT', str(agent)), \
-                 patch.object(worker, 'THOUGHT_PATH', thought_file), \
-                 patch.object(worker.urllib.request, 'urlopen'):
+            worker.use(with_agent(agent, thought_file=thought_file))
+            with patch.object(worker.urllib.request, 'urlopen'):
                 worker.run_job(queue, *queue.claim_next())
             content = thought_file.read_text().strip()
             self.assertEqual(content, "Silent thought, feeling good!")
+
 
 
 if __name__ == '__main__':

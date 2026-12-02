@@ -34,7 +34,7 @@ SUITES = [  # (working dir, unittest target)
     ("lynx/tools/security", "test_lynx_config_audit"),
     ("lynx/tools/security", "test_repo_secret_scan"),
     ("lynx/tools/agent", "test_lynx_injection"),
-    ("lynx/tools/agent", "test_lynx_tool_broker"),
+    ("common/autonomy/agent", "test_broker"),          # her broker is the common one since H4b
     ("lynx/tools/agent", "test_lynx_aigel_adapter"),
     (".", "lynx.tools.net_diag.test_lynx_net_diag"),
     ("lynx/senses", "test_gwyn_senses"),           # guard, netwatch, cell, bluetooth, S10 UDP fix

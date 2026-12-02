@@ -1,29 +1,26 @@
-"""Common autonomy agent subsystem for all Noobs (NA-81, NA-82).
+"""Common autonomy agent subsystem for all Noobs (NA-81, NA-82, HARNESS.md H4).
 
-Provides universal building blocks:
+- agent.py: the one Noob agent (SENSE and CHAT turns), configured by noob.json.
 - JobQueue: durable filesystem queue with HMAC verification.
 - ToolBroker: privileged isolation daemon validating tools and arguments.
-- Worker: background loop claiming jobs, enforcing inference gates, and acks.
 - Injection: prompt injection inspection and message sanitization.
-- Agent: universal SENSE and CHAT loop driven by profile.
+
+Names are imported on first use, so a Noob that ships only agent.py (Lynx)
+can import ``autonomy.agent.agent`` without the rest of the package.
 """
 
-from .jobqueue import JobQueue, QueueError
-from .injection import scrub, inspect, check_message
-from .broker import ToolBroker, manifest, validate_args, dispatch_tool
-from .health import agent_health
-from .coder_tool import ask_coder
+from importlib import import_module
 
-__all__ = [
-    "JobQueue",
-    "QueueError",
-    "scrub",
-    "inspect",
-    "check_message",
-    "ToolBroker",
-    "manifest",
-    "validate_args",
-    "dispatch_tool",
-    "agent_health",
-    "ask_coder",
-]
+_WHERE = {
+    "JobQueue": "jobqueue", "QueueError": "jobqueue",
+    "scrub": "injection", "inspect": "injection", "check_message": "injection",
+    "ToolBroker": "broker", "manifest": "broker", "validate_args": "broker", "dispatch_tool": "broker",
+    "agent_health": "health", "ask_coder": "coder_tool",
+}
+__all__ = sorted(_WHERE)
+
+
+def __getattr__(name):
+    if name in _WHERE:
+        return getattr(import_module(f".{_WHERE[name]}", __name__), name)
+    raise AttributeError(name)

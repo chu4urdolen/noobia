@@ -175,8 +175,9 @@ class Noob:
             tier = "local" if match and match["machine"].lower() == "local" else "nexus"
             url = resolve(entry)
             if url:
+                keys = self.config.get("keys", {})
                 found.append({"name": f"{tier}-brain", "tier": tier, "base_url": url, "model": self.config["model"],
-                              "key_path": self.config.get("keys", {}).get("brain") if tier == "nexus" else None})
+                              "key_path": keys.get("brain") if tier == "nexus" else keys.get("local_brain")})
         if not private:
             found += [{"name": "cloud", "tier": "cloud", "base_url": u, "model": self.config.get("cloud_model", ""),
                        "key_path": self.config.get("keys", {}).get("cloud_brain")}

@@ -1,22 +1,54 @@
+"""The common agent (agent.py) with Lynx's real settings: her agent's tests, ported (H4).
+
+Settings come from lynx/autonomy/noob-agent.json, the section packet LNX-H4 merges
+into her noob.json, so these tests also prove that configuration."""
+
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
-from lynx_agent import Catalog, respond
+HERE = Path(__file__).resolve().parent
+NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
+sys.path.insert(0, str(HERE))
+import agent as la  # noqa: E402
+from agent import Catalog, respond, Settings  # noqa: E402
+
+LYNX_SECTION = json.loads((NOOBIA / "lynx/autonomy/noob-agent.json").read_text())
+
+
+def lynx_settings(**over):
+    from autonomy.noob import Noob
+    cfg = {"version": 2, "name": "lynx", "model": "qwen3.8:27b",   # her services, as in her live noob.json
+           "services": {"brain": ["Nexus:8080/v1", "local:11434/v1"], "cloud_brain": ["https://api.openai.com/v1"]},
+           "keys": {"brain": "/etc/lynx/nexus-inference.key"}}
+    for k, v in LYNX_SECTION.items():
+        if not k.startswith("_"):
+            cfg[k] = {**cfg[k], **v} if isinstance(v, dict) and isinstance(cfg.get(k), dict) else v
+    s = Settings.from_noob(Noob.from_v2(cfg))
+    s.memory_db = None
+    s.effective = None
+    s.agents_md = Path("/nonexistent/AGENTS.md")
+    s.dropin_dir = None
+    s.power_mode = Path("/nonexistent/power-mode")
+    for k, v in over.items():
+        setattr(s, k, v)
+    return s
 
 
 class AgentTest(unittest.TestCase):
-    """These cases exercise the direct (root) tool path. Since 5a36693 an
-    unprivileged agent always goes through the broker (fail closed), and the
-    tests run as an ordinary user on Nexus, so they run as root here."""
+    """Her agent's cases on the direct (root) tool path."""
 
     def setUp(self):
-        from unittest import mock
-        import lynx_agent
-        patcher = mock.patch.object(lynx_agent.os, "geteuid", lambda: 0)
+        patcher = mock.patch.object(la.os, "geteuid", lambda: 0)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        la.use(lynx_settings(conversation_file=Path(self.tmp.name) / "conversation.json"))
 
     def test_catalog_and_function_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -107,7 +139,7 @@ class AgentTest(unittest.TestCase):
         self.assertIn('02_talking', tools['lynx_media_play']['description'])
 
     def test_one_call_answer_is_what_she_said(self):
-        from lynx_agent import one_round_answer
+        from agent import one_round_answer
         calls = [{'name': 'lynx_haptic_pulse', 'arguments': '{}'},
                  {'name': 'lynx_speech', 'arguments': '{"text": "I hear you."}'}]
         self.assertEqual(one_round_answer([], calls), 'I hear you.')
@@ -154,11 +186,15 @@ class AgentTest(unittest.TestCase):
         payloads = self._run('How is Lynx?')
         self.assertNotIn('tool_choice', payloads[0])
 
-    def test_instructions_invite_self_expression(self):
-        from lynx_agent import INSTRUCTIONS
-        for phrase in ('decide how to express yourself', 'one or two short sentences',
-                       'at least one tool'):
-            self.assertIn(phrase, INSTRUCTIONS)
+    def test_instructions_come_from_her_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            md = Path(directory) / "AGENTS.md"
+            md.write_text("# Lynx\nYou are Lynx.")
+            eff = Path(directory) / "EFFECTIVE_AGENT.md"
+            la.use(lynx_settings(agents_md=md, effective=eff))
+            self.assertEqual(la.effective_instructions(), "# Lynx\nYou are Lynx.")   # no life story yet
+            eff.write_text("# Lynx\nYou are Lynx.\n\n## Life so far\nWoke up.")
+            self.assertIn("Life so far", la.effective_instructions())
 
     def test_rejects_unlisted_tool_arguments(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -208,12 +244,10 @@ class AgentTest(unittest.TestCase):
             self.assertIn('Scouting my cellular airspace', ans)
 
     def test_persistent_conversation_memory_with_context_shifting(self):
-        import lynx_agent as la
         with tempfile.TemporaryDirectory() as directory:
             mem_file = Path(directory) / 'conversation.json'
-            orig_mem = la.CONVERSATION_FILE
-            la.CONVERSATION_FILE = mem_file
-            try:
+            la.settings().conversation_file = mem_file
+            if True:
                 # 1. Fill past ACTIVE_TURNS_MAX with LLM compaction mock
                 compact_calls = []
                 def fake_send(base, key, payload):
@@ -260,16 +294,13 @@ class AgentTest(unittest.TestCase):
                 # 2b. Air capture SENSE prompt attaches full pcap report
                 rep_file = Path(directory) / 'air_capture_report.txt'
                 rep_file.write_text('[1] 192.168.100.106.44994 > 192.168.100.107.2222: tcp 42\n * Ch 6 SSID: NOOBIA\n')
-                orig_rep = la.AIR_CAPTURE_REPORT
-                la.AIR_CAPTURE_REPORT = rep_file
-                try:
+                la.settings().context_files[0]['file'] = str(rep_file)
+                if True:
                     seen_payloads.clear()
                     respond('SENSE: Air traffic capture on any captured 60 packets.', catalog=catalog,
                             choose=lambda: ('http://local', 'qwen', 'k'), send=capture_send)
                     self.assertIn('FULL PCAP & AIRSPACE DATA', seen_payloads[0]['input'][0]['content'])
                     self.assertIn('192.168.100.106.44994 > 192.168.100.107.2222', seen_payloads[0]['input'][0]['content'])
-                finally:
-                    la.AIR_CAPTURE_REPORT = orig_rep
 
                 # 3. Fallback deterministic compaction when LLM fails
                 def failing_send(base, key, payload):
@@ -279,8 +310,6 @@ class AgentTest(unittest.TestCase):
                 self.assertIn('Earlier summary.', fb)
                 self.assertIn('P1', fb)
                 self.assertIn('R1', fb)
-            finally:
-                la.CONVERSATION_FILE = orig_mem
 
     def test_multiple_tool_calls_execute_in_parallel(self):
         import time as _time
@@ -309,7 +338,7 @@ class AgentTest(unittest.TestCase):
             self.assertLess(elapsed, 0.45)
 
     def test_dropin_tool_auto_discovered_in_sense_mode(self):
-        from common.autonomy.tool_registry import install_tool
+        from tool_registry import install_tool
         with tempfile.TemporaryDirectory() as base_dir, tempfile.TemporaryDirectory() as drop_dir:
             install_tool(
                 'custom_ping',
@@ -328,6 +357,46 @@ class AgentTest(unittest.TestCase):
                           choose=lambda: ('http://local', 'model', 'secret'), send=send)
             self.assertIn('custom_ping', seen_tools)
             self.assertEqual(ans, '(custom_ping)')
+
+
+class OneDatabaseTest(unittest.TestCase):
+    def test_conversation_lives_in_memory_db(self):
+        from autonomy.memory.store import MemoryStore
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "memory.db"
+            MemoryStore(db).set_conversation({"summary": "old", "turns": [], "compactions": 2})
+            fallback = Path(directory) / "conversation.json"
+            la.use(lynx_settings(memory_db=db, conversation_file=fallback))
+            la.record_conversation_turn("CHAT: hi", "Hello Tom.")
+            state = MemoryStore(db).conversation()
+            self.assertEqual(state["summary"], "old")
+            self.assertEqual(state["turns"][-1]["reply"], "Hello Tom.")
+            self.assertFalse(fallback.exists())
+
+    def test_canned_phrases_never_stored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            f = Path(directory) / "c.json"
+            la.use(lynx_settings(conversation_file=f))
+            la.record_conversation_turn("SENSE: tap", "Giving a gentle buzz.")
+            self.assertEqual(la.load_conversation()["turns"], [])
+
+
+class BackendTest(unittest.TestCase):
+    def test_private_first_then_cloud_only_with_a_key(self):
+        la.use(lynx_settings())
+        names = [(b["tier"], b["base_url"]) for b in la.settings().backends]
+        self.assertEqual(names[0][0], "nexus")
+        self.assertTrue(names[0][1].endswith(":8080/v1"))
+        self.assertEqual(names[-1], ("cloud", "https://api.openai.com/v1"))
+        base, model, key, tier = la.backend(check=lambda url: True, key_reader=lambda p: "k")
+        self.assertEqual((tier, model), ("nexus", "qwen3.8:27b"))
+        self.assertFalse(base.endswith("/v1"))
+        down = la.backend(check=lambda url: False, key_reader=lambda p: "k")
+        self.assertEqual(down[1:], ("gpt-5.4-mini", "k", "cloud"))
+        def no_files(path):
+            raise OSError(path)
+        with self.assertRaises(RuntimeError):
+            la.backend(check=lambda url: False, key_reader=no_files)
 
 
 if __name__ == '__main__':

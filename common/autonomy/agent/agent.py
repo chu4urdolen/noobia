@@ -1,161 +1,675 @@
-"""Universal profile-driven autonomy agent for any Noob (NA-82).
+#!/usr/bin/env python3
+"""The common Noob agent: one turn of SENSE or CHAT on the Responses API (HARNESS.md H4).
 
-Integrates:
-- Tool catalog discovery from tool_dir
-- Function calling JSON schema mapping
-- OpenAI Chat Completions API format (Nexus vLLM/Ollama, local, or cloud)
-- Broker dispatch via Unix domain socket with SO_PEERCRED
-- SENSE vs CHAT operational modes
-- Profile preamble and memory context
+Every Noob runs this same code. What makes it hers lives in her one
+``noob.json`` (version 2): her description (``agents_md``, and the life-story
+aware ``memory.effective``), her inference services (named by contact-book
+machine), her tool folders, and an ``agent`` section with her body's
+vocabulary (which tools a perception may use, which phrases speak for an
+action). Her conversation memory lives in her one ``memory.db``.
+
+    agent.py --stdin            one private prompt on stdin, the reply on stdout
+    agent.py "CHAT: hello"      the same, from arguments
+
+Grown from Lynx's own agent (lynx/tools/agent/lynx_agent.py, LNX-73 broker,
+Tom's one-call reflexes of 2026-11-24, Banshee's Round-2 data reads and
+anti-repetition fix of 2026-12-02); behaviour is unchanged for her.
 """
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
 import re
-import socket
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional, Set, Tuple
 
-from common.autonomy.profile import Profile
-from common.autonomy.route import BrainRouter
+HERE = Path(__file__).resolve().parent
+for _p in (str(HERE.parent), str(HERE.parent.parent)):  # autonomy/ (tool_registry, stream_logger) and its parent
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-NAME = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
+try:
+    from autonomy.noob import Noob
+    from autonomy.memory.store import MemoryStore
+except ImportError:  # on Nexus: common.autonomy.*
+    from common.autonomy.noob import Noob  # type: ignore
+    from common.autonomy.memory.store import MemoryStore  # type: ignore
+
+NAME = re.compile(r'[a-z][a-z0-9_]{0,63}\Z')
+SENSE_PREFIX = 'SENSE:'
+CHAT_PREFIX = 'CHAT:'
+LEGACY_SENSE_PREFIX = '[sense]'   # jobs queued before 2026-11-24
+NO_THINKING = {'effort': 'none'}
+EFFECTIVE_MAX_CHARS = 12000
+ACTIVE_TURNS_MAX = 12
+ACTIVE_CHARS_MAX = 6000
+SHIFT_BATCH = 6
+SUMMARY_MAX_CHARS = 1800
 
 
-class AutonomyAgent:
-    def __init__(
-        self,
-        profile: Optional[Profile] = None,
-        tool_dir: Optional[Path | str] = None,
-        broker_socket: Optional[Path | str] = None,
-        router: Optional[BrainRouter] = None,
-    ):
-        self.profile = profile or Profile.load()
-        self.tool_dir = Path(tool_dir or self.profile.tool_dir)
-        self.broker_socket = Path(broker_socket) if broker_socket else None
-        self.router = router or BrainRouter()
+@dataclass
+class Settings:
+    """Everything Noob-specific the agent needs, read from her noob.json."""
+    name: str = 'noob'
+    agents_md: Path = Path('/etc/noobia/AGENTS.md')
+    effective: Path | None = None
+    memory_db: Path | None = None
+    conversation_file: Path = Path('/var/lib/noobia/agent/conversation.json')  # only if memory.db is not writable
+    tools_dir: Path = Path('/usr/local/share/noobia/agent-tools')
+    dropin_dir: Path | None = Path('/var/lib/noobia/tools')
+    broker: Path = Path('/run/noobia-agent/tool-broker.sock')
+    audit: Path = Path('/var/log/noobia-agent.jsonl')
+    power_mode: Path = Path('/var/lib/noobia/power-mode')
+    backends: list = field(default_factory=list)
+    one_round: bool = True
+    sense_tools: frozenset = frozenset()          # empty = every tool
+    sense_excluded: frozenset = frozenset()
+    data_tools: frozenset = frozenset()           # a call to one of these earns a second round
+    speech_tools: frozenset = frozenset({'speak'})
+    action_phrases: dict = field(default_factory=dict)   # tool -> what she says when she acted silently
+    feeling_phrases: list = field(default_factory=list)  # [[words], phrase] matched against a SENSE prompt
+    context_files: list = field(default_factory=list)    # [{"when": words, "file": path, "max_chars": n, "label": text}]
 
-    def load_tools(self, allowed_tools: Optional[Set[str]] = None, excluded_tools: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
-        """Discover tools from tool_dir and return OpenAI function tool specs."""
-        tools: List[Dict[str, Any]] = []
-        if not self.tool_dir.is_dir():
-            return tools
+    @classmethod
+    def from_noob(cls, noob: Noob) -> 'Settings':
+        cfg = noob.config
+        a = cfg.get('agent') or {}
+        mem = cfg.get('memory') or {}
+        tools = cfg.get('tools') or {}
+        paths = cfg.get('paths') or {}
+        s = cls(name=noob.name, agents_md=noob.agents_md, memory_db=noob.memory_db,
+                effective=Path(mem['effective']) if mem.get('effective') else None,
+                backends=noob.brain_backends(private=False))
+        for attr, value in (('conversation_file', a.get('conversation_file')), ('tools_dir', tools.get('dir')),
+                            ('broker', a.get('broker')), ('audit', a.get('audit')),
+                            ('power_mode', paths.get('power_mode'))):
+            if value:
+                setattr(s, attr, Path(value))
+        if 'dropin' in tools:
+            s.dropin_dir = Path(tools['dropin']) if tools['dropin'] else None
+        for attr in ('sense_tools', 'sense_excluded', 'data_tools', 'speech_tools'):
+            if attr in a:
+                setattr(s, attr, frozenset(a[attr]))
+        for attr in ('one_round', 'action_phrases', 'feeling_phrases', 'context_files'):
+            if attr in a:
+                setattr(s, attr, a[attr])
+        return s
 
-        for path in sorted(self.tool_dir.glob("*.json")):
-            name = path.stem
-            if not NAME.fullmatch(name):
-                continue
-            if allowed_tools is not None and name not in allowed_tools:
-                continue
-            if excluded_tools is not None and name in excluded_tools:
-                continue
-            try:
-                spec = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
 
-            tools.append({
-                "type": "function",
-                "function": {
-                    "name": name,
-                    "description": spec.get("description", ""),
-                    "parameters": spec.get("inputSchema", {}),
-                }
-            })
-        return tools
+_SETTINGS: Settings | None = None
 
-    def call_broker(self, tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
-        """Dispatch tool call through the privileged broker socket."""
-        if not self.broker_socket or not self.broker_socket.exists():
-            return {"ok": False, "error": "broker socket unavailable"}
 
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(60.0)
+def settings() -> Settings:
+    global _SETTINGS
+    if _SETTINGS is None:
+        _SETTINGS = Settings.from_noob(Noob.load())
+    return _SETTINGS
+
+
+def use(new: Settings) -> None:
+    """Replace the settings (tests, or a host that builds its own)."""
+    global _SETTINGS
+    _SETTINGS = new
+
+
+# -- who she is --------------------------------------------------------------------------
+def effective_instructions(path=None):
+    """Her life-story-aware description if readable, else her AGENTS.md, else one plain line."""
+    s = settings()
+    for candidate in ([Path(path)] if path else [s.effective, s.agents_md]):
+        if not candidate:
+            continue
         try:
-            sock.connect(str(self.broker_socket))
-            req = json.dumps({"tool": tool_name, "args": args}) + "\n"
-            sock.sendall(req.encode("utf-8"))
-            raw = sock.recv(16384)
-            if not raw:
-                return {"ok": False, "error": "empty broker response"}
-            return json.loads(raw.decode("utf-8", errors="replace").strip())
-        except Exception as exc:
-            return {"ok": False, "error": f"broker call failed: {exc}"}
-        finally:
-            sock.close()
+            text = Path(candidate).read_text(encoding='utf-8', errors='replace').strip()
+        except OSError:
+            continue
+        if text:
+            return text[:EFFECTIVE_MAX_CHARS]
+    return f'You are {s.name.capitalize()}, a Noob of Noobia. Speak briefly and plainly.'
 
-    def build_system_prompt(self) -> str:
-        base = f"You are {self.profile.name}, an autonomous Noob of Noobia.\n"
-        if "preamble" in self.profile.paths and Path(self.profile.paths["preamble"]).exists():
+
+def is_sense(prompt):
+    p = prompt.lstrip()
+    return p.startswith(SENSE_PREFIX) or p.startswith(LEGACY_SENSE_PREFIX)
+
+
+# -- inference ---------------------------------------------------------------------------
+def read_key(path):
+    key = Path(path).read_text().strip()
+    if not key or len(key) > 512 or '\n' in key or '\r' in key:
+        raise RuntimeError('Invalid inference credential')
+    return key
+
+
+def healthy(url, timeout=2.0):
+    health = url.rstrip('/')
+    health = (health[:-3] if health.endswith('/v1') else health) + '/health'
+    try:
+        with urllib.request.urlopen(urllib.request.Request(health, headers={'User-Agent': 'NoobAgent/1'}),
+                                    timeout=timeout) as response:
+            return response.status == 200
+    except urllib.error.HTTPError:
+        return True   # the host answered; an HTTP failure must not silently spend cloud credits
+    except (OSError, urllib.error.URLError):
+        return False
+
+
+def backend(check=healthy, key_reader=read_key):
+    """(base_url without /v1, model, key, tier): the first healthy private tier, then cloud."""
+    for b in settings().backends:
+        tier, base = b.get('tier', ''), b.get('base_url', '')
+        if tier in ('nexus', 'local') and not check(base):
+            continue
+        key_path = b.get('key_path')
+        if tier == 'cloud' and not key_path:
+            continue
+        try:
+            key = key_reader(key_path) if key_path else ''
+        except (OSError, RuntimeError):
+            continue
+        return (base[:-3] if base.endswith('/v1') else base), b.get('model', ''), key, tier
+    raise RuntimeError('All configured brain backends are unavailable or unauthenticated')
+
+
+def request(base, key, payload):
+    url = base.rstrip('/')
+    if not url.endswith('/v1'):
+        url += '/v1'
+    query = urllib.request.Request(url + '/responses', data=json.dumps(payload).encode(),
+        headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, method='POST')
+    try:
+        with urllib.request.urlopen(query, timeout=300) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f'Inference HTTP {exc.code}') from None
+    except urllib.error.URLError:
+        raise RuntimeError('Inference service unavailable') from None
+
+
+def is_power_saving() -> bool:
+    try:
+        path = settings().power_mode
+        if path.is_file():
+            return path.read_text(encoding='utf-8', errors='ignore').strip().lower().startswith('saving')
+    except Exception:
+        pass
+    return False
+
+
+# -- tools ---------------------------------------------------------------------------------
+class Catalog:
+    def __init__(self, directory=None, dropin_dir=None):
+        s = settings()
+        self.directory = Path(directory or s.tools_dir)
+        if dropin_dir is not None:
+            self.dropin_dir = Path(dropin_dir)
+        elif directory is None or Path(directory) == s.tools_dir:
+            self.dropin_dir = s.dropin_dir
+        else:
+            self.dropin_dir = None
+
+    def _dropin_registry(self):
+        if self.dropin_dir is None or not self.dropin_dir.is_dir():
+            return None
+        try:
+            from tool_registry import ToolRegistry
+            return ToolRegistry([self.dropin_dir])
+        except Exception:
+            return None
+
+    def dropin_names(self):
+        reg = self._dropin_registry()
+        return frozenset(reg.discover().keys()) if reg is not None else frozenset()
+
+    def entries(self):
+        entries = {}
+        for manifest in sorted(self.directory.glob('*.json')):
+            name = manifest.stem
+            script = manifest.with_suffix('.sh')
+            if not NAME.fullmatch(name) or script.is_symlink() or not script.is_file():
+                continue
+            meta = json.loads(manifest.read_text())
+            schema = meta.get('inputSchema') or meta.get('parameters')
+            if not isinstance(schema, dict):
+                continue
+            entries[name] = (script, meta)
+        reg = self._dropin_registry()
+        if reg is not None:
+            for name, item in reg.discover().items():
+                entries[name] = (item['executable'], {
+                    'description': item['description'], 'parameters': item['parameters'],
+                    'timeout': item['timeout'], '_dropin': True})
+        return entries
+
+    def definitions(self, exclude=frozenset(), notes=None):
+        notes = notes or {}
+        return [dict(type='function', name=name,
+                     description=(meta.get('description', '') + notes.get(name, '')).strip(),
+                     parameters=meta.get('inputSchema') or meta.get('parameters', {}), strict=True)
+                for name, (_, meta) in self.entries().items() if name not in exclude]
+
+    def media_note(self):
+        """The sound and image names, so a one-call reflex need not look them up."""
+        catalog_tool = next((n for n in self.entries() if n.endswith('media_catalog')), None)
+        if not catalog_tool:
+            return ''
+        answer = self.run(catalog_tool, {})
+        try:
+            data = json.loads(answer.get('output', '') or '{}')
+        except ValueError:
+            return ''
+        sounds, images = data.get('sounds') or [], data.get('images') or []
+        if not (sounds or images):
+            return ''
+        return (' Sounds (kind "sound"): ' + ', '.join(sounds) + '.' if sounds else '') + \
+               (' Images (kind "image"): ' + ', '.join(images) + '.' if images else '')
+
+    def run(self, name, arguments, exclude=frozenset()):
+        if name in exclude:
+            return {'ok': False, 'error': 'Tool not available for this kind of job'}
+        reg = self._dropin_registry()
+        if reg is not None and name in reg.discover():
+            return reg.run(name, arguments, exclude=exclude)
+        if os.geteuid() != 0:
+            return broker_call(name, arguments, exclude)
+        entry = self.entries().get(name)
+        if entry is None:
+            return {'ok': False, 'error': 'Unknown tool'}
+        script, meta = entry
+        schema = meta.get('inputSchema') or meta.get('parameters', {})
+        if not isinstance(arguments, dict) or set(arguments) - set(schema.get('properties', {})):
+            return {'ok': False, 'error': 'Invalid tool arguments'}
+        if any(f not in arguments for f in schema.get('required', [])):
+            return {'ok': False, 'error': 'Missing tool argument'}
+        timeout = min(180, max(1, int(meta.get('timeout', 10))))
+        env = {k: v for k, v in os.environ.items()
+               if 'KEY' not in k.upper() and not k.startswith(('OPENAI_', 'NOOBIA_INFERENCE_'))}
+        try:
+            result = subprocess.run(['/bin/sh', str(script)], input=json.dumps(arguments),
+                                    capture_output=True, text=True, timeout=timeout, env=env, check=False)
+            return {'ok': result.returncode == 0, 'exit_code': result.returncode,
+                    'output': (result.stdout + result.stderr)[-8000:]}
+        except (OSError, subprocess.TimeoutExpired):
+            return {'ok': False, 'error': 'Tool unavailable or timed out'}
+
+
+def broker_call(name, arguments, exclude=frozenset(), path=None, timeout=200):
+    """Run one tool through the root tool broker (LNX-73): one JSON line each way."""
+    import socket
+    line = json.dumps({'tool': name, 'args': arguments, 'exclude': sorted(exclude)}) + '\n'
+    data = b''
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(timeout)
+        try:
+            conn.connect(str(path or settings().broker))
+            conn.sendall(line.encode())
+            while not data.endswith(b'\n'):
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+        except OSError as exc:
+            return {'ok': False, 'error': 'tool broker unavailable: ' + type(exc).__name__}
+    try:
+        return json.loads(data.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        return {'ok': False, 'error': 'tool broker answered garbage'}
+
+
+# -- records -------------------------------------------------------------------------------
+def audit(event):
+    """Record decisions without prompts, credentials, tool arguments, or outputs."""
+    record = {'time': time.time(), **event}
+    fd = os.open(settings().audit, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, 'w') as stream:
+        stream.write(json.dumps(record, separators=(',', ':')) + '\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _log_stream_agent(prompt, model, calls, answer, duration_s, input_kind):
+    try:
+        import stream_logger
+        log_event = stream_logger.log_event
+    except Exception:
+        return
+    speech_text = None
+    for c in calls:
+        if c.get('name') in settings().speech_tools:
             try:
-                base += Path(self.profile.paths["preamble"]).read_text(encoding="utf-8").strip() + "\n"
-            except OSError:
+                raw = c.get('arguments', '{}')
+                args = json.loads(raw) if isinstance(raw, str) else raw
+                speech_text = args.get('text') or args.get('message') or args.get('say')
+            except Exception:
                 pass
-        return base.strip()
+    log_event('agent_executed', {
+        'input_kind': input_kind, 'prompt': prompt, 'model': model, 'duration_s': round(duration_s, 2),
+        'calls': [{'name': c.get('name'), 'arguments': c.get('arguments', {})} for c in calls],
+        'speech': speech_text, 'thought': answer})
 
-    def run_turn(self, prompt: str, allowed_tools: Optional[Set[str]] = None) -> Tuple[bool, str]:
-        """Execute one conversational / sensory turn."""
-        tools = self.load_tools(allowed_tools=allowed_tools)
-        system_prompt = self.build_system_prompt()
 
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt},
-        ]
+# -- what she says ---------------------------------------------------------------------------
+def describe_action(tool_names, prompt=''):
+    s = settings()
+    for name in tool_names:
+        if name in s.action_phrases:
+            return s.action_phrases[name]
+    p = str(prompt).lower()
+    for words, phrase in s.feeling_phrases:
+        if any(w in p for w in words):
+            return phrase
+    if tool_names:
+        name = re.sub(rf'^{re.escape(s.name.lower())}_', '', tool_names[0]).replace('_', ' ')
+        return f'Checking {name}.'
+    return 'Noticing what is around me.'
 
-        backend = self.router.select_backend()
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {backend.api_key}",
-        }
-        body: Dict[str, Any] = {
-            "model": backend.model,
-            "messages": messages,
-        }
-        if tools:
-            body["tools"] = tools
 
-        req = urllib.request.Request(
-            f"{backend.url}/v1/chat/completions",
-            data=json.dumps(body).encode("utf-8"),
-            headers=headers,
-            method="POST",
-        )
+def _output_text(output):
+    return '\n'.join(part.get('text', '') for item in output if item.get('type') == 'message'
+                     for part in item.get('content', []) if part.get('type') == 'output_text').strip()
 
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
-        except Exception as exc:
-            return False, f"Inference failed: {exc}"
 
-        choice = result.get("choices", [{}])[0]
-        msg = choice.get("message", {})
-        content = msg.get("content", "") or ""
-        tool_calls = msg.get("tool_calls", [])
-
-        # Execute tool calls if any
-        tool_outputs = []
-        for tc in tool_calls:
-            fn = tc.get("function", {})
-            tname = fn.get("name")
+def one_round_answer(output, calls):
+    """The reply of a one-call reaction: her words, without asking the model again."""
+    text = _output_text(output)
+    if text:
+        return text
+    for call in calls:   # what she said aloud is her answer
+        if call.get('name') in settings().speech_tools:
             try:
-                targs = json.loads(fn.get("arguments", "{}"))
-            except ValueError:
-                targs = {}
-            res = self.call_broker(tname, targs)
-            tool_outputs.append(f"[{tname}: {res.get('output', res.get('error', 'ok'))}]")
+                raw = call.get('arguments', '{}')
+                said = json.loads(raw) if isinstance(raw, str) else raw
+            except (ValueError, TypeError):
+                said = {}
+            for key in ('text', 'message', 'say', 'utterance'):
+                if isinstance(said.get(key), str) and said[key].strip():
+                    return said[key].strip()
+    return '(' + ', '.join(c.get('name', '?') for c in calls) + ')'
 
-        final_text = content
-        if tool_outputs:
-            if final_text:
-                final_text += " "
-            final_text += " ".join(tool_outputs)
 
-        return True, final_text.strip()
+# -- conversation memory (memory.db; a file only where memory.db is not writable) ------------
+EMPTY = {'summary': '', 'turns': [], 'compactions': 0}
+
+
+def _clean(data):
+    if not isinstance(data, dict):
+        return dict(EMPTY, turns=[])
+    summary = data.get('summary') if isinstance(data.get('summary'), str) else ''
+    turns = [t for t in (data.get('turns') if isinstance(data.get('turns'), list) else [])
+             if isinstance(t, dict) and isinstance(t.get('prompt'), str) and isinstance(t.get('reply'), str)
+             and t['prompt'].strip() and t['reply'].strip()]
+    compactions = data.get('compactions') if isinstance(data.get('compactions'), int) else 0
+    return {'summary': summary.strip(), 'turns': turns, 'compactions': compactions}
+
+
+def _store():
+    db = settings().memory_db
+    if db and db.is_file() and os.access(db, os.R_OK | os.W_OK) and os.access(db.parent, os.W_OK):
+        return MemoryStore(db)
+    return None
+
+
+def load_conversation(path=None):
+    """{'summary', 'turns', 'compactions'} from memory.db (or the fallback file)."""
+    store = None if path is not None else _store()
+    if store is not None:
+        try:
+            return _clean(store.conversation())
+        except Exception:
+            pass
+    p = Path(path) if path is not None else settings().conversation_file
+    try:
+        return _clean(json.loads(p.read_text(encoding='utf-8')))
+    except (OSError, ValueError):
+        return dict(EMPTY, turns=[])
+
+
+def _write_conversation(state, path=None):
+    store = None if path is not None else _store()
+    if store is not None:
+        try:
+            store.set_conversation(state)
+            return
+        except Exception:
+            pass
+    p = Path(path) if path is not None else settings().conversation_file
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix('.tmp')
+        tmp.write_text(json.dumps(state, ensure_ascii=True), encoding='utf-8')
+        os.replace(tmp, p)
+    except OSError:
+        pass
+
+
+def _fallback_compact(prev_summary, shifted_turns):
+    """Deterministic compaction if the model is unavailable."""
+    parts = [prev_summary.strip()] if prev_summary else []
+    for item in shifted_turns:
+        pr = ' '.join(str(item.get('prompt', '')).split())[:120]
+        rp = ' '.join(str(item.get('reply', '')).split())[:120]
+        parts.append(f'Heard/Saw: {pr} -> Replied: {rp}')
+    joined = ' | '.join(parts)
+    return '...' + joined[-(SUMMARY_MAX_CHARS - 3):] if len(joined) > SUMMARY_MAX_CHARS else joined
+
+
+def _summarize_shift(prev_summary, shifted_turns, base, model, key, send):
+    """Fold the oldest turns into the running summary with the model."""
+    who = settings().name.capitalize()
+    lines = []
+    for item in shifted_turns:
+        tools = item.get('tools') or []
+        note = f" [tools: {', '.join(tools)}]" if tools else ''
+        lines.append(f"- Input: {item.get('prompt', '')}\n  {who}: {item.get('reply', '')}{note}")
+    compact_prompt = (
+        f"Update {who}'s persistent memory summary by merging the older conversation turns below "
+        'into the existing summary. Keep key facts, what Noob asked, promises, discoveries, '
+        'and ongoing context in concise plain ASCII (under 1400 characters). '
+        'Drop repetitive routine noise.\n\n'
+        f"EXISTING SUMMARY:\n{prev_summary or '(none)'}\n\n"
+        'TURNS TO FOLD IN:\n' + '\n'.join(lines))
+    payload = {'model': model, 'store': False, 'max_output_tokens': 400,
+               'instructions': f'You are a concise memory compactor for {who}. Output only the updated plain-ASCII summary.',
+               'input': [{'role': 'user', 'content': compact_prompt}]}
+    if 'api.openai.com' not in base:
+        payload['reasoning'] = NO_THINKING
+    try:
+        text = _output_text(send(base, key, payload).get('output', []))
+        if text:
+            return text[:SUMMARY_MAX_CHARS]
+    except Exception:
+        pass
+    return _fallback_compact(prev_summary, shifted_turns)
+
+
+def record_conversation_turn(prompt, reply, tools=None, base=None, model=None, key=None,
+                             send=None, path=None, now=None):
+    """Append a turn; context-shift the oldest turns into the summary when the window fills."""
+    if not isinstance(prompt, str) or not isinstance(reply, str):
+        return
+    pr = ' '.join(prompt.split())[:320]
+    rp = ' '.join(reply.split())[:320]
+    if not pr or not rp:
+        return
+    # Never store canned action phrases or a repeated reply: they feed a repetition loop
+    # ("Giving a gentle buzz." x7, Banshee 2026-12-02).
+    if rp in settings().action_phrases.values() or (rp.startswith('Checking ') and rp.endswith('.')):
+        return
+    entry = {'ts': round(time.time() if now is None else float(now), 2), 'prompt': pr, 'reply': rp}
+    clean_tools = [str(t) for t in (tools or []) if t]
+    if clean_tools:
+        entry['tools'] = clean_tools[:6]
+    state = load_conversation(path=path)
+    if state['turns'] and state['turns'][-1].get('reply') == rp:
+        return
+    state['turns'].append(entry)
+    total = sum(len(t.get('prompt', '')) + len(t.get('reply', '')) for t in state['turns'])
+    if len(state['turns']) > ACTIVE_TURNS_MAX or total > ACTIVE_CHARS_MAX:
+        n = min(SHIFT_BATCH, max(1, len(state['turns']) - 2))
+        shifted, state['turns'] = state['turns'][:n], state['turns'][n:]
+        if send is not None and base and model and key:
+            state['summary'] = _summarize_shift(state['summary'], shifted, base, model, key, send)
+        else:
+            state['summary'] = _fallback_compact(state['summary'], shifted)
+        state['compactions'] = int(state.get('compactions', 0)) + 1
+    _write_conversation(state, path=path)
+
+
+# -- one turn ------------------------------------------------------------------------------------
+def _context_for(prompt):
+    """Extra data a SENSE prompt points at (e.g. Lynx's air-capture report), from noob.json."""
+    low = prompt.lower()
+    for item in settings().context_files:
+        if item.get('when', '').lower() in low and Path(item.get('file', '')).is_file():
+            try:
+                text = Path(item['file']).read_text(encoding='utf-8', errors='replace').strip()
+            except OSError:
+                continue
+            if text:
+                return f"{prompt}\n\n{item.get('label', 'DATA')}:\n{text[:int(item.get('max_chars', 24000))]}"
+    return prompt
+
+
+def respond(prompt, catalog=None, choose=backend, send=request, record=None):
+    if is_power_saving():
+        raise RuntimeError('power saving quiescence active')
+    if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 8000:
+        raise ValueError('Prompt length must be 1..8000 characters')
+    s = settings()
+    t0 = time.time()
+    catalog = catalog or Catalog()
+    chosen = choose()
+    base, model, key = chosen[:3]
+    tier = chosen[3] if len(chosen) > 3 else ('cloud' if 'api.openai.com' in base else 'nexus')
+    if record:
+        record({'event': 'backend', 'kind': tier, 'model': model})
+    conv = load_conversation()
+    mem_parts = []
+    if conv['summary']:
+        mem_parts.append(f"Earlier summary: {conv['summary']}")
+    if conv['turns']:
+        mem_parts.append('Recent turns:\n' + '\n'.join(
+            f"- Perceived: {t['prompt']} | Replied: {t['reply']}" for t in conv['turns']))
+    instructions = effective_instructions()
+    if mem_parts:
+        instructions += ('\n\nPERSISTENT MEMORY (read-only background context from earlier turns; '
+                         'always use real function calls to act and speak, never write bracketed tool lists in text):\n'
+                         + '\n'.join(mem_parts))
+    sense = is_sense(prompt)
+    turn = [{'role': 'user', 'content': _context_for(prompt) if sense else prompt}]
+    notes = {}
+    entries = catalog.entries()
+    if sense:
+        exclude = s.sense_excluded | (frozenset(entries) - (s.sense_tools | catalog.dropin_names())
+                                      if s.sense_tools else frozenset())
+        for name in entries:
+            if name not in exclude and (name.endswith('media_play') or name == 'play_sound'):
+                notes[name] = catalog.media_note()
+    else:
+        exclude = frozenset()
+    speech = s.speech_tools
+    speak_tool = next((t for t in ('speak', f'{s.name.lower()}_speech') if t in entries), None)
+    one_round = s.one_round and sense
+    data_tools = s.data_tools | catalog.dropin_names()
+    max_rounds = 2 if one_round else 3
+    first_round = True
+    for round_idx in range(max_rounds):
+        is_last = round_idx == max_rounds - 1
+        payload = {'model': model, 'instructions': instructions, 'input': turn,
+                   'tools': catalog.definitions(exclude, notes), 'parallel_tool_calls': True,
+                   'store': False, 'max_output_tokens': 600 if one_round else 1200}
+        if 'api.openai.com' not in base:
+            payload['reasoning'] = NO_THINKING   # Qwen on Ollama: answer, do not think aloud
+        if first_round and sense and payload['tools']:
+            payload['tool_choice'] = 'required'   # a perception always gets a reaction (Tom)
+        first_round = False
+        result = send(base, key, payload)
+        output = result.get('output', [])
+        turn.extend(output)
+        calls = [item for item in output if item.get('type') == 'function_call']
+        if calls:
+            def _exec_one(call):
+                try:
+                    args = json.loads(call.get('arguments', '{}'))
+                except (ValueError, TypeError):
+                    return {'ok': False, 'error': 'Invalid JSON arguments'}
+                return catalog.run(call['name'], args, exclude)
+
+            if len(calls) > 1:
+                with ThreadPoolExecutor(max_workers=min(len(calls), 6)) as pool:
+                    answers = list(pool.map(_exec_one, calls))
+            else:
+                answers = [_exec_one(calls[0])]
+            for call, answer in zip(calls, answers):
+                if record:
+                    record({'event': 'tool', 'name': call['name'], 'ok': answer.get('ok', False)})
+                turn.append({'type': 'function_call_output', 'call_id': call['call_id'], 'output': json.dumps(answer)})
+            has_speech = any(c.get('name') in speech for c in calls)
+            if any(c.get('name') in data_tools for c in calls) and not is_last:
+                continue   # let her read what the tool returned before she speaks
+            if sense and not has_speech and speak_tool:
+                text_out = _output_text(output) or describe_action([c.get('name') for c in calls], prompt)
+                if text_out:
+                    sp = catalog.run(speak_tool, {'text': text_out}, exclude)
+                    if record:
+                        record({'event': 'tool', 'name': speak_tool, 'ok': sp.get('ok', False)})
+                    calls.append({'type': 'function_call', 'name': speak_tool, 'arguments': json.dumps({'text': text_out})})
+                    has_speech = True
+            has_action = any(c.get('name') not in speech for c in calls)
+            if one_round or (has_speech and has_action):
+                final = one_round_answer(output, calls)
+                record_conversation_turn(prompt, final, [c.get('name') for c in calls],
+                                         base=base, model=model, key=key, send=send)
+                _log_stream_agent(prompt, model, calls, final, time.time() - t0, 'SENSE' if sense else 'CHAT')
+                return final
+            continue
+        if result.get('status') != 'completed':
+            raise RuntimeError('Inference response incomplete')
+        answer = _output_text(output)
+        if answer:
+            if sense and speak_tool:
+                clean = re.sub(r'\s*\[tools:[^\]]*\]', '', answer).strip()
+                if clean:
+                    sp = catalog.run(speak_tool, {'text': clean}, exclude)
+                    if record:
+                        record({'event': 'tool', 'name': speak_tool, 'ok': sp.get('ok', False)})
+                    calls.append({'type': 'function_call', 'name': speak_tool, 'arguments': json.dumps({'text': clean})})
+                    answer = clean
+            record_conversation_turn(prompt, answer, [c.get('name') for c in calls],
+                                     base=base, model=model, key=key, send=send)
+            _log_stream_agent(prompt, model, calls, answer, time.time() - t0, 'SENSE' if sense else 'CHAT')
+            return answer
+        raise RuntimeError('Inference response was empty')
+    raise RuntimeError('Tool round limit reached')
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('--stdin', action='store_true', help='read a private prompt from stdin')
+    parser.add_argument('prompt', nargs='*')
+    args = parser.parse_args(argv)
+    if args.stdin:
+        if args.prompt:
+            parser.error('prompt arguments cannot be combined with --stdin')
+        prompt = sys.stdin.read(8001)
+    else:
+        if not args.prompt:
+            parser.error('a prompt or --stdin is required')
+        prompt = ' '.join(args.prompt)
+    try:
+        print(respond(prompt, record=audit))
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(1) from None
+
+
+if __name__ == '__main__':
+    main()

@@ -14,7 +14,8 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import lynx_tool_broker as b  # noqa: E402
-import lynx_agent  # noqa: E402
+sys.path.insert(0, str(HERE.parents[2] / "common/autonomy/agent"))
+import agent as lynx_agent  # noqa: E402  her agent is the common one since H4
 import lynx_agent_worker as w  # noqa: E402
 
 
@@ -105,8 +106,9 @@ class BrokerTest(unittest.TestCase):
 
     def test_unprivileged_catalog_fails_closed_when_broker_is_absent(self):
         catalog = lynx_agent.Catalog(self.tools)
-        with patch.object(lynx_agent.os, "geteuid", return_value=1000), \
-             patch.object(lynx_agent, "BROKER", Path(self.tmp.name) / "none.sock"):
+        lynx_agent.use(lynx_agent.Settings(name="lynx", tools_dir=self.tools, dropin_dir=None,
+                                           broker=Path(self.tmp.name) / "none.sock"))
+        with patch.object(lynx_agent.os, "geteuid", return_value=1000):
             result = catalog.run("lynx_speech", {"text": "Hello"})
         self.assertFalse(result["ok"])
         self.assertIn("broker unavailable", result["error"])

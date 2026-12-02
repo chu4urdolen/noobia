@@ -24,7 +24,13 @@ if [[ ! -f "$HOSTS_FILE" ]]; then
     chmod 0600 "$HOSTS_FILE"
 fi
 
-exec /usr/bin/python3 "$NOOBIA/common/nexus_web/nexus_web.py" \
+# Switch: while this file exists Aigel neither receives nor thinks (pages still serve).
+AIGEL_SWITCH=()
+if [[ -e "$PRIVATE_DIR/aigel.disable" ]]; then
+    AIGEL_SWITCH=(--no-aigel)
+fi
+
+exec /usr/bin/python3 "$NOOBIA/common/nexus_web/nexus_web.py" "${AIGEL_SWITCH[@]}" \
     --bind 0.0.0.0 \
     --port 112 \
     --hosts "$HOSTS_FILE" \

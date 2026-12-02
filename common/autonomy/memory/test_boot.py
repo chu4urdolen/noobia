@@ -100,6 +100,30 @@ class FollowTest(unittest.TestCase):
         self.assertEqual(boot.seconds_to_rollover(datetime(2026, 12, 2, 23, 0, tzinfo=tz)), 3600 + 300)
         self.assertEqual(boot.seconds_to_rollover(datetime(2026, 12, 2, 23, 59, 59, tzinfo=tz)), 1 + 300)
 
+    def test_follow_retries_in_30_min_when_nexus_did_not_answer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            NotesDB(root / "notes.db")
+            con = sqlite3.connect(root / "notes.db")
+            with con:
+                con.execute("insert into notes (id, ts, text, tags, processed) values ('a', ?, 'x', '', 0)",
+                            (ts("2026-11-27"),))
+            brain = root / "brain.json"
+            brain.write_text(json.dumps({"backends": [{"name": "nexus-qwen", "tier": "nexus",
+                                                       "base_url": "http://127.0.0.1:9/v1"}]}))
+            profile = root / "noob.json"
+            profile.write_text(json.dumps({"name": "lynx", "memory": {"notes_db": str(root / "notes.db"),
+                                                                      "brain": str(brain)}}))
+            sleeps = []
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            boot.follow(str(profile), sleep=sleeps.append, rounds=2,
+                        clock=lambda: datetime(2026, 12, 2, 10, 0, tzinfo=ZoneInfo("Europe/Sofia")))
+            self.assertEqual(sleeps, [boot.RETRY_S])
+
+    def test_memory_calls_wait_generously(self):
+        self.assertGreaterEqual(boot.MEMORY_TIMEOUT_S, 600)
+
     def test_follow_runs_at_start_and_survives_errors(self):
         with tempfile.TemporaryDirectory() as folder:
             sleeps = []

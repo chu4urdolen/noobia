@@ -8,6 +8,7 @@ Run from Nexus (/noobia). Every step is bounded and printed; nothing reboots.
     install_lifestory.py verify           hashes, import, a dry run on Lynx
     install_lifestory.py restart          restart lynx-agent-worker (starts memory boot)
     install_lifestory.py rollback         restore the backups, remove the new files, restart
+    install_lifestory.py update-boot      replace boot.py only (pinned previous hash), then restart
 
 See INSTALL-PACKET-LNX-LS1-LIFESTORY.md next to this file.
 """
@@ -154,6 +155,28 @@ def restart() -> int:
     return 0
 
 
+BOOT_INSTALLED_2026_12_02 = "397fef541a6b44367678b3dc0ccaa22250d2bfa7512ab775e70c84d1cb5d772c"  # boot.py as installed at 50fcc01
+
+
+def update_boot() -> int:
+    """Replace only boot.py, if Lynx still has exactly the version installed on 2026-12-02."""
+    target = f"{LIB}/boot.py"
+    found = remote_hashes([target]).get(target)
+    source = NOOBIA / "common/autonomy/memory/boot.py"
+    if found == sha(source):
+        print("boot.py already current")
+        return restart()
+    if found != BOOT_INSTALLED_2026_12_02:
+        print(f"STOP: boot.py on Lynx is {(found or 'missing')[:12]}, not the reviewed previous version")
+        return 1
+    remote(f"set -e; cp -p {target} {target}{SUFFIX}-1")
+    remote(f"set -e; cat > {target}.new && chmod 0644 {target}.new && chown root:root {target}.new && mv {target}.new {target}",
+           data=source.read_bytes())
+    ok = remote_hashes([target]).get(target) == sha(source)
+    print("updated", target, "ok" if ok else "MISMATCH")
+    return restart() if ok else 1
+
+
 def rollback() -> int:
     restore = " ; ".join(f"[ -f {p}{SUFFIX} ] && cp -p {p}{SUFFIX} {p}" for p in BEFORE)
     remote(f"{restore}; rm -f {LIB}/consolidate.py {LIB}/boot.py /etc/noobia/AGENTS.md {MEMORY}/EFFECTIVE_AGENT.md; true")
@@ -164,9 +187,9 @@ def rollback() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("step", choices=("preflight", "install", "verify", "restart", "rollback"))
-    return {"preflight": preflight, "install": install, "verify": verify,
-            "restart": restart, "rollback": rollback}[ap.parse_args().step]()
+    ap.add_argument("step", choices=("preflight", "install", "verify", "restart", "rollback", "update-boot"))
+    return {"preflight": preflight, "install": install, "verify": verify, "restart": restart,
+            "rollback": rollback, "update-boot": update_boot}[ap.parse_args().step]()
 
 
 if __name__ == "__main__":

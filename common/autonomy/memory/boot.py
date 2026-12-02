@@ -99,7 +99,12 @@ def memory_config(profile: dict) -> dict:
 
 
 # -- inference from the Noob's own brain backends ---------------------------------------------
-def brain_infer(brain_path: str, timeout_cap: float = 180.0):
+MEMORY_TIMEOUT_S = 600.0  # per summary: Qwen on Nexus serves one request at a time and
+                          # often queues minutes; this runs in the background, so waiting is fine
+RETRY_S = 1800            # Nexus did not answer: try again in 30 min, not at midnight
+
+
+def brain_infer(brain_path: str, timeout_cap: float = MEMORY_TIMEOUT_S):
     """infer_fn(prompt, context_size) over the first private backend that answers, or None."""
     try:
         backends = json.loads(Path(brain_path).read_text(encoding="utf-8")).get("backends", [])
@@ -121,7 +126,7 @@ def brain_infer(brain_path: str, timeout_cap: float = 180.0):
             request = urllib.request.Request(b["base_url"].rstrip("/") + "/chat/completions", data=body,
                                              headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(request, timeout=min(timeout_cap, max(60.0, float(b.get("timeout_s", 60))))) as r:
+                with urllib.request.urlopen(request, timeout=min(timeout_cap, max(MEMORY_TIMEOUT_S, float(b.get("timeout_s", 60))))) as r:
                     reply = json.loads(r.read().decode("utf-8"))
                 return reply["choices"][0]["message"]["content"].strip()
             except (OSError, ValueError, KeyError, IndexError) as exc:
@@ -214,15 +219,18 @@ def follow(profile_path: str, sleep=time.sleep, clock=None, rounds: int | None =
         try:
             profile = json.loads(Path(profile_path).read_text(encoding="utf-8"))
             result = run(profile)
+            pending = "inference unavailable" in str(result.get("consolidation", {}).get("skipped", ""))
             print(json.dumps({"at": time.time(), **result}, ensure_ascii=False), flush=True)
             tz = ZoneInfo(profile.get("timezone", "Europe/Sofia"))
         except Exception as exc:  # noqa: BLE001 - keep following
+            pending = False
             print(json.dumps({"at": time.time(), "error": f"{type(exc).__name__}: {exc}"}), flush=True)
             tz = ZoneInfo("Europe/Sofia")
         done += 1
         if rounds is not None and done >= rounds:
             break
-        sleep(seconds_to_rollover((clock or (lambda: datetime.now(tz)))()))
+        until_rollover = seconds_to_rollover((clock or (lambda: datetime.now(tz)))())
+        sleep(min(RETRY_S, until_rollover) if pending else until_rollover)
 
 
 def main(argv: list[str] | None = None) -> int:

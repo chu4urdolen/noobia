@@ -32,7 +32,7 @@ Her notes are never edited or deleted, only marked processed.
 | `lynx/tools/memory/lynx-agent-worker.initd` | `/etc/init.d/lynx-agent-worker` | 0755 | `7a108ea0c0c45381055d5f158173ab536d0552809d545d8b116770435e433648` |
 | `lynx/tools/agent/lynx_agent.py` | `/usr/local/bin/lynx-agent` | 0755 | `51f46200be1e0d530028b0d0114c450f0cabf82329e2875f16581f3b14f9b544` |
 | `common/autonomy/memory/consolidate.py` | `/usr/local/lib/noobia/autonomy/memory/consolidate.py` | 0644 | `862444d81f2f6c32503945d06fc4844db58ca41b84857d2e0fdd385353cec028` |
-| `common/autonomy/memory/boot.py` | `/usr/local/lib/noobia/autonomy/memory/boot.py` | 0644 | `4742a0b3903aa3077674e5d7c863fe56e44686cc5eff5e48568039abc0d843aa` |
+| `common/autonomy/memory/boot.py` | `/usr/local/lib/noobia/autonomy/memory/boot.py` | 0644 | `397fef541a6b44367678b3dc0ccaa22250d2bfa7512ab775e70c84d1cb5d772c` |
 | generated from `lynx_agent.INSTRUCTIONS` | `/etc/noobia/AGENTS.md` | 0644 | `04543cf9de047be95894de74c32c29e7bf74ea2dbf88988b65cf1b98af20853b` |
 | merged in place | `/etc/noobia/noob.json` | 0644 | adds `memory` (see `MEMORY_SECTION` in the installer); fixes the stale `paths.notes_db` and `paths.journal` to her real files in `/var/lib/noobia/memory/` |
 

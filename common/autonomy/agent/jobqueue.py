@@ -18,6 +18,46 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 ID = re.compile(r"[0-9a-f]{32}\Z")
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
+_SENSE_PREFIXES = ("SENSE:", "[sense]")
+
+
+def _is_sense_prompt(prompt: str) -> bool:
+    return prompt.lstrip().startswith(_SENSE_PREFIXES)
+
+
+def _strip_sense_prefix(prompt: str) -> str:
+    s = prompt.lstrip()
+    for pfx in _SENSE_PREFIXES:
+        if s.startswith(pfx):
+            return s[len(pfx):].strip()
+    return s.strip()
+
+
+def merge_sense_prompts(prompts: List[str], max_bytes: int = 7800) -> str:
+    """Concatenate one or more SENSE prompts into one chunk with unique sentences only."""
+    seen: set[str] = set()
+    unique: List[str] = []
+    for raw in prompts:
+        body = _strip_sense_prefix(raw)
+        if not body:
+            continue
+        for part in _SENTENCE_SPLIT.split(body):
+            s = " ".join(part.split()).strip()
+            if not s:
+                continue
+            key = s.rstrip(".!?").lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            unique.append(s)
+    if not unique:
+        return prompts[0] if prompts else "SENSE:"
+    out = "SENSE: " + " ".join(unique)
+    while len(out.encode("utf-8")) > max_bytes and len(unique) > 1:
+        unique.pop()
+        out = "SENSE: " + " ".join(unique)
+    return out
 
 
 class QueueError(RuntimeError):
@@ -124,11 +164,14 @@ class JobQueue:
                     pass
         return []
 
-    def claim_next(self, max_pending_age_s: Optional[float] = None, max_sense_age_s: Optional[float] = None) -> Optional[Tuple[str, str]]:
+    def claim_next(self, max_pending_age_s: Optional[float] = None,
+                   max_sense_age_s: Optional[float] = None,
+                   coalesce_sense: bool = True) -> Optional[Tuple[str, str]]:
         with self._locked():
             pending = sorted(self.root.glob("*.pending"),
                              key=lambda p: (p.lstat().st_mtime_ns, p.name))
             now_ns = time.time_ns()
+            eligible: List[Tuple[Path, dict, str, bool]] = []
             for path in pending:
                 self._id(path.stem)
                 if not self._regular(path):
@@ -146,17 +189,47 @@ class JobQueue:
                 if int(payload.get("not_before_ns", 0)) > now_ns:
                     continue
                 age_s = (now_ns - created_ns) / 1e9
-                is_sense = prompt.lstrip().startswith(("SENSE:", "[sense]"))
+                is_sense = _is_sense_prompt(prompt)
                 if (max_pending_age_s is not None and age_s > max_pending_age_s) or \
                    (max_sense_age_s is not None and is_sense and age_s > max_sense_age_s):
                     path.unlink(missing_ok=True)
                     self._sync_dir()
                     continue
+                eligible.append((path, payload, prompt, is_sense))
 
-                os.replace(path, target)
+            if not eligible:
+                return None
+
+            first_path, first_payload, first_prompt, first_is_sense = eligible[0]
+            target = self._path(first_path.stem, "running")
+
+            if coalesce_sense and first_is_sense:
+                sense_batch = [item for item in eligible if item[3]]
+                merged_prompt = merge_sense_prompts([item[2] for item in sense_batch])
+                merged_eids: List[str] = []
+                seen_eids: set[str] = set()
+                for _, pl, _, _ in sense_batch:
+                    for eid in (pl.get("event_ids") or []):
+                        if eid not in seen_eids:
+                            seen_eids.add(eid)
+                            merged_eids.append(eid)
+                if len(sense_batch) > 1 or merged_prompt != first_prompt:
+                    first_payload["prompt"] = merged_prompt
+                    if merged_eids:
+                        first_payload["event_ids"] = merged_eids
+                    first_payload["coalesced_count"] = len(sense_batch)
+                    self._write(target, first_payload)
+                    first_path.unlink(missing_ok=True)
+                else:
+                    os.replace(first_path, target)
+                for extra_path, _, _, _ in sense_batch[1:]:
+                    extra_path.unlink(missing_ok=True)
                 self._sync_dir()
-                return path.stem, prompt
-            return None
+                return first_path.stem, merged_prompt
+
+            os.replace(first_path, target)
+            self._sync_dir()
+            return first_path.stem, first_prompt
 
     def retry(self, job_id: str, delay_s: float = 30.0) -> None:
         """Return a failed running job to the durable queue after a bounded delay."""

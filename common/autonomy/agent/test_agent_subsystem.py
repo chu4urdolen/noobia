@@ -132,6 +132,39 @@ class TestAgentSubsystem(unittest.TestCase):
         self.assertEqual(snap["counts"]["running"], 0)
         self.assertFalse(snap["stopped"])
 
+    def test_jobqueue_coalesces_sense_unique_sentences(self):
+        q_dir = self.root / "sense_q"
+        queue = JobQueue(q_dir)
+        j1 = queue.create_job(
+            "SENSE: Someone picked you up. It is too dark to see much with your wide camera.",
+            event_ids=["e1"],
+        )
+        queue.create_job(
+            "SENSE: It is too dark to see much with your wide camera. You turned to face North (330.9 degrees).",
+            event_ids=["e2"],
+        )
+        queue.create_job(
+            "SENSE: Someone picked you up. Noobia Wi-Fi signal dropped below -55 dBm.",
+            event_ids=["e3", "e1"],
+        )
+        chat_id = queue.create_job("CHAT: Hey Lynx, how are you?")
+
+        claimed = queue.claim_next()
+        self.assertIsNotNone(claimed)
+        cid, prompt = claimed
+        self.assertEqual(cid, j1)
+        self.assertEqual(
+            prompt,
+            "SENSE: Someone picked you up. It is too dark to see much with your wide camera. "
+            "You turned to face North (330.9 degrees). Noobia Wi-Fi signal dropped below -55 dBm.",
+        )
+        self.assertEqual(queue.get_event_ids(cid), ["e1", "e2", "e3"])
+
+        # Only the CHAT job remains pending — all 3 SENSE jobs merged into 1!
+        next_job = queue.claim_next()
+        self.assertEqual(next_job, (chat_id, "CHAT: Hey Lynx, how are you?"))
+        self.assertIsNone(queue.claim_next())
+
 
 if __name__ == "__main__":
     unittest.main()

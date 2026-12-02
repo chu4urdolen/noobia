@@ -103,5 +103,23 @@ class NoobTest(unittest.TestCase):
         self.assertEqual(n.describe()["keys"], {"brain": True})
 
 
+
+class WithAutonomyTest(unittest.TestCase):
+    def test_round_trip_keeps_services_named(self):
+        from noob import Noob
+        v2 = {"version": 2, "name": "lynx", "services": {"aigel": "Nexus:112"},
+              "keys": {"aigel": "/etc/noobia/aigel-lynx.secret"}, "logs": {"view": "/var/log/lynx/messages"},
+              "autonomy": {"trigger": {"window_s": 120.0}, "aigel_enabled": False, "interval_s": 1.0}}
+        cfg = Noob.from_v2(v2).autonomy_config()
+        cfg["trigger"]["window_s"] = 90.0
+        cfg["aigel"]["url"] = "http://10.0.0.1:112/api/v1/chunk"   # never written back as an IP
+        back = Noob.with_autonomy(v2, cfg)
+        self.assertEqual(back["services"]["aigel"], "Nexus:112")
+        self.assertEqual(back["autonomy"]["trigger"]["window_s"], 90.0)
+        self.assertIs(back["autonomy"]["aigel_enabled"], False)
+        self.assertNotIn("host", back["autonomy"])
+        self.assertEqual(Noob.from_v2(back).autonomy_config(), cfg | {"aigel": Noob.from_v2(v2).autonomy_config()["aigel"]})
+        self.assertEqual(v2["autonomy"]["trigger"]["window_s"], 120.0)  # the input is not changed
+
 if __name__ == "__main__":
     unittest.main()

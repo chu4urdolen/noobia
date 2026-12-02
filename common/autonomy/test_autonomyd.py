@@ -95,6 +95,22 @@ class DaemonTest(unittest.TestCase):
         return ad.Daemon(ad.load_config(self.write_config()), emit=self.emitted.append,
                          log=self.logs.append, clock=lambda: 0.0, **kw)
 
+    def test_one_noob_json_gives_the_same_config(self):
+        """H3: a version-2 noob.json (autonomy section + contact-book services) runs the daemon."""
+        legacy = dict(self.config, aigel=dict(self.config["aigel"], url="http://192.168.100.106:112/api/v1/chunk"))
+        v2 = {"version": 2, "name": "lynx", "services": {"aigel": "Nexus:112"},
+              "keys": {"aigel": str(self.secret)}, "logs": {"view": self.config["view"]["log_file"]},
+              "autonomy": {k: v for k, v in self.config.items() if k not in ("host", "view", "aigel")}}
+        path = self.d / "noob.json"
+        path.write_text(json.dumps(v2))
+        got = ad.load_config(path)
+        want = ad.load_config(self.write_config(legacy))
+        self.assertEqual(got["aigel"]["url"], want["aigel"]["url"])
+        self.assertEqual(got["aigel"]["hmac_secret_file"], str(self.secret))
+        for key in ("host", "adapter", "ranker", "prioritizer", "kill_switch"):
+            self.assertEqual(got[key], want[key], key)
+        self.assertEqual(got["view"]["log_file"], want["view"]["log_file"])
+
     def test_inline_secrets_are_refused(self):
         for where in ({"aigel": dict(self.config["aigel"], hmac_secret="plain")},
                       {"extra": {"api_key": "sk-123"}}, {"token": "x"}):

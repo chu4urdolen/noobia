@@ -75,9 +75,14 @@ class Noob:
         path = Path(path or CONFIG_PATH)
         data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         if data.get("version") == 2:
-            name = data.get("name") or os.environ.get("NOOB_NAME") or "noob"
-            return cls(name, _merge(DEFAULTS, data), source=str(path))
+            return cls.from_v2(data, source=str(path))
         return cls.from_legacy(data, path)
+
+    @classmethod
+    def from_v2(cls, data: dict, source: str = "") -> "Noob":
+        """A version-2 noob.json already read (e.g. fetched from the Noob's machine)."""
+        name = data.get("name") or os.environ.get("NOOB_NAME") or "noob"
+        return cls(name, _merge(DEFAULTS, data), source=source)
 
     @classmethod
     def from_legacy(cls, profile: dict, path: Path, autonomy_path: Path = LEGACY_AUTONOMY,
@@ -181,13 +186,30 @@ class Noob:
     # -- what each part needs -------------------------------------------------------------
     def autonomy_config(self) -> dict:
         """The config autonomyd runs on (the shape of today's autonomy.json)."""
-        a = dict(self.config.get("autonomy") or {})
+        a = json.loads(json.dumps(self.config.get("autonomy") or {}))  # a copy: callers edit it
         aigel_url = self.url("aigel")
         out = {"host": self.name, "view": {"backend": "file", "log_file": self.config["logs"]["view"]},
                "aigel": {"url": f"{aigel_url}/api/v1/chunk" if aigel_url else "",
                          "hmac_secret_file": self.config.get("keys", {}).get("aigel", ""),
                          "enabled": bool(a.pop("aigel_enabled", bool(aigel_url)))}}
         out.update(a)
+        return out
+
+    @staticmethod
+    def with_autonomy(v2: dict, autonomy: dict) -> dict:
+        """A copy of a version-2 noob.json whose autonomy settings are `autonomy`
+        (the autonomyd shape that autonomy_config() gives and the Senses manager edits).
+
+        Services and keys stay as named in noob.json: an Aigel URL or secret path in
+        `autonomy` never overwrites them with an IP, and only `aigel.enabled` is taken."""
+        out = json.loads(json.dumps(v2))
+        section = {k: v for k, v in autonomy.items() if k not in ("host", "view", "aigel")}
+        if "enabled" in (autonomy.get("aigel") or {}):
+            section["aigel_enabled"] = bool(autonomy["aigel"]["enabled"])
+        out["autonomy"] = section
+        log_file = (autonomy.get("view") or {}).get("log_file")
+        if log_file:
+            out.setdefault("logs", {})["view"] = log_file
         return out
 
     def to_v2(self) -> dict:

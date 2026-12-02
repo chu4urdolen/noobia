@@ -5,8 +5,11 @@
     noobia-autonomyd --once             # one harness step, then exit
     noobia-autonomyd                    # run until SIGTERM / SIGINT
 
-The config is ``/etc/noobia/autonomy.json`` by default, or
-``$NOOBIA_AUTONOMY_CONFIG``. **Secrets are never inline**: only ``*_file``
+The config is the Noob's one ``noob.json`` (version 2, HARNESS.md): its
+``autonomy`` section plus services named by contact-book machine. The older
+standalone ``/etc/noobia/autonomy.json`` shape below is still accepted, and is
+the default only where no version-2 ``noob.json`` exists (or set
+``$NOOBIA_AUTONOMY_CONFIG``). **Secrets are never inline**: only ``*_file``
 paths are accepted, the files must not be group- or world-readable, and an
 inline ``secret`` / ``token`` / ``key`` value is refused.
 
@@ -57,7 +60,19 @@ import ranker as ranker_mod  # noqa: E402
 import sense  # noqa: E402
 import trigger  # noqa: E402
 
-DEFAULT_CONFIG = Path(os.environ.get("NOOBIA_AUTONOMY_CONFIG", "/etc/noobia/autonomy.json"))
+def _default_config() -> Path:
+    if os.environ.get("NOOBIA_AUTONOMY_CONFIG"):
+        return Path(os.environ["NOOBIA_AUTONOMY_CONFIG"])
+    one = Path(os.environ.get("NOOB_CONFIG", "/etc/noobia/noob.json"))
+    try:
+        if json.loads(one.read_text(encoding="utf-8")).get("version") == 2:
+            return one
+    except (OSError, ValueError, AttributeError):
+        pass
+    return Path("/etc/noobia/autonomy.json")
+
+
+DEFAULT_CONFIG = _default_config()
 FORBIDDEN_INLINE = ("secret", "token", "key", "password", "api_key", "hmac_secret", "bearer")
 
 
@@ -84,6 +99,13 @@ def load_config(path=DEFAULT_CONFIG):
         raise ConfigError(f"cannot read config {path}: {exc}") from None
     if not isinstance(config, dict):
         raise ConfigError("config must be a JSON object")
+    if config.get("version") == 2:  # the one noob.json: services resolved through the contact book
+        _walk_inline_secrets(config)
+        try:
+            from noob import Noob
+        except ImportError:
+            from autonomy.noob import Noob
+        config = Noob.load(path).autonomy_config()
     _walk_inline_secrets(config)
     for key in ("host", "aigel", "adapter", "view"):
         if key not in config:

@@ -422,20 +422,59 @@ def get_services_status(noob_id: str) -> list[dict]:
     return services
 
 
+LYNX_NOOB_JSON = "/etc/noobia/noob.json"
+LYNX_LEGACY_AUTONOMY = "/etc/noobia/autonomy.json"
+
+
+def read_lynx_noob_json() -> dict | None:
+    code, out, _ = run_cmd(["ssh", "lynx", f"cat {LYNX_NOOB_JSON}"], timeout=4.0)
+    try:
+        data = json.loads(out) if code == 0 and out.strip() else None
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def read_lynx_autonomy() -> dict | None:
+    """Lynx's autonomy settings in autonomyd's shape, read live (None if she is unreachable)."""
+    from common.autonomy.noob import Noob
+    data = read_lynx_noob_json()
+    if data and data.get("version") == 2:
+        return Noob.from_v2(data, source=f"lynx:{LYNX_NOOB_JSON}").autonomy_config()
+    code, out, _ = run_cmd(["ssh", "lynx", f"cat {LYNX_LEGACY_AUTONOMY}"], timeout=4.0)
+    try:
+        return json.loads(out) if code == 0 and out.strip() else None
+    except ValueError:
+        return None
+
+
+def write_lynx_autonomy(new_cfg: dict) -> tuple[bool, str]:
+    """Write new autonomy settings into Lynx's one noob.json (backup kept), or autonomy.json on v1."""
+    from common.autonomy.noob import Noob
+    data = read_lynx_noob_json()
+    if data and data.get("version") == 2:
+        target, body = LYNX_NOOB_JSON, json.dumps(Noob.with_autonomy(data, new_cfg), indent=2)
+    else:
+        target, body = LYNX_LEGACY_AUTONOMY, json.dumps(new_cfg, indent=2)
+    code, _, err = run_cmd([
+        "ssh", "lynx",
+        f"set -e; cp -p {target} {target}.bak.$(date +%s); cat > {target}.new << 'EOF'\n{body}\nEOF\n"
+        f"chmod $(stat -c %a {target}) {target}.new; "  # BusyBox: no chmod --reference
+        f"mv {target}.new {target}"
+    ], timeout=8.0)
+    return code == 0, err
+
+
 def get_autonomy_config_for_noob(noob_id: str) -> dict:
     """Retrieve full autonomy config and extracted triggers for a given Noob."""
     noob_id = noob_id.lower()
     raw_cfg = None
 
     if noob_id == "lynx":
-        # Attempt to read live from Lynx over SSH
-        code, out, _ = run_cmd(["ssh", "lynx", "cat /etc/noobia/autonomy.json"], timeout=4.0)
-        if code == 0 and out.strip():
-            try:
-                raw_cfg = json.loads(out)
-                save_autonomy_config("lynx", raw_cfg)
-            except Exception:
-                pass
+        # Live from Lynx: her one noob.json (version 2), else the older autonomy.json
+        raw_cfg = read_lynx_autonomy()
+        if raw_cfg is not None:
+            save_autonomy_config("lynx", raw_cfg)  # offline mirror only; Lynx holds the truth
 
     if raw_cfg is None:
         raw_cfg = load_autonomy_config(noob_id)
@@ -467,22 +506,8 @@ def save_autonomy_config_for_noob(noob_id: str, updates: dict, restart_service: 
 
     restarted = False
     if noob_id == "lynx":
-        local_repo_lynx = ROOT / "lynx/autonomy/autonomy.lynx.json"
-        try:
-            with open(local_repo_lynx, "w", encoding="utf-8") as f:
-                json.dump(new_cfg, f, indent=2)
-                f.write("\n")
-        except Exception:
-            pass
-
-        # Sync to device over SSH
-        remote_json = json.dumps(new_cfg, indent=2)
-        code, out, err = run_cmd([
-            "ssh", "lynx",
-            f"cp /etc/noobia/autonomy.json /etc/noobia/autonomy.json.bak.$(date +%s) 2>/dev/null; "
-            f"cat << 'EOF' > /etc/noobia/autonomy.json\n{remote_json}\nEOF"
-        ], timeout=8.0)
-        if code != 0:
+        ok, err = write_lynx_autonomy(new_cfg)
+        if not ok:
             return {"ok": False, "error": f"Failed syncing to Lynx: {err}"}
 
         if restart_service:

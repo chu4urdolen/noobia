@@ -4,7 +4,7 @@ supervisor="supervise-daemon"
 
 name="noobia-autonomyd"
 command="/usr/bin/python3"
-command_args="/usr/local/lib/noobia/autonomy/autonomyd.py --config /etc/noobia/autonomy.json"
+command_args="/usr/local/lib/noobia/autonomy/autonomyd.py --config /etc/noobia/noob.json"
 respawn_delay=2
 respawn_max=3
 respawn_period=600
@@ -21,8 +21,8 @@ start_pre() {
         ewarn "noobia-autonomyd disabled by $DISABLE_SWITCH"
         return 1
     fi
-    if [ ! -f "/etc/noobia/autonomy.json" ]; then
-        eerror "Config /etc/noobia/autonomy.json missing"
+    if [ ! -f "/etc/noobia/noob.json" ]; then
+        eerror "Config /etc/noobia/noob.json missing"
         return 1
     fi
     mkdir -p /var/lib/noobia/autonomy/lynx-adapter

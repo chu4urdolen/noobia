@@ -47,6 +47,9 @@ class BootTest(unittest.TestCase):
         self.assertEqual(outbox, ["lifestory-lynx-2026-11-27.json", "lifestory-lynx-2026-11-28.json"])
         archived = json.loads((self.root / "argus-outbox" / outbox[0]).read_text())
         self.assertEqual([n["id"] for n in archived["notes"]], ["a"])
+        raw = (self.root / "argus-outbox" / outbox[0]).read_text()
+        self.assertNotIn("I am kind and curious", raw)  # Argus gets the life story, never AGENTS.md
+        self.assertEqual(set(archived), {"noob", "day", "archived_for", "created_at", "life_so_far", "yesterday", "notes"})
         again = boot.run(self.profile, infer_fn=FakeMind(), today="2026-12-02")  # a second boot the same day
         self.assertEqual(again["consolidation"]["consolidated"], [])
         self.assertEqual(again["argus_outbox"], [])

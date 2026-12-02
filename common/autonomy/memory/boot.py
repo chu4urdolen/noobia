@@ -12,8 +12,9 @@ agent keeps running), before the agent's first turn:
      Today's notes stay pending (and searchable).
   5. Build the effective description, AGENTS.md + Life so far + Yesterday,
      into its own file; the permanent AGENTS.md is never overwritten.
-  6. Leave a dated copy of the life story and the day's original notes in the
-     Argus outbox for Argus to archive.
+  6. Leave a dated copy of the life story (Life so far, Yesterday) and the
+     day's original notes in the Argus outbox for Argus to archive. Argus
+     never receives AGENTS.md or the effective description: only the story.
 
 Steps 1-4 are consolidate.py. This file adds 5 and 6 and wires everything
 from the Noob's profile, so plugging in a new Noob is only a profile edit:
@@ -153,7 +154,8 @@ def effective_description(cfg: dict, state: dict | None) -> str:
 
 
 def argus_outbox(cfg: dict, state: dict, notes: list[dict], consolidated_days: list[str]) -> list[str]:
-    """A dated archive copy per consolidated day: life story version + that day's original notes."""
+    """A dated archive copy per consolidated day: the life story and that day's original notes.
+    Never AGENTS.md or the effective description (Noob: Argus gets just the life story)."""
     written = []
     by_id = {n["id"]: n for n in notes}
     history = {h["day"]: h for h in state.get("history", []) if not h.get("late")}

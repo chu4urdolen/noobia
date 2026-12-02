@@ -14,7 +14,8 @@ Every Noob has the same three kinds of persistent history, on their own machine:
 Yesterday's highlights into Life so far, summarize each completed day's notes
 into the new Yesterday (oldest first), commit atomically, build the effective
 description (AGENTS.md + Life so far + Yesterday, AGENTS.md untouched), and
-leave a dated copy for Argus. It never blocks a boot: without inference the
+leave a dated copy of the life story and that day's notes for Argus (never AGENTS.md
+or the effective description). It never blocks a boot: without inference the
 notes stay pending and the description is built from the last checkpoint.
 
 ## Plugging in a new Noob

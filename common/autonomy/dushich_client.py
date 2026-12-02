@@ -63,6 +63,14 @@ def resolve_config() -> tuple[str, str, str | None]:
         pass
 
     if not base_url:
+        # Prefer a local same-machine dushich_helper (same OS/hardware/env as the Noob's tools)
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:5055/health", timeout=0.6) as resp:
+                if resp.status == 200:
+                    base_url = "http://127.0.0.1:5055"
+        except Exception:
+            pass
+    if not base_url:
         try:
             from noob import resolve  # type: ignore
             base_url = resolve("Nexus:5055") or ""

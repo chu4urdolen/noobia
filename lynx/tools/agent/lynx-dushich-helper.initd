@@ -1,0 +1,16 @@
+#!/sbin/openrc-run
+# lynx-dushich-helper: local on-device Dushich coding helper for Lynx (127.0.0.1:5055).
+# Runs Codex as lynx-coder inside /home/lynx-coder/work/noobs on Lynx's real Alpine/aarch64 OS
+# (zero environment mismatch), using Nexus :8080/v1 for Qwen inference.
+# Started by START (lynx-power-mode active/debug), stopped by POWER SAVE (Principle 10).
+description="Lynx local on-device Dushich coding helper service"
+command="/usr/bin/python3"
+command_args="/usr/local/lib/noobia/autonomy/dushich_helper_service.py --host 127.0.0.1 --port 5055 --work-root /home/lynx-coder/work/noobs --codex-bin /usr/local/libexec/lynx/codex --coder-user lynx-coder --key-file /etc/lynx/nexus-inference.key"
+command_background=true
+pidfile="/run/lynx/lynx-dushich-helper.pid"
+output_log="/var/log/lynx-dushich-helper.log"
+error_log="/var/log/lynx-dushich-helper.log"
+
+depend() {
+    after lynx-wifi lynx-local-logs
+}

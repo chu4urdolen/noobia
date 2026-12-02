@@ -24,6 +24,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+import pwd
 import queue
 import re
 import shutil
@@ -44,6 +45,9 @@ DEFAULT_WORK_ROOT = Path(os.environ.get(
     "DUSHICH_HELPER_WORK_ROOT",
     str(NOOBIA_ROOT / "dushich" / "workspace" / "noobs"),
 ))
+DEFAULT_CODEX_BIN = os.environ.get("DUSHICH_CODEX_BIN", "")
+DEFAULT_CODER_USER = os.environ.get("DUSHICH_CODER_USER", "")
+DEFAULT_CODEX_MODEL = os.environ.get("DUSHICH_CODEX_MODEL", "qwen3.8-27b")
 JOB_TIMEOUT_S = int(os.environ.get("DUSHICH_HELPER_TIMEOUT_S", "240"))
 MAX_TASK_CHARS = 2000
 MAX_CONTEXT_CHARS = 3000
@@ -92,13 +96,15 @@ def _kind_instructions(kind: str) -> list[str]:
 
 def default_runner(noob: str, job_id: str, task: str, context: str,
                    workdir: Path, timeout_s: int = JOB_TIMEOUT_S,
-                   kind: str = "script", history_context: str = "") -> dict[str, Any]:
-    """Execute one bounded coding request via `dushich exec` in workdir."""
+                   kind: str = "script", history_context: str = "",
+                   codex_bin: str = DEFAULT_CODEX_BIN,
+                   coder_user: str = DEFAULT_CODER_USER,
+                   codex_model: str = DEFAULT_CODEX_MODEL) -> dict[str, Any]:
+    """Execute one bounded coding request on the target Noob's host machine."""
     workdir.mkdir(parents=True, exist_ok=True)
-    dushich_bin = shutil.which("dushich") or str(NOOBIA_ROOT / "common" / "bin" / "dushich")
     prompt_parts = [
         f"Coding helper request from autonomous Noob '{noob}' (job {job_id}, kind={kind}).",
-        f"Working directory: {workdir}",
+        f"Working directory (on {os.uname().nodename}, {os.uname().machine}): {workdir}",
         "Scope & safety rules:",
         f"- Write all new/modified code ONLY inside {workdir}.",
         "- Do NOT touch system services, /etc, or other Noobs' live files, and never reboot anything.",
@@ -112,19 +118,48 @@ def default_runner(noob: str, job_id: str, task: str, context: str,
         prompt_parts.append(f"\nExtra context from {noob}:\n{context}")
     prompt = "\n".join(prompt_parts)
 
+    run_kwargs: dict[str, Any] = {
+        "cwd": str(workdir),
+        "stdin": subprocess.DEVNULL,
+        "capture_output": True,
+        "text": True,
+        "timeout": timeout_s,
+    }
+    if codex_bin and Path(codex_bin).is_file():
+        cmd = [
+            codex_bin, "exec", "--skip-git-repo-check",
+            "-s", "danger-full-access", "-m", codex_model,
+            "-C", str(workdir), prompt,
+        ]
+        if coder_user:
+            pw = pwd.getpwnam(coder_user)
+            home = Path(pw.pw_dir)
+            os.chown(workdir, pw.pw_uid, pw.pw_gid)
+            if workdir.parent.exists():
+                try:
+                    os.chown(workdir.parent, pw.pw_uid, pw.pw_gid)
+                except OSError:
+                    pass
+            key_path = home / ".config" / "noobia" / "nexus.key"
+            key_val = key_path.read_text(encoding="utf-8").strip() if key_path.is_file() else ""
+            run_kwargs["user"] = pw.pw_uid
+            run_kwargs["group"] = pw.pw_gid
+            run_kwargs["env"] = {
+                "HOME": str(home),
+                "PATH": "/usr/local/bin:/usr/bin:/bin",
+                "CODEX_HOME": str(home / ".codex"),
+                "NEXUS_KEY": key_val,
+            }
+    else:
+        dushich_bin = shutil.which("dushich") or str(NOOBIA_ROOT / "common" / "bin" / "dushich")
+        cmd = [dushich_bin, "exec", prompt]
+
     try:
-        proc = subprocess.run(
-            [dushich_bin, "exec", prompt],
-            cwd=str(workdir),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-        )
+        proc = subprocess.run(cmd, **run_kwargs)
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": f"Dushich timed out after {timeout_s}s"}
-    except OSError as exc:
-        return {"ok": False, "error": f"Failed to start dushich: {exc}"}
+    except (OSError, KeyError) as exc:
+        return {"ok": False, "error": f"Failed to start dushich/codex: {exc}"}
 
     files = sorted(
         str(p.relative_to(workdir))
@@ -465,14 +500,24 @@ def make_server(host: str, port: int, store: DushichJobStore,
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Nexus Dushich Helper Service (port 5055)")
+    ap = argparse.ArgumentParser(description="Noobia Dushich Helper Service (port 5055)")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--work-root", default=str(DEFAULT_WORK_ROOT))
     ap.add_argument("--key-file", default=str(DEFAULT_KEY_FILE))
+    ap.add_argument("--codex-bin", default=DEFAULT_CODEX_BIN, help="Optional on-device codex binary (e.g. /usr/local/libexec/lynx/codex)")
+    ap.add_argument("--coder-user", default=DEFAULT_CODER_USER, help="Optional Unix user for on-device codex (e.g. lynx-coder)")
+    ap.add_argument("--model", default=DEFAULT_CODEX_MODEL, help="Model name for on-device codex")
     args = ap.parse_args()
 
-    store = DushichJobStore(work_root=Path(args.work_root))
+    def _bound_runner(noob, job_id, task, ctx, workdir, timeout_s, kind="script", history_context=""):
+        return default_runner(
+            noob, job_id, task, ctx, workdir, timeout_s,
+            kind=kind, history_context=history_context,
+            codex_bin=args.codex_bin, coder_user=args.coder_user, codex_model=args.model,
+        )
+
+    store = DushichJobStore(work_root=Path(args.work_root), runner=_bound_runner)
     key_path = None if os.environ.get("DUSHICH_HELPER_NO_AUTH") == "1" else Path(args.key_file)
     server = make_server(args.host, args.port, store, key_file=key_path)
     try:

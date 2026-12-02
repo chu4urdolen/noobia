@@ -395,3 +395,10 @@
 !/tools/operator/*.c
 !/tools/operator/README.md
 
+# LNX-LS1 life story (Gwyn, 2026-12-02)
+!/tools/agent/test_lynx_agent_effective.py
+!/tools/memory/
+/tools/memory/*
+!/tools/memory/*.py
+!/tools/memory/*.md
+!/tools/memory/*.initd

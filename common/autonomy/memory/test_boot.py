@@ -89,5 +89,20 @@ class BootTest(unittest.TestCase):
             boot.memory_config({"name": "x"})
 
 
+class FollowTest(unittest.TestCase):
+    def test_rollover_is_just_after_local_midnight(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("Europe/Sofia")
+        self.assertEqual(boot.seconds_to_rollover(datetime(2026, 12, 2, 23, 0, tzinfo=tz)), 3600 + 300)
+        self.assertEqual(boot.seconds_to_rollover(datetime(2026, 12, 2, 23, 59, 59, tzinfo=tz)), 1 + 300)
+
+    def test_follow_runs_at_start_and_survives_errors(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sleeps = []
+            boot.follow(str(Path(folder) / "missing.json"), sleep=sleeps.append, rounds=2)
+            self.assertEqual(len(sleeps), 1)  # ran, failed honestly, slept to rollover, ran again
+
+
 if __name__ == "__main__":
     unittest.main()

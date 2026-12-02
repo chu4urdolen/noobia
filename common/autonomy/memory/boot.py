@@ -41,6 +41,11 @@ pending, the effective description is built from the last checkpoint, and
 the result says so (offline continuity, B14).
 
     python3 -m common.autonomy.memory.boot [--profile /etc/noobia/noob.json] [--dry-run] [--json]
+    python3 -m common.autonomy.memory.boot --follow   # at start, then at every local midnight
+
+--follow is for a Noob's agent service: it runs the sequence at agent start
+and again at each daily rollover (a few minutes after local midnight) for as
+long as the agent keeps running.
 
 The agent reads the effective description from `effective` (or calls
 `effective_description(profile)` in-process).
@@ -190,12 +195,44 @@ def run(profile: dict, infer_fn=None, today: str | None = None, dry_run: bool = 
     return result
 
 
+ROLLOVER_DELAY_S = 300   # a few minutes after midnight, so late-evening notes have landed
+
+
+def seconds_to_rollover(now: datetime, delay_s: int = ROLLOVER_DELAY_S) -> float:
+    """Seconds from `now` (aware, local) until the next local midnight plus delay_s."""
+    from datetime import timedelta
+    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return max(60.0, (midnight - now).total_seconds() + delay_s)
+
+
+def follow(profile_path: str, sleep=time.sleep, clock=None, rounds: int | None = None) -> None:
+    """Run at start, then after every local midnight; one failure never stops the loop."""
+    done = 0
+    while rounds is None or done < rounds:
+        try:
+            profile = json.loads(Path(profile_path).read_text(encoding="utf-8"))
+            result = run(profile)
+            print(json.dumps({"at": time.time(), **result}, ensure_ascii=False), flush=True)
+            tz = ZoneInfo(profile.get("timezone", "Europe/Sofia"))
+        except Exception as exc:  # noqa: BLE001 - keep following
+            print(json.dumps({"at": time.time(), "error": f"{type(exc).__name__}: {exc}"}), flush=True)
+            tz = ZoneInfo("Europe/Sofia")
+        done += 1
+        if rounds is not None and done >= rounds:
+            break
+        sleep(seconds_to_rollover((clock or (lambda: datetime.now(tz)))()))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="memory-boot", description=__doc__.split("\n")[0])
     ap.add_argument("--profile", default=DEFAULT_PROFILE)
     ap.add_argument("--dry-run", action="store_true", help="consolidate nothing, write nothing")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--follow", action="store_true", help="run now, then at every local midnight (agent service)")
     args = ap.parse_args(argv)
+    if args.follow:
+        follow(args.profile)
+        return 0
     try:
         profile = json.loads(Path(args.profile).read_text(encoding="utf-8"))
         result = run(profile, dry_run=args.dry_run, log=(lambda *a: None) if args.json else print)

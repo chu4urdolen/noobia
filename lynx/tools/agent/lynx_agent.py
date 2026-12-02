@@ -41,6 +41,11 @@ SUMMARY_MAX_CHARS = 1800
 # LNX-73: when the agent runs unprivileged, tools go through the root broker.
 BROKER = Path(os.environ.get('LYNX_TOOL_BROKER', '/run/lynx-agent/tool-broker.sock'))
 NAME = re.compile(r'[a-z][a-z0-9_]{0,63}\Z')
+# AUTONOMOUS_NOOBS.md 7.3: her effective description (AGENTS.md + Life so far +
+# Yesterday), rebuilt at agent start and every local midnight by
+# autonomy.memory.boot --follow. INSTRUCTIONS below stays the fallback.
+EFFECTIVE = Path(os.environ.get('LYNX_EFFECTIVE_AGENT', '/var/lib/noobia/memory/EFFECTIVE_AGENT.md'))
+EFFECTIVE_MAX_CHARS = 12000
 INSTRUCTIONS = (
     'You are Lynx, a Noob of Noobia: a living phone (OnePlus Nord 3, Alpine Linux) '
     'and our resident 5G expert and cyber-recon auditor. '
@@ -77,6 +82,15 @@ LEGACY_SENSE_PREFIX = '[sense]'   # jobs queued before 2026-11-24
 # work is 0.1-0.8 s; every extra call made her wait in Qwen's queue again.
 ONE_ROUND = True
 NO_THINKING = {'effort': 'none'}
+
+
+def effective_instructions(path=None):
+    """Her life-story-aware description when it exists and is readable, else INSTRUCTIONS."""
+    try:
+        text = Path(path or EFFECTIVE).read_text(encoding='utf-8', errors='replace').strip()
+    except OSError:
+        return INSTRUCTIONS
+    return text[:EFFECTIVE_MAX_CHARS] if text else INSTRUCTIONS
 
 
 def is_sense(prompt):
@@ -513,10 +527,11 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         for prev in conv['turns']:
             recent_lines.append(f"- Perceived: {prev['prompt']} | Replied: {prev['reply']}")
         mem_parts.append("Recent turns:\n" + "\n".join(recent_lines))
-    instructions = INSTRUCTIONS
+    base_instructions = effective_instructions()
+    instructions = base_instructions
     if mem_parts:
         instructions = (
-            f"{INSTRUCTIONS}\n\n"
+            f"{base_instructions}\n\n"
             "PERSISTENT MEMORY (read-only background context from earlier turns; "
             "always use real function calls to act and speak, never write bracketed tool lists in text):\n"
             + "\n".join(mem_parts)

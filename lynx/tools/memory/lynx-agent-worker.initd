@@ -1,0 +1,38 @@
+#!/sbin/openrc-run
+description="Supervised private Lynx agent job worker"
+supervisor="supervise-daemon"
+command="/usr/bin/python3"
+command_args="/usr/local/bin/lynx-agent-worker"
+pidfile="/run/lynx/agent-worker.pid"
+respawn_delay=10
+respawn_max=3
+respawn_period=600
+output_log="/var/log/lynx-agent-worker.log"
+error_log="/var/log/lynx-agent-worker.log"
+
+# AUTONOMOUS_NOOBS.md 7.3: her life story is rolled over when her agent starts
+# and again after every local midnight (autonomy.memory.boot --follow). It runs
+# beside the worker, never delays it, and is switched off by
+# /etc/noobia/memory-boot.disable.
+memory_pidfile="/run/lynx/memory-boot.pid"
+memory_log="/var/log/lynx-memory-boot.log"
+
+depend() {
+    need lynx-wifi lynx-health
+    after lynx-local-logs lynx-dropbear
+}
+
+start_post() {
+    [ -e /etc/noobia/memory-boot.disable ] && return 0
+    start-stop-daemon --start --background --make-pidfile --pidfile "$memory_pidfile" \
+        --chdir /usr/local/lib/noobia --stdout "$memory_log" --stderr "$memory_log" \
+        --exec /usr/bin/python3 -- -m autonomy.memory.boot --follow --profile /etc/noobia/noob.json \
+        || ewarn "memory boot did not start (the agent runs on without it)"
+    return 0
+}
+
+stop_post() {
+    start-stop-daemon --stop --quiet --pidfile "$memory_pidfile" --retry TERM/5/KILL/2 2>/dev/null
+    rm -f "$memory_pidfile"
+    return 0
+}

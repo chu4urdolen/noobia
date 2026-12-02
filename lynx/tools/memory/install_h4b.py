@@ -168,9 +168,9 @@ def verify(wait_s: int = 1800) -> int:
              "        except ValueError: pass\n"
              "done = [r for r in rows[-400:] if r.get('event') == 'job_finished']\n"
              "print(json.dumps(done[-1] if done else {}))")
-    before = remote(f"python3 -c {json.dumps(check)}").strip()
+    before = remote("python3 -", data=check.encode()).strip()
     while time.time() < deadline:
-        latest = remote(f"python3 -c {json.dumps(check)}").strip()
+        latest = remote("python3 -", data=check.encode()).strip()
         if latest != before and latest != "{}":
             job = json.loads(latest)
             print("a real job finished on the new worker:", {k: job.get(k) for k in ("ok", "event_ids")})

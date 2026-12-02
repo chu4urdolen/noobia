@@ -339,7 +339,7 @@ def run_loop(snapshot_path: Path = SNAPSHOT_PATH) -> None:
         cell = read_cellular_rssi()
 
         for ev, fields, text in tracker.check(wifi, bt_cached, cell, now):
-            emit_sense(2, "radio", ev, fields, text)
+            emit_sense(1, "radio", ev, fields, text)
 
         if (tick_start - last_snap_write) >= 2.0 or last_snap_write == 0.0:
             last_snap_write = tick_start

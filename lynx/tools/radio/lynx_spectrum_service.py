@@ -424,7 +424,7 @@ def run_loop(snapshot_path: Path = SNAPSHOT_PATH,
             spec = summarize_spectrum(aps)
             prev_known_count = len(tracker.known_bssids)
             for ev, fields, text in tracker.evaluate(aps, spec, now):
-                emit_sense(2, "spectrum", ev, fields, text)
+                emit_sense(1, "spectrum", ev, fields, text)
             if len(tracker.known_bssids) != prev_known_count or not known_path.is_file():
                 _save_known_bssids(known_path, tracker.known_bssids)
             try:

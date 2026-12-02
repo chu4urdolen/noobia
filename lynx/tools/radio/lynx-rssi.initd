@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+# lynx-rssi: 1 Hz RSSI monitor across Wi-Fi, Bluetooth/BLE, and cellular/5G.
+# Started by START (lynx-power-mode active/debug), stopped by POWER SAVE (Principle 10).
+description="Lynx 1 Hz RSSI monitor across radio interfaces"
+command="/usr/bin/python3"
+command_args="/usr/local/bin/lynx-rssi-service"
+command_background=true
+pidfile="/run/lynx/lynx-rssi.pid"
+output_log="/var/log/lynx-rssi.log"
+error_log="/var/log/lynx-rssi.log"
+
+depend() {
+    after lynx-wifi lynx-local-logs
+}

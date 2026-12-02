@@ -1,7 +1,7 @@
 #!/sbin/openrc-run
-# lynx-spectrum: background Wi-Fi/5G spectrum analyzer + 1 Hz RSSI monitor.
+# lynx-spectrum: background Wi-Fi/5G spectrum analyzer (separated from lynx-rssi).
 # Started by START (lynx-power-mode active/debug), stopped by POWER SAVE (Principle 10).
-description="Lynx background spectrum analyzer and 1 Hz RSSI monitor"
+description="Lynx background Wi-Fi and 5G spectrum analyzer"
 command="/usr/bin/python3"
 command_args="/usr/local/bin/lynx-spectrum-service"
 command_background=true

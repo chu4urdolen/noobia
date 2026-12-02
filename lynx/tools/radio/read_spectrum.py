@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Read live Wi-Fi/5G spectrum analyzer snapshot and 1 Hz RSSI signal strengths across Wi-Fi, Bluetooth, and cellular/5G interfaces.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"timeout":5}
-"""Drop-in Noobia tool: read Lynx's live spectrum & RSSI snapshot."""
+# NOOBIA_TOOL: {"description":"Read live Wi-Fi/5G spectrum analyzer snapshot (channels, widths, Wi-Fi gen, security, BSS airtime load, 5 GHz crowd status, top APs, and 5G modem state).","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"timeout":5}
+"""Drop-in Noobia tool: read Lynx's live spectrum analyzer snapshot."""
 
 from __future__ import annotations
 
@@ -23,27 +23,21 @@ def main() -> int:
         return 0
 
     age_s = round(max(0.0, time.time() - float(data.get("updated_at", 0.0))), 1)
-    wifi = (data.get("rssi") or {}).get("wifi") or {}
-    bt = (data.get("rssi") or {}).get("bluetooth") or {}
-    cell = (data.get("rssi") or {}).get("cellular_5g") or {}
-    spec = (data.get("spectrum") or {}).get("wifi") or {}
-
+    wifi = data.get("wifi") or {}
+    cell = data.get("cellular_5g") or {}
     print(json.dumps({
         "ok": True,
         "age_seconds": age_s,
-        "wifi_rssi_dbm": wifi.get("rssi_dbm"),
-        "wifi_ssid": wifi.get("ssid"),
-        "wifi_channel": wifi.get("channel"),
-        "wifi_band": wifi.get("band"),
-        "bluetooth_present": bt.get("present"),
-        "bluetooth_connected": bt.get("devices") or [],
+        "ap_count": wifi.get("ap_count"),
+        "bands": wifi.get("bands"),
+        "dominant_channel": wifi.get("dominant_channel"),
+        "top_channels": wifi.get("top_channels"),
+        "max_24g_util_pct": wifi.get("max_24g_util_pct"),
+        "max_5g_util_pct": wifi.get("max_5g_util_pct"),
+        "fiveg_crowded": wifi.get("fiveg_crowded"),
+        "top_aps": (wifi.get("top_aps") or [])[:10],
         "cellular_5g_state": cell.get("operstate"),
         "cellular_md_state": cell.get("md_state"),
-        "spectrum_ap_count": spec.get("ap_count"),
-        "spectrum_bands": spec.get("bands"),
-        "spectrum_dominant_channel": spec.get("dominant_channel"),
-        "spectrum_top_channels": spec.get("top_channels"),
-        "spectrum_top_aps": (spec.get("top_aps") or [])[:8],
     }))
     return 0
 

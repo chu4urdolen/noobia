@@ -8,84 +8,96 @@ import unittest
 from lynx.tools.radio import lynx_spectrum_service as spec
 
 
-SAMPLE_PROC_WIRELESS = """Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
- face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22
- wlan0: 0000    0.  207.    0.       0      0      0      0      0        0
- wlan1: 0000    0     0     0        0      0      0      0      0        0
-"""
-
-SAMPLE_IW_LINK = """Connected to 90:91:64:21:0f:3d (on wlan0)
-\tSSID: Noobia
+SAMPLE_RICH_SCAN = """BSS 90:91:64:21:0f:3d(on wlan0) -- associated
 \tfreq: 2412.0
-\tRX: 16561498 bytes (35320 packets)
-\tsignal: -49 dBm
-"""
-
-SAMPLE_IW_SCAN = """BSS 90:91:64:21:0f:3d(on wlan0) -- associated
-\tfreq: 2412
-\tsignal: -49.00 dBm
+\tcapability: ESS Privacy ShortSlotTime (0x0411)
+\tsignal: -51.00 dBm
 \tSSID: Noobia
+\tHT operation:
+\t\t * STA channel width: 20 MHz
+\tRSN:\t * Version: 1
+\t\t * Authentication suites: PSK
+\tBSS Load:
+\t\t * station count: 4
+\t\t * channel utilisation: 33/255
 BSS aa:bb:cc:dd:ee:01(on wlan0)
-\tfreq: 5180
+\tfreq: 5180.0
+\tcapability: ESS Privacy (0x0411)
 \tsignal: -62.00 dBm
 \tSSID: Singularity_5G
-BSS aa:bb:cc:dd:ee:02(on wlan0)
-\tfreq: 2412
-\tsignal: -84.00 dBm
-\tSSID: FarNeighbor
+\tVHT operation:
+\t\t * channel width: 1 (80 MHz)
+\tRSN:\t * Version: 1
+\t\t * Authentication suites: SAE
+\tBSS Load:
+\t\t * station count: 2
+\t\t * channel utilisation: 20/255
 """
 
 
 class TestLynxSpectrumService(unittest.TestCase):
-    def test_parsers(self):
-        self.assertEqual(spec.parse_proc_net_wireless(SAMPLE_PROC_WIRELESS), -49)
-        link = spec.parse_iw_link(SAMPLE_IW_LINK)
-        self.assertTrue(link["connected"])
-        self.assertEqual(link["rssi_dbm"], -49)
-        self.assertEqual(link["channel"], 1)
-        self.assertEqual(link["band"], "2.4GHz")
+    def test_rich_parser_fields(self):
+        aps = spec.parse_iw_scan(SAMPLE_RICH_SCAN)
+        self.assertEqual(len(aps), 2)
+        noobia = aps[0]
+        self.assertEqual(noobia["ssid"], "Noobia")
+        self.assertEqual(noobia["wifi_gen"], "Wi-Fi 4")
+        self.assertEqual(noobia["security"], "WPA2-PSK")
+        self.assertEqual(noobia["station_count"], 4)
+        self.assertAlmostEqual(noobia["channel_util_pct"], 12.9, places=1)
 
-        aps = spec.parse_iw_scan(SAMPLE_IW_SCAN)
-        self.assertEqual(len(aps), 3)
-        self.assertEqual(aps[0]["ssid"], "Noobia")
-        summary = spec.summarize_spectrum(aps)
-        self.assertEqual(summary["ap_count"], 3)
-        self.assertEqual(summary["bands"], {"2.4GHz": 2, "5GHz": 1})
-        self.assertEqual(summary["dominant_channel"], "2.4GHz:ch1")
-        # Only -49 and -62 are >= -75 dBm
-        self.assertEqual(len(summary["strong_bssids"]), 2)
+        s5 = aps[1]
+        self.assertEqual(s5["band"], "5GHz")
+        self.assertEqual(s5["width_mhz"], 80)
+        self.assertEqual(s5["wifi_gen"], "Wi-Fi 5")
+        self.assertEqual(s5["security"], "WPA3-SAE")
 
-    def test_rssi_hysteresis_and_cooldown(self):
-        t = spec.RadioTracker(rssi_delta_dbm=6, rssi_cooldown_s=15.0)
-        bt = {"present": False, "adapters": [], "devices": []}
-        cell = {"operstate": "down"}
+    def test_lynx_four_triggers(self):
+        t = spec.SpectrumTracker(cooldown_s=60.0, beacon_jump_dbm=10)
+        aps1 = spec.parse_iw_scan(SAMPLE_RICH_SCAN)
+        s1 = spec.summarize_spectrum(aps1)
+        # Baseline scan is silent
+        self.assertEqual(t.evaluate(aps1, s1, 100.0), [])
+        # Identical scan is silent
+        self.assertEqual(t.evaluate(aps1, s1, 200.0), [])
 
-        # First sample establishes baseline -> no emit
-        self.assertEqual(t.check_rssi({"iface": "wlan0", "connected": True, "rssi_dbm": -50, "freq_mhz": 2412}, bt, cell, 100.0), [])
-        # Small 3 dBm jitter -> suppressed
-        self.assertEqual(t.check_rssi({"iface": "wlan0", "connected": True, "rssi_dbm": -53, "freq_mhz": 2412}, bt, cell, 101.0), [])
-        # 8 dBm drop after cooldown -> emits
-        evs = t.check_rssi({"iface": "wlan0", "connected": True, "rssi_dbm": -58, "freq_mhz": 2412}, bt, cell, 120.0)
+        # 1. New SSID + unknown BSSID
+        aps2 = spec.parse_iw_scan(
+            SAMPLE_RICH_SCAN + "BSS 11:22:33:44:55:66(on wlan0)\n\tfreq: 2437\n\tsignal: -55 dBm\n\tSSID: RogueDrone\n"
+        )
+        evs = t.evaluate(aps2, spec.summarize_spectrum(aps2), 210.0)
         self.assertEqual(len(evs), 1)
-        self.assertEqual(evs[0][0], "rssi.change")
-        self.assertIn("-58 dBm", evs[0][2])
-        # Another 8 dBm drop inside 15 s cooldown -> suppressed
-        self.assertEqual(t.check_rssi({"iface": "wlan0", "connected": True, "rssi_dbm": -66, "freq_mhz": 2412}, bt, cell, 125.0), [])
+        self.assertIn("new SSID: RogueDrone", evs[0][2])
+        self.assertIn("unknown BSSID: RogueDrone", evs[0][2])
 
-    def test_spectrum_diff_emits_on_new_strong_ap(self):
-        t = spec.RadioTracker(spectrum_cooldown_s=30.0)
-        s1 = spec.summarize_spectrum(spec.parse_iw_scan(SAMPLE_IW_SCAN))
-        self.assertEqual(t.check_spectrum(s1, 100.0), [])
-        # Same scan -> no emit
-        self.assertEqual(t.check_spectrum(s1, 140.0), [])
-        # New strong AP appears after cooldown -> emits
-        s2 = spec.summarize_spectrum(spec.parse_iw_scan(
-            SAMPLE_IW_SCAN + "BSS 11:22:33:44:55:66(on wlan0)\n\tfreq: 5220\n\tsignal: -55.00 dBm\n\tSSID: RogueDrone\n"
-        ))
-        evs = t.check_spectrum(s2, 145.0)
-        self.assertEqual(len(evs), 1)
-        self.assertEqual(evs[0][0], "channel.change")
-        self.assertIn("RogueDrone", evs[0][2])
+        # 2. Beacon jumps > 10 dBm after cooldown
+        aps3 = [dict(a) for a in aps2]
+        aps3[0]["rssi_dbm"] = -38  # Noobia jumped +13 dBm from -51
+        evs2 = t.evaluate(aps3, spec.summarize_spectrum(aps3), 300.0)
+        self.assertEqual(len(evs2), 1)
+        self.assertIn("beacon jump:", evs2[0][2])
+
+        # 3. Gone SSID requires 2 missing scans to confirm
+        evs3 = t.evaluate(aps1, s1, 400.0)  # 1st missing scan for RogueDrone -> not yet gone
+        # Note: Noobia jumped back from -38 to -51 (-13 dBm) so reset Noobia to -38 for pure gone test
+        aps1_same_rssi = [dict(a) for a in aps1]
+        aps1_same_rssi[0]["rssi_dbm"] = -38
+        t2 = spec.SpectrumTracker(cooldown_s=10.0, beacon_jump_dbm=10)
+        t2.evaluate(aps2, spec.summarize_spectrum(aps2), 100.0)
+        self.assertEqual(t2.evaluate(aps1, s1, 120.0), [])  # 1st miss -> silent
+        evs_gone = t2.evaluate(aps1, s1, 150.0)  # 2nd miss -> confirmed gone!
+        self.assertEqual(len(evs_gone), 1)
+        self.assertIn("gone SSID: RogueDrone", evs_gone[0][2])
+
+        # 4. 5 GHz suddenly gets crowded
+        extra_5g = "".join(
+            f"BSS 22:33:44:55:66:0{i}(on wlan0)\n\tfreq: 5180\n\tsignal: -65 dBm\n\tSSID: FiveG_{i}\n"
+            for i in range(1, 6)
+        )
+        aps_5g = spec.parse_iw_scan(SAMPLE_RICH_SCAN + extra_5g)
+        evs_5g = t.evaluate(aps_5g, spec.summarize_spectrum(aps_5g), 500.0)
+        self.assertEqual(len(evs_5g), 1)
+        self.assertIn("5 GHz crowded", evs_5g[0][2])
 
 
 if __name__ == "__main__":

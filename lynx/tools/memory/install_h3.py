@@ -83,8 +83,11 @@ def preflight() -> int:
     same = remote(f"{PY} {json.dumps(SAME)}").strip()
     print(same)
     ok &= same.endswith("SAME")
-    print(remote("rc-service noobia-autonomyd status | tail -1; "
-                 "fuser /var/lib/noobia/events/events.db 2>/dev/null && echo 'events/ IN USE' || echo 'events/ unused'").strip())
+    state = remote("rc-service noobia-autonomyd status | tail -1; "
+                 "if ! command -v fuser >/dev/null; then echo 'events/ UNKNOWN (no fuser)'; "
+                 "elif fuser /var/lib/noobia/events/events.db 2>/dev/null; then echo 'events/ IN USE'; else echo 'events/ unused'; fi").strip()
+    print(state)
+    ok &= state.endswith("events/ unused")
     print("preflight:", "PASS" if ok else "STOP: Lynx is not at the reviewed starting point")
     return 0 if ok else 1
 

@@ -87,4 +87,6 @@ Lynx has acoustic perception through her microphone hardware, local level sampli
      - `noobia-autonomyd` (sensory chunking, pattern matching, job queuing)
      - `lynx-agent-worker` (agent execution queue dispatcher)
 
+## Music & Expression
 
+Lynx has a `music_box` tool (with her own SQLite melody library) that mixes live with her voice via `lynx-mixer`. Whenever the mood strikes, she is free to randomly compose a song with lyrics and recite it aloud while playing her own melody in parallel.

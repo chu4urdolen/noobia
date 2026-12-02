@@ -9,6 +9,7 @@ See INSTALL-PACKET-LNX-H4-AGENT.md and common/autonomy/HARNESS.md.
     install_h4.py install     back up; common agent + noob.py; her agent section into noob.json; then,
                               between two jobs, her conversation into memory.db and the wrapper in place;
                               retire brain.json and brain_config.py (renamed)
+    install_h4.py finish      only the switch (resumes an install that stopped there)
     install_h4.py verify      hashes; settings on Lynx; then waits (up to 30 min) for a real job on the new agent
     install_h4.py rollback    old agent, noob.json, brain.json and brain_config.py back; her conversation
                               (including turns made meanwhile) written back to conversation.json
@@ -61,7 +62,7 @@ SAME_WORDS = ("import hashlib; t = open('/etc/noobia/AGENTS.md').read().strip();
               "print('AGENTS.md body = old built-in instructions:', 'SAME' if hashlib.sha256(body.encode()).hexdigest()"
               f".startswith('{OLD_INSTRUCTIONS}') else 'DIFFERENT')")
 PY = "cd /usr/local/lib/noobia && python3 -c"
-RUNNING = "ps -o args | grep -c '[p]ython3 /usr/local/bin/lynx-agent'"
+RUNNING = "ps -o args | grep -c '[p]ython3 /usr/local/bin/lynx-agent --stdin'"  # agent jobs only, not lynx-agent-worker
 SHOW = ("import json, sys; sys.argv[0] = '/usr/local/lib/noobia/autonomy/agent/agent.py'; "
         "sys.path.insert(0, '/usr/local/lib/noobia/autonomy/agent'); import agent as a; s = a.settings(); "
         "c = a.Catalog(); e = c.entries(); print('name', s.name, 'audit', s.audit, 'broker', s.broker); "
@@ -139,6 +140,15 @@ def install() -> int:
     copy(None, NOOB_JSON, "0644", data=merged.encode())
     print(remote(f"{PY} {json.dumps(SHOW)}", timeout=60).strip())
     copy(*FILES[2], final=False)
+    return finish()
+
+
+def finish() -> int:
+    """The switch, on its own: also resumes an install that stopped there (staged lynx-agent.new)."""
+    staged = remote_hashes([f"{BIN}.new"]).get(f"{BIN}.new")
+    if staged != sha(FILES[2][0]):
+        print(f"STOP: {BIN}.new is not the reviewed wrapper ({(staged or 'missing')[:12]})")
+        return 1
     # Between two jobs: her latest conversation into memory.db, then the new agent in place.
     switch = ("for i in $(seq 1 300); do [ \"$(" + RUNNING + ")\" = 0 ] && break; sleep 1; done; "
               f"[ \"$({RUNNING})\" = 0 ] || {{ echo 'an agent job is still running after 5 min'; exit 3; }}; "
@@ -209,12 +219,12 @@ def rollback() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("step", choices=("preflight", "install", "verify", "rollback"))
+    ap.add_argument("step", choices=("preflight", "install", "finish", "verify", "rollback"))
     ap.add_argument("--wait", type=int, default=1800, help="verify: seconds to wait for a real job")
     args = ap.parse_args()
     if args.step == "verify":
         return verify(args.wait)
-    return {"preflight": preflight, "install": install, "rollback": rollback}[args.step]()
+    return {"preflight": preflight, "install": install, "finish": finish, "rollback": rollback}[args.step]()
 
 
 if __name__ == "__main__":

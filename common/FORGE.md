@@ -209,7 +209,12 @@ that looks like a credential are left out.
 
 - Aria's and Banshee's conversations are mirrored continuously by two user
   services, `noobia-dushich-helper-mirror` and
-  `noobia-banshee-helper-mirror`.
+  `noobia-banshee-helper-mirror`. They follow **only the conversation open in
+  that agent's Forge terminal** (the file its CLI holds open; Noob,
+  2026-12-02), never old ones. A conversation opened again is mirrored from
+  its last 200 events, not replayed whole. Earlier every conversation ever
+  collected was replayed to the end, and one 327 MB October conversation of
+  Aria's kept Qwen busy for 10 days.
 - Gwyn's thread is brought up to date when Gwyn asks a question.
 
 State is kept in `~/.codex/dushich-bridge/`.

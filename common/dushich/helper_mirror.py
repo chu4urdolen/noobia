@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-from agents import DUSHICH_CODING, HOME, STATE
+from agents import DUSHICH_CODING, HOME, STATE, forge_open_files, skip_old_backlog
 
 sys.path.insert(0, str(DUSHICH_CODING))
 import dushich_summarizer
@@ -43,36 +43,19 @@ def activate() -> float:
 
 
 def eligible(session_id: str) -> bool:
-    """Only sessions born after activation enter the persistent helper mirror."""
+    """A real Aria conversation (an explicit sync may use any of them)."""
     if not UUID.fullmatch(session_id):
         return False
-    if (ROOT / session_id).is_dir():
-        return True
     try:
-        import session_links
-        if session_links.is_conversation_active_or_linked('aria', session_id):
-            return True
-    except Exception:
-        pass
-    if not ACTIVATION.exists():
-        return False
-    cutoff = json.loads(ACTIVATION.read_text())['created_after']
-    try:
-        source = path_for(session_id)
+        return path_for(session_id).is_file()
     except ValueError:
         return False
-    with source.open(encoding='utf-8') as stream:
-        try:
-            first = json.loads(stream.readline())
-        except (json.JSONDecodeError, OSError):
-            return False
-    created = (first.get('payload') or {}).get('timestamp')
-    if not created:
-        return False
-    try:
-        return datetime.fromisoformat(created.replace('Z', '+00:00')).timestamp() > cutoff
-    except ValueError:
-        return False
+
+
+def watched(session_id: str) -> bool:
+    """The watcher follows only the conversation open in Aria's Forge terminal (Noob, 2026-12-02)."""
+    return eligible(session_id) and any(
+        session_id in path for path in forge_open_files('aria', r'/\.codex/sessions/.*rollout-.*\.jsonl$'))
 
 
 def path_for(session_id: str) -> Path:
@@ -226,6 +209,8 @@ def _run_turn(prompt: str, thread_id: str | None) -> tuple[str, list[dict]]:
 def sync_locked(session_id: str) -> dict:
     harvest(session_id)
     state = state_for(session_id)
+    if skip_old_backlog(state):   # history is in events.jsonl; Dushich follows only the recent part
+        save_state(session_id, state)
     if state['sent'] >= state.get('events', 0):
         return state
     items = records(session_id)
@@ -290,7 +275,7 @@ def watch() -> None:
                 continue
             session_id = match.group(1)
             try:
-                if not eligible(session_id):
+                if not watched(session_id):
                     continue
                 current = state_for(session_id)
                 if (source.stat().st_size <= current['offset']

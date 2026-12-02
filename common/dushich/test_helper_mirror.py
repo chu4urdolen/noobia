@@ -11,20 +11,24 @@ SESSION = '11111111-1111-1111-1111-111111111111'
 
 
 class MirrorTests(unittest.TestCase):
-    def test_only_conversations_created_after_activation_are_eligible(self):
+    def test_only_the_conversation_open_in_the_forge_is_watched(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             old = root / f'rollout-{SESSION}.jsonl'
-            old.write_text(json.dumps({'type': 'session_meta', 'payload': {
-                'timestamp': '2026-11-14T00:00:00Z'}}) + '\n')
-            with patch.object(mirror, 'SESSIONS', root), patch.object(mirror, 'ROOT', root / 'mirror'), \
-                 patch.object(mirror, 'ACTIVATION', root / 'mirror' / 'activation.json'), \
-                 patch.object(mirror.time, 'time', return_value=1794700800.0):
-                mirror.activate()
-                self.assertFalse(mirror.eligible(SESSION))
-                old.write_text(json.dumps({'type': 'session_meta', 'payload': {
-                    'timestamp': '2026-11-16T00:00:00Z'}}) + '\n')
-                self.assertTrue(mirror.eligible(SESSION))
+            old.write_text(json.dumps({'type': 'session_meta', 'payload': {'timestamp': '2026-10-09T00:00:00Z'}}) + '\n')
+            with patch.object(mirror, 'SESSIONS', root):
+                with patch.object(mirror, 'forge_open_files', return_value=set()):
+                    self.assertTrue(mirror.eligible(SESSION))     # a real conversation
+                    self.assertFalse(mirror.watched(SESSION))     # but not on the Forge screen
+                with patch.object(mirror, 'forge_open_files', return_value={str(old)}):
+                    self.assertTrue(mirror.watched(SESSION))
+
+    def test_a_reopened_conversation_skips_its_old_backlog(self):
+        from agents import skip_old_backlog
+        state = {'sent': 20676, 'events': 42279, 'sent_chars': 5}
+        self.assertEqual(skip_old_backlog(state), 42279 - 20676 - 200)
+        self.assertEqual((state['sent'], state['sent_chars']), (42079, 0))
+        self.assertEqual(skip_old_backlog(state), 0)
 
     def test_visible_events_are_archived_once_and_reuse_one_helper_thread(self):
         with tempfile.TemporaryDirectory() as temporary:

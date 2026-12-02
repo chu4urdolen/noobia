@@ -29,10 +29,11 @@ class BansheeMirrorTests(unittest.TestCase):
                  patch.object(mirror, 'visible_turns', side_effect=lambda _: list(turns)), \
                  patch.object(mirror.shared, 'run_turn', side_effect=turn):
                 mirror.activate()
-                self.assertFalse(mirror.eligible(old.stem))
                 fresh = conversations / (SESSION + '.db')
                 fresh.touch()
-                self.assertTrue(mirror.eligible(SESSION))
+                with patch.object(mirror, 'forge_open_files', return_value={str(fresh)}):
+                    self.assertFalse(mirror.watched(old.stem))   # not on Banshee's Forge screen
+                    self.assertTrue(mirror.watched(SESSION))
                 first = mirror.sync(SESSION)
                 self.assertEqual(first['sent'], 1)
                 turns.append({'index': 1, 'role': 'banshee', 'text': 'hi'})

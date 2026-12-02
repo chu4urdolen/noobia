@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 
-from agents import DUSHICH_CODING, STATE
+from agents import DUSHICH_CODING, STATE, forge_open_files, skip_old_backlog
 
 sys.path.insert(0, str(DUSHICH_CODING))
 import dushich_summarizer
@@ -41,22 +41,14 @@ def activate() -> set[str]:
 
 
 def eligible(conversation_id: str) -> bool:
-    if not shared.UUID.fullmatch(conversation_id):
-        return False
-    target = CONVERSATIONS / (conversation_id + '.db')
-    if not target.is_file():
-        return False
-    if (ROOT / conversation_id).is_dir():
-        return True
-    try:
-        import session_links
-        if session_links.is_conversation_active_or_linked('banshee', conversation_id):
-            return True
-    except Exception:
-        pass
-    if not ACTIVATION.exists():
-        return False
-    return conversation_id not in set(json.loads(ACTIVATION.read_text())['existing_ids'])
+    """A real Banshee conversation (an explicit sync or dushich_ask may use any of them)."""
+    return bool(shared.UUID.fullmatch(conversation_id)) and (CONVERSATIONS / (conversation_id + '.db')).is_file()
+
+
+def watched(conversation_id: str) -> bool:
+    """The watcher follows only the conversation open in Banshee's Forge terminal (Noob, 2026-12-02)."""
+    return eligible(conversation_id) and any(
+        path.endswith(conversation_id + '.db') for path in forge_open_files('banshee', r'/conversations/[^/]+\.db$'))
 
 
 def ensure_aria_read_access(path: Path) -> None:
@@ -117,7 +109,7 @@ def records(conversation_id: str) -> list[dict]:
 
 def harvest(conversation_id: str) -> int:
     if not eligible(conversation_id):
-        raise ValueError('Banshee conversation predates mirror activation')
+        raise ValueError('Not a Banshee conversation')
     path = CONVERSATIONS / (conversation_id + '.db')
     state = state_for(conversation_id)
     previous = records(conversation_id)
@@ -146,6 +138,8 @@ def harvest(conversation_id: str) -> int:
 def sync_locked(conversation_id: str) -> dict:
     harvest(conversation_id)
     state = state_for(conversation_id)
+    if skip_old_backlog(state):   # history stays in events.jsonl; Dushich follows only the recent part
+        save_state(conversation_id, state)
     if state['sent'] >= state['events']:
         return state
     items = records(conversation_id)
@@ -247,7 +241,7 @@ def watch() -> None:
         for path in CONVERSATIONS.glob('*.db'):
             try:
                 ensure_aria_read_access(path)
-                if not eligible(path.stem):
+                if not watched(path.stem):
                     continue
                 state = state_for(path.stem)
                 wal = Path(str(path) + '-wal')

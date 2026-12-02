@@ -43,7 +43,7 @@ SAMPLE_RATE = 48000
 C5_HZ = 523.2511306011972
 VOLUME = 0.14
 VALID_INSTRUMENTS = ("chime", "bell", "pluck", "sine")
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _().-]{0,63}$")
 
 
 def _open_db(db_path: Path = MUSIC_DB) -> sqlite3.Connection:
@@ -75,24 +75,54 @@ def clean_song_name(name: str) -> str:
 
 def save_song(name: str, period: float, instrument: str, pattern_str: str,
               *, increment_plays: bool = False, db_path: Path = MUSIC_DB) -> dict[str, Any]:
-    cname = clean_song_name(name)
+    """Save a melody without EVER overwriting a different existing composition.
+
+    - If `name` already exists with the exact same (period, instrument, pattern),
+      increments play_count and returns it.
+    - If `name` already exists with different music, saves the new composition under
+      a unique versioned name (`<name> (2)`, `<name> (3)`, ...) so nothing is ever lost.
+    """
+    base_name = clean_song_name(name)
     now = round(time.time(), 2)
     with _open_db(db_path) as con:
-        row = con.execute("SELECT created_at, play_count FROM songs WHERE name = ?", (cname,)).fetchone()
-        created = row[0] if row else now
-        plays = (row[1] if row else 0) + (1 if increment_plays else 0)
+        cname = base_name
+        existing = con.execute(
+            "SELECT period, instrument, pattern, created_at, play_count FROM songs WHERE name = ?",
+            (cname,),
+        ).fetchone()
+        if existing is not None:
+            same = (
+                abs(float(existing[0]) - float(period)) < 1e-6
+                and existing[1] == instrument
+                and existing[2] == pattern_str
+            )
+            if same:
+                plays = existing[4] + (1 if increment_plays else 0)
+                con.execute(
+                    "UPDATE songs SET updated_at = ?, play_count = ? WHERE name = ?",
+                    (now, plays, cname),
+                )
+                con.commit()
+                return {
+                    "name": cname, "period": period, "instrument": instrument,
+                    "pattern": pattern_str, "play_count": plays,
+                }
+            # Different music under an existing name -> pick next free versioned name
+            n = 2
+            while True:
+                cand = f"{base_name[:56]} ({n})"
+                if not con.execute("SELECT 1 FROM songs WHERE name = ?", (cand,)).fetchone():
+                    cname = cand
+                    break
+                n += 1
+
+        plays = 1 if increment_plays else 0
         con.execute(
             """
             INSERT INTO songs (name, period, instrument, pattern, created_at, updated_at, play_count)
             VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(name) DO UPDATE SET
-                period = excluded.period,
-                instrument = excluded.instrument,
-                pattern = excluded.pattern,
-                updated_at = excluded.updated_at,
-                play_count = excluded.play_count
             """,
-            (cname, period, instrument, pattern_str, created, now, plays),
+            (cname, period, instrument, pattern_str, now, now, plays),
         )
         con.commit()
     return {"name": cname, "period": period, "instrument": instrument, "pattern": pattern_str, "play_count": plays}

@@ -67,7 +67,17 @@ class TestAudioMixerAndMusicBox(unittest.TestCase):
             self.assertEqual(len(songs), 1)
             self.assertEqual(songs[0]["name"], "sunrise")
 
+            # Different melody under same name MUST NOT overwrite — auto-versions to "sunrise (2)"
+            s2 = mb.save_song("sunrise", 0.5, "bell", "0 2 4 5 7", increment_plays=True, db_path=db)
+            self.assertEqual(s2["name"], "sunrise (2)")
+            self.assertEqual(len(mb.list_songs(db_path=db)), 2)
+            # Original "sunrise" is completely untouched
+            self.assertEqual(mb.load_song("sunrise", db_path=db)["pattern"], "0 4 7 12 . 7 4 0")
+            # And "sunrise (2)" can be loaded by name
+            self.assertEqual(mb.load_song("sunrise (2)", db_path=db)["pattern"], "0 2 4 5 7")
+
             self.assertTrue(mb.delete_song("sunrise", db_path=db))
+            self.assertTrue(mb.delete_song("sunrise (2)", db_path=db))
             self.assertEqual(mb.list_songs(db_path=db), [])
 
 

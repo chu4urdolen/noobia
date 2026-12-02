@@ -134,7 +134,8 @@ def verify() -> int:
              "print('search', len(s.search('Banshee')), 'hits')")
     out = remote(f"{PY} {json.dumps(check)}").strip()
     print(out)
-    ok &= "version 2" in out and "notes old" in out and "MISSING" not in out and "192.168.100.106:8080" in out
+    nexus = contacts.get("Nexus")["ip"]  # from the contact book, never a literal
+    ok &= "version 2" in out and "notes old" in out and "MISSING" not in out and f"{nexus}:8080" in out
     print("verify:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
@@ -152,9 +153,10 @@ def rollback() -> int:
             "n = sum(o.execute('insert or ignore into notes (id, ts, text, tags, processed) values (?,?,?,?,?)', r).rowcount for r in rows); "
             "o.commit(); print('copied', n, 'notes back to notes.db')").format(m=MEMORY)
     print(remote(f"test -e {MEMORY}/memory.db && python3 -c {json.dumps(back)} || echo 'no memory.db'").strip())
-    restore = " ; ".join(f"[ -f {p}{SUFFIX} ] && cp -p {p}{SUFFIX} {p}" for p in BEFORE)
-    remote(f"{restore}; true")
-    print("restored", ", ".join(BEFORE), "; memory.db and the new modules stay (harmless, unused by v1)")
+    restore = " ; ".join(f"if [ -f {p}{SUFFIX} ]; then cp -p {p}{SUFFIX} {p} && echo 'restored {p}'; "
+                         f"else echo 'NO BACKUP for {p}: left as is'; fi" for p in BEFORE)
+    print(remote(restore).strip())
+    print("memory.db and the new modules stay (harmless, unused by the v1 setup)")
     return restart()
 
 

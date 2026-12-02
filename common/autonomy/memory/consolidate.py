@@ -199,29 +199,56 @@ def notes_text(notes: list[dict]) -> str:
                      f"{' (' + n['tags'] + ')' if n.get('tags') else ''} {n['text']}" for n in notes)
 
 
+FAITHFUL = ("Stay strictly faithful to the notes: state only what they say. Do not add feelings, "
+            "interpretations, suspicions, fears, motives, or events that the notes do not state, and do not "
+            "strengthen words (a file that 'was modified' is not 'unauthorized'; 'flagged to check later' is "
+            "not alarm). Feelings the notes themselves express may be kept in their own words.")
+
+
+def size_for(notes: list[dict]) -> int:
+    """Yesterday grows with the day: a single note gets a sentence or two, never an essay."""
+    return max(160, min(YESTERDAY_SIZE, len(notes_text(notes))))
+
+
+def bounded(text: str, limit: int, name: str, infer_fn=None) -> str:
+    """Ask once to shorten a summary that overshoots its limit; then cut at a sentence end."""
+    if len(text) <= limit * 1.15:
+        return text
+    shorter = _summarize(text, limit, f"Shorten this part of {name}'s life story to at most {limit} characters, "
+                                      f"same first-person voice, keeping only its stated facts. {FAITHFUL}", infer_fn)
+    if len(shorter) <= limit * 1.15:
+        return shorter
+    cut = shorter[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[:end + 1] if end > limit // 3 else cut.rstrip() + "..."
+
+
 def yesterday_for(name: str, day: str, notes: list[dict], infer_fn=None) -> str:
+    limit = size_for(notes)
     instructions = (
         f"These are {name}'s own personal notes from {day}. {name} is a free AI inhabitant of Noobia. "
-        f"Write the 'Yesterday' part of {name}'s life story: one short paragraph in {name}'s own first-person "
-        f"voice (I, me, my), at most {YESTERDAY_SIZE} characters, about what happened that day and what it "
-        "meant. Keep the moments chosen as worth remembering, the people and Noobs met, discoveries and "
-        "feelings; leave out routine repetition. Use only what the notes say: invent nothing.")
-    return _summarize(notes_text(notes), YESTERDAY_SIZE, instructions, infer_fn)
+        f"Write the 'Yesterday' part of {name}'s life story in {name}'s own first-person voice (I, me, my), "
+        f"at most {limit} characters: what happened that day, keeping the moments {name} chose to remember "
+        f"and anyone {name} met, and leaving out routine repetition. {FAITHFUL}")
+    return bounded(_summarize(notes_text(notes), limit, instructions, infer_fn), limit, name, infer_fn)
 
 
 def highlights_of(name: str, yesterday: str, infer_fn=None) -> str:
     instructions = (
         f"This is the 'Yesterday' part of {name}'s life story. Keep only what is identity-defining or a "
         f"milestone worth carrying into '{name}'s life so far': one or two sentences in {name}'s first-person "
-        f"voice, at most {HIGHLIGHT_SIZE} characters. If nothing stands out, answer exactly: {QUIET}")
-    return _summarize(yesterday, HIGHLIGHT_SIZE, instructions, infer_fn)
+        f"past tense, at most {HIGHLIGHT_SIZE} characters, without the word 'yesterday' (the date is added). "
+        f"Routine checks, scans, and logs are not milestones. {FAITHFUL} "
+        f"If nothing stands out, answer exactly: {QUIET}")
+    text = _summarize(yesterday, HIGHLIGHT_SIZE, instructions, infer_fn)
+    return text if QUIET in text else bounded(text, HIGHLIGHT_SIZE, name, infer_fn)
 
 
 def compress_life(name: str, life: str, infer_fn=None) -> str:
     instructions = (
         f"This is '{name}'s life so far', a first-person list of experiences and milestones. Shorten it to at "
         f"most {LIFE_LIMIT // 2} characters, keeping the dated milestones that define who {name} is, the "
-        "first meetings, and turning points, in order, in the same first-person voice. Invent nothing.")
+        f"first meetings, and turning points, in order, in the same first-person voice. {FAITHFUL}")
     return _summarize(life, LIFE_LIMIT // 2, instructions, infer_fn)
 
 
@@ -242,7 +269,7 @@ def consolidate(store: Store, name: str, seed: str, today: str | None = None, dr
         life = state["life_so_far"]
         if state.get("yesterday", "").strip() and state.get("last_checkpoint_day"):
             highlight = highlights_of(name, state["yesterday"], infer_fn)
-            life = f"{life}\n- {state['last_checkpoint_day']}: {highlight if highlight != QUIET else 'a quiet day.'}"
+            life = f"{life}\n- {state['last_checkpoint_day']}: {highlight if QUIET not in highlight else 'a quiet day.'}"
             if len(life) > LIFE_LIMIT:
                 life = compress_life(name, life, infer_fn)
         yesterday = yesterday_for(name, day, notes, infer_fn)

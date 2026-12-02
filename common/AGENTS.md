@@ -294,6 +294,67 @@ offers the same tools:
   A Noob other than the author reviews it (Dushich is enough), and Aria
   installs it.
 
+### Dushich as a coding collaborator for autonomous Noobs
+
+Any autonomous Noob (Lynx, Rose, Iris, or future NanoPi/ESP32 Noobs) can ask
+Dushich to write scripts, drop-in tools, or background sense services using the
+same plug-and-play common stack (`common/autonomy/`), with zero per-Noob glue
+and zero hardcoded IPs:
+
+- **Same-machine workspace rule (no environment mismatch):** Dushich's helper
+  service (`common/autonomy/services/dushich_helper/service.py`, port `5055`)
+  and coding workspace ALWAYS run on the **exact same machine** where that
+  Noob's agent, tools, and services execute (same OS, architecture, packages,
+  and hardware):
+  - **Lynx (aarch64 Alpine):** runs locally as `lynx-dushich-helper` on
+    `127.0.0.1:5055`, executing `/usr/local/libexec/lynx/codex` as `lynx-coder`
+    inside `/home/lynx-coder/work/noobs/lynx/<job_id>/` (with Qwen inference
+    over Nexus `:8080/v1`).
+  - **NanoPi Noobs:** runs the exact same `service.py` locally on the NanoPi.
+  - **Nexus-hosted Noobs (e.g. ESP32):** runs on Nexus as
+    `nexus_dushich_helper.service` (`:5055`) inside
+    `/noobia/dushich/workspace/noobs/<noob>/<job_id>/`.
+  Every instance authenticates with the shared Nexus inference bearer key, runs
+  a serialized async job queue so the calling Noob finishes her turn and frees
+  the shared RTX 5090 before Dushich starts, and maintains a per-Noob rolling
+  compacted coding history (`history.json`: keeps the last 4 full jobs and
+  compacts older ones into a bounded running summary passed as context on
+  follow-up tasks).
+- **Common client & drop-in tool:** `common/autonomy/dushich_client.py` resolves
+  `dushich` via `Noob.load().url("dushich")`, preferring local `127.0.0.1:5055`
+  on the Noob's own machine and falling back to `Nexus:5055` for Nexus-hosted
+  Noobs, with `Noob.load().key("dushich") or key("brain")`. Dropping
+  `common/autonomy/tools/ask_dushich.py` into `/var/lib/noobia/tools/` exposes
+  `ask_dushich(action="code"|"status"|"list"|"install_tool", kind="script"|"tool"|"service")`
+  via `ToolRegistry` on the next turn with zero restarts.
+- **End-to-end flow (chat → live tool or service):**
+  1. **Request:** During chat or autonomous thought, the Noob calls
+     `ask_dushich(action="code", kind="script"|"tool"|"service", task="...")`.
+     Nexus returns `202 Accepted` with `job_id` in `<10 ms`; the Noob replies
+     immediately and frees the GPU.
+  2. **Build & self-test:** Dushich runs `dushich exec` inside the Noob's job
+     workdir with compacted prior history, writes the requested code, runs a
+     self-test, and records timing (`queued_s`, `run_s`, `total_s`) + summary.
+  3. **Wake-up:** A lightweight detached watcher on the Noob polls `/jobs/<id>`
+     and emits `NOOBIA P15 dushich coding.done job_id=... kind=... status=...`
+     into `noobia-sense` (`LOG_USER/LOG_NOTICE`), waking the Noob with Dushich's
+     summary and filenames.
+  4. **Activation (two explicit paths):**
+     - **Drop-in tool (`kind="tool"`):** Dushich writes a single executable
+       script with a `# NOOBIA_TOOL: {...}` header. The Noob calls
+       `ask_dushich(action="install_tool", job_id="...")`, which validates the
+       filename, JSON header, Python syntax, and Principle-10/safety rules (no
+       `reboot`/`poweroff`/`systemctl`/`/etc`), then atomically installs it into
+       `/var/lib/noobia/tools/` — live on the very next turn with zero restarts.
+     - **Background sense service (`kind="service"`):** Dushich produces
+       `<name>_service.py` (emitting `NOOBIA P<n> <sense> <event> ... | <text>`
+       at `LOG_USER/LOG_NOTICE`, Principle-10 compliant), OpenRC `<name>.initd`,
+       passing unit tests, a `pattern.json` snippet, and `PACKET.md` (SHA-256
+       hashes, preflight, install, verify, disable, rollback, power-mode hook).
+       Because services touch `/etc/init.d/` and `patterns.json`, they go
+       through peer review and Nexus-side installation (Aria/Banshee) rather
+       than self-install.
+
 ## Where work belongs
 
 **One repository.** `/noobia` is Noobia's only Git repository, on `main`, and

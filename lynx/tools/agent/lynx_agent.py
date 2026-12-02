@@ -596,10 +596,16 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     else:
         exclude = frozenset()
     first_round = True
-    # A sense is a reflex: one call. A chat may need to read a tool's answer
-    # ("what is your battery?") before replying, so it keeps a few rounds.
+    # A sense is normally a one-call reflex, EXCEPT when she calls a data-reading or
+    # drop-in tool (like read_spectrum) where she needs Round 2 to report what she read.
     one_round = ONE_ROUND and sense
-    for _ in range(1 if one_round else 3):
+    data_read_tools = frozenset({
+        'read_motion_sensors', 'read_light_sensor', 'read_proximity_sensor',
+        'read_compass_sensor', 'scan_network', 'scan_cellular',
+    }) | catalog.dropin_names()
+    max_rounds = 2 if one_round else 3
+    for round_idx in range(max_rounds):
+        is_last_round = (round_idx == max_rounds - 1)
         payload = {'model': model, 'instructions': instructions,
             'input': turn, 'tools': catalog.definitions(exclude, notes),
             'parallel_tool_calls': True,   # run speech, sensors, and captures in parallel
@@ -634,6 +640,11 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                 turn.append({'type': 'function_call_output', 'call_id': call['call_id'],
                              'output': json.dumps(answer)})
             has_speech = any(c.get('name') in SPEECH_TOOLS for c in calls)
+            has_data_read = any(c.get('name') in data_read_tools for c in calls)
+            # If she called a data-reading tool and we still have another round, let her
+            # inspect the tool's JSON output before speaking/finishing!
+            if has_data_read and not is_last_round:
+                continue
             # In SENSE mode: enforce speech with tool calls. If tools were executed
             # without speech, speak either the assistant's output_text or an action description.
             if sense:
@@ -658,7 +669,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                                          base=base, model=model, key=key, send=send)
                 _log_stream_agent(prompt, model, calls, final_answer, time.time() - t0, "SENSE")
                 return final_answer
-            # In CHAT mode: if action and speech were both delivered, finish turn cleanly
+            # In CHAT mode: if action and speech were both delivered (and no pending data read), finish cleanly
             has_action = any(c.get('name') not in SPEECH_TOOLS for c in calls)
             if has_speech and has_action:
                 final_answer = one_round_answer(output, calls)

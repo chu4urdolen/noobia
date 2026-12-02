@@ -36,11 +36,12 @@ from typing import Any
 SNAPSHOT_PATH = Path(os.environ.get("LYNX_SPECTRUM_SNAPSHOT", "/run/lynx/spectrum.json"))
 WIFI_IFACE = os.environ.get("LYNX_WIFI_IFACE", "wlan0")
 RSSI_INTERVAL_S = float(os.environ.get("LYNX_RSSI_INTERVAL_S", "1.0"))
-SPECTRUM_INTERVAL_S = float(os.environ.get("LYNX_SPECTRUM_INTERVAL_S", "25.0"))
-RSSI_DELTA_DBM = int(os.environ.get("LYNX_RSSI_DELTA_DBM", "6"))
-RSSI_COOLDOWN_S = float(os.environ.get("LYNX_RSSI_COOLDOWN_S", "15.0"))
-SPECTRUM_COOLDOWN_S = float(os.environ.get("LYNX_SPECTRUM_COOLDOWN_S", "30.0"))
-STRONG_AP_DBM = -75
+SPECTRUM_INTERVAL_S = float(os.environ.get("LYNX_SPECTRUM_INTERVAL_S", "30.0"))
+RSSI_DELTA_DBM = int(os.environ.get("LYNX_RSSI_DELTA_DBM", "10"))
+RSSI_COOLDOWN_S = float(os.environ.get("LYNX_RSSI_COOLDOWN_S", "60.0"))
+SPECTRUM_COOLDOWN_S = float(os.environ.get("LYNX_SPECTRUM_COOLDOWN_S", "180.0"))
+STRONG_AP_ENTER_DBM = -65
+STRONG_AP_EXIT_DBM = -78
 
 _RUNNING = True
 
@@ -151,7 +152,10 @@ def parse_iw_scan(text: str) -> list[dict[str, Any]]:
             if m_sig:
                 cur["rssi_dbm"] = int(round(float(m_sig.group(1))))
         elif s.startswith("SSID:"):
-            cur["ssid"] = s.split(":", 1)[1].strip()
+            raw_ssid = s.split(":", 1)[1].strip()
+            # iw escapes NUL bytes as literal \x00; treat all-NUL/control SSIDs as hidden
+            cleaned = re.sub(r"\\x[0-9a-fA-F]{2}", "", raw_ssid).strip()
+            cur["ssid"] = cleaned if cleaned else ""
     if cur and cur.get("freq_mhz"):
         aps.append(cur)
     aps.sort(key=lambda a: a.get("rssi_dbm") if a.get("rssi_dbm") is not None else -120, reverse=True)
@@ -163,19 +167,21 @@ def summarize_spectrum(aps: list[dict[str, Any]]) -> dict[str, Any]:
     by_band: Counter[str] = Counter()
     by_channel: Counter[str] = Counter()
     strong_aps: dict[str, dict[str, Any]] = {}
+    all_ap_map: dict[str, dict[str, Any]] = {}
     for ap in aps:
         band = ap.get("band") or "other"
         ch = ap.get("channel") or 0
         by_band[band] += 1
         by_channel[f"{band}:ch{ch}"] += 1
         rssi = ap.get("rssi_dbm")
-        if rssi is not None and rssi >= STRONG_AP_DBM:
-            strong_aps[ap["bssid"]] = {
-                "ssid": ap.get("ssid") or "<hidden>",
-                "rssi_dbm": rssi,
-                "channel": ch,
-                "band": band,
-            }
+        all_ap_map[ap["bssid"]] = {
+            "ssid": ap.get("ssid") or "<hidden>",
+            "rssi_dbm": rssi,
+            "channel": ch,
+            "band": band,
+        }
+        if rssi is not None and rssi >= STRONG_AP_ENTER_DBM:
+            strong_aps[ap["bssid"]] = all_ap_map[ap["bssid"]]
     top_channels = [{"channel": k, "aps": v} for k, v in by_channel.most_common(6)]
     dominant_channel = top_channels[0]["channel"] if top_channels else None
     top_aps = [
@@ -196,6 +202,7 @@ def summarize_spectrum(aps: list[dict[str, Any]]) -> dict[str, Any]:
         "top_aps": top_aps,
         "strong_bssids": sorted(strong_aps.keys()),
         "strong_map": strong_aps,
+        "all_map": all_ap_map,
     }
 
 
@@ -419,15 +426,20 @@ class RadioTracker:
         prev = self._last_spec
         prev_strong = set(prev.get("strong_bssids") or [])
         cur_strong = set(summary.get("strong_bssids") or [])
+        cur_all = summary.get("all_map") or {}
+        # Hysteresis: an AP only counts as "departed" if it disappeared or dropped below STRONG_AP_EXIT_DBM
         appeared = sorted(cur_strong - prev_strong)
-        departed = sorted(prev_strong - cur_strong)
+        departed = sorted(
+            b for b in (prev_strong - cur_strong)
+            if b not in cur_all or (cur_all[b].get("rssi_dbm") is not None and cur_all[b]["rssi_dbm"] < STRONG_AP_EXIT_DBM)
+        )
         ap_delta = summary.get("ap_count", 0) - prev.get("ap_count", 0)
         dom_changed = (
             summary.get("dominant_channel") != prev.get("dominant_channel")
             and summary.get("dominant_channel") is not None
         )
 
-        notable = bool(appeared or departed or abs(ap_delta) >= 3 or dom_changed)
+        notable = bool(appeared or departed or abs(ap_delta) >= 6 or dom_changed)
         if not notable or (now - self._last_spec_emit_ts < self.spectrum_cooldown_s):
             return []
 
@@ -444,7 +456,7 @@ class RadioTracker:
             notes.append(f"strong APs left: {', '.join(names)}")
         if dom_changed:
             notes.append(f"busiest channel is now {summary.get('dominant_channel')}")
-        if abs(ap_delta) >= 3:
+        if abs(ap_delta) >= 6:
             sign = "+" if ap_delta > 0 else ""
             notes.append(f"total APs {summary.get('ap_count')} ({sign}{ap_delta})")
 
@@ -480,7 +492,7 @@ def run_once(snapshot_path: Path = SNAPSHOT_PATH) -> dict[str, Any]:
     cell = read_cellular_5g_state()
     aps = scan_wifi_spectrum()
     spec = summarize_spectrum(aps)
-    spec_out = {k: v for k, v in spec.items() if k != "strong_map"}
+    spec_out = {k: v for k, v in spec.items() if k not in ("strong_map", "all_map")}
     snap = {
         "updated_at": round(now, 2),
         "rssi": {"wifi": wifi, "bluetooth": bt, "cellular_5g": cell},
@@ -508,16 +520,16 @@ def run_loop(snapshot_path: Path = SNAPSHOT_PATH) -> None:
         cell = read_cellular_5g_state()
 
         for ev, fields, text in tracker.check_rssi(wifi, bt, cell, now):
-            emit_sense(5, "radio", ev, fields, text)
+            emit_sense(2, "radio", ev, fields, text)
 
         if (tick_start - last_spec_ts) >= SPECTRUM_INTERVAL_S or last_spec_ts == 0.0:
             last_spec_ts = tick_start
             aps = scan_wifi_spectrum()
             if aps:
                 spec = summarize_spectrum(aps)
-                last_spec_out = {k: v for k, v in spec.items() if k != "strong_map"}
+                last_spec_out = {k: v for k, v in spec.items() if k not in ("strong_map", "all_map")}
                 for ev, fields, text in tracker.check_spectrum(spec, now):
-                    emit_sense(5, "spectrum", ev, fields, text)
+                    emit_sense(2, "spectrum", ev, fields, text)
 
         if (tick_start - last_snap_write) >= 2.0 or last_snap_write == 0.0:
             last_snap_write = tick_start

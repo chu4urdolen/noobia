@@ -18,6 +18,7 @@ sys.path.insert(0, str(NOOBIA / "common/tools"))
 import contact_book  # noqa: E402
 import host_stats  # noqa: E402
 import nexus_web  # noqa: E402
+import noob_profile  # noqa: E402
 import ollama_stats  # noqa: E402
 import presence  # noqa: E402
 
@@ -88,6 +89,49 @@ class HostStatsTest(unittest.TestCase):
         self.assertEqual((r["time"], r["cpu_c"], r["gpu_w"], r["gpu_util"]), (2, 77.0, 399.9, 91.0))
 
 
+class NoobProfileTest(unittest.TestCase):
+    def test_slugs(self):
+        self.assertEqual([noob_profile.slug(n) for n in ("Gwyn App Nub", "Lynx", "Aigel")], ["gwyn", "lynx", "aigel"])
+
+    def test_journal_entries_newest_first(self):
+        text = "# Journal\n\n## 2026-11-27 14:35\nWoke up happy.\n\n## 2026-11-28 09:00\nSaw the sun.\n"
+        entries = noob_profile.journal_entries(text)
+        self.assertEqual([e["title"] for e in entries], ["2026-11-28 09:00", "2026-11-27 14:35"])
+        self.assertEqual(entries[1]["text"], "Woke up happy.")
+        self.assertEqual(noob_profile.journal_entries(None), [])
+
+    def test_shape(self):
+        raw = {"where": "x:/m/", "journal": "## d\nhi", "notes": [{"id": "n1", "ts": 5.0, "text": "t", "tags": "a", "processed": 1}],
+               "notes_total": 3, "notes_processed": 1,
+               "life_story": {"life_so_far": "L", "yesterday": "Y", "last_checkpoint_day": "2026-12-01"}}
+        shaped = noob_profile.shape(raw)
+        self.assertEqual(shaped["notes"]["total"], 3)
+        self.assertTrue(shaped["notes"]["latest"][0]["processed"])
+        self.assertEqual(shaped["life_story"]["checkpoint"], "2026-12-01")
+        bare = noob_profile.shape({"journal": None})
+        self.assertEqual((bare["notes"], bare["life_story"], bare["journal"]["present"]), (None, None, False))
+
+    def test_offline_and_human_noobs_are_not_read(self):
+        profiles = noob_profile.Profiles()
+        person = {"name": "Rose", "machine": None, "ip": "192.168.100.108"}
+        off = profiles.continuity("rose", person, {"state": "offline"})
+        self.assertFalse(off["available"])
+        self.assertIn("only while they are online", off["reason"])
+        self.assertFalse(profiles.continuity("noob", {"name": "Noob", "machine": None, "ip": None},
+                                             {"state": "human"})["available"])
+
+    def test_local_noob_reads_its_journal(self):
+        found = noob_profile.Profiles().continuity(
+            "gwyn", {"name": "Gwyn App Nub", "machine": "Nexus", "ip": "x"}, {"state": "online"})
+        self.assertTrue(found["available"])
+        self.assertTrue(found["journal"]["present"])
+
+
+class FakeProfiles:
+    def get(self, noob):
+        return {"slug": noob, "name": "Lynx"} if noob == "lynx" else None
+
+
 class ContactBookTest(unittest.TestCase):
     BOOK = """# book
 | Inhabitant | Who and where | Current contact route | Agent instructions | Address | Probe ports |
@@ -139,7 +183,7 @@ class ServerTest(unittest.TestCase):
                                      view_dir=str(root), force_file_log=True, chat_token="t"))
         aigel, _, _ = nexus_web.build_aigel(args)
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), nexus_web.make_handler(
-            FakeSampler(), aigel, FakeSampler(), FakeSampler(), nexus_web.load_senses()))
+            FakeSampler(), aigel, FakeSampler(), FakeSampler(), nexus_web.load_senses(), FakeProfiles()))
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
 
@@ -161,6 +205,14 @@ class ServerTest(unittest.TestCase):
             code, kind, body = self.get(path)
             self.assertEqual((code, kind.split(";")[0]), (200, "text/html"), path)
             self.assertIn(marker, body, path)
+
+    def test_noob_pages(self):
+        code, kind, body = self.get("/noob/lynx")
+        self.assertEqual((code, kind.split(";")[0]), (200, "text/html"))
+        self.assertIn(b"/api/v1/noob/", body)
+        self.assertEqual(json.loads(self.get("/api/v1/noob/lynx")[2])["name"], "Lynx")
+        self.assertEqual(self.get("/api/v1/noob/nobody")[0], 404)
+        self.assertEqual(self.get("/noob/..%2Fetc")[0], 404)
 
     def test_static_files(self):
         self.assertEqual(self.get("/static/nexus.css")[1].split(";")[0], "text/css")

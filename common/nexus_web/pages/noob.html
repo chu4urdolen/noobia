@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noob · Nexus</title>
+<link rel="stylesheet" href="/static/nexus.css">
+<style>
+  .story { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+           white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+  .story + .story { margin-top: 10px; }
+  .story .k { color: var(--muted); font-size: 12.5px; margin-bottom: 4px; white-space: normal; }
+  .entry { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .entry + .entry { margin-top: 8px; }
+  .entry .title { font-weight: 600; font-size: 14px; }
+  .entry .text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font-size: 14px; margin-top: 4px; }
+  .tags { color: var(--muted); font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 14px;
+           background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; overflow-wrap: anywhere; }
+  input[type=search] { width: 100%; max-width: 360px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line);
+                       background: var(--surface); color: var(--text); font: inherit; margin-bottom: 10px; }
+  .note-off { border-left: 3px solid var(--line); padding-left: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a href="/">← Nexus</a>
+    <h1 id="name">…</h1>
+    <span id="presence"></span>
+    <span class="stamp" id="stamp"></span>
+  </header>
+  <dl class="facts" id="facts"></dl>
+
+  <h2>Continuity</h2>
+  <div id="continuity" class="muted">Reading…</div>
+
+  <h2>Senses</h2>
+  <div id="senses"></div>
+
+  <h2>Tools</h2>
+  <div id="tools"></div>
+
+  <footer>Continuity follows the Autonomous Noob standard (<code>common/autonomy/AUTONOMOUS_NOOBS.md</code>, section 7):
+    the daily journal, personal notes, and the rolling life story. They live on the Noob's own machine and are read
+    live, read-only, only while the Noob is online. Identity and address come from <code>common/CONTACT-BOOK.md</code>.</footer>
+</main>
+<script>
+"use strict";
+const STATE = { online: ["var(--good)", "● online"], reachable: ["var(--warning)", "◐ reachable"],
+                offline: ["var(--critical)", "○ offline"], unknown: ["var(--muted)", "? no address"],
+                human: ["var(--accent)", "♥ human"] };
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") node.className = v; else node.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+function chip(color, text) {
+  const dot = el("span", { class: "dot" }); dot.style.background = color;
+  return el("span", { class: "chip" }, dot, text);
+}
+function when(t) {
+  if (t == null) return "";
+  const d = new Date((typeof t === "number" ? t : Date.parse(t) / 1000) * 1000);
+  return d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+function empty(text) { return el("div", { class: "empty" }, text); }
+function section(title, ...children) { return el("div", { style: "margin-bottom:18px" }, el("h3", { style: "font-size:15px;margin:0 0 8px" }, title), ...children); }
+
+function renderContinuity(c) {
+  const box = document.getElementById("continuity");
+  if (!c.available) { box.replaceChildren(el("div", { class: "note-off" }, c.reason)); return; }
+  const parts = [];
+  parts.push(el("div", { class: "counts" }, "Read live from " + c.where));
+
+  // Life story: Life so far + Yesterday (section 7.3)
+  if (c.life_story) {
+    parts.push(section("Life story",
+      el("div", { class: "story" }, el("div", { class: "k" }, "Life so far"), c.life_story.life_so_far || "(empty)"),
+      el("div", { class: "story" }, el("div", { class: "k" }, "Yesterday" + (c.life_story.checkpoint ? " · consolidated through " + c.life_story.checkpoint : "")),
+         c.life_story.yesterday || "(empty)")));
+  } else {
+    parts.push(section("Life story", empty(c.life_story_error ||
+      "Not started yet: no life-story checkpoint on this machine. The daily consolidation of notes into “Life so far” and “Yesterday” has not run here.")));
+  }
+
+  // Personal notes (section 7.2)
+  if (c.notes) {
+    const n = c.notes;
+    const head = el("div", { class: "counts" }, `${n.total} notes` + (n.processed != null ? ` · ${n.processed} consolidated into the life story` : "") +
+      (n.latest.length < n.total ? ` · newest ${n.latest.length} shown` : ""));
+    parts.push(section("Personal notes", head, ...(n.latest.length ? n.latest.map(x => el("div", { class: "entry" },
+      el("div", { class: "row" }, el("span", { class: "tags" }, when(x.time) + (x.tags ? " · " + x.tags : "")),
+         chip(x.processed ? "var(--good)" : "var(--muted)", x.processed ? "✓ in life story" : "○ pending")),
+      el("div", { class: "text" }, x.text))) : [empty("No notes yet.")])));
+  } else {
+    parts.push(section("Personal notes", empty("No personal notes database on this machine yet.")));
+  }
+
+  // Daily journal (section 7.1)
+  const j = c.journal;
+  parts.push(section("Journal", ...(!j.present ? [empty("No JOURNAL.md on this machine yet.")] :
+    !j.entries.length ? [empty("JOURNAL.md is empty: Argus may have collected it.")] :
+    j.entries.map(e => el("div", { class: "entry" }, el("div", { class: "title" }, e.title), el("div", { class: "text" }, e.text))))));
+  box.replaceChildren(...parts);
+}
+
+function renderSenses(p) {
+  const box = document.getElementById("senses");
+  const parts = [];
+  const live = p.continuity && p.continuity.live_senses;
+  if (live && live.length) {
+    parts.push(el("div", { class: "counts" }, `${live.length} senses installed on ${p.name}'s machine`),
+               el("div", { class: "chips", style: "margin-bottom:12px" }, ...live.map(s => chip("var(--series)", s))));
+  }
+  if (p.known && p.senses.length) {
+    parts.push(el("div", { class: "tablewrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "Sensory service"), el("th", {}, "Kind"), el("th", {}, "Cadence"), el("th", {}, "What it senses"))),
+      el("tbody", {}, ...p.senses.map(s => el("tr", {}, el("td", {}, s.name), el("td", {}, s.subsystem || ""),
+        el("td", {}, s.cadence || ""), el("td", { class: "desc" }, s.desc || "")))))));
+  }
+  box.replaceChildren(...(parts.length ? parts : [empty(`No senses on record for ${p.name} yet.`)]));
+}
+
+function renderTools(p) {
+  const box = document.getElementById("tools");
+  if (!p.known || !p.tools.length) { box.replaceChildren(empty(`No tool catalogue for ${p.name} yet.`)); return; }
+  const search = el("input", { type: "search", placeholder: `Filter ${p.tools.length} tools…`, "aria-label": "Filter tools" });
+  const body = el("tbody");
+  const draw = () => {
+    const q = search.value.toLowerCase();
+    body.replaceChildren(...p.tools.filter(t => !q || (t.name + " " + (t.description || "")).toLowerCase().includes(q))
+      .map(t => el("tr", {}, el("td", { class: "mono" }, t.name),
+        el("td", {}, t.is_sense ? chip("var(--good)", "★ in SENSE") : ""),
+        el("td", {}, t.timeout_s ? t.timeout_s + " s" : ""), el("td", { class: "desc" }, t.description || ""))));
+  };
+  search.addEventListener("input", draw);
+  draw();
+  box.replaceChildren(el("div", { class: "counts" }, `${p.tools.length} tools · ★ marks the ones offered when ${p.name} reacts to a sense`),
+    search, el("div", { class: "tablewrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "Tool"), el("th", {}, "Reflex"), el("th", {}, "Timeout"), el("th", {}, "What it does"))), body)));
+}
+
+async function load() {
+  const slug = location.pathname.split("/").filter(Boolean)[1] || "";
+  try {
+    const reply = await fetch("/api/v1/noob/" + encodeURIComponent(slug), { cache: "no-store" });
+    const p = await reply.json();
+    if (!reply.ok) throw new Error(p.error || "HTTP " + reply.status);
+    document.title = p.name + " · Nexus";
+    document.getElementById("name").textContent = p.name;
+    const s = STATE[p.presence.state] || ["var(--muted)", p.presence.state];
+    document.getElementById("presence").replaceChildren(chip(s[0], s[1]));
+    document.getElementById("stamp").textContent = "read " + when(p.time);
+    const facts = [["Who", p.who], ["Lives on", p.machine || p.ip || "no address on record"],
+                   ["Reach", p.presence.detail], ["Contact route", p.route], ["Instructions", p.instructions || "—"]];
+    document.getElementById("facts").replaceChildren(...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v || "—")]));
+    renderContinuity(p.continuity);
+    renderSenses(p);
+    renderTools(p);
+  } catch (err) {
+    document.getElementById("name").textContent = "Unknown Noob";
+    document.getElementById("continuity").replaceChildren(el("div", { class: "error" }, err.message));
+  }
+}
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>

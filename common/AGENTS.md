@@ -594,6 +594,9 @@ When you change any of these, update the page in the same piece of work:
   the Forge status line attribute it instead of showing `?`.
 - **A new sensor, log, or diagnostic worth watching:** add it to
   `host_stats.py` or `ollama_stats.py` and the hub or `/ollama`.
+- **A Noob gains a journal, notes database, or life story on a machine:** tell
+  `noob_profile.py` where (`NEXUS_HOMES` for Noobs on Nexus, `REMOTE_MEMORY` for
+  their own machines) so their page at `/noob/<name>` reads it live.
 - **A retired service, port, or page:** remove its tile or link.
 
 Run `python3 -m unittest discover -s common/nexus_web -p 'test_*.py'`, check

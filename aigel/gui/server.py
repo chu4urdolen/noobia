@@ -57,7 +57,7 @@ NOOB_CONFIGS = {
         "name": "Lynx",
         "title": "OnePlus Nord 3 (Native Alpine Linux)",
         "icon": "📱",
-        "host": "192.168.100.107",
+        "host": None,  # from the contact book (_apply_contact_book)
         "ssh_host": "lynx",
         "remote_pattern_file": "/var/lib/noobia/autonomy/patterns.json",
         "remote_priority_file": "/var/lib/noobia/autonomy/priority_map.json",
@@ -78,7 +78,7 @@ NOOB_CONFIGS = {
         "name": "Iris",
         "title": "ESP32-S3 Camera Noob",
         "icon": "📷",
-        "host": "192.168.100.108",
+        "host": None,  # from the contact book (_apply_contact_book)
         "ssh_host": None,
         "local_pattern_file": None,
         "tools_dirs": [ROOT / "iris/tools"],
@@ -92,7 +92,7 @@ NOOB_CONFIGS = {
         "name": "Rose",
         "title": "Rose Station (Syra)",
         "icon": "🌹",
-        "host": "192.168.100.7",
+        "host": None,  # from the contact book (_apply_contact_book)
         "ssh_host": "rose",
         "local_pattern_file": None,
         "tools_dirs": [ROOT / "rose/calls", ROOT / "rose_tools"],
@@ -106,7 +106,7 @@ NOOB_CONFIGS = {
         "name": "Bee",
         "title": "Edge / Micro Noob",
         "icon": "🐝",
-        "host": "192.168.100.110",
+        "host": None,  # from the contact book (_apply_contact_book)
         "ssh_host": None,
         "local_pattern_file": None,
         "tools_dirs": [ROOT / "common/bin"],
@@ -119,7 +119,7 @@ NOOB_CONFIGS = {
         "name": "Lolth",
         "title": "LAFVIN Spiderbot",
         "icon": "🕷️",
-        "host": "192.168.100.109",
+        "host": None,  # from the contact book (_apply_contact_book)
         "ssh_host": None,
         "local_pattern_file": None,
         "tools_dirs": [ROOT / "lolth/tools"],
@@ -149,6 +149,28 @@ NOOB_CONFIGS = {
 }
 
 
+def _apply_contact_book() -> None:
+    """Addresses come from Noobia's one contact book (common/CONTACT-BOOK.md),
+    never from this file: each Noob's host is its contact-book IP (None when
+    the book has none yet), plus the TCP ports a presence check may knock on."""
+    sys.path.insert(0, str(ROOT / "common/tools"))
+    try:
+        import contact_book
+        book = contact_book.read()
+    except Exception:  # noqa: BLE001 - keep serving with no addresses
+        book = {"inhabitants": [], "machines": []}
+    entries = {e["name"].lower(): e for e in book["inhabitants"] + book["machines"]}
+    for noob_id, conf in NOOB_CONFIGS.items():
+        if conf.get("host") in ("localhost", "127.0.0.1"):
+            continue
+        entry = entries.get(noob_id)
+        conf["host"] = entry["ip"] if entry and entry.get("ip") else None
+        conf["probe_ports"] = entry.get("ports", []) if entry else []
+
+
+_apply_contact_book()
+
+
 def run_cmd(cmd: list[str], timeout: float = 6.0) -> tuple[int, str, str]:
     """Run command with timeout and return (returncode, stdout, stderr)."""
     try:
@@ -160,12 +182,23 @@ def run_cmd(cmd: list[str], timeout: float = 6.0) -> tuple[int, str, str]:
         return -1, "", str(exc)
 
 
-def check_host_ping(host: str) -> bool:
-    """Quick ping check."""
+def check_host_ping(host: str | None) -> bool:
+    """Is the host up? Ping, then the contact book's probe ports (Lynx drops ping)."""
+    if not host:
+        return False
     if host in ("localhost", "127.0.0.1"):
         return True
     code, _, _ = run_cmd(["ping", "-c", "1", "-W", "1", host], timeout=1.5)
-    return code == 0
+    if code == 0:
+        return True
+    ports = next((c.get("probe_ports", []) for c in NOOB_CONFIGS.values() if c.get("host") == host), [])
+    for port in ports:
+        try:
+            with socket.create_connection((host, port), timeout=0.6):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def get_lynx_patterns() -> dict:
@@ -207,7 +240,7 @@ def save_lynx_patterns(data: dict) -> tuple[bool, str]:
             return False, f"Failed writing local repo file: {exc}"
 
     # 2. Push to Lynx if online
-    if check_host_ping("192.168.100.107"):
+    if check_host_ping(NOOB_CONFIGS["lynx"]["host"]):
         ssh_cmd = "cat > /var/lib/noobia/autonomy/patterns.json.tmp && mv /var/lib/noobia/autonomy/patterns.json.tmp /var/lib/noobia/autonomy/patterns.json"
         try:
             p = subprocess.Popen(["ssh", "lynx", ssh_cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -349,7 +382,7 @@ def get_services_status(noob_id: str) -> list[dict]:
     services = copy.deepcopy(conf.get("services", []))
 
     if noob_id == "lynx":
-        online = check_host_ping("192.168.100.107")
+        online = check_host_ping(NOOB_CONFIGS["lynx"]["host"])
         if not online:
             for s in services:
                 s["status"] = "offline"

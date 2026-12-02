@@ -245,7 +245,8 @@ async function refreshPresence() {
   try {
     const data = await getJSON("/api/v1/presence");
     if (!data.ready) { document.getElementById("noob-counts").textContent = "Checking who is around…"; return; }
-    document.getElementById("noobs").replaceChildren(...data.noobs.map(n => el("div", { class: "card" },
+    const slug = name => name.split(/\s+/)[0].toLowerCase().replace(/[^a-z0-9]/g, "");
+    document.getElementById("noobs").replaceChildren(...data.noobs.map(n => el("a", { class: "tile", href: "/noob/" + slug(n.name) },
       el("div", { class: "row" }, el("span", { class: "name" }, n.name), chip(n.state)),
       el("div", { class: "where" }, n.where === "—" ? "" : n.where),
       el("div", { class: "detail" }, n.detail))));

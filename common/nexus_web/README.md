@@ -10,6 +10,7 @@ Live since 2026-12-02 as `nexus_web.service`; it replaced `aigel_intake.service`
 | `/ollama` | Ollama view: Ollama's line per agent, Dushich's state for each agent, GPU load/power/VRAM/temperature, 10-minute charts, loaded models, finished requests |
 | `/aigel` | Aigel's page (hers, unchanged) |
 | `/senses` | The Senses & Tools manager (`aigel/gui`, unchanged) |
+| `/noob/<name>` | One page per Noob (linked from the hub's Noob boxes): who they are, their tools, their senses, and their continuity (life story, personal notes, journal; AUTONOMOUS_NOOBS.md section 7), read live and read-only from their own machine, only while they are online |
 | `/api/v1/host`, `/api/v1/presence`, `/api/v1/ollama`, `/api/v1/nexus` | The pages' JSON |
 | `/api/noobs`, `/api/noob/...` | The Senses manager's API, unchanged |
 | everything else | Aigel's intake and API, unchanged (`/api/v1/chunk`, `/api/v1/status`, `/api/v1/chat`, ...) |
@@ -22,7 +23,7 @@ handler inherits Aigel's request handler (built exactly as
   `nvidia-smi`, Ollama's journal, `common/dushich/status.py`). `presence.py`:
   30 s sampler (tmux sessions, TCP probes from the contact book, `systemctl
   show`). `host_stats.py`: 5 s vitals plus slower ports, disks, boots, and
-  recent work. `pages/`: the pages, shared `nexus.css` and `charts.js`.
+  recent work. `noob_profile.py`: the Noob pages (contact book, Senses catalogue, continuity readers). `pages/`: the pages, shared `nexus.css` and `charts.js`.
   Everything is read-only with bounded timeouts.
 - Service: `common/services/nexus_web.sh`, unit `common/services/units/nexus_web.service`.
   Rollback: `systemctl disable --now nexus_web && systemctl enable --now aigel_intake noob_senses_gui`.

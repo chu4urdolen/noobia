@@ -54,6 +54,12 @@ FILES = [  # (source, target, mode); the wrapper goes in last, between two jobs
     (NOOBIA / "lynx/tools/agent/lynx_agent.py", BIN, "0755"),
 ]
 RETIRE = ["/etc/lynx/brain.json", "/usr/local/lib/noobia/brain_config.py"]
+# sha256 of the old agent's in-code INSTRUCTIONS (lynx_agent.py at c4d86e4^): her AGENTS.md body must equal it,
+# because the new agent falls back to AGENTS.md where the old one fell back to that text (Dushich #692).
+OLD_INSTRUCTIONS = "8f1758598c0c9483"
+SAME_WORDS = ("import hashlib; t = open('/etc/noobia/AGENTS.md').read().strip(); body = t.split(chr(10), 1)[1].strip(); "
+              "print('AGENTS.md body = old built-in instructions:', 'SAME' if hashlib.sha256(body.encode()).hexdigest()"
+              f".startswith('{OLD_INSTRUCTIONS}') else 'DIFFERENT')")
 PY = "cd /usr/local/lib/noobia && python3 -c"
 RUNNING = "ps -o args | grep -c '[p]ython3 /usr/local/bin/lynx-agent'"
 SHOW = ("import json, sys; sys.argv[0] = '/usr/local/lib/noobia/autonomy/agent/agent.py'; "
@@ -104,6 +110,9 @@ def preflight() -> int:
         good = path in found and found[path].startswith(want)
         ok &= good
         print(f"{path}: {'ok' if good else 'DIFFERS ' + found.get(path, 'missing')[:12]}")
+    words = remote(f"python3 -c {json.dumps(SAME_WORDS)}").strip()
+    print(words)
+    ok &= words.endswith("SAME")
     print("noob.json after merge:", len(merged_noob_json()), "bytes (agent section, cloud_model, keys, paths.power_mode)")
     print(remote(f"{RUNNING} | sed 's/^/agent jobs running now: /'; rc-service lynx-agent-worker status | tail -1; "
                  f"test -d {LIB}/agent && echo '{LIB}/agent EXISTS' || echo 'no {LIB}/agent yet'").strip())
@@ -133,10 +142,17 @@ def install() -> int:
     # Between two jobs: her latest conversation into memory.db, then the new agent in place.
     switch = ("for i in $(seq 1 300); do [ \"$(" + RUNNING + ")\" = 0 ] && break; sleep 1; done; "
               f"[ \"$({RUNNING})\" = 0 ] || {{ echo 'an agent job is still running after 5 min'; exit 3; }}; "
+              "touch /run/lynx-h4-switch; "   # before the copy: any later write to conversation.json is newer
               f"cd /usr/local/lib/noobia && python3 -c \"import json; from autonomy.memory.store import MemoryStore; "
               f"MemoryStore('{MEMORY_DB}').set_conversation(json.load(open('{CONVERSATION}'))); print('conversation copied into memory.db')\" "
-              f"&& mv {BIN}.new {BIN} && echo 'new agent in place'")
-    print(remote(switch, timeout=330).strip())
+              f"|| {{ echo 'conversation copy FAILED: old agent left in place'; exit 4; }}; "
+              f"mv {BIN}.new {BIN} || exit 5; echo 'new agent in place'; "
+              # Dushich #692: no lock between the check and the copy. If an old-agent job started in that
+              # instant and wrote conversation.json afterwards, say so (its one turn is then only in the file).
+              "for i in $(seq 1 200); do [ \"$(" + RUNNING + ")\" = 0 ] && break; sleep 1; done; "
+              f"if [ {CONVERSATION} -nt /run/lynx-h4-switch ]; then echo 'WARNING: an old-agent turn landed in conversation.json "
+              "after the copy (one turn not in memory.db)'; else echo 'no turn missed'; fi; rm -f /run/lynx-h4-switch")
+    print(remote(switch, timeout=560).strip())
     remote(" && ".join(f"mv {p} {p}{RETIRED}" for p in RETIRE))
     print("retired (renamed):", ", ".join(f"{p}{RETIRED}" for p in RETIRE))
     print("install: done (no restart needed: the next job runs the new agent); run verify")
@@ -181,6 +197,7 @@ def rollback() -> int:
             f"c = MemoryStore('{MEMORY_DB}').conversation(); c and open('{CONVERSATION}', 'w').write(json.dumps(c)); "
             f"print('conversation written back to conversation.json' if c else 'no conversation in memory.db')\"")
     print(remote(f"test -e {LIB}/agent/agent.py && {back} || true").strip())
+    remote(f"rm -f {BIN}.new {NOOB_JSON}.new")   # a staged file, if install stopped at the switch
     restore = " ; ".join(f"if [ -f {p}{SUFFIX} ]; then cp -p {p}{SUFFIX} {p} && echo 'restored {p}'; "
                          f"else echo 'NO BACKUP for {p}: left as is'; fi" for p in (BIN, f"{LIB}/noob.py", NOOB_JSON))
     print(remote(restore).strip())

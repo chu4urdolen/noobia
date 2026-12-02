@@ -11,8 +11,12 @@ in the common autonomy files, not local for Lynx"; one config; one memory DB).
   data tools, speech tools, action and feeling phrases, the air-capture report,
   audit and broker paths. `/usr/local/bin/lynx-agent` becomes a 15-line wrapper.
   Her worker is unchanged and still runs `python3 /usr/local/bin/lynx-agent --stdin`.
-- Her description: `EFFECTIVE_AGENT.md` (life story), else `/etc/noobia/AGENTS.md`;
-  the agent no longer carries a copy of her words in code (they were identical).
+- Her description: `EFFECTIVE_AGENT.md` (life story), else `/etc/noobia/AGENTS.md` on
+  Lynx; the agent no longer carries a copy of her words in code. The body of her
+  `/etc/noobia/AGENTS.md` (below its `# Lynx` heading) is byte-identical to the old
+  in-code INSTRUCTIONS (sha256 `8f1758598c0c9483…`, 2100 chars), and preflight
+  checks it. (The repo's `lynx/AGENTS.md` is the agents' work notes about Lynx,
+  not her description.)
 - Inference: from noob.json (`services.brain` by contact-book name, then
   `cloud_brain` only with a key file), no longer `/etc/lynx/brain.json`. Same order
   and model as today: Nexus Qwen, local, then cloud (no OpenAI key on Lynx, so in
@@ -31,9 +35,16 @@ broker move to common code in a later step (H4b).
 
 Equivalence: her agent's 13 tests run on the common engine with this exact agent
 section (`common/autonomy/agent/test_agent.py`, 17 tests), plus the broker and
-worker tests (19). Behaviour differences, all deliberate: the brain health check
-times out after 2 s (was the backend's 60 s), and there is no hard-coded
-last-resort `gpt-oss-20b` fallback when no backend is configured (an honest error instead).
+worker tests (19). Behaviour differences, all deliberate (Dushich #692 listed the last four):
+- the brain health check times out after 2 s (was the backend's 60 s);
+- no hard-coded last-resort `gpt-oss-20b` fallback when no backend is configured
+  (an honest error instead);
+- a backend whose key file is unreadable or invalid is skipped and the next one
+  tried (the old agent stopped with an error);
+- the health probe sends `User-Agent: NoobAgent/1`;
+- with no `*_media_catalog` tool, sound and image names are simply not offered;
+- the "Checking ..." fallback strips her name prefix once (`lynx_`), not every
+  occurrence.
 
 ## Files, hashes, modes (root:root)
 
@@ -51,7 +62,8 @@ python3 lynx/tools/memory/install_h4.py preflight  # pinned: lynx-agent 93e41191
                                                    # brain.json present, brain_config.py 19b77662…; merge size
 python3 lynx/tools/memory/install_h4.py install    # backups *.bak-gwyn-h4 (incl. conversation.json); agent.py, noob.py,
                                                    # merged noob.json; settings printed on Lynx; then (no job running)
-                                                   # conversation into memory.db + wrapper in place; retire two files
+                                                   # conversation into memory.db + wrapper in place; then a check
+                                                   # that no old-agent turn landed after the copy; retire two files
 python3 lynx/tools/memory/install_h4.py verify     # hashes; "brain [('nexus', 'http://192.168.100.106:8080/v1', ...)]",
                                                    # sense tools present, "from memory.db", "backend now nexus",
                                                    # "retired" x2; then waits for a real job (memory.db moves)
@@ -59,7 +71,8 @@ python3 lynx/tools/memory/install_h4.py verify     # hashes; "brain [('nexus', '
 
 ## Disable and rollback
 
-`install_h4.py rollback`: writes her conversation from memory.db back to
+`install_h4.py rollback`: removes a staged `lynx-agent.new` if install stopped at
+the switch, writes her conversation from memory.db back to
 conversation.json (so turns made meanwhile are kept), restores lynx-agent,
 noob.py and noob.json from `*.bak-gwyn-h4`, and renames brain.json and
 brain_config.py back. No restart is needed; nothing reboots (Principle 10).
@@ -68,6 +81,7 @@ Her agent's existing stops are unchanged (worker stop file, power-saving mode).
 ## Attendance and reviews
 
 No hardware action, no attendance. Lynx is in power-saving mode (button, 14:07),
-so no job can run during the switch; the live-job part of verify waits until she
+so no job can run during the switch (there is no lock between the "no job running"
+check and the copy; the install reports if an old-agent turn landed in that instant); the live-job part of verify waits until she
 is back in normal mode. Coordinated in `/noobia/lynx/LYNX_LOCK.md`. Reviewer of
 record: Dushich. Installer: Gwyn, on Noob's go (2026-12-02).

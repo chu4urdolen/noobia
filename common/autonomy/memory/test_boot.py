@@ -92,6 +92,50 @@ class BootTest(unittest.TestCase):
             boot.memory_config({"name": "x"})
 
 
+class OneDatabaseTest(unittest.TestCase):
+    """A version-2 config: everything from the one loader, memory in memory.db."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.home = Path(self.folder.name)
+        (self.home / "AGENTS.md").write_text("# Lynx\nI am kind.\n")
+        self.profile = {"version": 2, "name": "lynx", "home": str(self.home), "agents_md": str(self.home / "AGENTS.md"),
+                        "memory": {"seed": "I am Lynx."}, "services": {"brain": ["local:9/v1"]}}
+        from common.autonomy.memory.store import MemoryStore
+        self.store = MemoryStore(self.home / "memory" / "memory.db")
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_full_sequence_on_memory_db(self):
+        self.store.add_note("Banshee woke me up.", note_id="a", ts=ts("2026-11-27"))
+        self.store.add_note("I found 24 networks.", note_id="b", ts=ts("2026-11-28"))
+        self.store.add_note("Today.", note_id="c", ts=ts("2026-12-02"))
+        cfg = boot.memory_config(self.profile)
+        self.assertEqual(cfg["memory_db"], str(self.home / "memory" / "memory.db"))
+        self.assertEqual([b["tier"] for b in cfg["brain"]], ["local"])
+        result = boot.run(self.profile, infer_fn=FakeMind(), today="2026-12-02")
+        self.assertEqual([d["day"] for d in result["consolidation"]["consolidated"]], ["2026-11-27", "2026-11-28"])
+        story = self.store.life_story()
+        self.assertEqual(story["last_checkpoint_day"], "2026-11-28")
+        self.assertEqual([n["id"] for n in self.store.notes(pending_only=True)], ["c"])
+        effective = (self.home / "memory" / "EFFECTIVE_AGENT.md").read_text()
+        self.assertIn("## Yesterday (2026-11-28)", effective)
+        self.assertEqual(len(list((self.home / "memory" / "argus-outbox").iterdir())), 2)
+
+    def test_late_notes_keep_the_checkpoint(self):
+        self.store.add_note("Day one.", note_id="a", ts=ts("2026-11-27"))
+        self.store.add_note("Day two.", note_id="b", ts=ts("2026-11-28"))
+        boot.run(self.profile, infer_fn=FakeMind(), today="2026-11-30")
+        self.store.add_note("Remembered later.", note_id="late", ts=ts("2026-11-27", "20:00"))
+        consolidate.consolidate(consolidate.DbStore(self.store.path), "Lynx", "I am Lynx.", today="2026-11-30",
+                                reconcile_late=True, infer_fn=FakeMind(), log=lambda *a: None)
+        story = self.store.life_story()
+        self.assertEqual(story["last_checkpoint_day"], "2026-11-28")
+        self.assertEqual((story["history"][-1]["day"], story["history"][-1]["late"]), ("2026-11-27", True))
+        self.assertIn("- 2026-11-27 (late notes):", story["life_so_far"])
+
+
 class FollowTest(unittest.TestCase):
     def test_rollover_is_just_after_local_midnight(self):
         from datetime import datetime

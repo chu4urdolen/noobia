@@ -402,3 +402,4 @@
 !/tools/memory/*.py
 !/tools/memory/*.md
 !/tools/memory/*.initd
+!/tools/memory/lynx-note

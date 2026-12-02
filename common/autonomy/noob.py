@@ -190,6 +190,19 @@ class Noob:
         out.update(a)
         return out
 
+    def to_v2(self) -> dict:
+        """This Noob as a version-2 noob.json (what --write-v2 writes)."""
+        cfg = {k: v for k, v in self.config.items() if k != "legacy"}
+        legacy = self.config.get("legacy") or {}
+        mem = legacy.get("memory") or {}
+        keep = {k: mem[k] for k in ("seed", "effective", "argus_outbox") if mem.get(k)}
+        if keep:
+            cfg["memory"] = {**keep, **(cfg.get("memory") or {})}
+        paths = {k: v for k, v in (legacy.get("paths") or {}).items() if k not in ("notes_db", "journal")}
+        if paths:
+            cfg["paths"] = paths  # stores not yet folded into memory.db (events, reflexes, jobs)
+        return {"version": 2, "name": self.name, **{k: v for k, v in cfg.items() if k not in ("version", "name")}}
+
     def describe(self) -> dict:
         """What this Noob resolves to, for humans and tests (no secrets)."""
         return {"name": self.name, "source": self.source, "timezone": self.timezone, "home": str(self.home),
@@ -246,8 +259,21 @@ def main() -> int:
     ap = argparse.ArgumentParser(prog="noob", description="Show what a Noob's one config resolves to.")
     ap.add_argument("--config", default=None)
     ap.add_argument("--autonomy", action="store_true", help="print the autonomyd config it produces")
+    ap.add_argument("--write-v2", metavar="PATH", help="write this Noob as noob.json v2 (backs up an existing file)")
     args = ap.parse_args()
     noob = Noob.load(args.config)
+    if args.write_v2:
+        target = Path(args.write_v2)
+        if target.is_file():
+            backup = target.with_name(target.name + ".v1")
+            if not backup.exists():
+                backup.write_bytes(target.read_bytes())
+        tmp = target.with_name(target.name + ".tmp")
+        tmp.write_text(json.dumps(noob.to_v2(), indent=2) + "\n", encoding="utf-8")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, target)
+        print(f"wrote {target} (version 2, from {noob.source})")
+        return 0
     print(json.dumps(noob.autonomy_config() if args.autonomy else noob.describe(), indent=2))
     return 0
 

@@ -127,6 +127,35 @@ def _quote(text: str) -> str:
     return "'" + text.replace("'", "'\"'\"'") + "'"
 
 
+class DbStore:
+    """The same interface as Store, on the one memory database (memory.db, store.py).
+
+    A day's life story and the processed marks on its notes commit in one
+    SQLite transaction, so there is nothing to repair after a crash.
+    """
+
+    def __init__(self, memory_db: str | Path):
+        try:
+            from .store import MemoryStore
+        except ImportError:
+            from store import MemoryStore  # type: ignore
+        self.memory = MemoryStore(memory_db)
+        self.memory_db = str(memory_db)
+
+    def read(self) -> dict:
+        return {"state": self.memory.life_story(), "notes": self.memory.notes()}
+
+    def commit(self, state: dict | None, mark: list[str]) -> dict:
+        if state is None:  # a repair: only marks (one transaction makes this rare; kept for the interface)
+            return {"ok": True, "marked": self.memory.mark_processed(mark)}
+        last = (state.get("history") or [{}])[-1]
+        checkpoint = state.get("last_checkpoint_day") or last.get("day", "")
+        self.memory.commit_day(state["life_so_far"], state.get("yesterday", ""), checkpoint, mark,
+                               timezone=state.get("timezone", ""), late=bool(last.get("late")),
+                               history_day=last.get("day") or checkpoint)
+        return {"ok": True, "marked": len(mark)}
+
+
 def ssh_store(noob: str) -> Store:
     """The memory folder on a Noob's own machine, over the pinned SSH link."""
     sys.path.insert(0, str(NOOBIA / "common/tools"))
@@ -253,7 +282,7 @@ def compress_life(name: str, life: str, infer_fn=None) -> str:
 
 
 # -- the run ---------------------------------------------------------------------------------------
-def consolidate(store: Store, name: str, seed: str, today: str | None = None, dry_run: bool = False,
+def consolidate(store: "Store | DbStore", name: str, seed: str, today: str | None = None, dry_run: bool = False,
                 reconcile_late: bool = False, infer_fn=None, log=print) -> dict:
     data = store.read()
     state = data["state"] or {"life_so_far": seed, "yesterday": "", "last_checkpoint_day": "", "history": []}

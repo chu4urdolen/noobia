@@ -1,0 +1,3 @@
+#!/bin/sh
+# Lynx's notes tool: the common one, on her one memory.db (HARNESS.md step H2).
+cd /usr/local/lib/noobia && exec /usr/bin/python3 -m autonomy.memory.note_tool

@@ -51,8 +51,25 @@ def read(name, limit=200000):
     with open(p, encoding="utf-8", errors="replace") as f:
         data = f.read()
     return data[-limit:]
-out["journal"] = read("JOURNAL.md")
+memory_db = os.path.join(root, "memory.db")
+if os.path.isfile(memory_db):  # the one continuity database (HARNESS.md); older files are fallbacks
+    con = sqlite3.connect("file:" + memory_db + "?mode=ro", uri=True, timeout=3)
+    con.row_factory = sqlite3.Row
+    out["source"] = "memory.db"
+    out["notes"] = [dict(r) for r in con.execute("select * from notes order by ts desc limit %d" % int(sys.argv[2]))]
+    out["notes_total"], out["notes_processed"] = con.execute("select count(*), coalesce(sum(processed), 0) from notes").fetchone()
+    row = con.execute("select * from life_story where id = 1").fetchone()
+    if row:
+        out["life_story"] = {"life_so_far": row["life_so_far"], "yesterday": row["yesterday"],
+                             "last_checkpoint_day": row["last_checkpoint_day"]}
+    entries = con.execute("select title, text from journal order by seq").fetchall()
+    out["journal"] = "".join("## %s\n%s\n\n" % (e["title"] or "entry", e["text"]) for e in entries) if entries else None
+else:
+    out["source"] = "files"
+out.setdefault("journal", read("JOURNAL.md"))
 for name in ("lifestory.json", "life_story.json"):
+    if "life_story" in out:
+        break
     raw = read(name)
     if raw is not None:
         try:
@@ -61,7 +78,7 @@ for name in ("lifestory.json", "life_story.json"):
             out["life_story_error"] = "unreadable " + name
         break
 db = os.path.join(root, "notes.db")
-if os.path.isfile(db):
+if out["source"] == "files" and os.path.isfile(db):
     con = sqlite3.connect("file:" + db + "?mode=ro", uri=True, timeout=3)
     cols = [r[1] for r in con.execute("pragma table_info(notes)")]
     rows = con.execute("select * from notes order by rowid desc limit %d" % int(sys.argv[2])).fetchall()

@@ -66,9 +66,12 @@ from zoneinfo import ZoneInfo
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     import consolidate  # type: ignore
+    import noob as noob_config  # type: ignore
 else:
     from . import consolidate
+    from .. import noob as noob_config
 
 DEFAULT_PROFILE = "/etc/noobia/noob.json"
 PRIVATE_TIERS = ("nexus", "local")   # never send personal notes to a cloud tier
@@ -76,7 +79,25 @@ PRIVATE_TIERS = ("nexus", "local")   # never send personal notes to a cloud tier
 
 # -- configuration from the profile ------------------------------------------------------
 def memory_config(profile: dict) -> dict:
-    """The memory section with defaults filled in from notes_db's folder."""
+    """What the memory sequence needs. A version-2 config comes from the one loader
+    (noob.py: memory.db, identity, private brain); a version-1 profile keeps its files."""
+    if profile.get("version") == 2:
+        noob = noob_config.Noob(str(profile.get("name", "noob")), noob_config._merge(noob_config.DEFAULTS, profile))
+        mem = noob.config.get("memory") or {}
+        root = noob.memory_db.parent
+        name = noob.name
+        return {
+            "name": name.capitalize() if name.islower() else name,
+            "timezone": noob.timezone,
+            "memory_db": str(noob.memory_db),
+            "notes_db": str(noob.memory_db),
+            "life_story": None,
+            "agents_md": str(noob.agents_md),
+            "effective": mem.get("effective") or f"{root}/EFFECTIVE_AGENT.md",
+            "argus_outbox": mem.get("argus_outbox") or f"{root}/argus-outbox",
+            "seed": mem.get("seed") or f"I am {name.capitalize()}, a free inhabitant of Noobia.",
+            "brain": noob.brain_backends(private=True),
+        }
     mem = dict(profile.get("memory") or {})
     paths = profile.get("paths") or {}
     notes_db = mem.get("notes_db") or paths.get("notes_db")
@@ -104,10 +125,11 @@ MEMORY_TIMEOUT_S = 600.0  # per summary: Qwen on Nexus serves one request at a t
 RETRY_S = 1800            # Nexus did not answer: try again in 30 min, not at midnight
 
 
-def brain_infer(brain_path: str, timeout_cap: float = MEMORY_TIMEOUT_S):
+def brain_infer(brain_path, timeout_cap: float = MEMORY_TIMEOUT_S):
     """infer_fn(prompt, context_size) over the first private backend that answers, or None."""
     try:
-        backends = json.loads(Path(brain_path).read_text(encoding="utf-8")).get("backends", [])
+        backends = (brain_path if isinstance(brain_path, list)  # from the one loader
+                    else json.loads(Path(brain_path).read_text(encoding="utf-8")).get("backends", []))
     except (OSError, ValueError):
         return None
     usable = [b for b in backends if b.get("tier") in PRIVATE_TIERS and b.get("base_url")]
@@ -180,7 +202,8 @@ def argus_outbox(cfg: dict, state: dict, notes: list[dict], consolidated_days: l
 def run(profile: dict, infer_fn=None, today: str | None = None, dry_run: bool = False, log=lambda *a: None) -> dict:
     cfg = memory_config(profile)
     consolidate.TZ = ZoneInfo(cfg["timezone"])
-    store = consolidate.Store(cfg["notes_db"], cfg["life_story"])
+    store = (consolidate.DbStore(cfg["memory_db"]) if cfg.get("memory_db")
+             else consolidate.Store(cfg["notes_db"], cfg["life_story"]))
     infer = infer_fn or brain_infer(cfg["brain"])
     result = {"noob": cfg["name"], "effective": cfg["effective"], "dry_run": dry_run}
     if infer is None:

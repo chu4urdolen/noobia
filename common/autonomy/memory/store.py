@@ -107,8 +107,11 @@ class MemoryStore:
                 "updated_at": row["updated_at"], "history": history}
 
     def commit_day(self, life_so_far: str, yesterday: str, day: str, note_ids: list[str],
-                   timezone: str = "", late: bool = False) -> None:
-        """Life story + its history row + the processed marks, in one transaction."""
+                   timezone: str = "", late: bool = False, history_day: str | None = None) -> None:
+        """Life story + its history row + the processed marks, in one transaction.
+
+        `day` is the checkpoint; `history_day` (default `day`) is the day the notes belong to,
+        which differs only when late notes for an earlier day are reconciled."""
         now = time.time()
         with self._db() as db:
             db.execute("INSERT INTO life_story (id, life_so_far, yesterday, last_checkpoint_day, timezone, updated_at) "
@@ -117,8 +120,13 @@ class MemoryStore:
                        "timezone = excluded.timezone, updated_at = excluded.updated_at",
                        (life_so_far, yesterday, day, timezone, now))
             db.execute("INSERT INTO life_history (day, note_ids, late, at) VALUES (?, ?, ?, ?)",
-                       (day, json.dumps(note_ids), int(late), now))
+                       (history_day or day, json.dumps(note_ids), int(late), now))
             db.executemany("UPDATE notes SET processed = 1 WHERE id = ?", [(i,) for i in note_ids])
+
+    def mark_processed(self, note_ids: list[str]) -> int:
+        with self._db() as db:
+            return sum(db.execute("UPDATE notes SET processed = 1 WHERE id = ? AND processed = 0", (i,)).rowcount
+                       for i in note_ids)
 
     # -- journal (7.1) ----------------------------------------------------------------------------
     def journal_add(self, text: str, title: str = "", ts: float | None = None) -> int:

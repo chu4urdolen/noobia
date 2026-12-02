@@ -81,6 +81,21 @@ class NoobTest(unittest.TestCase):
         self.assertNotIn("cloud", [b["tier"] for b in n.brain_backends()])
         self.assertIn("cloud", [b["tier"] for b in n.brain_backends(private=False)])
 
+    def test_v2_written_from_legacy_loads_back_the_same(self):
+        profile = {"name": "lynx", "memory": {"notes_db": "/var/lib/noobia/memory/notes.db", "seed": "I am Lynx."},
+                   "paths": {"events_db": "/var/lib/noobia/autonomy/events.db", "notes_db": "x"}}
+        autonomy = {"aigel": {"url": "http://10.0.0.6:112/api/v1/chunk", "hmac_secret_file": "/etc/s"},
+                    "trigger": {"window_s": 120.0}}
+        legacy = self.noob.Noob.from_legacy(profile, self.write("noob.json", profile), self.write("autonomy.json", autonomy),
+                                            self.write("brain.json", {"backends": []}))
+        v2 = legacy.to_v2()
+        self.assertEqual((v2["version"], v2["memory"]["seed"], v2["paths"]), (2, "I am Lynx.",
+                                                                            {"events_db": "/var/lib/noobia/autonomy/events.db"}))
+        self.assertNotIn("legacy", v2)
+        again = self.noob.Noob.load(self.write("v2.json", v2))
+        self.assertEqual(again.autonomy_config(), legacy.autonomy_config())
+        self.assertEqual(again.memory_db, legacy.memory_db)
+
     def test_describe_never_prints_secrets(self):
         (self.root / "k").write_text("topsecret")
         n = self.noob.Noob.load(self.write("noob.json", {"version": 2, "name": "x", "keys": {"brain": str(self.root / "k")}}))

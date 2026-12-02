@@ -89,5 +89,18 @@ class StoreTest(unittest.TestCase):
         self.assertFalse(missing.exists())
 
 
+class NoteToolTest(unittest.TestCase):
+    def test_write_then_search_with_the_agents_protocol(self):
+        from common.autonomy.memory import note_tool
+        with tempfile.TemporaryDirectory() as folder:
+            store = MemoryStore(Path(folder) / "memory.db")
+            wrote = note_tool.handle({"action": "write", "text": "Banshee woke me up", "tags": "friends"}, store)
+            self.assertTrue(wrote["ok"] and wrote["id"].startswith("note-"))
+            found = note_tool.handle({"action": "search", "text": "Banshee"}, store)
+            self.assertEqual([r["text"] for r in found["results"]], ["Banshee woke me up"])
+            self.assertFalse(note_tool.handle({"action": "write", "text": "  "}, store)["ok"])
+            self.assertFalse(note_tool.handle({"action": "delete", "text": "x"}, store)["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

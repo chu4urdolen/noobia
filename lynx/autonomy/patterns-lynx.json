@@ -789,6 +789,54 @@
    "priority": 20
   },
   {
+   "id": "radio-rssi-change",
+   "match": {
+    "sense": "radio",
+    "event": "rssi.change"
+   },
+   "template": "{summary}",
+   "message": "Your radio signal strength shifted.",
+   "to_noob": true,
+   "cooldown_s": 0.0,
+   "examples": {
+    "must": [
+     "NOOBIA P5 radio rssi.change iface=wlan0 rssi=-61 delta=-9 freq=2412 | Wi-Fi signal on wlan0 shifted to -61 dBm (-9 dBm) on 2412 MHz."
+    ],
+    "must_not": [
+     "NOOBIA P5 spectrum channel.change aps=6 delta=3 dominant=2.4GHz:ch1 | changed"
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "1 Hz RSSI signal strength change on Wi-Fi, Bluetooth, or cellular/5G.",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
+  },
+  {
+   "id": "spectrum-channel-change",
+   "match": {
+    "sense": "spectrum",
+    "event": "channel.change"
+   },
+   "template": "{summary}",
+   "message": "The nearby Wi-Fi and 5G radio spectrum changed.",
+   "to_noob": true,
+   "cooldown_s": 0.0,
+   "examples": {
+    "must": [
+     "NOOBIA P5 spectrum channel.change aps=8 delta=3 dominant=5GHz:ch36 | Radio spectrum changed (8 Wi-Fi APs across 5 on 2.4 GHz, 3 on 5 GHz): new strong APs: Lab5G."
+    ],
+    "must_not": [
+     "NOOBIA P5 radio rssi.change iface=wlan0 rssi=-61 delta=-9 | shifted"
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "Background Wi-Fi and 5G radio spectrum environment change.",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
+  },
+  {
    "id": "nexus-up",
    "match": {
     "sense": "nexus",

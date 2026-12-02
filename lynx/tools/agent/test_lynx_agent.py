@@ -308,6 +308,27 @@ class AgentTest(unittest.TestCase):
             # Two 0.25s tools in parallel should finish well under 0.45s (sequential would be >= 0.50s)
             self.assertLess(elapsed, 0.45)
 
+    def test_dropin_tool_auto_discovered_in_sense_mode(self):
+        from common.autonomy.tool_registry import install_tool
+        with tempfile.TemporaryDirectory() as base_dir, tempfile.TemporaryDirectory() as drop_dir:
+            install_tool(
+                'custom_ping',
+                'Custom drop-in ping tool.',
+                'import json\nprint(json.dumps({"ok": True, "pong": 42}))\n',
+                target_dir=drop_dir,
+            )
+            catalog = Catalog(Path(base_dir), dropin_dir=Path(drop_dir))
+            seen_tools = []
+            def send(base, key, payload):
+                seen_tools.extend(t['name'] for t in payload.get('tools', []))
+                return {'status': 'completed', 'output': [
+                    {'type': 'function_call', 'name': 'custom_ping', 'arguments': '{}', 'call_id': 'c1'}
+                ]}
+            ans = respond('SENSE: Testing dropin.', catalog=catalog,
+                          choose=lambda: ('http://local', 'model', 'secret'), send=send)
+            self.assertIn('custom_ping', seen_tools)
+            self.assertEqual(ans, '(custom_ping)')
+
 
 if __name__ == '__main__':
     unittest.main()

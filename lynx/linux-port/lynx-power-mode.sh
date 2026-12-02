@@ -14,7 +14,7 @@ set -u
 MODE_FILE=/var/lib/noobia/power-mode
 LOCK=/run/lynx/power-mode.lock
 # Started in order, stopped in reverse.
-SERVICES="lynx-bluetooth lynx-agent-worker noobia-autonomyd lynx-senses lynx-camera-sense lynx-radio"
+SERVICES="lynx-bluetooth lynx-agent-worker noobia-autonomyd lynx-senses lynx-camera-sense lynx-radio lynx-spectrum"
 # Always on in both modes. lynx-noobd (Nexus's line to her) NEEDS lynx-media, so
 # stopping media for power saving silently stopped noobd too (found 2026-11-25).
 # lynx-haptic and lynx-flashlight provide core hardware actuation for UI and tools.
@@ -70,7 +70,7 @@ case "${1:-status}" in
         for s in lynx-agent-worker noobia-autonomyd; do
             rc-service "$s" stop >/dev/null 2>&1 || say "could not stop $s"
         done
-        for s in $ALWAYS lynx-bluetooth lynx-senses lynx-camera-sense lynx-radio; do
+        for s in $ALWAYS lynx-bluetooth lynx-senses lynx-camera-sense lynx-radio lynx-spectrum; do
             rc-service "$s" start >/dev/null 2>&1 || say "could not start $s"
         done
         if [ -x /usr/local/bin/lynx-debug-helper ]; then

@@ -31,6 +31,7 @@ LOCAL_KEY = Path('/etc/lynx/nexus-inference.key')
 CLOUD_KEY = Path('/etc/lynx/openai.key')
 BRAIN_CONFIG_PATH = Path(os.environ.get("LYNX_BRAIN_CONFIG", "/etc/lynx/brain.json"))
 TOOLS = Path('/usr/local/share/lynx/agent-tools')
+DROPIN_TOOLS = Path(os.environ.get('NOOBIA_TOOLS_DIR', '/var/lib/noobia/tools'))
 AUDIT = Path(os.environ.get('LYNX_AGENT_AUDIT', '/var/log/lynx-agent.jsonl'))
 CONVERSATION_FILE = Path(os.environ.get('LYNX_CONVERSATION_FILE', '/var/lib/lynx-agent/memory/conversation.json'))
 AIR_CAPTURE_REPORT = Path(os.environ.get('LYNX_AIR_CAPTURE_REPORT', '/run/lynx/air_capture_report.txt'))
@@ -154,8 +155,30 @@ def backend():
 
 
 class Catalog:
-    def __init__(self, directory=TOOLS):
+    def __init__(self, directory=TOOLS, dropin_dir=None):
         self.directory = Path(directory)
+        if dropin_dir is not None:
+            self.dropin_dir = Path(dropin_dir)
+        elif self.directory == TOOLS:
+            self.dropin_dir = DROPIN_TOOLS
+        else:
+            self.dropin_dir = None
+
+    def _dropin_registry(self):
+        if self.dropin_dir is None or not self.dropin_dir.is_dir():
+            return None
+        for p in ('/usr/local/lib/noobia/autonomy', '/noobia/common/autonomy'):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        try:
+            from tool_registry import ToolRegistry
+            return ToolRegistry([self.dropin_dir])
+        except Exception:
+            return None
+
+    def dropin_names(self):
+        reg = self._dropin_registry()
+        return frozenset(reg.discover().keys()) if reg is not None else frozenset()
 
     def entries(self):
         entries = {}
@@ -169,6 +192,15 @@ class Catalog:
             if not isinstance(schema, dict):
                 continue
             entries[name] = (script, meta)
+        reg = self._dropin_registry()
+        if reg is not None:
+            for name, item in reg.discover().items():
+                entries[name] = (item['executable'], {
+                    'description': item['description'],
+                    'parameters': item['parameters'],
+                    'timeout': item['timeout'],
+                    '_dropin': True,
+                })
         return entries
 
     def definitions(self, exclude=frozenset(), notes=None):
@@ -194,6 +226,9 @@ class Catalog:
     def run(self, name, arguments, exclude=frozenset()):
         if name in exclude:
             return {'ok': False, 'error': 'Tool not available for this kind of job'}
+        reg = self._dropin_registry()
+        if reg is not None and name in reg.discover():
+            return reg.run(name, arguments, exclude=exclude)
         if os.geteuid() != 0:
             return broker_call(name, arguments, exclude)
         entry = self.entries().get(name)
@@ -552,7 +587,8 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     sense = is_sense(prompt)
     notes = {}
     if sense:
-        exclude = frozenset(catalog.entries()) - SENSE_TOOLS
+        allowed_sense = SENSE_TOOLS | catalog.dropin_names()
+        exclude = frozenset(catalog.entries()) - allowed_sense
         if 'lynx_media_play' not in exclude:
             notes['lynx_media_play'] = catalog.media_note()
         if 'play_sound' not in exclude:

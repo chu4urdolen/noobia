@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+# lynx-spectrum: background Wi-Fi/5G spectrum analyzer + 1 Hz RSSI monitor.
+# Started by START (lynx-power-mode active/debug), stopped by POWER SAVE (Principle 10).
+description="Lynx background spectrum analyzer and 1 Hz RSSI monitor"
+command="/usr/bin/python3"
+command_args="/usr/local/bin/lynx-spectrum-service"
+command_background=true
+pidfile="/run/lynx/lynx-spectrum.pid"
+output_log="/var/log/lynx-spectrum.log"
+error_log="/var/log/lynx-spectrum.log"
+
+depend() {
+    after lynx-wifi lynx-local-logs
+}

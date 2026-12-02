@@ -135,7 +135,14 @@ def verify() -> int:
     profile = json.loads(remote("cat /etc/noobia/noob.json"))
     ok &= profile.get("memory") == MEMORY_SECTION
     print("noob.json memory section:", "ok" if profile.get("memory") == MEMORY_SECTION else "MISMATCH")
-    print(remote("cd /usr/local/lib/noobia && timeout 120 python3 -m autonomy.memory.boot --dry-run --json").strip()[-600:])
+    check = ("import json; from autonomy.memory import boot; "
+             "p=json.load(open('/etc/noobia/noob.json')); c=boot.memory_config(p); "
+             "b=json.load(open(c['brain'])).get('backends', []); "
+             "print('memory config ok:', c['notes_db'], '->', c['effective']); "
+             "print('private backends:', [x['name'] for x in b if x.get('tier') in boot.PRIVATE_TIERS])")
+    out = remote(f"cd /usr/local/lib/noobia && timeout 30 python3 -c {json.dumps(check)}").strip()
+    print(out)
+    ok &= "memory config ok" in out and "nexus-qwen" in out  # offline check; inference is proven by restart
     print("verify:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 

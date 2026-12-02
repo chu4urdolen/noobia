@@ -519,6 +519,10 @@ def record_conversation_turn(prompt, reply, tools=None, base=None, model=None, k
     rp = ' '.join(reply.split())[:320]
     if not pr or not rp:
         return
+    # Never store canned fallback action descriptions or consecutive identical replies,
+    # otherwise they create an in-context repetition loop ("Giving a gentle buzz." x7).
+    if rp in TOOL_DESCRIPTIONS.values() or (rp.startswith('Checking ') and rp.endswith('.')):
+        return
     t_now = time.time() if now is None else float(now)
     entry = {'ts': round(t_now, 2), 'prompt': pr, 'reply': rp}
     clean_tools = [str(t) for t in (tools or []) if t]
@@ -526,6 +530,8 @@ def record_conversation_turn(prompt, reply, tools=None, base=None, model=None, k
         entry['tools'] = clean_tools[:6]
 
     state = load_conversation(path=path)
+    if state['turns'] and state['turns'][-1].get('reply') == rp:
+        return
     state['turns'].append(entry)
 
     total_chars = sum(len(t.get('prompt', '')) + len(t.get('reply', '')) for t in state['turns'])

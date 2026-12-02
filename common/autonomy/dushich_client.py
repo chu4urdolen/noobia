@@ -2,14 +2,18 @@
 """Plug-and-play Dushich coding helper client for ANY autonomous Noob.
 
 Resolves Nexus's Dushich helper service purely from the Noob's `noob.json`
-(`Noob.load().url("dushich")`, falling back to `contacts.resolve("Nexus:5055")`)
-and authenticates with `Noob.load().key("dushich") or Noob.load().key("brain")`.
+(`Noob.load().url("dushich")`, falling back to `noob.resolve("Nexus:5055")` /
+contact book) and authenticates with `Noob.load().key("dushich") or Noob.load().key("brain")`.
 Zero hardcoded IPs, zero per-Noob boilerplate.
 
-Submitting a coding task returns immediately with a `job_id` so the Noob frees
-the shared RTX 5090 GPU for Dushich, and optionally spawns a lightweight
-detached watcher that emits `NOOBIA P15 dushich coding.done` via syslog when
-Dushich finishes.
+Capabilities:
+- `submit_code_task(task, context="", kind="script|tool|service", watch=True)`
+- `get_job_status(job_id, include_code=False)`
+- `list_jobs(limit=5)`
+- `install_tool_from_job(job_id, filename=None, target_dir=...)`: validates a
+  `# NOOBIA_TOOL:` drop-in script written by Dushich (name regex, JSON header,
+  syntax compile, Principle-10/safety guard) and installs it atomically into
+  `/var/lib/noobia/tools/` so `ToolRegistry` discovers it on the very next turn.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import syslog
@@ -29,6 +34,14 @@ HERE = Path(__file__).resolve().parent
 for _p in (str(HERE), "/usr/local/lib/noobia/autonomy"):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+DROPIN_DIR = Path(os.environ.get("NOOBIA_TOOLS_DIR", "/var/lib/noobia/tools"))
+TOOL_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+TOOL_HEADER_RE = re.compile(r"^#\s*NOOBIA_TOOL:\s*(\{.*\})\s*$")
+FORBIDDEN_SNIPPETS = (
+    "reboot", "poweroff", "shutdown", "rm -rf /", "mkfs", "dd if=",
+    "/etc/init.d/", "systemctl ", "rc-service ", "passwd ",
+)
 
 
 def resolve_config() -> tuple[str, str, str | None]:
@@ -90,11 +103,13 @@ def _http_json(url: str, *, method: str = "GET", payload: dict[str, Any] | None 
         return {"ok": False, "error": f"Dushich helper unreachable: {exc}"}
 
 
-def emit_coding_done(job_id: str, status: str, summary: str, files: list[str]) -> None:
-    clean_sum = " ".join((summary or "").split())[:400]
+def emit_coding_done(job_id: str, status: str, summary: str, files: list[str],
+                     kind: str = "script", timing: dict[str, Any] | None = None) -> None:
+    clean_sum = " ".join((summary or "").split())[:380]
     files_s = f" Files: {', '.join(files[:5])}." if files else ""
-    text = f"Dushich finished your coding task ({job_id}, {status}): {clean_sum}{files_s}".strip()
-    line = f"NOOBIA P15 dushich coding.done job_id={job_id} status={status} | {text}"
+    t_str = f" ({timing.get('run_s')}s)" if isinstance(timing, dict) and timing.get("run_s") is not None else ""
+    text = f"Dushich finished your {kind} task ({job_id}, {status}{t_str}): {clean_sum}{files_s}".strip()
+    line = f"NOOBIA P15 dushich coding.done job_id={job_id} kind={kind} status={status} | {text}"
     try:
         syslog.openlog(ident="noobia-sense", facility=syslog.LOG_USER)
         syslog.syslog(syslog.LOG_NOTICE, line)
@@ -102,14 +117,15 @@ def emit_coding_done(job_id: str, status: str, summary: str, files: list[str]) -
         pass
 
 
-def submit_code_task(task: str, context: str = "", *, watch: bool = True) -> dict[str, Any]:
+def submit_code_task(task: str, context: str = "", *, kind: str = "script",
+                     watch: bool = True) -> dict[str, Any]:
     noob_name, base_url, key = resolve_config()
     if not base_url:
         return {"ok": False, "error": "Dushich helper URL could not be resolved from noob.json or contact book."}
     res = _http_json(
         f"{base_url}/jobs",
         method="POST",
-        payload={"noob": noob_name, "task": task, "context": context},
+        payload={"noob": noob_name, "task": task, "context": context, "kind": kind},
         key=key,
         timeout=10.0,
     )
@@ -131,6 +147,80 @@ def list_jobs(limit: int = 5) -> dict[str, Any]:
     if not base_url:
         return {"ok": False, "error": "Dushich helper URL could not be resolved."}
     return _http_json(f"{base_url}/jobs?noob={noob_name}&limit={int(limit)}", method="GET", key=key, timeout=10.0)
+
+
+def _validate_dropin_tool(filename: str, content: str) -> tuple[bool, str]:
+    p = Path(filename)
+    if p.name != filename or p.suffix not in (".py", ".sh"):
+        return False, f"Invalid tool filename {filename!r} (must be flat .py or .sh)"
+    if not TOOL_NAME_RE.match(p.stem):
+        return False, f"Invalid tool name {p.stem!r}"
+    low = content.lower()
+    for bad in FORBIDDEN_SNIPPETS:
+        if bad in low:
+            return False, f"Refusing tool containing restricted command {bad!r} (needs install packet)"
+    header_ok = False
+    for line in content.splitlines()[:25]:
+        m = TOOL_HEADER_RE.match(line.strip())
+        if m:
+            try:
+                meta = json.loads(m.group(1))
+                if isinstance(meta, dict) and isinstance(meta.get("description"), str) and meta["description"].strip():
+                    header_ok = True
+                    break
+            except ValueError:
+                return False, "Malformed JSON in # NOOBIA_TOOL header"
+    if not header_ok:
+        return False, "Missing valid # NOOBIA_TOOL: {...} header in first 25 lines"
+    if p.suffix == ".py":
+        try:
+            compile(content, filename, "exec")
+        except SyntaxError as exc:
+            return False, f"Python syntax error: {exc}"
+    return True, "ok"
+
+
+def install_tool_from_job(job_id: str, filename: str | None = None,
+                          target_dir: Path | None = None) -> dict[str, Any]:
+    """Fetch a validated `# NOOBIA_TOOL:` script from a finished Dushich job into `/var/lib/noobia/tools/`."""
+    res = get_job_status(job_id, include_code=True)
+    if not res.get("ok"):
+        return res
+    if res.get("status") != "done":
+        return {"ok": False, "error": f"Job {job_id} is not done (status={res.get('status')})."}
+    code_map: dict[str, str] = res.get("code") or {}
+    if not code_map:
+        return {"ok": False, "error": f"No files returned for job {job_id}."}
+
+    chosen = filename
+    if not chosen:
+        for rel, body in code_map.items():
+            ok, _ = _validate_dropin_tool(Path(rel).name, body)
+            if ok:
+                chosen = rel
+                break
+    if not chosen or chosen not in code_map:
+        return {"ok": False, "error": f"No valid # NOOBIA_TOOL file found in job {job_id} (files={list(code_map.keys())})."}
+
+    fname = Path(chosen).name
+    content = code_map[chosen]
+    ok, reason = _validate_dropin_tool(fname, content)
+    if not ok:
+        return {"ok": False, "error": reason}
+
+    dest_dir = Path(target_dir) if target_dir is not None else DROPIN_DIR
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / fname
+    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, dest)
+    return {
+        "ok": True,
+        "installed": str(dest),
+        "tool_name": Path(fname).stem,
+        "note": f"Tool '{Path(fname).stem}' is now live in {dest_dir} and will be available on your very next turn!",
+    }
 
 
 def _spawn_watcher(job_id: str) -> None:
@@ -158,7 +248,11 @@ def _watch_loop(job_id: str, max_wait_s: float = 280.0, poll_s: float = 5.0) -> 
         status = res.get("status")
         if status in ("done", "failed"):
             summary = res.get("summary") or res.get("error") or status
-            emit_coding_done(job_id, status, summary, res.get("files") or [])
+            emit_coding_done(
+                job_id, status, summary, res.get("files") or [],
+                kind=str(res.get("kind") or "script"),
+                timing=res.get("timing"),
+            )
             return 0
     emit_coding_done(job_id, "timeout", "Still running on Nexus; use ask_dushich(action='status') to check later.", [])
     return 0

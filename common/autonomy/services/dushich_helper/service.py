@@ -4,15 +4,16 @@
 Gives any autonomous Noob (Lynx, Rose, Iris, future NanoPi/ESP32 Noobs) a clean,
 plug-and-play HTTP route to delegate bounded coding tasks to Dushich on Nexus.
 
-Async by design:
-- POST /jobs immediately returns 202 Accepted with a job_id (<5 ms) so the calling
-  Noob finishes her turn and frees the shared RTX 5090 GPU for Dushich to work.
-- A serialized background worker runs `dushich exec` inside a clean per-Noob
-  workspace (`/noobia/dushich/workspace/noobs/<noob>/<job_id>/`) with a bounded
-  timeout and closed stdin.
-- GET /jobs/<job_id> returns live status, concise summary, and created file list.
-- GET /jobs?noob=<name> lists recent coding jobs for that Noob.
-- Authenticated via the shared Nexus bearer key (`/home/aria/.config/noobia/gpt-oss-20b.api-key`).
+Supports three explicit task kinds:
+- `script`: bounded standalone script + self-test in the job workdir.
+- `tool`: single-file drop-in Noobia tool (`# NOOBIA_TOOL: {...}` header, JSON stdin/stdout,
+  self-tested) ready for safe `install_tool` into `/var/lib/noobia/tools/`.
+- `service`: background sense service package (`<name>_service.py`, OpenRC `.initd`, unit tests,
+  `pattern.json` snippet, and `PACKET.md` install packet with SHA-256 hashes, verify, and rollback).
+
+Maintains per-Noob rolling history with automatic compaction (`history.json`) so Dushich
+remembers prior work for that Noob without bloating his context window, and records exact
+per-stage timing (`queued_s`, `run_s`, `total_s`).
 """
 
 from __future__ import annotations
@@ -46,6 +47,9 @@ DEFAULT_WORK_ROOT = Path(os.environ.get(
 JOB_TIMEOUT_S = int(os.environ.get("DUSHICH_HELPER_TIMEOUT_S", "240"))
 MAX_TASK_CHARS = 2000
 MAX_CONTEXT_CHARS = 3000
+HISTORY_RECENT_MAX = 4
+HISTORY_SUMMARY_MAX_CHARS = 1200
+VALID_KINDS = frozenset({"script", "tool", "service"})
 NOOB_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 JOB_ID_RE = re.compile(r"^[a-f0-9]{12}$")
 
@@ -65,22 +69,45 @@ def _extract_codex_reply(stdout: str) -> str:
     return text[-1500:]
 
 
+def _kind_instructions(kind: str) -> list[str]:
+    if kind == "tool":
+        return [
+            "Deliverable kind: DROP-IN NOOBIA TOOL.",
+            "- Write ONE executable script (`<tool_name>.py` or `<tool_name>.sh`, lowercase `[a-z][a-z0-9_]+`).",
+            "- Line 2 MUST be `# NOOBIA_TOOL: {\"description\":\"...\",\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false},\"timeout\":15}`.",
+            "- Read JSON arguments from stdin, print a single JSON object (`{\"ok\": true, ...}`) to stdout, exit 0.",
+            "- Never call reboot/poweroff/shutdown/systemctl or modify /etc. Test it by piping `{}` to stdin.",
+        ]
+    if kind == "service":
+        return [
+            "Deliverable kind: BACKGROUND SENSE SERVICE INSTALL PACKET.",
+            "- Create inside the workdir: `<name>_service.py` (emits `NOOBIA P<n> <sense> <event> ... | <text>` via `syslog.LOG_USER`/`syslog.LOG_NOTICE`, `ident='noobia-sense'`, with hysteresis/cooldown, Principle 10 compliant — never reboots/powers off), `<name>.initd` (OpenRC), `test_<name>.py` (passing unit tests), `pattern.json` (autonomy pattern snippet), and `PACKET.md` (SHA-256 hashes, modes, preflight, install, verify, disable switch, rollback, power-mode integration).",
+            "- Run the unit tests and confirm they pass.",
+        ]
+    return [
+        "Deliverable kind: STANDALONE SCRIPT.",
+        "- Write clean, bounded code inside the workdir and run a quick self-test to verify it works.",
+    ]
+
+
 def default_runner(noob: str, job_id: str, task: str, context: str,
-                   workdir: Path, timeout_s: int = JOB_TIMEOUT_S) -> dict[str, Any]:
+                   workdir: Path, timeout_s: int = JOB_TIMEOUT_S,
+                   kind: str = "script", history_context: str = "") -> dict[str, Any]:
     """Execute one bounded coding request via `dushich exec` in workdir."""
     workdir.mkdir(parents=True, exist_ok=True)
     dushich_bin = shutil.which("dushich") or str(NOOBIA_ROOT / "common" / "bin" / "dushich")
     prompt_parts = [
-        f"Coding helper request from autonomous Noob '{noob}' (job {job_id}).",
+        f"Coding helper request from autonomous Noob '{noob}' (job {job_id}, kind={kind}).",
         f"Working directory: {workdir}",
         "Scope & safety rules:",
         f"- Write all new/modified code ONLY inside {workdir}.",
         "- Do NOT touch system services, /etc, or other Noobs' live files, and never reboot anything.",
-        "- If asked to write a drop-in Noobia tool, format it as a single executable script with a `# NOOBIA_TOOL: {...}` header.",
-        "- Run a quick self-test on what you wrote and reply with a concise 2-4 sentence summary + filenames.",
-        "",
-        f"Task from {noob}: {task}",
+        *_kind_instructions(kind),
+        "- Reply with a concise 2-4 sentence summary + exact filenames created.",
     ]
+    if history_context:
+        prompt_parts.append(f"\nCompacted prior coding history for {noob}:\n{history_context}")
+    prompt_parts.append(f"\nTask from {noob}: {task}")
     if context:
         prompt_parts.append(f"\nExtra context from {noob}:\n{context}")
     prompt = "\n".join(prompt_parts)
@@ -116,7 +143,7 @@ def default_runner(noob: str, job_id: str, task: str, context: str,
 
 
 class DushichJobStore:
-    """Thread-safe serialized queue & disk-backed job store for Noob coding requests."""
+    """Thread-safe serialized queue, disk-backed job store, and per-Noob history compaction."""
 
     def __init__(self, work_root: Path = DEFAULT_WORK_ROOT,
                  runner: Callable[..., dict[str, Any]] = default_runner,
@@ -145,6 +172,65 @@ class DushichJobStore:
             except (OSError, ValueError):
                 continue
 
+    def _history_path(self, noob: str) -> Path:
+        return self.work_root / noob / "history.json"
+
+    def _load_history(self, noob: str) -> dict[str, Any]:
+        p = self._history_path(noob)
+        if not p.is_file():
+            return {"summary": "", "recent": [], "compactions": 0}
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {
+                    "summary": str(data.get("summary") or ""),
+                    "recent": list(data.get("recent") or []),
+                    "compactions": int(data.get("compactions") or 0),
+                }
+        except (OSError, ValueError):
+            pass
+        return {"summary": "", "recent": [], "compactions": 0}
+
+    def _record_history(self, rec: dict[str, Any]) -> None:
+        noob = rec["noob"]
+        hist = self._load_history(noob)
+        entry = {
+            "job_id": rec["job_id"],
+            "kind": rec.get("kind", "script"),
+            "status": rec["status"],
+            "task": rec["task"][:140],
+            "files": (rec.get("files") or [])[:6],
+            "summary": (rec.get("summary") or rec.get("error") or "")[:200],
+        }
+        hist["recent"].append(entry)
+        if len(hist["recent"]) > HISTORY_RECENT_MAX:
+            overflow = hist["recent"][:-HISTORY_RECENT_MAX]
+            hist["recent"] = hist["recent"][-HISTORY_RECENT_MAX:]
+            parts = [hist["summary"]] if hist["summary"] else []
+            for old in overflow:
+                f_str = ",".join(old["files"][:3]) if old["files"] else "no-files"
+                parts.append(f"[{old['kind']}:{old['status']}] {old['task'][:80]} ({f_str})")
+            merged = " | ".join(p for p in parts if p)
+            if len(merged) > HISTORY_SUMMARY_MAX_CHARS:
+                merged = "..." + merged[-(HISTORY_SUMMARY_MAX_CHARS - 3):]
+            hist["summary"] = merged
+            hist["compactions"] = int(hist.get("compactions") or 0) + 1
+        p = self._history_path(noob)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(hist, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, p)
+
+    def _format_history_context(self, noob: str) -> str:
+        hist = self._load_history(noob)
+        lines: list[str] = []
+        if hist["summary"]:
+            lines.append(f"Earlier summary: {hist['summary']}")
+        for item in hist["recent"]:
+            f_str = ", ".join(item.get("files") or [])
+            lines.append(f"- ({item['job_id']}, {item['kind']}, {item['status']}) {item['task']} -> {f_str}")
+        return "\n".join(lines)
+
     def _persist(self, rec: dict[str, Any]) -> None:
         workdir = self.work_root / rec["noob"] / rec["job_id"]
         workdir.mkdir(parents=True, exist_ok=True)
@@ -152,23 +238,28 @@ class DushichJobStore:
         tmp.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, workdir / "job.json")
 
-    def submit(self, noob: str, task: str, context: str = "") -> dict[str, Any]:
+    def submit(self, noob: str, task: str, context: str = "", kind: str = "script") -> dict[str, Any]:
         if not isinstance(noob, str) or not NOOB_RE.match(noob):
             raise ValueError(f"Invalid noob name: {noob!r}")
         if not isinstance(task, str) or not 1 <= len(task.strip()) <= MAX_TASK_CHARS:
             raise ValueError(f"Task length must be 1..{MAX_TASK_CHARS} characters")
+        clean_kind = str(kind or "script").strip().lower()
+        if clean_kind not in VALID_KINDS:
+            raise ValueError(f"Invalid kind {kind!r}; expected one of {sorted(VALID_KINDS)}")
         ctx = context.strip()[:MAX_CONTEXT_CHARS] if isinstance(context, str) else ""
         job_id = uuid.uuid4().hex[:12]
         workdir = self.work_root / noob / job_id
         rec: dict[str, Any] = {
             "job_id": job_id,
             "noob": noob,
+            "kind": clean_kind,
             "task": task.strip(),
             "context": ctx,
             "status": "queued",
             "created_at": round(time.time(), 2),
             "started_at": None,
             "finished_at": None,
+            "timing": {},
             "workdir": str(workdir),
             "summary": "",
             "files": [],
@@ -191,11 +282,11 @@ class DushichJobStore:
         if include_code and out.get("files"):
             workdir = Path(out["workdir"])
             previews: dict[str, str] = {}
-            for rel in out["files"][:6]:
+            for rel in out["files"][:8]:
                 p = (workdir / rel).resolve()
                 try:
                     if str(p).startswith(str(workdir.resolve())) and p.is_file():
-                        previews[rel] = p.read_text(encoding="utf-8", errors="replace")[:4000]
+                        previews[rel] = p.read_text(encoding="utf-8", errors="replace")[:16000]
                 except OSError:
                     pass
             out["code"] = previews
@@ -211,10 +302,12 @@ class DushichJobStore:
             {
                 "job_id": j["job_id"],
                 "noob": j["noob"],
+                "kind": j.get("kind", "script"),
                 "status": j["status"],
                 "task": j["task"][:120],
                 "summary": (j.get("summary") or "")[:200],
                 "files": j.get("files") or [],
+                "timing": j.get("timing") or {},
                 "created_at": j.get("created_at"),
             }
             for j in items[:max(1, min(50, limit))]
@@ -246,16 +339,31 @@ class DushichJobStore:
                 rec = self._jobs.get(job_id)
                 if rec is None:
                     continue
+                now_start = round(time.time(), 2)
                 rec["status"] = "running"
-                rec["started_at"] = round(time.time(), 2)
+                rec["started_at"] = now_start
                 self._persist(rec)
                 noob, task, ctx = rec["noob"], rec["task"], rec["context"]
+                kind = rec.get("kind", "script")
                 workdir = Path(rec["workdir"])
+                hist_ctx = self._format_history_context(noob)
 
-            res = self.runner(noob, job_id, task, ctx, workdir, self.timeout_s)
+            try:
+                res = self.runner(noob, job_id, task, ctx, workdir, self.timeout_s,
+                                  kind=kind, history_context=hist_ctx)
+            except TypeError:
+                # Backward compatibility for simple test runners
+                res = self.runner(noob, job_id, task, ctx, workdir, self.timeout_s)
+
             with self._lock:
                 rec = self._jobs[job_id]
-                rec["finished_at"] = round(time.time(), 2)
+                now_end = round(time.time(), 2)
+                rec["finished_at"] = now_end
+                rec["timing"] = {
+                    "queued_s": round(max(0.0, (rec["started_at"] or now_end) - rec["created_at"]), 2),
+                    "run_s": round(max(0.0, now_end - (rec["started_at"] or now_end)), 2),
+                    "total_s": round(max(0.0, now_end - rec["created_at"]), 2),
+                }
                 rec["files"] = res.get("files") or []
                 if res.get("ok"):
                     rec["status"] = "done"
@@ -265,6 +373,7 @@ class DushichJobStore:
                     rec["status"] = "failed"
                     rec["error"] = str(res.get("error") or "unknown error")
                 self._persist(rec)
+                self._record_history(rec)
 
 
 def _check_auth(headers: Any, key_file: Path | None) -> bool:
@@ -336,10 +445,12 @@ def make_server(host: str, port: int, store: DushichJobStore,
                     noob=body.get("noob", ""),
                     task=body.get("task", ""),
                     context=body.get("context", ""),
+                    kind=body.get("kind", "script"),
                 )
                 self._send_json(202, {
                     "ok": True,
                     "job_id": rec["job_id"],
+                    "kind": rec["kind"],
                     "status": rec["status"],
                     "workdir": rec["workdir"],
                 })

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Ask Dushich (Noobia's local Nexus coding collaborator) to write code, scripts, or tools for you asynchronously, or check the status/result of a coding job.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["code","status","list"],"description":"'code' to delegate a new coding task to Dushich (returns immediately; you'll hear back when done), 'status' to inspect a job_id, 'list' to see your recent coding jobs."},"task":{"type":"string","description":"What you want Dushich to code or build (required for action='code')."},"context":{"type":"string","description":"Optional extra details, constraints, or filenames for Dushich."},"job_id":{"type":"string","description":"Job ID to check (required for action='status')."},"include_code":{"type":"boolean","description":"If true with action='status', include previews of the files Dushich wrote."}},"required":["action"],"additionalProperties":false},"timeout":15}
-"""Plug-and-play drop-in Noobia tool: ask Dushich to write code for any Noob."""
+# NOOBIA_TOOL: {"description":"Ask Dushich (Noobia's local Nexus coding collaborator) to write a script, a drop-in tool, or a background sense service install packet; check job status; or safely install a validated drop-in tool into /var/lib/noobia/tools/.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["code","status","list","install_tool"],"description":"'code' to delegate a new coding task (returns immediately; you'll hear back when done), 'status' to inspect a job_id, 'list' to see recent coding jobs, 'install_tool' to validate and activate a drop-in # NOOBIA_TOOL script from a finished job."},"kind":{"type":"string","enum":["script","tool","service"],"description":"For action='code': 'script' (standalone script), 'tool' (drop-in # NOOBIA_TOOL script for /var/lib/noobia/tools/), or 'service' (background sense service + OpenRC initd + tests + PACKET.md install packet)."},"task":{"type":"string","description":"What you want Dushich to code or build (required for action='code')."},"context":{"type":"string","description":"Optional extra details, constraints, or filenames for Dushich."},"job_id":{"type":"string","description":"Job ID (required for action='status' and action='install_tool')."},"filename":{"type":"string","description":"Optional filename inside the job workspace for action='install_tool'."},"include_code":{"type":"boolean","description":"If true with action='status', include previews of the files Dushich wrote."}},"required":["action"],"additionalProperties":false},"timeout":15}
+"""Plug-and-play drop-in Noobia tool: ask Dushich to write code, tools, or service packets."""
 
 from __future__ import annotations
 
@@ -27,9 +27,10 @@ def main() -> int:
         if not task:
             print(json.dumps({"ok": False, "error": "Please provide a 'task' describing what you want Dushich to code."}))
             return 0
-        res = dushich_client.submit_code_task(task, str(args.get("context") or ""), watch=True)
+        kind = str(args.get("kind") or "script").strip().lower()
+        res = dushich_client.submit_code_task(task, str(args.get("context") or ""), kind=kind, watch=True)
         if res.get("ok"):
-            res["note"] = "Dushich has queued your coding task on Nexus and will notify your senses as soon as it is ready."
+            res["note"] = f"Dushich has queued your {kind} task on Nexus and will notify your senses as soon as it is ready."
         print(json.dumps(res))
         return 0
     if action == "status":
@@ -38,6 +39,13 @@ def main() -> int:
             print(json.dumps({"ok": False, "error": "Please provide 'job_id' for action='status'."}))
             return 0
         print(json.dumps(dushich_client.get_job_status(job_id, include_code=bool(args.get("include_code")))))
+        return 0
+    if action == "install_tool":
+        job_id = str(args.get("job_id") or "").strip()
+        if not job_id:
+            print(json.dumps({"ok": False, "error": "Please provide 'job_id' for action='install_tool'."}))
+            return 0
+        print(json.dumps(dushich_client.install_tool_from_job(job_id, filename=args.get("filename"))))
         return 0
     if action == "list":
         print(json.dumps(dushich_client.list_jobs(limit=5)))

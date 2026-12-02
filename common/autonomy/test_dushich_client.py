@@ -22,8 +22,16 @@ class TestDushichClientDropin(unittest.TestCase):
             key_file = root / "key"
             key_file.write_text("test-bearer-999\n", encoding="utf-8")
 
-            def fake_runner(noob, job_id, task, ctx, workdir, timeout_s):
+            def fake_runner(noob, job_id, task, ctx, workdir, timeout_s, kind="script", history_context=""):
                 workdir.mkdir(parents=True, exist_ok=True)
+                if kind == "tool":
+                    (workdir / "echo_tool.py").write_text(
+                        "#!/usr/bin/env python3\n"
+                        '# NOOBIA_TOOL: {"description":"Echo test tool","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"timeout":5}\n'
+                        "import json\nprint(json.dumps({'ok': True, 'echo': 'live_from_dushich'}))\n",
+                        encoding="utf-8",
+                    )
+                    return {"ok": True, "summary": f"Built echo_tool.py for {noob}", "files": ["echo_tool.py"]}
                 (workdir / "tool.py").write_text("print('ok')\n", encoding="utf-8")
                 return {"ok": True, "summary": f"Done for {noob}: {task}", "files": ["tool.py"]}
 
@@ -62,7 +70,27 @@ class TestDushichClientDropin(unittest.TestCase):
                 listed = reg.run("ask_dushich", {"action": "list"})
                 self.assertTrue(listed["ok"])
                 self.assertEqual(len(listed["jobs"]), 1)
+
+                # Now test kind="tool" -> install_tool -> auto-discovered & executed via ToolRegistry!
+                os.environ["NOOBIA_TOOLS_DIR"] = str(tools_dir)
+                sub2 = reg.run("ask_dushich", {"action": "code", "kind": "tool", "task": "write echo_tool"})
+                self.assertTrue(sub2["ok"])
+                jid2 = sub2["job_id"]
+                for _ in range(30):
+                    r2 = reg.run("ask_dushich", {"action": "status", "job_id": jid2})
+                    if r2.get("status") == "done":
+                        break
+                    time.sleep(0.05)
+                self.assertIn("run_s", r2.get("timing") or {})
+                inst = reg.run("ask_dushich", {"action": "install_tool", "job_id": jid2})
+                self.assertTrue(inst["ok"])
+                self.assertEqual(inst["tool_name"], "echo_tool")
+                # Immediately callable via ToolRegistry with zero restart!
+                ran = reg.run("echo_tool", {})
+                self.assertTrue(ran["ok"])
+                self.assertEqual(ran["echo"], "live_from_dushich")
             finally:
+                os.environ.pop("NOOBIA_TOOLS_DIR", None)
                 for k, v in old_env.items():
                     if v is None:
                         os.environ.pop(k, None)

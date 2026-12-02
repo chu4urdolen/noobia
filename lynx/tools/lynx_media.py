@@ -64,6 +64,8 @@ def mixer(control, value):
 
 
 def mute():
+    if Path("/run/lynx/audio_mixer.sock").exists():
+        return
     for control, value in RESET:
         try:
             mixer(control, value)

@@ -255,11 +255,12 @@ class LynxMixer:
             try:
                 if self._aplay.stdin:
                     self._aplay.stdin.close()
-                self._aplay.wait(timeout=2)
+                self._aplay.wait(timeout=1.0)
             except Exception:
                 try:
                     self._aplay.kill()
-                except OSError:
+                    self._aplay.wait(timeout=1.0)
+                except Exception:
                     pass
             self._aplay = None
         if self._speaker_open and self.hardware:

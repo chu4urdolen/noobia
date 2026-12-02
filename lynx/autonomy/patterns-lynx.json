@@ -837,6 +837,30 @@
    "priority": 20
   },
   {
+   "id": "dushich-coding-done",
+   "match": {
+    "sense": "dushich",
+    "event": "coding.done"
+   },
+   "template": "{summary}",
+   "message": "Dushich finished your coding task.",
+   "to_noob": true,
+   "cooldown_s": 0.0,
+   "examples": {
+    "must": [
+     "NOOBIA P15 dushich coding.done job_id=abc123def456 status=done | Dushich finished your coding task (abc123def456, done): Built ping_helper.py."
+    ],
+    "must_not": [
+     "NOOBIA P5 spectrum channel.change aps=8 delta=3 dominant=5GHz:ch36 | changed"
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "Async completion report from Dushich coding helper on Nexus.",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
+  },
+  {
    "id": "nexus-up",
    "match": {
     "sense": "nexus",

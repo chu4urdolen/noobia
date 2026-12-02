@@ -195,18 +195,32 @@ class Controller:
                 check=True, capture_output=True, text=True, timeout=4)
             if ": values=1" not in firmware.stdout:
                 raise RuntimeError("speaker firmware is not loaded")
-            try:
-                for control, value in MIXER:
-                    mixer(control, value)
-                mixer("Speaker_R_Mute_Switch", "Off")
+            wav_file = str(ROOT / "sounds" / entry["file"])
+            mixer_sock = Path("/run/lynx/audio_mixer.sock")
+            if mixer_sock.exists():
+                self._used_mixer = True
                 self.proc = subprocess.Popen(
-                    ["aplay", "-D", "hw:0,0", "--period-size=1024",
-                     "--buffer-size=4096", str(ROOT / "sounds" / entry["file"])],
+                    ["python3", "-c",
+                     "import socket,sys; s=socket.socket(socket.AF_UNIX); "
+                     "s.connect('/run/lynx/audio_mixer.sock'); "
+                     "s.sendall(open(sys.argv[1],'rb').read()); s.close()",
+                     wav_file],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, start_new_session=True)
-            except Exception:
-                mute()
-                raise
+            else:
+                self._used_mixer = False
+                try:
+                    for control, value in MIXER:
+                        mixer(control, value)
+                    mixer("Speaker_R_Mute_Switch", "Off")
+                    self.proc = subprocess.Popen(
+                        ["aplay", "-D", "hw:0,0", "--period-size=1024",
+                         "--buffer-size=4096", wav_file],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, start_new_session=True)
+                except Exception:
+                    mute()
+                    raise
             duration = None
         else:
             duration = self.show_image(item)
@@ -220,7 +234,8 @@ class Controller:
             if self.proc.returncode:
                 self.errors.append(f"aplay exited {self.proc.returncode}")
             self.proc = None
-            mute()
+            if not getattr(self, "_used_mixer", False):
+                mute()
             if s["current"]:
                 s["history"].append(s["current"])
                 s["history"] = s["history"][-64:]

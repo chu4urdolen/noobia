@@ -215,26 +215,50 @@ def speak(text: str) -> dict:
     prod_thread.start()
 
     played_count = 0
+    mixer_sock = Path("/run/lynx/audio_mixer.sock")
+    use_mixer = mixer_sock.exists()
     try:
-        unmute()
+        if not use_mixer:
+            unmute()
         while True:
             wav_path = wav_queue.get()
             if wav_path is None:
                 break
             try:
-                # Sync speaking.active tightly to actual aplay playback window
-                mark_speaking(15.0)
-                subprocess.run([
-                    "aplay", "-D", "hw:0,0",
-                    "--period-size=1024", "--buffer-size=4096",
-                    str(wav_path)
-                ], capture_output=True, timeout=15)
+                if use_mixer and mixer_sock.exists():
+                    import socket as _sock
+                    import wave as _wave
+                    dur = 2.0
+                    try:
+                        with _wave.open(str(wav_path), "rb") as _w:
+                            dur = max(0.2, _w.getnframes() / float(_w.getframerate() or 48000))
+                    except Exception:
+                        pass
+                    mark_speaking(dur + 0.4)
+                    _s = _sock.socket(_sock.AF_UNIX, _sock.SOCK_STREAM)
+                    _s.settimeout(15.0)
+                    try:
+                        _s.connect(str(mixer_sock))
+                        _s.sendall(wav_path.read_bytes())
+                        _s.shutdown(_sock.SHUT_WR)
+                    finally:
+                        _s.close()
+                    time.sleep(dur)
+                else:
+                    # Sync speaking.active tightly to actual aplay playback window
+                    mark_speaking(15.0)
+                    subprocess.run([
+                        "aplay", "-D", "hw:0,0",
+                        "--period-size=1024", "--buffer-size=4096",
+                        str(wav_path)
+                    ], capture_output=True, timeout=15)
                 played_count += 1
             finally:
                 mark_speaking(0.2)
                 wav_path.unlink(missing_ok=True)
     finally:
-        mute()
+        if not use_mixer:
+            mute()
         mark_speaking(0.2)
 
     prod_thread.join(timeout=1)

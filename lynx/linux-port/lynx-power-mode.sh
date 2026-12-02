@@ -18,7 +18,7 @@ SERVICES="lynx-bluetooth lynx-agent-worker noobia-autonomyd lynx-senses lynx-cam
 # Always on in both modes. lynx-noobd (Nexus's line to her) NEEDS lynx-media, so
 # stopping media for power saving silently stopped noobd too (found 2026-11-25).
 # lynx-haptic and lynx-flashlight provide core hardware actuation for UI and tools.
-ALWAYS="lynx-media lynx-noobd lynx-haptic lynx-flashlight"
+ALWAYS="lynx-mixer lynx-media lynx-noobd lynx-haptic lynx-flashlight"
 
 say() { echo "LYNX_POWER_MODE $*"; /bin/busybox logger -t lynx-power-mode "$*" 2>/dev/null || true; }
 

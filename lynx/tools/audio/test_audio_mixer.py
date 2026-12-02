@@ -49,6 +49,27 @@ class TestAudioMixerAndMusicBox(unittest.TestCase):
         out2.frombytes(mixer.mix_chunks([c, d]))
         self.assertEqual(out2[0], 3500)
 
+    def test_music_db_save_list_load_delete(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "music_box.db"
+            s = mb.save_song("sunrise", 0.5, "chime", "0 4 7 12 . 7 4 0", increment_plays=True, db_path=db)
+            self.assertEqual(s["name"], "sunrise")
+            self.assertEqual(s["play_count"], 1)
+
+            loaded = mb.load_song("sunrise", increment_plays=True, db_path=db)
+            self.assertIsNotNone(loaded)
+            self.assertEqual(loaded["play_count"], 2)
+            self.assertEqual(loaded["pattern"], "0 4 7 12 . 7 4 0")
+
+            songs = mb.list_songs(db_path=db)
+            self.assertEqual(len(songs), 1)
+            self.assertEqual(songs[0]["name"], "sunrise")
+
+            self.assertTrue(mb.delete_song("sunrise", db_path=db))
+            self.assertEqual(mb.list_songs(db_path=db), [])
+
 
 if __name__ == "__main__":
     unittest.main()

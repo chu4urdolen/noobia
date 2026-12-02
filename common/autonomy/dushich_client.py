@@ -73,7 +73,7 @@ def resolve_config() -> tuple[str, str, str | None]:
     if not base_url:
         try:
             from noob import resolve  # type: ignore
-            base_url = resolve("Nexus:5055") or ""
+            base_url = resolve("Nexus:112/dushich") or ""
         except Exception:
             pass
     if not base_url:
@@ -82,7 +82,7 @@ def resolve_config() -> tuple[str, str, str | None]:
             nx = contacts.get("Nexus") or {}
             addr = nx.get("address") or nx.get("ip")
             if addr:
-                base_url = f"http://{addr}:5055"
+                base_url = f"http://{addr}:112/dushich"
         except Exception:
             pass
 

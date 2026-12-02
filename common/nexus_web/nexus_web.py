@@ -118,6 +118,35 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 return True
             return False
 
+        def _dushich(self, method: str, path: str) -> bool:
+            if not (path == "/dushich" or path.startswith("/dushich/")):
+                return False
+            import urllib.error, urllib.request
+            sub = self.path[len("/dushich"):] or "/health"
+            if not sub.startswith("/"):
+                sub = "/" + sub
+            body = None
+            if method == "POST":
+                try:
+                    n = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    n = 0
+                body = self.rfile.read(max(0, min(n, 32768))) if n > 0 else b""
+            hdrs = {}
+            for k in ("Authorization", "Content-Type", "Accept"):
+                v = self.headers.get(k)
+                if v:
+                    hdrs[k] = v
+            req = urllib.request.Request(f"http://127.0.0.1:5055{sub}", data=body, headers=hdrs, method=method)
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    self._reply(resp.status, resp.read(), resp.headers.get("Content-Type", "application/json"))
+            except urllib.error.HTTPError as exc:
+                self._reply(exc.code, exc.read(), exc.headers.get("Content-Type", "application/json"))
+            except OSError as exc:
+                self._json(502, {"ok": False, "error": f"dushich helper unavailable: {exc}"})
+            return True
+
         def do_GET(self):  # noqa: N802
             path = self.path.split("?")[0]
             if path in ("/aigel", "/aigel/"):
@@ -165,6 +194,8 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                                  "pages": ["/", "/ollama"] + (["/aigel"] if has_aigel else [])
                                           + (["/senses"] if senses is not None else [])})
                 return
+            if self._dushich("GET", path):
+                return
             if self._senses("GET", path):
                 return
             if has_aigel:
@@ -173,7 +204,10 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
             self._json(404, {"error": "not found"})
 
         def do_POST(self):  # noqa: N802
-            if self._senses("POST", self.path.split("?")[0]):
+            p = self.path.split("?")[0]
+            if self._dushich("POST", p):
+                return
+            if self._senses("POST", p):
                 return
             if has_aigel:
                 super().do_POST()

@@ -1,5 +1,5 @@
 [Unit]
-Description=Nexus Dushich Helper Service: plug-and-play coding collaborator for all autonomous Noobs (port 5055)
+Description=Nexus Dushich Helper Service: coding collaborator for Nexus-hosted Noobs (port 5055, localhost; proxied at :112/dushich)
 After=network.target ollama.service
 StartLimitIntervalSec=300
 StartLimitBurst=3
@@ -12,7 +12,7 @@ Group=aria
 WorkingDirectory=/noobia/common/autonomy/services/dushich_helper
 Environment="NOOBIA=/noobia"
 Environment="PATH=/noobia/common/bin:/usr/local/bin:/usr/bin:/bin"
-ExecStart=/usr/bin/python3 /noobia/common/autonomy/services/dushich_helper/service.py --host 0.0.0.0 --port 5055
+ExecStart=/usr/bin/python3 /noobia/common/autonomy/services/dushich_helper/service.py --host 127.0.0.1 --port 5055
 Restart=on-failure
 RestartSec=10
 StandardOutput=journal

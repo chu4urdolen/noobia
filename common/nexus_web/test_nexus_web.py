@@ -10,12 +10,14 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(NOOBIA / "common/tools"))
 import contact_book  # noqa: E402
+import argus_bridge  # noqa: E402
 import host_stats  # noqa: E402
 import nexus_web  # noqa: E402
 import noob_profile  # noqa: E402
@@ -24,6 +26,14 @@ import presence  # noqa: E402
 
 
 class ParserTest(unittest.TestCase):
+    def test_argus_ssh_arguments_are_shell_quoted(self):
+        with patch.object(argus_bridge.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b'{"items":[]}'
+            argus_bridge.records(0, "Rose; touch /tmp/unsafe")
+            command = run.call_args.args[0][-1]
+            self.assertIn("--query 'Rose; touch /tmp/unsafe'", command)
+
     def test_go_durations(self):
         self.assertEqual(ollama_stats.go_duration("1m0s"), 60.0)
         self.assertAlmostEqual(ollama_stats.go_duration("13.89s"), 13.89)
@@ -183,7 +193,8 @@ class ServerTest(unittest.TestCase):
                                      view_dir=str(root), force_file_log=True, chat_token="t"))
         aigel, _, _ = nexus_web.build_aigel(args)
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), nexus_web.make_handler(
-            FakeSampler(), aigel, FakeSampler(), FakeSampler(), nexus_web.load_senses(), FakeProfiles()))
+            FakeSampler(), aigel, FakeSampler(), FakeSampler(), nexus_web.load_senses(), FakeProfiles(),
+            argus_token="t"))
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
 
@@ -201,7 +212,8 @@ class ServerTest(unittest.TestCase):
             return err.code, err.headers.get("Content-Type", ""), err.read()
 
     def test_pages(self):
-        for path, marker in (("/", b"<title>Nexus</title>"), ("/ollama", b"Ollama"), ("/aigel", b"Aigel")):
+        for path, marker in (("/", b"<title>Nexus</title>"), ("/ollama", b"Ollama"),
+                             ("/aigel", b"Aigel"), ("/argus", b"Historian records")):
             code, kind, body = self.get(path)
             self.assertEqual((code, kind.split(";")[0]), (200, "text/html"), path)
             self.assertIn(marker, body, path)
@@ -233,10 +245,27 @@ class ServerTest(unittest.TestCase):
     def test_data_endpoints(self):
         self.assertTrue(json.loads(self.get("/api/v1/host")[2])["fake"])
         nexus = json.loads(self.get("/api/v1/nexus")[2])
-        self.assertEqual(nexus["pages"], ["/", "/ollama", "/aigel", "/senses"])
+        self.assertEqual(nexus["pages"], ["/", "/ollama", "/argus", "/aigel", "/senses"])
         self.assertTrue(json.loads(self.get("/api/v1/ollama")[2])["fake"])
         self.assertTrue(json.loads(self.get("/api/v1/presence")[2])["fake"])
         self.assertTrue(json.loads(self.get("/api/v1/nexus")[2])["aigel"])
+
+    def test_argus_requires_token_and_serves_bounded_records_and_chat(self):
+        self.assertEqual(self.get("/api/v1/argus/records")[0], 401)
+        self.assertEqual(self.get("/api/v1/argus/chat", data=b'{}')[0], 401)
+        with patch.object(nexus_web.argus_bridge, "records", return_value={"items": [], "next_offset": None}) as records:
+            request = urllib.request.Request(self.base + "/api/v1/argus/records?offset=2&q=rose",
+                                             headers={"Authorization": "Bearer t"})
+            with urllib.request.urlopen(request, timeout=5) as reply:
+                self.assertEqual(json.load(reply)["items"], [])
+            records.assert_called_once_with(2, "rose")
+        with patch.object(nexus_web.argus_bridge, "chat", return_value={"reply": "I remember."}) as chat:
+            request = urllib.request.Request(self.base + "/api/v1/argus/chat",
+                                             data=b'{"message":"Hello"}',
+                                             headers={"Authorization": "Bearer t", "Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=5) as reply:
+                self.assertEqual(json.load(reply)["reply"], "I remember.")
+            chat.assert_called_once_with("Hello")
 
     def test_aigel_api_is_unchanged(self):
         code, _, body = self.get("/api/v1/status")

@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Read a bounded page of Argus historian records for the Nexus web view."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sqlite3
+
+DB = Path(os.environ.get("NOOBIA", "/noobia")) / "argus/data/history.sqlite3"
+
+
+def list_records(db=DB, offset=0, limit=50, query=""):
+    if not 0 <= offset <= 1000000 or not 1 <= limit <= 100:
+        raise ValueError("invalid page")
+    if len(query) > 120:
+        raise ValueError("search is too long")
+    connection = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+    try:
+        sources = [
+            "SELECT 'Forge '||kind category,stable_key id,occurred_at stamp,"
+            "coalesce(project,'') owner,coalesce(actor,'') actor,raw_json detail,"
+            "content_sha256 sha FROM forge_records",
+            "SELECT 'Archive event' category,cast(r.record_id AS TEXT) id,"
+            "coalesce(e.event_date,'') stamp,'' owner,'' actor,"
+            "coalesce(e.title,'')||' — '||coalesce(e.summary,'') detail,r.line_sha256 sha "
+            "FROM raw_records r LEFT JOIN events e USING(record_id)",
+            "SELECT 'Daily ledger' category,local_date||' v'||version id,created_at stamp,"
+            "'' owner,'' actor,markdown detail,source_digest sha FROM daily_ledgers",
+        ]
+        names = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "journal_snapshots" in names:
+            sources.append("SELECT 'Journal snapshot' category,cast(snapshot_id AS TEXT) id,"
+                           "captured_at stamp,source owner,'' actor,"
+                           "source_path||' · '||length(raw_bytes)||' bytes' detail,sha256 sha "
+                           "FROM journal_snapshots")
+        if "forge_archive_summaries" in names:
+            sources.append("SELECT 'Forge archive overview' category,cast(summary_id AS TEXT) id,"
+                           "captured_at stamp,'' owner,'' actor,markdown detail,source_digest sha "
+                           "FROM forge_archive_summaries")
+        union = " UNION ALL ".join(sources)
+        # Bound snippets before sending them across SSH or to the browser.
+        sql = f"SELECT category,id,stamp,owner,actor,substr(detail,1,2000),sha FROM ({union})"
+        args = []
+        if query:
+            sql += " WHERE category LIKE ? OR id LIKE ? OR owner LIKE ? OR actor LIKE ? OR detail LIKE ?"
+            args = [f"%{query}%"] * 5
+        sql += " ORDER BY stamp DESC,id DESC LIMIT ? OFFSET ?"
+        rows = connection.execute(sql, (*args, limit + 1, offset)).fetchall()
+        return {"items": [dict(zip(("category", "id", "date", "project", "actor", "detail", "sha256"), row))
+                          for row in rows[:limit]],
+                "next_offset": offset + limit if len(rows) > limit else None}
+    finally:
+        connection.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offset", type=int, default=0)
+    parser.add_argument("--limit", type=int, default=50)
+    parser.add_argument("--query", default="")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(list_records(offset=args.offset, limit=args.limit, query=args.query),
+                         ensure_ascii=False))
+    except (sqlite3.Error, ValueError, OSError) as exc:
+        parser.exit(1, f"argus-web-records: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

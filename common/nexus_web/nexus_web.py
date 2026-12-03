@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""nexus-web: Nexus's one web service (port 112) — hub, Ollama, Aigel, Senses.
+"""nexus-web: Nexus's one web service (port 112) — hub, Ollama, Aigel, Argus, Senses.
 
 One port for Nexus's pages instead of one per page:
 
@@ -7,6 +7,8 @@ One port for Nexus's pages instead of one per page:
                          health, boots and resets, disks, open ports, services,
                          recent work
     /ollama              Ollama view: Ollama's line per agent, GPU, models, history
+    /argus               Argus chat and historian records
+    /api/v1/argus/...    Token-protected pinned-SSH bridge to Argus
     /aigel               Aigel's page (hers, unchanged)
     /senses              the Senses & Tools manager (aigel/gui, unchanged; was :5055)
     /noob/<name>         one page per Noob: tools, senses, and continuity (journal,
@@ -32,6 +34,8 @@ so their behaviour is theirs, not a copy.
 from __future__ import annotations
 
 import argparse
+import argus_bridge  # noqa: E402
+import hmac
 import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -50,7 +54,7 @@ import noob_profile  # noqa: E402
 import ollama_stats  # noqa: E402
 import presence  # noqa: E402
 
-PAGES = {"/": "hub.html", "/ollama": "ollama.html"}
+PAGES = {"/": "hub.html", "/ollama": "ollama.html", "/argus": "argus.html"}
 STATIC = {"/static/nexus.css": ("nexus.css", "text/css; charset=utf-8"),
           "/static/charts.js": ("charts.js", "text/javascript; charset=utf-8")}
 SENSES_API = re.compile(r"^/api/(noobs$|noob/)")
@@ -69,7 +73,8 @@ def load_senses():
     return module.SensesGUIHandler
 
 
-def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profiles=None):
+def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profiles=None,
+                 argus_token=None):
     """aigel: (intake, web, require_signed_agent_replies) or None; senses: handler class or None."""
     bases = []
     web = None
@@ -102,6 +107,16 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
         def _json(self, code: int, obj) -> None:
             self._reply(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
                         "application/json; charset=utf-8")
+
+        def _argus_auth(self):
+            if not argus_token:
+                self._json(503, {"error": "Argus page access is not configured"})
+                return False
+            if not hmac.compare_digest(self.headers.get("Authorization", ""),
+                                       "Bearer " + argus_token):
+                self._json(401, {"error": "Chat token required"})
+                return False
+            return True
 
         def _senses(self, method: str, path: str) -> bool:
             """Hand Senses manager paths to its own handler; True when handled."""
@@ -149,6 +164,22 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
 
         def do_GET(self):  # noqa: N802
             path = self.path.split("?")[0]
+            if path == "/api/v1/argus/records":
+                if not self._argus_auth():
+                    return
+                from urllib.parse import parse_qs, urlsplit
+                params = parse_qs(urlsplit(self.path).query)
+                try:
+                    offset = int(params.get("offset", ["0"])[0])
+                    query = params.get("q", [""])[0]
+                    if not 0 <= offset <= 1000000 or len(query) > 120:
+                        raise ValueError("invalid page or search")
+                    self._json(200, argus_bridge.records(offset, query))
+                except ValueError as exc:
+                    self._json(400, {"error": str(exc)})
+                except argus_bridge.ArgusUnavailable as exc:
+                    self._json(502, {"error": str(exc)})
+                return
             if path in ("/aigel", "/aigel/"):
                 if web is None:
                     self._json(404, {"error": "Aigel is not part of this server"})
@@ -191,7 +222,7 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 return
             if path == "/api/v1/nexus":
                 self._json(200, {"service": "nexus-web", "aigel": has_aigel, "senses": senses is not None,
-                                 "pages": ["/", "/ollama"] + (["/aigel"] if has_aigel else [])
+                                 "pages": ["/", "/ollama", "/argus"] + (["/aigel"] if has_aigel else [])
                                           + (["/senses"] if senses is not None else [])})
                 return
             if self._dushich("GET", path):
@@ -205,6 +236,23 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
 
         def do_POST(self):  # noqa: N802
             p = self.path.split("?")[0]
+            if p == "/api/v1/argus/chat":
+                if not self._argus_auth():
+                    return
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 1 <= size <= 8192:
+                        raise ValueError("message body must be 1..8192 bytes")
+                    payload = json.loads(self.rfile.read(size))
+                    message = payload.get("message") if isinstance(payload, dict) else None
+                    if not isinstance(message, str) or not 1 <= len(message.strip()) <= 4000:
+                        raise ValueError("message must contain 1..4000 characters")
+                    self._json(200, argus_bridge.chat(message))
+                except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    self._json(400, {"error": str(exc)})
+                except argus_bridge.ArgusUnavailable as exc:
+                    self._json(502, {"error": str(exc)})
+                return
             if self._dushich("POST", p):
                 return
             if self._senses("POST", p):
@@ -275,7 +323,8 @@ def main() -> int:
         u["unit"]: u["description"] for u in people.current().get("services", [])}).start()
     profiles = noob_profile.Profiles(people)
     httpd = ThreadingHTTPServer((args.bind, args.port),
-                                make_handler(sampler, aigel, people, host, senses, profiles))
+                                make_handler(sampler, aigel, people, host, senses, profiles,
+                                             argus_token=args.chat_token))
     httpd.daemon_threads = True
     if log is not None:
         log.write(f"aigel intake listening on {args.bind}:{args.port} (nexus-web) hosts={sorted(hosts)}")

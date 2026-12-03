@@ -24,3 +24,6 @@ Thumbs.db
 
 # Third-party tunnel binary (Cloudflare), installed on the Pi; not our code.
 /web/cloudflared
+
+# Argus private review draft.
+/WISHLIST.md

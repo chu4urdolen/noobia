@@ -59,6 +59,13 @@
 #define CONSOLE_SOCKET "/run/lynx-console/control.sock"
 #define THOUGHT_FILE "/var/lib/noobia/lynx_thought.txt"
 #define HEARING_ENABLED_FILE "/var/lib/noobia/senses/hearing/enabled"
+/* Activity line on HOME (Gwyn, 2026-12-03, Tom: "is she busy, queueing or idle?"). */
+#ifndef SPEAKING_FILE
+#define SPEAKING_FILE "/run/lynx/speaking.active"   /* lynx-speech: unix time she speaks until */
+#endif
+#ifndef AGENT_JOBS_DIR
+#define AGENT_JOBS_DIR "/var/lib/lynx-agent/jobs"   /* the common job queue: *.pending, *.running */
+#endif
 #define AIGEL_MODE_FILE "/var/lib/noobia/aigel_mode.txt"
 /* Shutdown button: armed until this monotonic time (ms), 0 = not armed. */
 static uint64_t shutdown_armed_until_ms = 0;
@@ -1172,6 +1179,96 @@ static void paint_thoughts(uint32_t *pixels)
 		draw_text_shadow(pixels, lines[i], 70, base_y, scale, white, shadow);
 		base_y += line_h;
 	}
+}
+
+enum activity {
+	ACT_OFF = 1, ACT_IDLE, ACT_LISTENING, ACT_QUEUED, ACT_THINKING, ACT_SPEAKING
+};
+
+/* A marker file holds a unix time ("until"); it is active while now <= until. */
+static bool marker_active(const char *path)
+{
+	FILE *f = fopen(path, "r");
+	double until = 0;
+	if (!f)
+		return false;
+	int ok = fscanf(f, "%lf", &until);
+	fclose(f);
+	struct timeval tv;
+	gettimeofday(&tv, NULL);
+	return ok == 1 && (double)tv.tv_sec + tv.tv_usec / 1e6 <= until;
+}
+
+static int read_hearing_enabled(void);
+static bool is_ai_worker_running(void);
+
+/* What she is doing now, as one comparable code: activity * 1000 + waiting jobs. */
+static int read_activity(void)
+{
+	static uint64_t read_at;
+	static int cached = -1;
+	uint64_t now = monotonic_milliseconds();
+	if (cached >= 0 && now - read_at < 500U)   /* the loop runs at 10 Hz; the job folder is big */
+		return cached;
+	read_at = now;
+	unsigned int running = 0, pending = 0;
+	DIR *dir = opendir(AGENT_JOBS_DIR);
+	if (dir) {
+		struct dirent *e;
+		while ((e = readdir(dir)) != NULL) {
+			size_t n = strlen(e->d_name);
+			if (n > 8 && !strcmp(e->d_name + n - 8, ".running"))
+				running++;
+			else if (n > 8 && !strcmp(e->d_name + n - 8, ".pending"))
+				pending++;
+		}
+		closedir(dir);
+	}
+	if (pending > 999)
+		pending = 999;
+	int act;
+	if (marker_active(SPEAKING_FILE))
+		act = ACT_SPEAKING;
+	else if (running)
+		act = ACT_THINKING;
+	else if (pending)
+		act = ACT_QUEUED;
+	else if (!is_ai_worker_running())
+		act = ACT_OFF;
+	else if (read_hearing_enabled() == 1)
+		act = ACT_LISTENING;
+	else
+		act = ACT_IDLE;
+	cached = act * 1000 + (int)pending;
+	return cached;
+}
+
+static void paint_activity(uint32_t *pixels, int code)
+{
+	const uint32_t bg = 0x00121c29, white = 0x00f5f8fa;
+	int act = code / 1000, pending = code % 1000;
+	const char *label = "IDLE";
+	uint32_t color = 0x007d94a5;
+	switch (act) {
+	case ACT_SPEAKING:  label = "SPEAKING";              color = 0x00ff7a59; break;
+	case ACT_THINKING:  label = "THINKING";              color = 0x00b48cff; break;
+	case ACT_QUEUED:    label = "WAITING TO THINK";      color = 0x00edb961; break;
+	case ACT_LISTENING: label = "LISTENING - YOUR TURN"; color = 0x0045d483; break;
+	case ACT_OFF:       label = "AI OFF";                color = 0x00ef6b6b; break;
+	default: break;
+	}
+	char text[64];
+	if (pending > 0 && (act == ACT_THINKING || act == ACT_SPEAKING))
+		snprintf(text, sizeof(text), "%s (%d WAITING)", label, pending);
+	else if (act == ACT_QUEUED)
+		snprintf(text, sizeof(text), "%s: %d", label, pending);
+	else
+		snprintf(text, sizeof(text), "%s", label);
+	const unsigned int x = 60, y = 495, h = 90, scale = 6;
+	rectangle(pixels, x, y, WIDTH - 2 * x, h, bg);
+	rectangle(pixels, x, y, 14, h, color);                 /* colour bar: readable at a glance */
+	rectangle(pixels, x + 40, y + 30, 30, 30, color);      /* status dot */
+	draw_text(pixels, text, x + 95, y + (h - 7 * scale) / 2, scale, white);
 }
 
 static void paint_compact_buttons(uint32_t *pixels)
@@ -2480,6 +2577,7 @@ static int paint_lynx_page(uint32_t *pixels, enum lynx_page page,
 	if (page == PAGE_HOME) {
 		if (paint_lynx_portrait(pixels, pose, capacity) < 0)
 			return -1;
+		paint_activity(pixels, read_activity());
 		paint_thoughts(pixels);
 		paint_compact_buttons(pixels);
 		nav_buttons(pixels, page);
@@ -3044,6 +3142,7 @@ static int run(const char *action, unsigned int seconds)
 	unsigned int shown_console_sequence = 0;
 	time_t shown_thought_mtime = 0;
 	int shown_hearing_on = -1;
+	int shown_activity = -1;
 	time_t shown_minute = 0;
 	enum lynx_page page = read_power_saving(NULL, 0) ? PAGE_POWER : PAGE_HOME;
 	struct touch_state touch_state = { 0 };
@@ -3485,9 +3584,12 @@ static int run(const char *action, unsigned int seconds)
 			int hearing_on = read_hearing_enabled();
 			bool hearing_refresh = portrait && page == PAGE_HOME && lit &&
 				hearing_on != shown_hearing_on;
+			int activity = page == PAGE_HOME ? read_activity() : shown_activity;
+			bool activity_refresh = portrait && page == PAGE_HOME && lit &&
+				activity != shown_activity;
 			if (capacity == shown_capacity && (!portrait ||
 			    (!page_changed && !status_refresh && !console_refresh &&
-			     !thought_refresh && !hearing_refresh &&
+			     !thought_refresh && !hearing_refresh && !activity_refresh &&
 			     (page != PAGE_HOME ||
 			      (next_frame == shown_frame && minute == shown_minute &&
 			       scene_result != 1)))))
@@ -3522,6 +3624,7 @@ static int run(const char *action, unsigned int seconds)
 			shown_minute = minute;
 			shown_thought_mtime = thought_mtime;
 			shown_hearing_on = hearing_on;
+			shown_activity = activity;
 			page_changed = false;
 			if (page == PAGE_STATUS || page == PAGE_INPUTS || page == PAGE_OUTPUTS || page == PAGE_DEBUG)
 				last_page_refresh = now_ms;

@@ -114,6 +114,7 @@ def import_markdown(path: Path, source: Path) -> dict:
     """One-time copy of dated Markdown sections. Never edits the source."""
     original, parsed, _ = parse_markdown(source)
     with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM entries LIMIT 1").fetchone():
             raise ValueError("journal already contains entries; refusing duplicate import")
         db.executemany("INSERT INTO entries(day,text) VALUES(?,?)", parsed)

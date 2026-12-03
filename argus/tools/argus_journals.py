@@ -24,6 +24,7 @@ SOURCES = {
     "Gwyn": "gwyn-app-nub/private/journal.sqlite3",
     "Iris": "iris/private/journal.sqlite3",
     "Aigel": "aigel/private/journal.sqlite3",
+    "Lynx": "/var/lib/noobia/memory/journal.sqlite3",
 }
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS journal_snapshots (

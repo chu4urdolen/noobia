@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Read Lynx's Wi-Fi/5G spectrum analyzer and Radio Wind-Chime: action='snapshot' (default) returns the live scan; action='history' queries the 48-hour neighbor history log (including each neighbor's assigned wind-chime song); action='set_song' assigns a short music_box note pattern (e.g. '0 4 7') to a neighbor SSID so it plays like a wind chime whenever that neighbor drifts back into the air; action='toggle_chime' turns the wind-chime reflex on or off.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["snapshot","history","set_song","toggle_chime"],"description":"'snapshot' (default), 'history', 'set_song', or 'toggle_chime'."},"hours":{"type":"number","description":"For action='history': lookback window in hours (default 6, max 48)."},"ssid":{"type":"string","description":"For action='history' (optional filter) or action='set_song' (target neighbor SSID or BSSID)."},"song":{"type":"string","description":"For action='set_song': short music_box note pattern (e.g. '0 4 7' or '7 11 14'), or empty string to clear."},"enabled":{"type":"boolean","description":"For action='toggle_chime': true to enable, false to mute."},"limit":{"type":"integer","description":"For action='history': max neighbors/events to return (default 15, max 40)."}},"required":[],"additionalProperties":false},"timeout":8}
+# NOOBIA_TOOL: {"description":"Read Lynx's Wi-Fi/5G spectrum analyzer and Radio Wind-Chime: action='snapshot' (default) returns the live scan; action='history' queries the 48-hour neighbor history log (including each neighbor's assigned wind-chime song); action='set_song' assigns a short music_box note pattern (e.g. '0 4 7') and instrument ('chime' or 'pluck') to a neighbor SSID so it plays like a wind chime whenever that neighbor is new or returns after being away; action='toggle_chime' turns the wind-chime reflex on or off.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["snapshot","history","set_song","toggle_chime"],"description":"'snapshot' (default), 'history', 'set_song', or 'toggle_chime'."},"hours":{"type":"number","description":"For action='history': lookback window in hours (default 6, max 48)."},"ssid":{"type":"string","description":"For action='history' (optional filter) or action='set_song' (target neighbor SSID or BSSID)."},"song":{"type":"string","description":"For action='set_song': short music_box note pattern (e.g. '0 4 7' or '7 11 14'), or empty string to clear."},"instrument":{"type":"string","enum":["chime","pluck"],"description":"For action='set_song': 'chime' (default) or 'pluck'."},"enabled":{"type":"boolean","description":"For action='toggle_chime': true to enable, false to mute."},"limit":{"type":"integer","description":"For action='history': max neighbors/events to return (default 15, max 40)."}},"required":[],"additionalProperties":false},"timeout":8}
 """Drop-in Noobia tool: Lynx spectrum snapshot, multi-hour neighbor history, and Radio Wind-Chime."""
 
 from __future__ import annotations
@@ -150,11 +150,15 @@ def read_history(hours: float = 6.0, ssid: str = "", limit: int = 15) -> dict:
     }
 
 
-def set_song(ssid: str, song: str) -> dict:
+def set_song(ssid: str, song: str, instrument: str = "chime") -> dict:
     target = (ssid or "").strip()
     if not target:
         return {"ok": False, "error": "Please provide an ssid (or bssid) for set_song."}
     pattern = (song or "").strip()[:120]
+    inst = (instrument or "chime").strip().lower()
+    if inst not in ("chime", "pluck"):
+        inst = "chime"
+    stored = f"{inst}:{pattern}" if pattern and ":" not in pattern else (pattern or None)
     if not HIST_DB.is_file():
         return {"ok": False, "error": "Spectrum history database not created yet."}
     try:
@@ -164,7 +168,7 @@ def set_song(ssid: str, song: str) -> dict:
             con.execute("ALTER TABLE neighbors ADD COLUMN song TEXT")
         cur = con.execute(
             "UPDATE neighbors SET song = ? WHERE LOWER(ssid) LIKE ? OR LOWER(bssid) = ?",
-            (pattern or None, f"%{target.lower()}%", target.lower()),
+            (stored, f"%{target.lower()}%", target.lower()),
         )
         matched = cur.rowcount
         con.commit()
@@ -177,7 +181,8 @@ def set_song(ssid: str, song: str) -> dict:
         "ok": True,
         "action": "set_song",
         "target": target,
-        "song": pattern or None,
+        "instrument": inst,
+        "song": stored,
         "updated_rows": matched,
         "wind_chime_enabled": _chime_is_enabled(),
     }
@@ -208,7 +213,7 @@ def main() -> int:
             limit=args.get("limit", 15),
         )
     elif action == "set_song":
-        res = set_song(str(args.get("ssid") or ""), str(args.get("song") or ""))
+        res = set_song(str(args.get("ssid") or ""), str(args.get("song") or ""), str(args.get("instrument") or "chime"))
     elif action == "toggle_chime":
         res = toggle_chime(bool(args.get("enabled", True)))
     else:

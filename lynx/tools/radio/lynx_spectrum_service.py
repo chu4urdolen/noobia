@@ -39,7 +39,9 @@ KNOWN_BSSIDS_PATH = Path(os.environ.get("LYNX_KNOWN_BSSIDS", "/var/lib/noobia/ra
 HISTORY_DB_PATH = Path(os.environ.get("LYNX_SPECTRUM_HISTORY_DB", "/var/lib/noobia/radio/spectrum_history.db"))
 HISTORY_RETENTION_H = float(os.environ.get("LYNX_SPECTRUM_HISTORY_HOURS", "48"))
 WIND_CHIME_FLAG = Path(os.environ.get("LYNX_WIND_CHIME_ENABLED", "/var/lib/noobia/radio/wind_chime_enabled"))
+WIND_CHIME_ABSENCE_S = float(os.environ.get("LYNX_WIND_CHIME_ABSENCE_S", "180.0"))
 MUSIC_BOX_TOOL = Path(os.environ.get("LYNX_MUSIC_BOX_TOOL", "/var/lib/noobia/tools/music_box.py"))
+DISPLAY_POSE_BIN = Path(os.environ.get("LYNX_DISPLAY_POSE_BIN", "/usr/local/share/noobia/agent-tools/lynx_display_pose.sh"))
 POWER_MODE_PATH = Path(os.environ.get("LYNX_POWER_MODE", "/var/lib/noobia/power-mode"))
 WIFI_IFACE = os.environ.get("LYNX_WIFI_IFACE", "wlan0")
 SPECTRUM_INTERVAL_S = float(os.environ.get("LYNX_SPECTRUM_INTERVAL_S", "30.0"))
@@ -402,6 +404,8 @@ class SpectrumHistory:
         self.db_path = Path(db_path)
         self.retention_s = max(3600.0, float(retention_hours) * 3600.0)
         self._present: dict[str, dict[str, Any]] = {}
+        self._last_gone_at: dict[str, float] = {}
+        self._last_chime_at: dict[str, float] = {}
         self._seeded = False
         self._last_prune = 0.0
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -495,14 +499,24 @@ class SpectrumHistory:
                     "INSERT INTO events (ts, kind, ssid, bssid, band, channel, rssi_dbm) VALUES (?, 'appeared', ?, ?, ?, ?, ?)",
                     (ts, info["ssid"], bssid, info["band"], info["channel"], info["rssi_dbm"]),
                 )
-            chime_song: str | None = None
+            chime_item: tuple[str, str, str] | None = None  # (ssid, instrument, pattern)
             if appeared:
                 for bssid in appeared:
+                    gone_at = self._last_gone_at.get(bssid)
+                    last_chime = self._last_chime_at.get(bssid, 0.0)
+                    # Tweak 2: only ring if genuinely new or absent for >= WIND_CHIME_ABSENCE_S
+                    if gone_at is not None and (ts - gone_at) < WIND_CHIME_ABSENCE_S:
+                        continue
+                    if ts - last_chime < WIND_CHIME_ABSENCE_S:
+                        continue
                     row = con.execute("SELECT song FROM neighbors WHERE bssid = ?", (bssid,)).fetchone()
                     if row and row[0] and str(row[0]).strip():
-                        chime_song = str(row[0]).strip()
+                        inst, pat = _parse_song_spec(str(row[0]).strip())
+                        chime_item = (cur[bssid]["ssid"], inst, pat)
+                        self._last_chime_at[bssid] = ts
                         break
             for bssid in gone:
+                self._last_gone_at[bssid] = ts
                 info = self._present[bssid]
                 con.execute(
                     "INSERT INTO events (ts, kind, ssid, bssid, band, channel, rssi_dbm) VALUES (?, 'gone', ?, ?, ?, ?, ?)",
@@ -516,8 +530,19 @@ class SpectrumHistory:
 
         self._present = cur
         self._seeded = True
-        if chime_song:
-            _play_wind_chime(chime_song)
+        if chime_item:
+            ssid_name, inst, pat = chime_item
+            _play_wind_chime(ssid_name, pat, inst)
+
+
+def _parse_song_spec(raw: str) -> tuple[str, str]:
+    """Parse optional 'pluck:0 4 7' or 'chime:0 4 7' prefix; default instrument is 'chime'."""
+    if ":" in raw:
+        head, tail = raw.split(":", 1)
+        h = head.strip().lower()
+        if h in ("chime", "pluck", "warm", "bell", "sine"):
+            return h, tail.strip()
+    return "chime", raw.strip()
 
 
 def _wind_chime_enabled() -> bool:
@@ -534,10 +559,33 @@ def _wind_chime_enabled() -> bool:
     return True
 
 
-def _play_wind_chime(pattern: str) -> None:
+def _set_chime_pose(pose: str = "03_look_left") -> None:
+    if not DISPLAY_POSE_BIN.is_file():
+        return
+    try:
+        subprocess.Popen(
+            [str(DISPLAY_POSE_BIN)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).communicate(input=json.dumps({"pose": pose}).encode("utf-8"), timeout=3)
+    except Exception:
+        pass
+
+
+def _play_wind_chime(ssid: str, pattern: str, instrument: str = "chime") -> None:
     if not pattern or not _wind_chime_enabled() or not MUSIC_BOX_TOOL.is_file():
         return
-    payload = json.dumps({"action": "play", "pattern": pattern, "instrument": "chime", "period": 0.35})
+    # Tweak 4: small "who is playing right now" line in the senses log
+    safe_ssid = re.sub(r"[^A-Za-z0-9_.-]+", "_", ssid or "neighbor")[:32]
+    emit_sense(
+        1, "spectrum", "wind_chime",
+        {"ssid": safe_ssid, "instrument": instrument},
+        f"Wind chime playing ({instrument}) for {ssid}.",
+    )
+    # Tweak 6: visual pose change so her face matches the sound
+    _set_chime_pose("03_look_left" if instrument == "pluck" else "02_talking")
+    payload = json.dumps({"action": "play", "pattern": pattern, "instrument": instrument, "period": 0.35})
     try:
         subprocess.Popen(
             ["/usr/bin/python3", str(MUSIC_BOX_TOOL)],

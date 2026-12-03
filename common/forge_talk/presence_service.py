@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""forge-presence: keep a steady, debounced record of which conversation each Noob has open.
+
+Local Forge agents are probed every LOCAL_S seconds; Lynx and Argus (over SSH) every
+REMOTE_S seconds in their own thread, so a slow phone never delays the Forge.
+
+Steadiness rules:
+- a *new* conversation ID is committed only after it is seen in CONFIRM consecutive probes;
+- a conversation is dropped (no conversation / offline) only after it has been missing for
+  DROP_LOCAL_S (local) or DROP_REMOTE_S (remote) seconds, so a restart blip or one lost SSH
+  probe does not flap the record; until then the row is marked "stale": true;
+- a failing detector never kills the loop; its error is shown on the row.
+
+Writes ~/.local/state/noobia/forge-presence.json atomically every cycle (with a heartbeat),
+and every committed change into forge-talk.db (presence_changes). Runs as the user unit
+noobia-forge-presence.service.
+"""
+
+from __future__ import annotations
+
+import json
+import signal
+import sys
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import forge_talk as ft  # noqa: E402
+
+LOCAL_S = 1.5
+REMOTE_S = 20.0
+CONFIRM = 2
+DROP_LOCAL_S = 6.0
+DROP_REMOTE_S = 75.0
+RESUME_MAX_AGE_S = 120.0
+
+
+class Steady:
+    """Debounce one Noob's detections into a committed record."""
+
+    def __init__(self, drop_after: float, confirm: int = CONFIRM):
+        self.drop_after, self.confirm = drop_after, confirm
+        self.committed: dict | None = None
+        self.since: str | None = None
+        self.candidate, self.count = None, 0
+        self.missing_since: float | None = None
+
+    def feed(self, found: dict, now: float) -> tuple[dict, tuple | None]:
+        """Returns (row to publish, change or None); change = (old_id, new_id)."""
+        cid = found.get("conversation_id")
+        old = (self.committed or {}).get("conversation_id")
+        change = None
+        if cid:
+            self.missing_since = None
+            if cid == old:
+                self.candidate, self.count = None, 0
+                self.committed = found
+            else:
+                self.count = self.count + 1 if cid == self.candidate else 1
+                self.candidate = cid
+                if self.count >= self.confirm:
+                    self.committed, self.since = found, ft.now_iso()
+                    self.candidate, self.count = None, 0
+                    change = (old, cid)
+        else:
+            self.candidate, self.count = None, 0
+            if old:
+                self.missing_since = self.missing_since or now
+                if now - self.missing_since >= self.drop_after:
+                    self.committed, self.since, self.missing_since = found, ft.now_iso(), None
+                    change = (old, None)
+            else:
+                if self.committed is None or self.committed.get("online") != found.get("online"):
+                    self.since = ft.now_iso()
+                self.committed = found
+        row = dict(self.committed or found)
+        if self.committed is None:          # first sightings, not yet confirmed
+            row = {**found, "conversation_id": None, "detail": "confirming: " + found.get("detail", "")}
+        row["since"] = self.since
+        row["stale"] = bool(self.missing_since)
+        if row["stale"]:
+            row["latest_probe"] = found.get("detail") or found.get("error")
+        return row, change
+
+
+class Service:
+    def __init__(self):
+        self.rows: dict[str, dict] = {}
+        self.steady = {n.key: Steady(DROP_REMOTE_S if n.remote else DROP_LOCAL_S, 1 if n.remote else CONFIRM)
+                       for n in ft.NOOBS.values()}
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.resume(ft.read_presence(max_age=RESUME_MAX_AGE_S))
+
+    def resume(self, previous: dict | None) -> None:
+        """After a restart, start from the last record (if recent) so nothing flaps or loses `since`."""
+        for key, row in ((previous or {}).get("noobs") or {}).items():
+            if key in self.steady and row.get("conversation_id"):
+                self.steady[key].committed, self.steady[key].since = row, row.get("since")
+                self.rows[key] = row
+
+    def observe(self, noob: ft.Noob) -> None:
+        found = ft.detect(noob)
+        with self.lock:
+            row, change = self.steady[noob.key].feed(found, time.time())
+            self.rows[noob.key] = row
+        if change:
+            try:
+                with ft.db() as conn:
+                    conn.execute("INSERT INTO presence_changes (at, noob, old_conversation, new_conversation, detail)"
+                                 " VALUES (?,?,?,?,?)", (ft.now_iso(), noob.name, change[0], change[1], row.get("detail")))
+            except Exception as exc:
+                print(f"could not record change: {exc}", file=sys.stderr, flush=True)
+            print(f"{noob.name}: {change[0] or '-'} -> {change[1] or '-'} ({row.get('detail')})", flush=True)
+
+    def current(self, noob: ft.Noob) -> dict:
+        """A waiting message goes to the conversation open now: local terminals re-detected live."""
+        if noob.remote:
+            with self.lock:
+                return dict(self.rows.get(noob.key) or {})
+        return ft.detect(noob)
+
+    def publish(self) -> None:
+        with self.lock:
+            data = {"heartbeat": time.time(), "updated_at": ft.now_iso(),
+                    "noobs": {k: self.rows[k] for k in ft.NOOBS if k in self.rows}}
+        ft.write_atomic(ft.PRESENCE_FILE, json.dumps(data, indent=1))
+
+    def remote_loop(self) -> None:
+        while not self.stop.is_set():
+            for noob in ft.NOOBS.values():
+                if noob.remote and not self.stop.is_set():
+                    self.observe(noob)
+            self.stop.wait(REMOTE_S)
+
+    def run(self) -> None:
+        threading.Thread(target=self.remote_loop, daemon=True, name="remote").start()
+        print("forge-presence started", flush=True)
+        while not self.stop.is_set():
+            started = time.time()
+            for noob in ft.NOOBS.values():
+                if not noob.remote:
+                    self.observe(noob)
+            try:
+                for msg_id, status in ft.deliver_waiting(self.current):
+                    print(f"queued message {msg_id}: {status}", flush=True)
+            except Exception as exc:
+                print(f"queue delivery failed: {exc}", file=sys.stderr, flush=True)
+            try:
+                self.publish()
+            except Exception as exc:
+                print(f"publish failed: {exc}", file=sys.stderr, flush=True)
+            self.stop.wait(max(0.2, LOCAL_S - (time.time() - started)))
+
+
+def main() -> int:
+    service = Service()
+    signal.signal(signal.SIGTERM, lambda *_: service.stop.set())
+    try:
+        service.run()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

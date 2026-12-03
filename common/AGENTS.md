@@ -414,6 +414,7 @@ and cost no cloud tokens.
 | Who is in Noobia and how do I reach them (name, route, address, ports)? | `contact-book` (`get NAME`, `--json`): reads the one contact book, `common/CONTACT-BOOK.md` |
 | Nexus at a glance: Noobs online, health, resets, open ports, services, recent work | the Nexus web page, `http://192.168.100.106:112/` (`/ollama` Ollama, `/aigel` Aigel, `/senses` Senses & Tools; one port for all; source `common/nexus_web/`) |
 | Is Dushich busy, and for whom? | `dushich-status` (per agent: working / queued / idle / offline; `--agent NAME`, `--json`; read-only) |
+| Which conversation does each Noob have open? Tell another Noob something | `forge-who`; `forge-say NAME "message"` (or MCP `forge_who` / `forge_say`): lands in their open conversation as `YourName: message`, no reply expected; refused if they have none ([Forge talk](/noobia/common/forge_talk/README.md)) |
 | Lynx's live status, tool coverage, and drift at a glance | `lynx-board` (read-only refresh; opens nothing on Lynx but status reads; writes `lynx/tools/ui/state/board.html`) |
 
 Details for each follow. When you build a tool others could use, put it in

@@ -1,0 +1,623 @@
+#!/usr/bin/env python3
+"""Forge talk: which conversation each Noob has open, and one-way messages into it.
+
+A message goes in on the same channel as Noob's own words, as `<Name>: <text>`:
+- Aria, Banshee, Gwyn, Solo Dushich: typed into the agent's live terminal on the Forge
+  (its tmux pane), exactly as if Noob typed it;
+- Lynx: her chat channel (`CHAT: <Name>: <text>` on her agent queue, plus her chat screen);
+- Argus: an interactive Codex in tmux on his Pi if there is one, else his Nexus-page chat.
+
+The conversation detector reads evidence the CLIs themselves keep while a conversation is
+open: Codex thread-writer locks, Antigravity presence locks, Claude Code's per-process
+session file. `presence_service.py` runs it continuously and debounces it into
+~/.local/state/noobia/forge-presence.json; `forge-who` and `forge-say` read that.
+"""
+
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+
+NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
+HOME = Path(os.environ.get("HOME", "/home/aria"))
+HERE = Path(__file__).resolve().parent
+STATE_DIR = Path(os.environ.get("FORGE_TALK_STATE", HOME / ".local/state/noobia"))
+PRESENCE_FILE = STATE_DIR / "forge-presence.json"
+TALK_DB = STATE_DIR / "forge-talk.db"
+FRESH_S = 15             # presence older than this is not trusted for routing
+ARGUS_CHAT_ACTIVE_S = 3 * 3600   # Argus's page chat counts as open this long after its last turn
+MAX_CHARS = 4000
+KEYBOARD_IDLE_S = 10     # nobody may have typed into the target terminal for this long
+QUEUE_EXPIRE_S = 30 * 60 # a waiting message is dropped (status expired) after this
+PROMPT_MARKS = ("\u203a", "\u276f", ">")   # Codex, Claude Code, Antigravity input prompts
+LYNX_MAX_CHARS = 1500
+UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+@dataclass(frozen=True)
+class Noob:
+    key: str
+    name: str
+    kind: str                       # codex | claude | agy | lynx | argus
+    prefix: str = ""                # tmux session prefix
+    socket: str | None = None       # tmux -L socket (None = default)
+    home: Path | None = None        # CLI state dir (CODEX_HOME, CLAUDE_CONFIG_DIR, antigravity-cli)
+    aliases: tuple = field(default_factory=tuple)
+
+    @property
+    def remote(self) -> bool:
+        return self.kind in ("lynx", "argus")
+
+
+NOOBS = {n.key: n for n in (
+    Noob("aria", "Aria", "codex", "noobia-aria-", None, HOME / ".codex"),
+    Noob("banshee", "Banshee", "agy", "noobia-banshee-", None, HOME / ".gemini/antigravity-cli"),
+    Noob("gwyn", "Gwyn", "claude", "noobia-gwyn-", None, NOOBIA / "gwyn-app-nub/private/claude",
+         ("gwyn app nub", "gwyn-app-nub")),
+    Noob("dushich", "Dushich", "codex", "noobia-dushich-solo-", "dushich-clean",
+         NOOBIA / "dushich/solo/private/codex", ("solo", "solo dushich")),
+    Noob("lynx", "Lynx", "lynx"),
+    Noob("argus", "Argus", "argus"),
+)}
+
+
+def find(name: str) -> Noob:
+    key = (name or "").strip().lower()
+    for noob in NOOBS.values():
+        if key == noob.key or key in noob.aliases:
+            return noob
+    raise ValueError(f"Unknown Noob {name!r}; Forge talk knows: {', '.join(n.name for n in NOOBS.values())}")
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _run(args, timeout=10, input=None) -> subprocess.CompletedProcess:
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, input=input, check=False)
+
+
+# -- local detection ---------------------------------------------------------------------------
+def _probe_local(noob: Noob) -> dict:
+    sys.path.insert(0, str(HERE))
+    import probe
+    claude = [str(noob.home)] if noob.kind == "claude" else []
+    return probe.probe(noob.socket, noob.prefix, claude)
+
+
+_CONTENT_SEEN: set[tuple[str, str]] = set()
+
+
+def has_content(noob: Noob, cid: str, hints: dict | None = None) -> bool:
+    """True once the conversation holds at least one message. An empty prompt (a fresh Codex
+    thread, a new Antigravity conversation, a cleared Claude session) is not a conversation."""
+    if (noob.key, cid) in _CONTENT_SEEN:
+        return True
+    ok = False
+    if noob.kind == "codex":      # Codex writes the rollout only when the first turn starts
+        ok = any(cid in path for path in (hints or {}) if "/rollout-" in path) or \
+            bool(transcript_for(noob, {"conversation_id": cid}))
+    elif noob.kind == "agy":
+        db_path = noob.home / "conversations" / f"{cid}.db"
+        try:
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2)
+            ok = conn.execute("SELECT count(*) FROM steps").fetchone()[0] > 0
+            conn.close()
+        except sqlite3.Error:
+            ok = False
+    elif noob.kind == "claude":
+        path = transcript_for(noob, {"conversation_id": cid})
+        try:
+            ok = bool(path) and b'"type":"user"' in path.read_bytes()[:4_000_000]
+        except OSError:
+            ok = False
+    else:
+        ok = True                 # remote CLIs: the remote probe decides
+    if ok:
+        _CONTENT_SEEN.add((noob.key, cid))
+    return ok
+
+
+def interpret(noob: Noob, snap: dict, content=None) -> dict:
+    """Turn a probe snapshot into {online, conversation_id, pane, ...} for one local-style CLI."""
+    panes = snap.get("panes") or []
+    base = {"noob": noob.name, "key": noob.key, "cli": noob.kind, "route": "tmux",
+            "socket": noob.socket, "host": snap.get("host")}
+    if not panes:
+        return {**base, "online": False, "conversation_id": None, "detail": "no Forge terminal running"}
+    best = None   # (rank, mtime, conversation_id, pane, extra)
+    for pane in panes:
+        files = pane.get("files") or {}
+        for path, mtime in files.items():
+            cid, rank, extra = None, 0, {}
+            if noob.kind in ("codex", "argus") and "/thread-writer-locks/" in path:
+                cid, rank = Path(path).stem, 2
+            elif noob.kind in ("codex", "argus") and "/rollout-" in path:
+                m = UUID_RE.findall(path)
+                cid, rank, extra = (m[-1] if m else None), 1, {"transcript": path}
+            elif noob.kind == "agy" and "/presence/" in path:
+                cid, rank = Path(path).stem, 2
+            elif noob.kind == "claude" and path.endswith(".json") and "/sessions/" in path:
+                try:
+                    data = json.loads(Path(path).read_text())
+                except (OSError, ValueError):
+                    continue
+                cid, rank = data.get("sessionId"), 2
+                mtime = (data.get("updatedAt") or mtime * 1000) / 1000
+                extra = {"status": data.get("status")}
+            if not cid or not UUID_RE.fullmatch(cid):
+                continue
+            key = (rank, mtime)
+            if best is None or key > best[0]:
+                best = (key, cid, pane, extra)
+    sessions = sorted({p["session"] for p in panes})
+    if best is None:
+        return {**base, "online": True, "conversation_id": None, "session": sessions[-1],
+                "pane": panes[0]["pane"], "detail": "terminal is open but no conversation is (CLI still starting, or between conversations)"}
+    (_, mtime), cid, pane, extra = best
+    content = content or has_content
+    if extra.get("transcript") and cid not in extra["transcript"]:
+        extra = {k: v for k, v in extra.items() if k != "transcript"}
+    if not content(noob, cid, pane.get("files")):
+        return {**base, "online": True, "conversation_id": None, "empty_conversation": cid,
+                "session": pane["session"], "pane": pane["pane"],
+                "detail": "a new, empty conversation is on screen: nothing has been said in it yet"}
+    detail = f"{noob.kind} conversation held open in {pane['session']}"
+    if len(sessions) > 1:
+        detail += f" (+{len(sessions) - 1} more session)"
+    return {**base, "online": True, "conversation_id": cid, "session": pane["session"], "pane": pane["pane"],
+            "in_mode": pane.get("in_mode", False), "evidence_mtime": round(mtime, 3), "detail": detail, **extra}
+
+
+# -- remote detection --------------------------------------------------------------------------
+def lynx_ssh(command: str) -> list[str]:
+    sys.path.insert(0, str(NOOBIA / "lynx/tools"))
+    from lynx_wifi_v19_contact import ssh_command  # pinned host key, key-only
+    argv = ssh_command(os.environ.get("LYNX_IP", "192.168.100.107"), command)
+    argv[-2:-2] = ["-p", os.environ.get("LYNX_SSH_PORT", "2222")]
+    return argv
+
+
+ARGUS_SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", "argus"]
+LYNX_PROBE = ("b=$(cat /proc/sys/kernel/random/boot_id); w=0; pgrep -f lynx-agent-worker >/dev/null && w=1; "
+              "q=0; [ -d /var/lib/lynx-agent/jobs ] && q=1; echo \"LYNX $b $w $q\"")
+
+
+def detect_lynx() -> dict:
+    base = {"noob": "Lynx", "key": "lynx", "cli": "lynx-agent", "route": "lynx-chat", "host": "lynx"}
+    try:
+        run = _run(lynx_ssh(LYNX_PROBE), timeout=15)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {**base, "online": False, "conversation_id": None, "detail": f"Lynx unreachable: {exc}"}
+    m = re.search(r"^LYNX (\S+) ([01]) ([01])$", run.stdout, re.M)
+    if run.returncode or not m:
+        return {**base, "online": False, "conversation_id": None,
+                "detail": "Lynx unreachable over SSH: " + (run.stderr.strip()[-160:] or f"exit {run.returncode}")}
+    boot, worker, queue = m.group(1), m.group(2) == "1", m.group(3) == "1"
+    if not (worker and queue):
+        return {**base, "online": True, "conversation_id": None, "boot_id": boot,
+                "detail": "Lynx is up but her agent worker is not running"}
+    # Lynx has one persistent conversation (memory.db key 'agent'); the ID names it for this boot.
+    return {**base, "online": True, "conversation_id": f"agent-{boot[:8]}", "boot_id": boot,
+            "detail": "her agent is running; one persistent conversation (memory.db 'agent') for this boot"}
+
+
+ARGUS_EXTRA = r'''
+import json as _j, os as _o, time as _t
+_s = probe(None, "", [])
+_s["panes"] = [p for p in _s["panes"] if any("/thread-writer-locks/" in f for f in p["files"])]
+_c = "/noobia/argus/data/web_chat_session.json"
+try:
+    _s["web_chat"] = {"session_id": _j.load(open(_c)).get("session_id"), "mtime": _o.stat(_c).st_mtime, "now": _t.time()}
+except Exception:
+    _s["web_chat"] = None
+print(_j.dumps(_s))
+'''
+
+
+def detect_argus() -> dict:
+    base = {"noob": "Argus", "key": "argus", "cli": "codex", "host": "argus"}
+    script = (HERE / "probe.py").read_text().replace('if __name__ == "__main__":', "if False:") + ARGUS_EXTRA
+    try:
+        run = _run(ARGUS_SSH + ["python3", "-"], timeout=20, input=script)
+        snap = json.loads(run.stdout.strip().splitlines()[-1]) if run.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError) as exc:
+        snap, run = None, None
+    if snap is None:
+        err = (run.stderr.strip()[-160:] if run is not None else "") or "no answer"
+        return {**base, "route": None, "online": False, "conversation_id": None, "detail": f"Argus unreachable over SSH: {err}"}
+    if snap["panes"]:
+        found = interpret(Noob("argus", "Argus", "argus"), snap)
+        found.update(base, route="argus-tmux", detail="interactive Codex in tmux on Argus")
+        return found
+    chat = snap.get("web_chat") or {}
+    sid = chat.get("session_id")
+    if sid and UUID_RE.fullmatch(sid) and chat["now"] - chat["mtime"] <= ARGUS_CHAT_ACTIVE_S:
+        age = int((chat["now"] - chat["mtime"]) / 60)
+        return {**base, "route": "argus-web-chat", "online": True, "conversation_id": sid,
+                "detail": f"Nexus-page chat with Argus, last turn {age} min ago"}
+    return {**base, "route": None, "online": True, "conversation_id": None,
+            "detail": "Argus is up but no conversation is open (no Codex in tmux, page chat idle > 3 h)"}
+
+
+def detect(noob: Noob) -> dict:
+    try:
+        if noob.kind == "lynx":
+            found = detect_lynx()
+        elif noob.kind == "argus":
+            found = detect_argus()
+        else:
+            found = interpret(noob, _probe_local(noob))
+    except Exception as exc:  # a detector must never take the service down
+        found = {"noob": noob.name, "key": noob.key, "online": None, "conversation_id": None,
+                 "error": f"{type(exc).__name__}: {exc}", "detail": "detector failed"}
+    found["checked_at"] = now_iso()
+    return found
+
+
+# -- presence state (written by the service) ---------------------------------------------------
+def read_presence(max_age: float = FRESH_S) -> dict | None:
+    try:
+        data = json.loads(PRESENCE_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+    if time.time() - data.get("heartbeat", 0) > max_age:
+        return None
+    return data
+
+
+def write_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text)
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def who(live: bool = False) -> dict:
+    """Everyone's current conversation: from the service if fresh, else detected right now."""
+    data = None if live else read_presence()
+    if data:
+        return {"source": "forge-presence service", **data}
+    return {"source": "live detection (presence service not running or stale)",
+            "noobs": {n.key: detect(n) for n in NOOBS.values()}}
+
+
+# -- message log -------------------------------------------------------------------------------
+def db() -> sqlite3.Connection:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(TALK_DB, timeout=5)
+    conn.execute("""CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY, at TEXT NOT NULL, sender TEXT NOT NULL, target TEXT NOT NULL,
+        conversation_id TEXT, route TEXT, status TEXT NOT NULL, detail TEXT, text TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS presence_changes (
+        id INTEGER PRIMARY KEY, at TEXT NOT NULL, noob TEXT NOT NULL,
+        old_conversation TEXT, new_conversation TEXT, detail TEXT)""")
+    return conn
+
+
+def log_message(sender, target, cid, route, status, detail, text) -> int:
+    with db() as conn:
+        return conn.execute("INSERT INTO messages (at, sender, target, conversation_id, route, status, detail, text)"
+                            " VALUES (?,?,?,?,?,?,?,?)",
+                            (now_iso(), sender, target, cid, route, status, detail, text)).lastrowid
+
+
+def update_message(msg_id, status, detail) -> None:
+    with db() as conn:
+        conn.execute("UPDATE messages SET status = ?, detail = ? WHERE id = ?", (status, detail, msg_id))
+
+
+# -- delivery ----------------------------------------------------------------------------------
+def _tmux(found: dict, *args, input=None, ssh=None) -> subprocess.CompletedProcess:
+    cmd = ["tmux"] + (["-L", found["socket"]] if found.get("socket") else []) + list(args)
+    if ssh:
+        import shlex
+        return _run(ssh + [" ".join(shlex.quote(c) for c in cmd)], timeout=15, input=input)
+    return _run(cmd, timeout=10, input=input)
+
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+DIM = re.compile(r"\x1b\[2m.*?(?:\x1b\[0m|\x1b\[22m|$)")
+
+
+def input_line(screen: str) -> str | None:
+    """The text in the CLI's input box (placeholders, drawn dim, removed), or None if no box is visible."""
+    lines = screen.rstrip("\n").split("\n")[-20:]
+    for raw in reversed(lines):
+        plain = ANSI.sub("", DIM.sub("", raw)).replace("\xa0", " ").strip()
+        shown = ANSI.sub("", raw).replace("\xa0", " ").strip()
+        for mark in PROMPT_MARKS:
+            if shown.startswith(mark):
+                return plain[len(mark):].strip() if plain.startswith(mark) else plain
+    return None
+
+
+def pane_ready(found: dict, ssh=None) -> tuple[bool, str]:
+    """True when the input box is empty and nobody has typed into the terminal for KEYBOARD_IDLE_S."""
+    pane = found["pane"]
+    state = _tmux(found, "display-message", "-p", "-t", pane, "#{pane_dead} #{session_name}", ssh=ssh)
+    if state.returncode:
+        raise RuntimeError(f"terminal pane {pane} is gone: {state.stderr.strip()}")
+    dead, session = (state.stdout.split() + ["0", ""])[:2]
+    if dead == "1":
+        raise RuntimeError(f"terminal pane {pane} is dead")
+    clients = _tmux(found, "list-clients", "-t", session, "-F", "#{client_activity}", ssh=ssh)
+    now = time.time() if not ssh else float(_run(ssh + ["date +%s"], timeout=10).stdout.strip() or time.time())
+    last = max([int(x) for x in clients.stdout.split() if x.isdigit()] or [0])
+    if now - last < KEYBOARD_IDLE_S:
+        return False, f"someone typed in that terminal {int(now - last)} s ago"
+    screen = _tmux(found, "capture-pane", "-e", "-p", "-t", pane, ssh=ssh).stdout
+    box = input_line(screen)
+    if box is None:
+        return False, "no input box visible (a dialog or menu may be open)"
+    if box:
+        return False, "the input box holds an unsent draft"
+    return True, "input box empty and keyboard idle"
+
+
+def type_into_pane(found: dict, text: str, ssh=None) -> None:
+    """Paste `text` into the pane as one bracketed paste, then press Enter: Noob's own channel.
+    Call only after pane_ready(); copy mode (Noob scrolled back) is left first."""
+    pane = found["pane"]
+    mode = _tmux(found, "display-message", "-p", "-t", pane, "#{pane_in_mode}", ssh=ssh)
+    if mode.stdout.strip() == "1":
+        _tmux(found, "send-keys", "-t", pane, "-X", "cancel", ssh=ssh)
+    buf = f"forge-talk-{os.getpid()}-{int(time.time() * 1000)}"
+    for step in (("load-buffer", "-b", buf, "-"), ("paste-buffer", "-p", "-d", "-b", buf, "-t", pane)):
+        done = _tmux(found, *step, input=text if step[0] == "load-buffer" else None, ssh=ssh)
+        if done.returncode:
+            raise RuntimeError(f"tmux {step[0]} failed: {done.stderr.strip()}")
+    time.sleep(0.5)  # let the CLI finish taking the paste before Enter
+    done = _tmux(found, "send-keys", "-t", pane, "Enter", ssh=ssh)
+    if done.returncode:
+        raise RuntimeError(f"tmux send-keys failed: {done.stderr.strip()}")
+
+
+def transcript_for(noob: Noob, found: dict) -> Path | None:
+    cid = found.get("conversation_id")
+    if noob.kind == "claude":
+        hits = sorted(noob.home.glob(f"projects/*/{cid}.jsonl"))
+        return hits[0] if hits else None
+    if noob.kind == "codex":
+        if found.get("transcript") and cid in found["transcript"]:
+            return Path(found["transcript"])
+        for state in sorted(noob.home.glob("state_*.sqlite"), reverse=True):
+            try:
+                conn = sqlite3.connect(f"file:{state}?mode=ro", uri=True, timeout=2)
+                row = conn.execute("SELECT rollout_path FROM threads WHERE id = ?", (cid,)).fetchone()
+                conn.close()
+            except sqlite3.Error:
+                continue
+            if row and row[0]:
+                return Path(row[0])
+        hits = sorted(noob.home.glob(f"sessions/*/*/*/rollout-*{cid}.jsonl"))
+        return hits[-1] if hits else None
+    if noob.kind == "agy":
+        logs = sorted((noob.home / "log").glob("cli-*.log"), key=lambda p: p.stat().st_mtime)
+        return logs[-1] if logs else None
+    return None
+
+
+def needle_of(text: str) -> str:
+    """An ASCII stretch from the start of the message that every transcript format keeps verbatim."""
+    m = re.match(r"[A-Za-z0-9 ,.:;?()'_-]{1,48}", text)
+    return m.group(0).rstrip() if m else ""
+
+
+def size_of(path: Path | None) -> int:
+    try:
+        return path.stat().st_size if path else 0
+    except OSError:
+        return 0
+
+
+def seen_in(path: Path | None, offset: int, needle: str) -> bool:
+    if not path or len(needle) < 8:
+        return False
+    try:
+        with path.open("rb") as fh:
+            fh.seek(offset)
+            return needle.encode() in fh.read()
+    except OSError:
+        return False
+
+
+LYNX_SEND = r'''
+import base64, subprocess, sys
+from pathlib import Path
+sender = base64.b64decode(sys.argv[1]).decode(); msg = base64.b64decode(sys.argv[2]).decode()
+sys.path.insert(0, "/usr/local/lib/noobia/autonomy"); sys.path.insert(0, "/usr/local/share/lynx/agent")
+from lynx_agent_queue import JobQueue
+job = JobQueue(Path("/var/lib/lynx-agent/jobs")).create_job("CHAT: " + sender + ": " + msg)
+try:
+    with open("/var/lib/noobia/lynx_thought.txt", "a", encoding="utf-8") as f:
+        f.write(sender + ": " + msg + "\n")
+except OSError:
+    pass
+# No sense line: it would wake her a second time for the same message (seen 2026-12-03).
+print("QUEUED", job)
+'''
+
+
+def deliver_lynx(sender: str, message: str) -> str:
+    b = lambda s: base64.b64encode(s.encode()).decode()
+    run = _run(lynx_ssh(f"python3 - {b(sender)} {b(message)}"), timeout=25, input=LYNX_SEND)
+    m = re.search(r"QUEUED (\S+)", run.stdout)
+    if run.returncode or not m:
+        raise RuntimeError("Lynx did not take the message: " + (run.stderr.strip()[-300:] or run.stdout.strip()[-300:]))
+    return f"queued on Lynx's chat channel as job {m.group(1)}"
+
+
+def argus_chat_job(msg_id: int) -> int:
+    """Background worker: one turn of Argus's page chat with the logged message (takes up to 3 min)."""
+    with db() as conn:
+        row = conn.execute("SELECT text FROM messages WHERE id = ?", (msg_id,)).fetchone()
+    if not row:
+        return 1
+    sys.path.insert(0, str(NOOBIA / "common/nexus_web"))
+    import argus_bridge
+    try:
+        reply = argus_bridge.chat(row[0]).get("reply", "")
+        update_message(msg_id, "delivered", "Argus took it in his page-chat conversation; his reply: " + reply[:500])
+        return 0
+    except Exception as exc:
+        if "returned no message" in str(exc):   # the turn ran with our message; he chose silence
+            update_message(msg_id, "delivered", "Argus took it in his page-chat conversation and did not reply")
+            return 0
+        update_message(msg_id, "failed", f"Argus page chat failed: {exc}")
+        return 1
+
+
+def _target_lock(key: str):
+    import fcntl
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    fh = open(STATE_DIR / f".forge-talk-{key}.lock", "a")
+    fcntl.flock(fh, fcntl.LOCK_EX)
+    return fh
+
+
+def deliver_terminal(noob: Noob, found: dict, text: str, wait_s: float = 12) -> tuple[str, str]:
+    """Type into the terminal if it is safe within `wait_s`; else ("waiting", reason)."""
+    ssh = ARGUS_SSH if found.get("route") == "argus-tmux" else None
+    deadline = time.time() + wait_s
+    with _target_lock(noob.key):
+        while True:
+            ready, why = pane_ready(found, ssh=ssh)
+            if ready or time.time() >= deadline:
+                break
+            time.sleep(1.0)
+        if not ready:
+            return "waiting", why
+        path = None if ssh else transcript_for(noob, found)
+        start, needle = size_of(path), needle_of(text)
+        type_into_pane(found, text, ssh=ssh)
+    status, detail = "typed", f"typed into {found.get('session')} pane {found.get('pane')}"
+    for _ in range(16):
+        if seen_in(path, start, needle):
+            return "delivered", detail + "; seen in the conversation transcript"
+        time.sleep(0.5)
+    if path:
+        detail += "; not yet in the transcript (the agent is probably mid-turn and will read it next)"
+    return status, detail
+
+
+def deliver_waiting(detect_fn=None) -> list[tuple[int, str]]:
+    """Try every waiting message once (called by the presence service). Returns (id, new status)."""
+    detect_fn = detect_fn or detect
+    with db() as conn:
+        rows = conn.execute("SELECT id, at, target, text FROM messages WHERE status = 'waiting' ORDER BY id").fetchall()
+    done, blocked = [], set()
+    for msg_id, at, target, text in rows:
+        if target in blocked:     # keep order per target
+            continue
+        try:
+            noob = find(target)
+            age = time.time() - datetime.fromisoformat(at).timestamp()
+            if age > QUEUE_EXPIRE_S:
+                update_message(msg_id, "expired", f"never safe to type within {QUEUE_EXPIRE_S // 60} min; not sent")
+                done.append((msg_id, "expired"))
+                continue
+            found = detect_fn(noob)
+            if not (found.get("online") and found.get("conversation_id") and found.get("route") in ("tmux", "argus-tmux")):
+                blocked.add(target)
+                continue
+            status, detail = deliver_terminal(noob, found, text, wait_s=0)
+            if status == "waiting":
+                blocked.add(target)
+                continue
+            with db() as conn:
+                conn.execute("UPDATE messages SET status = ?, detail = ?, conversation_id = ? WHERE id = ?",
+                             (status, f"after waiting: {detail}", found["conversation_id"], msg_id))
+            done.append((msg_id, status))
+        except Exception as exc:
+            blocked.add(target)
+            update_message(msg_id, "waiting", f"retrying after error: {exc}")
+    return done
+
+
+def say(sender: str, target: str, message: str) -> dict:
+    """Send one message into `target`'s open conversation. Raises with a clear reason if it cannot."""
+    noob = find(target)
+    sender_noob = None
+    try:
+        sender_noob = find(sender)
+    except ValueError:
+        pass
+    sender_name = sender_noob.name if sender_noob else sender.strip()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9 _-]{0,31}", sender_name or ""):
+        raise ValueError("sender must be a plain name")
+    if sender_noob and sender_noob.key == noob.key:
+        raise ValueError("that is you: Forge talk sends to another Noob")
+    message = (message or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not message:
+        raise ValueError("empty message")
+    limit = LYNX_MAX_CHARS if noob.kind == "lynx" else MAX_CHARS
+    if len(message) > limit:
+        raise ValueError(f"message is {len(message)} characters; the limit for {noob.name} is {limit}")
+    text = f"{sender_name}: {message}"
+
+    # Route on what is true right now. Local terminals are re-detected live (cheap); remote
+    # Noobs use the service's fresh view when there is one (SSH probes take seconds).
+    found = None
+    if noob.remote:
+        presence = read_presence(max_age=90)
+        found = (presence or {}).get("noobs", {}).get(noob.key)
+    if not found:
+        found = detect(noob)
+    cid = found.get("conversation_id")
+    if not found.get("online"):
+        raise LookupError(f"{noob.name} is offline: {found.get('detail', 'no detail')}. Message not sent.")
+    if not cid:
+        raise LookupError(f"{noob.name} has no open conversation: {found.get('detail', 'no detail')}. Message not sent.")
+
+    route = found.get("route")
+    if route == "lynx-chat":
+        detail = deliver_lynx(sender_name, message)
+        status = "delivered"
+    elif route == "argus-web-chat":
+        msg_id = log_message(sender_name, noob.name, cid, route, "sending", "Argus page-chat turn running", text)
+        subprocess.Popen([sys.executable, str(HERE / "forge_say.py"), "--argus-job", str(msg_id)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        return {"ok": True, "id": msg_id, "to": noob.name, "conversation_id": cid, "route": route,
+                "status": "sending", "detail": "handed to Argus's page chat; he takes it in his next turn (up to 3 min); no reply comes back to you"}
+    elif route in ("tmux", "argus-tmux"):
+        status, detail = deliver_terminal(noob, found, text)
+        if status == "waiting":
+            msg_id = log_message(sender_name, noob.name, cid, route, "waiting", detail, text)
+            return {"ok": True, "id": msg_id, "to": noob.name, "conversation_id": cid, "route": route,
+                    "status": "waiting", "detail": detail + "; queued: the forge-presence service types it in "
+                    "as soon as the input box is empty and the keyboard idle (expires after 30 min)"}
+    else:
+        raise LookupError(f"no delivery route to {noob.name}")
+    msg_id = log_message(sender_name, noob.name, cid, route, status, detail, text)
+    return {"ok": True, "id": msg_id, "to": noob.name, "conversation_id": cid, "route": route,
+            "status": status, "detail": detail}
+
+
+def whoami() -> str | None:
+    """The sending Noob, from FORGE_TALK_FROM or the Forge tmux session this process runs in."""
+    if os.environ.get("FORGE_TALK_FROM"):
+        return os.environ["FORGE_TALK_FROM"]
+    pane, tmux_env = os.environ.get("TMUX_PANE"), os.environ.get("TMUX")
+    if pane and tmux_env:
+        sock = tmux_env.split(",")[0]
+        run = _run(["tmux", "-S", sock, "display-message", "-p", "-t", pane, "#S"], timeout=5)
+        session = run.stdout.strip()
+        for noob in NOOBS.values():
+            if noob.prefix and session.startswith(noob.prefix):
+                return noob.name
+    for noob in NOOBS.values():  # launcher session variables
+        if os.environ.get(f"NOOBIA_{noob.key.upper()}_SESSION"):
+            return noob.name
+    return None

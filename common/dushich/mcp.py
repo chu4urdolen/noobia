@@ -10,6 +10,9 @@ Every agent gets the same tools:
     dushich_start           start a verified coding handoff (returns an ID)
     dushich_status / dushich_wait / dushich_report
     dushich_explore / dushich_explore_wait   "where is / how does" on Nexus
+    forge_say / forge_who   Forge talk: a one-way message into another Noob's open
+                            conversation, and who has which conversation open
+                            (common/forge_talk; the same as the forge-say/forge-who commands)
 
 Banshee's and Gwyn's handoffs run through bridge.py. Aria's run through her own
 Codex bridge (aria/dushich-bridge), which this server drives by its command line.
@@ -31,6 +34,8 @@ import agents
 
 NOOBIA = agents.NOOBIA
 EXPLORE = NOOBIA / "common/tools/dushich_explore.py"
+FORGE_SAY = NOOBIA / "common/forge_talk/forge_say.py"
+FORGE_WHO = NOOBIA / "common/forge_talk/forge_who.py"
 UUID = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 TEXT = {"type": "string"}
 ID_ONLY = {"type": "object", "properties": {"id": TEXT}, "required": ["id"], "additionalProperties": False}
@@ -56,6 +61,10 @@ def tools(name: str) -> list[dict]:
         {"name": "dushich_explore", "description": "Ask local Dushich where something is or how it works on Nexus. He checks the forge-db atlas first, explores read-only on the local GPU, records findings in the atlas, and answers. Waits up to 50 seconds, then returns a job ID for dushich_explore_wait.",
          "inputSchema": {"type": "object", "properties": {"question": TEXT}, "required": ["question"], "additionalProperties": False}},
         {"name": "dushich_explore_wait", "description": "Wait up to 50 seconds more for a dushich_explore job and return its answer when finished.", "inputSchema": ID_ONLY},
+        {"name": "forge_say", "description": f"Send a one-way message into another Noob's open conversation (Aria, Banshee, Gwyn, Dushich, Lynx, Argus). It arrives on the same channel as Noob's own words, as '{name}: <message>'. No reply comes back to you. Fails if that Noob is offline or has no open conversation; if Noob is typing in that terminal, it waits in a queue and is typed in when the input box is free.",
+         "inputSchema": {"type": "object", "properties": {"to": TEXT, "message": TEXT}, "required": ["to", "message"], "additionalProperties": False}},
+        {"name": "forge_who", "description": "Which conversation each Noob has open right now (read-only).",
+         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
     ]
 
 
@@ -222,7 +231,21 @@ class Aria:
         return status in {"done", "needs_aria"}
 
 
+def forge(backend, name: str, args: dict) -> str:
+    if name == "forge_who":
+        command = [sys.executable, str(FORGE_WHO)]
+    else:
+        command = [sys.executable, str(FORGE_SAY), "--from", backend.name, text(args, "to", 40), text(args, "message", 16000)]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+    out = (done.stdout or done.stderr).strip()
+    if done.returncode:
+        raise ValueError(out or f"forge talk failed (exit {done.returncode})")
+    return out
+
+
 def call(backend, name: str, args: dict) -> str:
+    if name in {"forge_say", "forge_who"}:
+        return forge(backend, name, args)
     if name == "dushich_context_status":
         return backend.context_status(args)
     if name == "dushich_ask":

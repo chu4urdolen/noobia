@@ -1,0 +1,174 @@
+"""Offline tests for forge talk: no tmux, SSH, or Noob is touched."""
+
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+TMP = tempfile.mkdtemp(prefix="forge-talk-test-")
+os.environ["FORGE_TALK_STATE"] = TMP
+import forge_talk as ft  # noqa: E402
+import presence_service as ps  # noqa: E402
+
+E = "\x1b"
+CODEX_EMPTY = f"history\n\n{E}[1m›{E}[0m {E}[2mAsk Codex to do anything{E}[0m\n\n  {E}[38;5;223mqwen{E}[39m\n"
+CODEX_DRAFT = f"› old message in history\n{E}[1m›{E}[0m Aria, please make it simple\n  status\n"
+CLAUDE_EMPTY = f"{E}[38;5;244m───{E}[39m\n{E}[38;5;246m❯\xa0{E}[39m\n{E}[38;5;244m──{E}[39m\n  bypass\n"
+CLAUDE_DRAFT = f"──\n{E}[38;5;246m❯\xa0{E}[39mShe replie\n──\n"
+AGY_EMPTY = f"> Gwyn: hi\n───\n{E}[94m>{E}[39m\n───\n? for shortcuts\n"
+AGY_DRAFT = f"───\n{E}[94m>{E}[39m half a thought\n───\n"
+DIALOG = "Do you want to proceed?\n  1. Yes\n  2. No\n"
+
+
+class InputLine(unittest.TestCase):
+    def test_empty_boxes(self):
+        for screen in (CODEX_EMPTY, CLAUDE_EMPTY, AGY_EMPTY):
+            self.assertEqual(ft.input_line(screen), "")
+
+    def test_drafts(self):
+        self.assertEqual(ft.input_line(CODEX_DRAFT), "Aria, please make it simple")
+        self.assertEqual(ft.input_line(CLAUDE_DRAFT), "She replie")
+        self.assertEqual(ft.input_line(AGY_DRAFT), "half a thought")
+
+    def test_no_box(self):
+        self.assertIsNone(ft.input_line(DIALOG))
+
+
+class Interpret(unittest.TestCase):
+    def test_codex_newest_lock_wins_over_startup_thread(self):
+        snap = {"panes": [{"session": "noobia-aria-x", "pane": "%2", "pid": 1, "files": {
+            "/h/.codex/thread-writer-locks/01a23af1-9f49-77f1-9743-19427b04241c.lock": 100.0,
+            "/h/.codex/thread-writer-locks/01a218a4-b55d-76b0-b6eb-25e94b720cb6.lock": 200.0,
+            "/h/.codex/sessions/rollout-2026-01a218a4-b55d-76b0-b6eb-25e94b720cb6.jsonl": 300.0}}]}
+        found = ft.interpret(ft.NOOBS["aria"], snap, content=lambda *a: True)
+        self.assertEqual(found["conversation_id"], "01a218a4-b55d-76b0-b6eb-25e94b720cb6")
+        self.assertEqual(found["pane"], "%2")
+
+    def test_claude_session_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "sessions/42.json"
+            f.parent.mkdir()
+            f.write_text(json.dumps({"sessionId": "6045fd02-b41a-45a0-9a18-edc733d3da84", "status": "idle",
+                                     "updatedAt": 1}))
+            snap = {"panes": [{"session": "noobia-gwyn-1", "pane": "%1", "pid": 42, "files": {str(f): 1.0}}]}
+            found = ft.interpret(ft.NOOBS["gwyn"], snap, content=lambda *a: True)
+        self.assertEqual(found["conversation_id"], "6045fd02-b41a-45a0-9a18-edc733d3da84")
+        self.assertEqual(found["status"], "idle")
+
+    def test_empty_new_conversation_is_no_conversation(self):
+        snap = {"panes": [{"session": "noobia-dushich-solo-1", "pane": "%0", "pid": 1, "files": {
+            "/s/thread-writer-locks/01a23af1-9818-7582-b653-6d894aca889f.lock": 5.0}}]}
+        found = ft.interpret(ft.NOOBS["dushich"], snap, content=lambda *a: False)
+        self.assertTrue(found["online"])
+        self.assertIsNone(found["conversation_id"])
+        self.assertEqual(found["empty_conversation"], "01a23af1-9818-7582-b653-6d894aca889f")
+
+    def test_codex_content_is_its_rollout(self):
+        with tempfile.TemporaryDirectory() as d:
+            noob = ft.Noob("x", "X", "codex", home=Path(d))
+            cid = "01a23af1-9818-7582-b653-6d894aca889f"
+            self.assertFalse(ft.has_content(noob, cid))
+            f = Path(d) / f"sessions/2026/12/03/rollout-2026-12-03T10-07-21-{cid}.jsonl"
+            f.parent.mkdir(parents=True)
+            f.write_text("{}\n")
+            self.assertTrue(ft.has_content(noob, cid))
+
+    def test_terminal_without_conversation(self):
+        snap = {"panes": [{"session": "noobia-banshee-1", "pane": "%0", "pid": 1, "files": {}}]}
+        found = ft.interpret(ft.NOOBS["banshee"], snap)
+        self.assertTrue(found["online"])
+        self.assertIsNone(found["conversation_id"])
+
+    def test_no_terminal(self):
+        found = ft.interpret(ft.NOOBS["banshee"], {"panes": []})
+        self.assertFalse(found["online"])
+
+
+class Debounce(unittest.TestCase):
+    A = {"online": True, "conversation_id": "a", "detail": "x"}
+    B = {"online": True, "conversation_id": "b", "detail": "y"}
+    NONE = {"online": True, "conversation_id": None, "detail": "none"}
+
+    def test_switch_needs_two_sightings(self):
+        s = ps.Steady(drop_after=6)
+        s.feed(self.A, 0); row, change = s.feed(self.A, 1)
+        self.assertEqual((row["conversation_id"], change), ("a", (None, "a")))
+        row, change = s.feed(self.B, 2)
+        self.assertEqual((row["conversation_id"], change), ("a", None))
+        row, change = s.feed(self.B, 3)
+        self.assertEqual((row["conversation_id"], change), ("b", ("a", "b")))
+
+    def test_one_odd_sighting_does_not_flap(self):
+        s = ps.Steady(drop_after=6)
+        s.feed(self.A, 0); s.feed(self.A, 1)
+        s.feed(self.B, 2)
+        row, change = s.feed(self.A, 3)
+        self.assertEqual((row["conversation_id"], change), ("a", None))
+        row, _ = s.feed(self.B, 4)
+        self.assertEqual(row["conversation_id"], "a")   # the B count started over
+
+    def test_drop_only_after_grace(self):
+        s = ps.Steady(drop_after=6)
+        s.feed(self.A, 0); s.feed(self.A, 1)
+        row, change = s.feed(self.NONE, 2)
+        self.assertEqual((row["conversation_id"], row["stale"], change), ("a", True, None))
+        row, change = s.feed(self.NONE, 9)
+        self.assertEqual((row["conversation_id"], change), (None, ("a", None)))
+
+
+class Resume(unittest.TestCase):
+    def test_restart_keeps_since(self):
+        service = ps.Service.__new__(ps.Service)
+        service.rows, service.steady = {}, {n.key: ps.Steady(6) for n in ft.NOOBS.values()}
+        service.resume({"noobs": {"aria": {"conversation_id": "a", "since": "T0", "online": True}}})
+        row, change = service.steady["aria"].feed({"online": True, "conversation_id": "a", "detail": "x"}, 0)
+        self.assertEqual((row["since"], change), ("T0", None))
+
+
+class Say(unittest.TestCase):
+    def test_refuses_without_conversation(self):
+        with patch.object(ft, "detect", return_value={"online": True, "conversation_id": None, "detail": "between"}):
+            with self.assertRaises(LookupError):
+                ft.say("Gwyn", "Banshee", "hi")
+        with patch.object(ft, "detect", return_value={"online": False, "conversation_id": None, "detail": "down"}):
+            with self.assertRaises(LookupError):
+                ft.say("Gwyn", "Aria", "hi")
+
+    def test_refuses_self_and_empty(self):
+        with self.assertRaises(ValueError):
+            ft.say("Gwyn", "gwyn app nub", "hi")
+        with self.assertRaises(ValueError):
+            ft.say("Gwyn", "Aria", "   ")
+
+    def test_busy_terminal_queues_then_service_delivers(self):
+        found = {"online": True, "conversation_id": "c1", "route": "tmux", "pane": "%9", "session": "s"}
+        typed = []
+        with patch.object(ft, "detect", return_value=found), \
+                patch.object(ft, "pane_ready", return_value=(False, "the input box holds an unsent draft")), \
+                patch.object(ft, "type_into_pane", side_effect=lambda f, t, ssh=None: typed.append(t)):
+            result = ft.say("Gwyn", "Aria", "hello there")
+            self.assertEqual(result["status"], "waiting")
+            self.assertEqual(ft.deliver_waiting(), [])
+            self.assertEqual(typed, [])
+        with patch.object(ft, "pane_ready", return_value=(True, "ok")), \
+                patch.object(ft, "transcript_for", return_value=None), \
+                patch.object(ft, "type_into_pane", side_effect=lambda f, t, ssh=None: typed.append(t)), \
+                patch.object(ft.time, "sleep"):
+            done = ft.deliver_waiting(lambda noob: found)
+        self.assertEqual(done, [(result["id"], "typed")])
+        self.assertEqual(typed, ["Gwyn: hello there"])
+
+    def test_waiting_message_expires(self):
+        msg_id = ft.log_message("Gwyn", "Banshee", "c", "tmux", "waiting", "x", "Gwyn: old")
+        with ft.db() as conn:
+            conn.execute("UPDATE messages SET at = '2020-01-01T00:00:00+00:00' WHERE id = ?", (msg_id,))
+        self.assertIn((msg_id, "expired"), ft.deliver_waiting(lambda noob: {}))
+
+
+if __name__ == "__main__":
+    unittest.main()

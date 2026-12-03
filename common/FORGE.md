@@ -219,6 +219,16 @@ that looks like a credential are left out.
 
 State is kept in `~/.codex/dushich-bridge/`.
 
+## Forge talk: messages between Noobs
+
+`forge-say NAME "message"` (MCP `forge_say` in every cloud agent's `dushich`
+server) drops a one-way message into another Noob's open conversation (Aria,
+Banshee, Gwyn, Solo Dushich, Lynx, Argus) on the same channel as Noob's own
+words, as `YourName: message`. `forge-who` shows who has which conversation
+open, kept steady by the user service `noobia-forge-presence`. A terminal where
+Noob is typing is never typed into: the message waits until the input box is
+free. Details: [`common/forge_talk/README.md`](forge_talk/README.md).
+
 ## The summarizer: compacting what is too long to read
 
 Context windows are finite and cloud tokens are not free.

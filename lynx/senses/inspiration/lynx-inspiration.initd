@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+
+name="lynx-inspiration"
+description="Lynx inspiration sense service (1-in-10000 per-second spark of inspiration)"
+supervisor="supervise-daemon"
+command="/usr/bin/python3"
+command_args="/usr/local/bin/lynx-inspiration-service"
+pidfile="/run/lynx/lynx-inspiration.pid"
+output_log="/var/log/lynx-inspiration.log"
+error_log="/var/log/lynx-inspiration.log"
+respawn_delay=5
+respawn_max=5
+respawn_period=600
+
+depend() {
+    need localmount
+    after lynx-local-logs noobia-autonomyd
+}

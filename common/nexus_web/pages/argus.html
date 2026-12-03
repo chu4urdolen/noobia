@@ -27,7 +27,7 @@
 </head>
 <body><main>
 <header><a href="/">← Nexus</a><h1>Argus</h1><span class="sub">The historian's desk</span></header>
-<p>Argus's records are read from his Pi. Chat opens a separate, read-only Codex conversation there.</p>
+<p>Argus's records are read from his Pi. Talk with him here.</p>
 
 <h2>Talk to Argus</h2>
 <div id="chatlog" class="chatlog" role="log" aria-live="polite"></div>
@@ -45,6 +45,12 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let nextOffset = 0;
+async function heartbeat() {
+  try {
+    await fetch('/api/v1/argus/heartbeat', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:'{}', cache:'no-store'});
+  } catch (_) { /* The next heartbeat can restore presence. */ }
+}
 function bubble(who, text) {
   const node = document.createElement('div'); node.className = 'bubble ' + who;
   const name = document.createElement('strong'); name.textContent = who === 'mine' ? 'You' : 'Argus';
@@ -87,8 +93,12 @@ $('chat-form').addEventListener('submit', async event => {
       body:JSON.stringify({message})});
     const data = await reply.json(); if (!reply.ok) throw new Error(data.error || 'HTTP ' + reply.status);
     bubble('argus', data.reply); $('chat-status').textContent = '';
+    heartbeat();
   } catch (error) { bubble('argus', 'Could not answer: ' + error.message); $('chat-status').textContent = 'Connection failed'; }
   finally { $('send').disabled = false; }
 });
 load(true);
+heartbeat();
+setInterval(heartbeat, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) heartbeat(); });
 </script></body></html>

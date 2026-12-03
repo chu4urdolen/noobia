@@ -11,11 +11,11 @@ certificate for Argus. It forwards to `nexus_web.service` on loopback port
 | `/` | Hub: pages; Noobs online (from the one contact book, `common/CONTACT-BOOK.md`); Nexus health (CPU, RAM, temperatures, LAN and NVMe traffic, with 10-minute charts); boots in the last week with unexpected resets and the last power/temperature readings before each; disks; every open port with its service, process, and LAN reach; every Noobia systemd service; recent commits and forge-db notes |
 | `/ollama` | Ollama view: Ollama's line per agent, Dushich's state for each agent, GPU load/power/VRAM/temperature, 10-minute charts, loaded models, finished requests |
 | `/aigel` | Aigel's page (hers, unchanged) |
-| `/argus` | Argus's page: a historian records table and a separate read-only Codex chat on his Pi, protected by a browser certificate |
+| `/argus` | Argus's page: a historian records table and a separate Codex chat on his Pi, protected by a browser certificate |
 | `/senses` | The Senses & Tools manager (`aigel/gui`, unchanged) |
 | `/noob/<name>` | One page per Noob (linked from the hub's Noob boxes): who they are, their tools, their senses, and their continuity (life story, personal notes, journal; AUTONOMOUS_NOOBS.md section 7), read live and read-only from their own machine, only while they are online |
 | `/api/v1/host`, `/api/v1/presence`, `/api/v1/ollama`, `/api/v1/nexus` | The pages' JSON |
-| `/api/v1/argus/records`, `/api/v1/argus/chat` | HTTPS gateway checks the browser certificate, then forwards to a loopback-only pinned-SSH bridge. The records route pages through Argus's live historian database. Chat uses a separate, serialized, read-only Codex session, so it does not disturb his terminal session. |
+| `/api/v1/argus/records`, `/api/v1/argus/chat`, `/api/v1/argus/heartbeat` | HTTPS gateway checks the browser certificate, then forwards to a loopback-only pinned-SSH bridge. The records route pages through Argus's live historian database. Chat uses a separate, serialized Codex session with Forge talk outbox access, so it does not disturb his terminal session. The page renews a presence heartbeat every 30 seconds. |
 | `/api/noobs`, `/api/noob/...` | The Senses manager's API, unchanged |
 | everything else | Aigel's intake and API, unchanged (`/api/v1/chunk`, `/api/v1/status`, `/api/v1/chat`, ...) |
 

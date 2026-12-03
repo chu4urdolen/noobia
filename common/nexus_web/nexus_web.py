@@ -244,6 +244,14 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
 
         def do_POST(self):  # noqa: N802
             p = self.path.split("?")[0]
+            if p == "/api/v1/argus/heartbeat":
+                if not self._argus_auth(write=True):
+                    return
+                try:
+                    self._json(200, argus_bridge.heartbeat())
+                except argus_bridge.ArgusUnavailable as exc:
+                    self._json(502, {"error": str(exc)})
+                return
             if p == "/api/v1/argus/chat":
                 if not self._argus_auth(write=True):
                     return

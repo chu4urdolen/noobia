@@ -42,3 +42,7 @@ def records(offset=0, query=""):
 
 def chat(message):
     return call("argus_web_chat.py", payload=json.dumps({"message": message}).encode(), timeout=195)
+
+
+def heartbeat():
+    return call("argus_web_chat.py", "--heartbeat", timeout=10)

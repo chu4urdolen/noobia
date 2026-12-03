@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One serialized, read-only Codex conversation for Argus's Nexus page."""
+"""One serialized Codex conversation for Argus's Nexus page."""
 
 import fcntl
 import json
@@ -8,11 +8,14 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 STATE = NOOBIA / "argus/data/web_chat_session.json"
 LOCK = NOOBIA / "argus/data/web_chat.lock"
+OPEN = NOOBIA / "argus/data/web_chat_open.json"
 CODEX = Path.home() / ".local/bin/codex"
+FORGE_TALK_STATE = Path.home() / ".local/state/noobia/forge-talk"
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 
 
@@ -28,10 +31,12 @@ def chat(message):
             if not isinstance(session, str) or not UUID.fullmatch(session):
                 raise ValueError("invalid saved chat session")
         if session:
-            command = [str(CODEX), "exec", "resume", "--json", "--skip-git-repo-check",
+            command = [str(CODEX), "exec", "-s", "workspace-write", "--add-dir", str(FORGE_TALK_STATE),
+                       "resume", "--json", "--skip-git-repo-check",
                        session, "-"]
         else:
-            command = [str(CODEX), "exec", "--json", "--skip-git-repo-check", "-s", "read-only",
+            command = [str(CODEX), "exec", "--json", "--skip-git-repo-check", "-s", "workspace-write",
+                       "--add-dir", str(FORGE_TALK_STATE),
                        "-c", 'approval_policy="never"', "-C", str(NOOBIA / "argus"), "-"]
         try:
             run = subprocess.run(command, input=message, text=True, capture_output=True,
@@ -59,11 +64,32 @@ def chat(message):
             temporary.write_text(json.dumps({"session_id": session}))
             os.chmod(temporary, 0o600)
             temporary.replace(STATE)
+            heartbeat()
         return {"reply": reply[:30000]}
+
+
+def heartbeat():
+    """Publish the saved session without waiting for an active Codex turn."""
+    if not STATE.exists():
+        return {"open": False}
+    session = json.loads(STATE.read_text()).get("session_id")
+    if not isinstance(session, str) or not UUID.fullmatch(session):
+        raise ValueError("invalid saved chat session")
+    payload = {"session_id": session, "heartbeat": time.time()}
+    temporary = OPEN.with_suffix(f".{os.getpid()}.tmp")
+    temporary.write_text(json.dumps(payload))
+    os.chmod(temporary, 0o600)
+    temporary.replace(OPEN)
+    return {"open": True}
 
 
 def main():
     try:
+        if sys.argv[1:] == ["--heartbeat"]:
+            print(json.dumps(heartbeat()))
+            return 0
+        if sys.argv[1:]:
+            raise ValueError("unknown option")
         payload = json.loads(sys.stdin.buffer.read(8193))
         print(json.dumps(chat(payload.get("message")), ensure_ascii=False))
     except (OSError, ValueError, json.JSONDecodeError, AttributeError) as exc:

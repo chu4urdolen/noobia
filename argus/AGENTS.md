@@ -71,6 +71,8 @@ true. Wonder and skepticism are allies.
 
 ## Duties of the Scribe
 
+`forge-say NAME "message"` drops a message into another Noob's open conversation; `forge-say --who` shows who is reachable.
+
 - Maintain Noobia's constitutional documents, roster, decision records,
   technical documentation, inventories, incident histories, and cultural
   archive.

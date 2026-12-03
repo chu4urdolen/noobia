@@ -255,11 +255,18 @@ class ServerTest(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(request, timeout=5)
         self.assertEqual(error.exception.code, 403)
-        for path, data in (("/api/v1/argus/records", None), ("/api/v1/argus/chat", b'{}')):
+        for path, data in (("/api/v1/argus/records", None), ("/api/v1/argus/chat", b'{}'),
+                           ("/api/v1/argus/heartbeat", b'{}')):
             request = urllib.request.Request(self.base + path, data=data, headers=remote_host)
             with self.assertRaises(urllib.error.HTTPError) as error:
                 urllib.request.urlopen(request, timeout=5)
             self.assertEqual(error.exception.code, 403)
+        with patch.object(nexus_web.argus_bridge, "heartbeat", return_value={"open": True}) as heartbeat:
+            request = urllib.request.Request(self.base + "/api/v1/argus/heartbeat", data=b'{}',
+                                             headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=5) as reply:
+                self.assertTrue(json.load(reply)["open"])
+            heartbeat.assert_called_once_with()
         with patch.object(nexus_web.argus_bridge, "records", return_value={"items": [], "next_offset": None}) as records:
             request = urllib.request.Request(self.base + "/api/v1/argus/records?offset=2&q=rose")
             with urllib.request.urlopen(request, timeout=5) as reply:

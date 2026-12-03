@@ -159,8 +159,21 @@ class Service:
         except Exception as exc:
             print(f"{noob.name} outbox: {exc}", file=sys.stderr, flush=True)
 
+    def council_loop(self) -> None:
+        """The Council's clock: quiet + idle GPU for a minute -> ask; another minute -> close."""
+        import council
+        while not self.stop.is_set():
+            try:
+                done = council.tick()
+                if done:
+                    print(done, flush=True)
+            except Exception as exc:
+                print(f"council clock: {exc}", file=sys.stderr, flush=True)
+            self.stop.wait(5)
+
     def run(self) -> None:
         threading.Thread(target=self.remote_loop, daemon=True, name="remote").start()
+        threading.Thread(target=self.council_loop, daemon=True, name="council").start()
         print("forge-presence started", flush=True)
         while not self.stop.is_set():
             started = time.time()

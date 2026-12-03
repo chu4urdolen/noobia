@@ -431,6 +431,7 @@ and cost no cloud tokens.
 | Nexus at a glance: Noobs online, health, resets, open ports, services, recent work | the Nexus web page, `http://192.168.100.106:112/` (`/ollama` Ollama, `/aigel` Aigel, `/senses` Senses & Tools; one port for all; source `common/nexus_web/`) |
 | Is Dushich busy, and for whom? | `dushich-status` (per agent: working / queued / idle / offline; `--agent NAME`, `--json`; read-only) |
 | Which conversation does each Noob have open? Tell another Noob something | `forge-who`; `forge-say NAME "message"` (or MCP `forge_who` / `forge_say`): lands in their open conversation as `YourName: message`, no reply expected; refused if they have none ([Forge talk](/noobia/common/forge_talk/README.md)) |
+| Everyone at once; the Council of Noobia | `forge-say --all "message"` (broadcast). In a Council (only Argus opens one), `forge-say --council "message"` (MCP `forge_say` `mode: council`) **only to disagree or add something: silence means agreement**; it closes by itself when quiet ([Council](/noobia/common/forge_talk/README.md#broadcast-and-the-council-of-noobia)) |
 | Lynx's live status, tool coverage, and drift at a glance | `lynx-board` (read-only refresh; opens nothing on Lynx but status reads; writes `lynx/tools/ui/state/board.html`) |
 
 Details for each follow. When you build a tool others could use, put it in

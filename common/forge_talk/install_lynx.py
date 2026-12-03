@@ -36,6 +36,25 @@ FILES = [("forge_outbox.py", "/var/lib/noobia/tools/forge_say.py"),
 AGENTS = "/etc/noobia/AGENTS.md"
 BACKUP = AGENTS + ".bak-gwyn-forgetalk"
 MARK = "Forge talk: you can talk to the other Noobs yourself."
+# Her paragraph is one line starting with MARK: replaced when present, else appended (backup first).
+REPLACE = r"""
+import os, shutil, sys
+agents, backup, mark = sys.argv[1:4]
+def main(para):
+    text = open(agents).read()
+    if not os.path.exists(backup):
+        shutil.copy2(agents, backup)
+    lines = text.split("\n")
+    hit = [i for i, l in enumerate(lines) if l.startswith(mark)]
+    if hit:
+        if lines[hit[0]] == para:
+            print("unchanged"); return
+        lines[hit[0]] = para; out = "\n".join(lines); how = "replaced"
+    else:
+        out = text.rstrip("\n") + "\n\n" + para + "\n"; how = "appended"
+    tmp = agents + ".tmp"; open(tmp, "w").write(out); os.chmod(tmp, 0o600); os.replace(tmp, agents)
+    print(how)
+"""
 # Her agent reads EFFECTIVE_AGENT.md (AGENTS.md + life story), rebuilt only at the daily rollover:
 # rebuild it now from the same pieces, without inference, and only if the paragraph is the one change.
 REBUILD = r"""
@@ -47,11 +66,16 @@ store = consolidate.DbStore(cfg["memory_db"]) if cfg.get("memory_db") else conso
 new = boot.effective_description(cfg, store.read()["state"])
 old = open(cfg["effective"]).read()
 mark = "Forge talk: you can talk to the other Noobs yourself."
-if mark in old:
+def without(t):
+    i = t.find(mark)
+    if i < 0:
+        return t.strip()
+    j = t.find("\n", i)
+    return (t[:i].rstrip("\n") + (t[j:] if j >= 0 else "")).strip()
+if new == old:
     print("effective: already current")
 else:
-    i = new.find(mark); j = new.find("\n", i)
-    if i >= 0 and (new[:i].rstrip("\n") + new[j:]).strip() == old.strip():
+    if mark in new and without(new) == without(old):
         shutil.copy2(cfg["effective"], cfg["effective"] + ".bak-gwyn-forgetalk")
         boot._atomic_write(cfg["effective"], new)
         print("effective: rebuilt")
@@ -97,8 +121,8 @@ def install() -> int:
         if not ok:
             return 1
     para = (HERE / "lynx-AGENTS-forge-talk.md").read_bytes()
-    run = remote(f"grep -q '{MARK}' {AGENTS} && echo already || {{ [ -f {BACKUP} ] || cp -p {AGENTS} {BACKUP}; "
-                 f"printf '\\n' >> {AGENTS}; cat >> {AGENTS}; chmod 600 {AGENTS}; echo appended; }}", para)
+    run = remote("python3 - " + shlex.quote(AGENTS) + " " + shlex.quote(BACKUP) + " " + shlex.quote(MARK), REPLACE.encode()
+                 + b"\nPARA = " + repr(para.decode().strip()).encode() + b"\nmain(PARA)\n")
     print("AGENTS.md:", out(run))
     print(out(remote("python3 -", REBUILD.encode())))
     run = remote("rc-update add lynx-live-contacts default >/dev/null 2>&1; rc-service lynx-live-contacts restart 2>&1 | tail -2")

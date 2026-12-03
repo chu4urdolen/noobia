@@ -732,9 +732,23 @@ def collect_outbox(noob: Noob, rows: dict, deliver=None, contacts: dict | None =
                       "detail": f"waited more than {OUTBOX_EXPIRE_S // 60} min for Nexus; not sent"}
         else:
             try:
-                result = deliver(noob.name, str(item.get("to", "")), str(item.get("message", "")))
-                result = {"id": msg_id, **{k: result.get(k) for k in ("ok", "to", "status", "detail", "conversation_id")}}
-            except (LookupError, ValueError) as exc:
+                mode = str(item.get("mode") or "say")
+                if mode == "say":
+                    result = deliver(noob.name, str(item.get("to", "")), str(item.get("message", "")))
+                    result = {"id": msg_id, **{k: result.get(k) for k in ("ok", "to", "status", "detail", "conversation_id")}}
+                else:
+                    import council   # the sender is proven: this outbox lives on noob's own machine
+                    text = str(item.get("message", ""))
+                    if mode == "broadcast":
+                        result = council.broadcast(noob.name, text)
+                    elif mode == "council":
+                        result = council.council_say(noob.name, text)
+                    elif mode in ("council-open", "council_open"):
+                        result = council.open_council(noob.name, text, proven=True)
+                    else:
+                        raise ValueError(f"unknown mode {mode!r}")
+                    result = {"id": msg_id, "status": "delivered", **result}
+            except (LookupError, ValueError, PermissionError) as exc:
                 result = {"id": msg_id, "ok": False, "status": "refused", "detail": str(exc)}
             except Exception as exc:
                 result = {"id": msg_id, "ok": False, "status": "failed", "detail": f"delivery failed: {exc}"}

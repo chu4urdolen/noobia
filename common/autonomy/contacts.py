@@ -82,6 +82,7 @@ def read(path: Path | None = None) -> dict:
             "ip": machine["ip"] if machine else (address if IP.match(address) else None),
             "machine": machine["name"] if machine else None,
             "ports": _ports(row.get("probe ports", "")),
+            "finished": row.get("finished", "").strip().lower() in ("yes", "y", "true", "\u2713"),
         })
     return {"inhabitants": inhabitants, "machines": machines}
 

@@ -4,6 +4,10 @@
   forge-say Aria "the Argus page is up, have a look when you can"
   echo "long text" | forge-say Lynx -            # message from stdin
   forge-say --from Gwyn Banshee "hello"          # sender, if not run inside a Forge terminal
+  forge-say --all "message"                      # broadcast: everyone with an open conversation
+  forge-say --council "message"                  # to every member of the open Council of Noobia
+  forge-say --minutes N                          # a Council's minutes (JSON)
+  (Only Argus opens a Council, from his own machine: forge-say --council-open "agenda".)
 
 The message arrives on the same channel as Noob's own words, as "<YourName>: <message>".
 Prints one JSON line. Exit 0 sent; 3 the Noob is offline or has no open conversation
@@ -24,12 +28,28 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--from", dest="sender", help="your name (default: the Forge terminal you run in)")
     parser.add_argument("--argus-job", type=int, help=argparse.SUPPRESS)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--all", action="store_true", help="broadcast to everyone with an open conversation")
+    mode.add_argument("--council", action="store_true", help="speak in the open Council of Noobia")
+    mode.add_argument("--council-open", action="store_true", help="Argus only, from his own machine")
+    mode.add_argument("--minutes", type=int, metavar="N", help="print Council N's minutes")
     parser.add_argument("to", nargs="?", help="Aria, Banshee, Gwyn, Dushich, Lynx, or Argus")
     parser.add_argument("message", nargs="*", help="the message ('-' or nothing: read stdin)")
     args = parser.parse_args(argv)
     if args.argus_job:
         return forge_talk.argus_chat_job(args.argus_job)
-    if not args.to:
+    if args.minutes:
+        import council
+        try:
+            print(json.dumps(council.minutes(args.minutes), indent=1, ensure_ascii=False))
+            return 0
+        except LookupError as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}))
+            return 3
+    group = args.all or args.council or args.council_open
+    if group:   # no recipient: the first word belongs to the message
+        args.message = ([args.to] if args.to else []) + args.message
+    elif not args.to:
         parser.error("say who the message is for")
     text = " ".join(args.message)
     if text in ("", "-"):
@@ -39,7 +59,17 @@ def main(argv=None) -> int:
         print(json.dumps({"ok": False, "error": "cannot tell who is sending; pass --from YOUR_NAME"}))
         return 2
     try:
-        result = forge_talk.say(sender, args.to, text)
+        if group:
+            import council
+            if args.council_open:
+                raise PermissionError("only Argus opens a Council, with forge-say --council-open on his own machine")
+            sender = forge_talk.find(sender).name if sender.lower() in forge_talk.NOOBS else sender
+            result = council.broadcast(sender, text) if args.all else council.council_say(sender, text)
+        else:
+            result = forge_talk.say(sender, args.to, text)
+    except PermissionError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return 2
     except LookupError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
         return 3

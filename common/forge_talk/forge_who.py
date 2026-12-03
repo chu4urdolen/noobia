@@ -33,6 +33,13 @@ def main(argv=None) -> int:
         print(json.dumps({**data, "noobs": noobs}, indent=1))
         return 0
     print(f"source: {data['source']}")
+    try:
+        import council
+        c = council.current()
+        if c:
+            print(f"Council #{c['id']} {c['phase']}: opened by {c['opened_by']}; members {', '.join(c['members'])}")
+    except Exception:
+        pass
     for row in noobs.values():
         state = "error" if row.get("error") else "online" if row.get("online") else "offline"
         cid = row.get("conversation_id") or "-"

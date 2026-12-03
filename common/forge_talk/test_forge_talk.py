@@ -170,6 +170,92 @@ class LiveContacts(unittest.TestCase):
         self.assertTrue([r for r in book["contacts"] if r["name"] == "Aria"][0]["message"]["can"])
 
 
+class Council(unittest.TestCase):
+    MEMBERS = ["Aria", "Banshee", "Gwyn", "Dushich", "Lynx", "Argus"]
+    ALL_OPEN = {k: {"conversation_id": "c-" + k} for k in ("aria", "banshee", "gwyn", "dushich", "lynx", "argus")}
+
+    def setUp(self):
+        import council
+        self.c = council
+        with council._db() as conn:
+            conn.execute("UPDATE councils SET phase = 'closed' WHERE phase IN ('open', 'asked')")
+        self.sent = []
+        self.say = lambda sender, to, text: self.sent.append((sender, to, text)) or {"status": "delivered"}
+
+    def open(self):
+        return self.c.open_council("Argus", "Wishes: a fog machine app", proven=True, say=self.say,
+                                   members=self.MEMBERS, rows=self.ALL_OPEN)
+
+    def test_only_argus_from_his_machine(self):
+        with self.assertRaises(PermissionError):
+            self.c.open_council("Gwyn", "x", proven=True, say=self.say, members=self.MEMBERS, rows=self.ALL_OPEN)
+        with self.assertRaises(PermissionError):
+            self.c.open_council("Argus", "x", proven=False, say=self.say, members=self.MEMBERS, rows=self.ALL_OPEN)
+
+    def test_every_finished_noob_must_be_present(self):
+        rows = dict(self.ALL_OPEN, banshee={"conversation_id": None, "detail": "new, empty conversation"})
+        with self.assertRaises(LookupError) as err:
+            self.c.open_council("Argus", "x", proven=True, say=self.say, members=self.MEMBERS + ["Rose"], rows=rows)
+        self.assertIn("Banshee", str(err.exception))
+        self.assertIn("Rose (no Forge talk route)", str(err.exception))
+        self.assertIsNone(self.c.current())
+
+    def test_open_says_and_one_at_a_time(self):
+        opened = self.open()
+        self.assertEqual(sorted(t for _, t, _ in self.sent), sorted(m for m in self.MEMBERS if m != "Argus"))
+        self.assertIn("silence means agreement", self.sent[0][2])
+        with self.assertRaises(LookupError):
+            self.open()
+        self.sent.clear()
+        self.c.council_say("Lynx", "I disagree: the cat comes first", say=self.say)
+        self.assertEqual(len(self.sent), 5)
+        self.assertTrue(all(t.startswith(f"[Council #{opened['council']}]") for _, _, t in self.sent))
+        with self.assertRaises(PermissionError):
+            self.c.council_say("Rose", "hi", say=self.say)
+
+    def test_clock_waits_for_gpu_then_asks_then_closes(self):
+        opened = self.open()
+        archived = []
+        t0 = time.time()
+        busy = lambda: True
+        idle = lambda: False
+        self.assertIsNone(self.c.tick(t0 + 120, busy=busy, say=self.say, archive=archived.append))  # GPU busy: wait
+        self.assertIsNone(self.c.tick(t0 + 150, busy=idle, say=self.say, archive=archived.append))  # quiet only 30 s
+        self.assertIn("asked", self.c.tick(t0 + 181, busy=idle, say=self.say, archive=archived.append))
+        self.assertIn("all issues resolved", self.sent[-1][2])
+        later = time.time()
+        self.assertIsNone(self.c.tick(later + 30, busy=idle, say=self.say, archive=archived.append))
+        self.assertIn("closed", self.c.tick(later + 61, busy=idle, say=self.say, archive=archived.append))
+        self.assertIsNone(self.c.current())
+        self.assertEqual(archived[0]["council"], opened["council"])
+        self.assertEqual([m["kind"] for m in archived[0]["messages"]], ["open", "ask", "close"])
+
+    def test_reply_after_ask_reopens(self):
+        self.open()
+        t0 = time.time()
+        self.c.tick(t0 + 61, busy=lambda: False, say=self.say)
+        self.c.council_say("Aria", "one more thing", say=self.say)
+        self.assertEqual(self.c.current()["phase"], "open")
+
+    def test_busy_gpu_does_not_hold_forever(self):
+        self.open()
+        t0 = time.time()
+        self.assertIn("asked", self.c.tick(t0 + self.c.GPU_WAIT_MAX_S + 61, busy=lambda: True, say=self.say))
+
+    def test_outbox_modes_are_proven_by_machine(self):
+        rows = {"gwyn": {"noob": "Gwyn", "online": True, "conversation_id": "c"}}
+        item = {"id": "20261203T200000-aaaaaaaa", "mode": "council_open", "message": "agenda", "created": time.time()}
+        replies = []
+        def fake_remote(noob, script, arg):
+            out = "OUTBOX " + json.dumps([item]) if script is ft.OUTBOX_COLLECT else "FINISHED"
+            replies.append(arg)
+            return type("R", (), {"returncode": 0, "stdout": out, "stderr": ""})()
+        with patch.object(ft, "_remote", fake_remote):
+            result = ft.collect_outbox(ft.NOOBS["lynx"], rows)
+        self.assertEqual(result[0]["status"], "refused")
+        self.assertIn("only Argus", result[0]["detail"])
+
+
 class Resume(unittest.TestCase):
     def test_restart_keeps_since(self):
         service = ps.Service.__new__(ps.Service)

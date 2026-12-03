@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Forge talk: send a one-way message to another Noob (Aria, Banshee, Gwyn, Dushich, Lynx, Argus). It lands in their open conversation on the same channel as Noob's own words, as 'YourName: message'. No reply comes back. Fails if that Noob has no open conversation. action='who' is the live contact book: who is online, where, and who can be messaged now; action='status' with id checks a message you sent.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["say","who","status"],"description":"'say' (default) sends; 'who' shows who can be reached; 'status' checks a sent message by id."},"to":{"type":"string","description":"Who the message is for, for action='say'."},"message":{"type":"string","description":"What to say, for action='say' (up to 1500 characters)."},"id":{"type":"string","description":"Message id, for action='status'."}},"additionalProperties":false},"timeout":10}
+# NOOBIA_TOOL: {"description":"Forge talk: send a one-way message to another Noob (Aria, Banshee, Gwyn, Dushich, Lynx, Argus). It lands in their open conversation on the same channel as Noob's own words, as 'YourName: message'. No reply comes back. Fails if that Noob has no open conversation. action='who' is the live contact book: who is online, where, and who can be messaged now; action='status' with id checks a message you sent.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["say","broadcast","council","council_open","who","status"],"description":"'say' (default) sends to one Noob; 'broadcast' sends to everyone with an open conversation; 'council' speaks in the open Council of Noobia (only to disagree or add something: silence means agreement); 'council_open' (Argus only) opens a Council with your agenda; 'who' is the live contact book; 'status' checks a sent message by id."},"to":{"type":"string","description":"Who the message is for, for action='say' only."},"message":{"type":"string","description":"What to say, for action='say' (up to 1500 characters)."},"id":{"type":"string","description":"Message id, for action='status'."}},"additionalProperties":false},"timeout":10}
 """Forge talk from a Noob's own machine (Lynx, Argus): put a message in the outbox.
 
 Nexus collects the outbox over its pinned SSH link (every ~20 s, in the forge-presence
@@ -9,6 +9,8 @@ the outbox lives, so this tool never names a sender and holds no key. Nexus also
 
   As a drop-in tool (Lynx): JSON on stdin, {"to": "Gwyn", "message": "..."}.
   As a command (Argus):     forge-say Gwyn "message" | forge-say --who | forge-say --status ID
+                            forge-say --all "message" | forge-say --council "message"
+                            forge-say --council-open "agenda"   (Argus only: opens a Council of Noobia)
 
 Standard library only; writes nothing outside its outbox directory.
 """
@@ -52,9 +54,9 @@ def presence(base: Path) -> dict | None:
     return data if time.time() - data.get("heartbeat", 0) <= PRESENCE_FRESH_S else None
 
 
-def say(to: str, message: str) -> dict:
+def say(to: str, message: str, mode: str = "say") -> dict:
     base = home_dir()
-    name = target_name(to)
+    name = target_name(to) if mode == "say" else "*"
     if not name:
         return {"ok": False, "error": f"unknown Noob {to!r}; Forge talk knows {', '.join(NAMES)}"}
     message = (message or "").strip()
@@ -67,7 +69,7 @@ def say(to: str, message: str) -> dict:
     if view:
         if view.get("me") == name:
             return {"ok": False, "error": "that is you: Forge talk sends to another Noob"}
-        row = (view.get("noobs") or {}).get(name.lower())
+        row = (view.get("noobs") or {}).get(name.lower()) if mode == "say" else None
         if row and not row.get("conversation_id"):
             return {"ok": False, "error": f"{name} has no open conversation right now ({row.get('detail', '')}). Message not sent."}
     else:
@@ -77,11 +79,14 @@ def say(to: str, message: str) -> dict:
     box.mkdir(parents=True, exist_ok=True)
     os.chmod(base, 0o700)
     tmp = box / f".{msg_id}.tmp"
-    tmp.write_text(json.dumps({"id": msg_id, "to": name, "message": message, "created": time.time()}))
+    tmp.write_text(json.dumps({"id": msg_id, "to": name, "mode": mode, "message": message, "created": time.time()}))
     os.chmod(tmp, 0o600)
     tmp.replace(box / f"{msg_id}.json")
-    return {"ok": True, "id": msg_id, "to": name, "status": "queued",
-            "note": f"Nexus picks it up within about 20 seconds and puts it into {name}'s conversation." + note}
+    whom = {"say": f"{name}'s conversation", "broadcast": "every open conversation",
+            "council": "the open Council (refused if none is open)",
+            "council_open": "a new Council, if every finished Noob is present (only Argus may open one)"}[mode]
+    return {"ok": True, "id": msg_id, "to": name, "mode": mode, "status": "queued",
+            "note": f"Nexus picks it up within about 20 seconds and puts it into {whom}; check with action status." + note}
 
 
 def who() -> dict:
@@ -132,6 +137,12 @@ def main(argv: list[str]) -> int:
             result = who()
         elif argv[0] == "--status":
             result = status(argv[1] if len(argv) > 1 else "")
+        elif argv[0] in ("--all", "--council", "--council-open"):
+            mode = {"--all": "broadcast", "--council": "council", "--council-open": "council_open"}[argv[0]]
+            text = " ".join(argv[1:])
+            if text in ("", "-"):
+                text = sys.stdin.read(MAX_CHARS * 4)
+            result = say("", text, mode)
         else:
             text = " ".join(argv[1:])
             if text in ("", "-"):
@@ -147,6 +158,8 @@ def main(argv: list[str]) -> int:
             result = who()
         elif action == "status":
             result = status(str(args.get("id") or ""))
+        elif action in ("broadcast", "council", "council_open"):
+            result = say("", str(args.get("message") or ""), action)
         else:
             result = say(str(args.get("to") or ""), str(args.get("message") or ""))
     print(json.dumps(result, ensure_ascii=False))

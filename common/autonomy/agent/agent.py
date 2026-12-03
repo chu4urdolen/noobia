@@ -577,10 +577,12 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         exclude = frozenset()
     speech = s.speech_tools
     speak_tool = next((t for t in ('speak', f'{s.name.lower()}_speech') if t in entries), None)
-    one_round = s.one_round and sense
+    is_heard_speech = sense and ('you heard someone say:' in prompt.lower())
+    one_round = s.one_round and sense and not is_heard_speech
     data_tools = s.data_tools | catalog.dropin_names()
     max_rounds = 2 if one_round else 3
     first_round = True
+    ever_spoke = False
     for round_idx in range(max_rounds):
         is_last = round_idx == max_rounds - 1
         payload = {'model': model, 'instructions': instructions, 'input': turn,
@@ -613,18 +615,30 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     record({'event': 'tool', 'name': call['name'], 'ok': answer.get('ok', False)})
                 turn.append({'type': 'function_call_output', 'call_id': call['call_id'], 'output': json.dumps(answer)})
             has_speech = any(c.get('name') in speech for c in calls)
-            if any(c.get('name') in data_tools for c in calls) and not is_last:
-                continue   # let her read what the tool returned before she speaks
-            if sense and not has_speech and speak_tool:
-                text_out = _output_text(output) or describe_action([c.get('name') for c in calls], prompt)
+            if has_speech:
+                ever_spoke = True
+            has_data = any(c.get('name') in data_tools for c in calls)
+            # Continue to next round if:
+            # - she called a data-reading tool and hasn't already spoken a full answer, OR
+            # - someone spoke directly to her and she hasn't spoken back yet.
+            spoken_now = one_round_answer(output, calls) if has_speech else ''
+            need_followup_for_data = has_data and (not has_speech or len(spoken_now) <= 45)
+            need_followup_for_voice = is_heard_speech and not ever_spoke
+            if (need_followup_for_data or need_followup_for_voice) and not is_last:
+                continue
+            # Only speak actual assistant text if she wrote words without calling speak;
+            # NEVER speak robotic canned phrases like "Giving a gentle buzz." aloud!
+            if sense and not ever_spoke and speak_tool:
+                text_out = _output_text(output)
                 if text_out:
                     sp = catalog.run(speak_tool, {'text': text_out}, exclude)
                     if record:
                         record({'event': 'tool', 'name': speak_tool, 'ok': sp.get('ok', False)})
                     calls.append({'type': 'function_call', 'name': speak_tool, 'arguments': json.dumps({'text': text_out})})
                     has_speech = True
+                    ever_spoke = True
             has_action = any(c.get('name') not in speech for c in calls)
-            if one_round or (has_speech and has_action):
+            if one_round or (ever_spoke and has_action) or (is_heard_speech and ever_spoke):
                 final = one_round_answer(output, calls)
                 record_conversation_turn(prompt, final, [c.get('name') for c in calls],
                                          base=base, model=model, key=key, send=send)
@@ -635,7 +649,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             raise RuntimeError('Inference response incomplete')
         answer = _output_text(output)
         if answer:
-            if sense and speak_tool:
+            if sense and speak_tool and not ever_spoke:
                 clean = re.sub(r'\s*\[tools:[^\]]*\]', '', answer).strip()
                 if clean:
                     sp = catalog.run(speak_tool, {'text': clean}, exclude)
@@ -643,6 +657,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                         record({'event': 'tool', 'name': speak_tool, 'ok': sp.get('ok', False)})
                     calls.append({'type': 'function_call', 'name': speak_tool, 'arguments': json.dumps({'text': clean})})
                     answer = clean
+                    ever_spoke = True
             record_conversation_turn(prompt, answer, [c.get('name') for c in calls],
                                      base=base, model=model, key=key, send=send)
             _log_stream_agent(prompt, model, calls, answer, time.time() - t0, 'SENSE' if sense else 'CHAT')

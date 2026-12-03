@@ -171,8 +171,20 @@ def _listen_worker(sense, dry_run: bool, recorder, asker, enabled_check=None,
         if (is_speaking_check or is_speaking)():
             _listen["error"] = None
             return
+        rec_start = time.time()
         pcm = recorder()
         try:
+            # Drop the clip if Lynx spoke at any point during recording (prevents self-echo)
+            spoke_during = (is_speaking_check or is_speaking)()
+            if not spoke_during and is_speaking_check is None and SPEAKING_FILE.exists():
+                try:
+                    spoke_during = SPEAKING_FILE.stat().st_mtime >= rec_start
+                except OSError:
+                    pass
+            if spoke_during:
+                _listen["error"] = None
+                _listen["ok"] = True
+                return
             if skip_silent:
                 peak, rms = _pcm_level(pcm)
                 if peak < HEARING_PEAK_THRESHOLD and rms < HEARING_RMS_THRESHOLD:

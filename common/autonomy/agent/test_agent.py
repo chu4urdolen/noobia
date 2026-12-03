@@ -241,7 +241,8 @@ class AgentTest(unittest.TestCase):
             catalog = Catalog(root)
             ans = respond('SENSE: It is dark.', catalog=catalog,
                           choose=lambda: ('http://local', 'model', 'secret'), send=send)
-            self.assertIn('Scouting my cellular airspace', ans)
+            # No mechanical fallback narration ("Scouting my cellular airspace." / "Giving a gentle buzz.")
+            self.assertEqual(ans, '(scan_cellular)')
 
     def test_persistent_conversation_memory_with_context_shifting(self):
         with tempfile.TemporaryDirectory() as directory:

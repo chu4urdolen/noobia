@@ -644,11 +644,29 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     has_speech = True
                     ever_spoke = True
                     spoken_now = f'{spoken_now} {utterance}'.strip()
-            has_data = any(c.get('name') in data_tools for c in calls)
+            def _is_data_read(call):
+                name = call.get('name')
+                if name not in data_tools:
+                    return False
+                if name == 'forge_say':
+                    try:
+                        act = str(json.loads(call.get('arguments', '{}')).get('action') or 'say').lower()
+                    except (ValueError, TypeError):
+                        act = 'say'
+                    return act in ('who', 'status')
+                if name == 'music_box':
+                    try:
+                        act = str(json.loads(call.get('arguments', '{}')).get('action') or 'play').lower()
+                    except (ValueError, TypeError):
+                        act = 'play'
+                    return act in ('list', 'status', 'library')
+                return True
+
+            has_data = any(_is_data_read(c) for c in calls)
             # Continue to next round if:
-            # - she called a data-reading tool and hasn't already spoken a full answer, OR
+            # - she called a data-reading/lookup tool on Round 1 (she needs to see its output to follow through!), OR
             # - she reacted with a tool without speaking yet (so she says something in her own words!).
-            need_followup_for_data = has_data and (not has_speech or len(spoken_now) <= 45)
+            need_followup_for_data = has_data and round_idx == 0
             # If she wrote actual assistant text alongside a non-data tool call, speak it now
             # without spending an extra round (never speak robotic canned phrases aloud).
             if sense and not ever_spoke and speak_tool and not need_followup_for_data:

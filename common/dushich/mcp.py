@@ -36,6 +36,7 @@ NOOBIA = agents.NOOBIA
 EXPLORE = NOOBIA / "common/tools/dushich_explore.py"
 FORGE_SAY = NOOBIA / "common/forge_talk/forge_say.py"
 FORGE_WHO = NOOBIA / "common/forge_talk/forge_who.py"
+QUOTA = NOOBIA / "common/quota/quota.py"
 UUID = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 TEXT = {"type": "string"}
 ID_ONLY = {"type": "object", "properties": {"id": TEXT}, "required": ["id"], "additionalProperties": False}
@@ -70,6 +71,13 @@ def tools(name: str) -> list[dict]:
              "required": ["message"], "additionalProperties": False}},
         {"name": "forge_who", "description": "Which conversation each Noob has open right now (read-only).",
          "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
+        {"name": "token_quota",
+         "description": "Token limits left for every cloud Noob (Aria, Banshee, Gwyn): remaining % of the 5-hour and weekly "
+                        "windows and how long until each resets; local Noobs have no limit. Use it when working together: "
+                        "when your tokens run low, wait if the reset is near, else hand off to a Noob with tokens left.",
+         "inputSchema": {"type": "object", "properties": {
+             "agent": {"type": "string", "description": "one Noob (optional; default: everyone)"}},
+             "additionalProperties": False}},
     ]
 
 
@@ -255,9 +263,22 @@ def forge(backend, name: str, args: dict) -> str:
     return out
 
 
+def token_quota(args: dict) -> str:
+    command = [sys.executable, str(QUOTA)]
+    if args.get("agent"):
+        command += ["--agent", text(args, "agent", 40)]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    out = (done.stdout or done.stderr).strip()
+    if done.returncode:
+        raise ValueError(out or f"noobia-quota failed (exit {done.returncode})")
+    return out
+
+
 def call(backend, name: str, args: dict) -> str:
     if name in {"forge_say", "forge_who"}:
         return forge(backend, name, args)
+    if name == "token_quota":
+        return token_quota(args)
     if name == "dushich_context_status":
         return backend.context_status(args)
     if name == "dushich_ask":

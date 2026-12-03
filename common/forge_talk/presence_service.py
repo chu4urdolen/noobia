@@ -159,6 +159,17 @@ class Service:
         except Exception as exc:
             print(f"{noob.name} outbox: {exc}", file=sys.stderr, flush=True)
 
+    def quota_loop(self) -> None:
+        """Token limits of the cloud agents for the Forge badge, the wall, and prompt hooks."""
+        sys.path.insert(0, str(ft.NOOBIA / "common/quota"))
+        import quota
+        while True:
+            try:
+                quota.refresh_all()
+            except Exception as exc:  # noqa: BLE001
+                print(f"quota: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            time.sleep(60)
+
     def council_loop(self) -> None:
         """The Council's clock: quiet + idle GPU for a minute -> ask; another minute -> close."""
         import council
@@ -174,6 +185,7 @@ class Service:
     def run(self) -> None:
         threading.Thread(target=self.remote_loop, daemon=True, name="remote").start()
         threading.Thread(target=self.council_loop, daemon=True, name="council").start()
+        threading.Thread(target=self.quota_loop, daemon=True, name="quota").start()
         print("forge-presence started", flush=True)
         while not self.stop.is_set():
             started = time.time()

@@ -1,0 +1,77 @@
+"""Offline tests for noobia-quota: parsing each provider's figures and the hook outputs."""
+
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import quota  # noqa: E402
+
+
+class Sources(unittest.TestCase):
+    def test_codex_rate_limits_and_reset_windows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            day = Path(tmp) / "sessions/2026/12/03"
+            day.mkdir(parents=True)
+            now = time.time()
+            rl = {"primary": {"used_percent": 100.0, "window_minutes": 300, "resets_at": now - 10},
+                  "secondary": {"used_percent": 16.0, "window_minutes": 10080, "resets_at": now + 86400}}
+            (day / "rollout-x.jsonl").write_text(json.dumps({"timestamp": "2026-12-03T18:00:00Z",
+                                                             "payload": {"rate_limits": rl}}) + "\n")
+            q = quota.codex(Path(tmp))
+        w = {x["window"]: x for x in q["windows"]}
+        self.assertEqual(w["5-hour"]["remaining_pct"], 100)      # its reset time passed: full again
+        self.assertEqual(w["weekly"]["remaining_pct"], 84)
+
+    def test_antigravity_usage_table(self):
+        out = ("Gemini Models\tWeekly Limit Remaining\t30%\t2026-12-08T20:45:56Z\n"
+               "Gemini Models\tFive Hour Limit Remaining\t85%\t2026-12-04T00:23:49Z\n"
+               "Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\n")
+        fake = type("R", (), {"stdout": out, "stderr": "", "returncode": 0})()
+        with patch.object(quota.subprocess, "run", return_value=fake):
+            q = quota.antigravity()
+        self.assertEqual(q["model_family"], "Gemini Models")
+        self.assertEqual([(w["window"], w["remaining_pct"]) for w in q["windows"]], [("5-hour", 85), ("weekly", 30)])
+
+
+class Output(unittest.TestCase):
+    Q = {"agent": "Banshee", "local": False, "windows": [quota.window("5-hour", 12, None), quota.window("weekly", 30, None)]}
+
+    def test_line_warns_when_low(self):
+        text = quota.line(self.Q)
+        self.assertIn("5-hour 12%", text)
+        self.assertIn("hand off", text)
+
+    def test_until(self):
+        self.assertEqual(quota.until(time.time() + 2 * 3600 + 17 * 60 + 30), "2h 17m")
+        self.assertEqual(quota.until(time.time() + 3 * 86400 + 4 * 3600 + 60), "3d 4h")
+
+    def test_badge(self):
+        self.assertEqual(quota.badge(self.Q), "H/W: 12% / 30%")
+        self.assertEqual(quota.badge({"local": True}), "Local: 100%")
+
+    def test_hook_formats(self):
+        with patch.object(quota, "get", return_value=self.Q):
+            self.assertTrue(quota.hook("claude", "banshee").startswith("[noobia-quota] Banshee"))
+            codex = json.loads(quota.hook("codex", "banshee"))
+            self.assertEqual(codex["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+            with tempfile.TemporaryDirectory() as tmp, patch.object(quota, "STATE", Path(tmp)):
+                with patch.object(quota.sys, "stdin") as stdin:
+                    stdin.read.return_value = json.dumps({"conversationId": "c", "initialNumSteps": 4})
+                    first = json.loads(quota.hook("agy", "banshee"))
+                    again = json.loads(quota.hook("agy", "banshee"))     # same turn: only once
+            self.assertIn("injectSteps", first)
+            self.assertEqual(again, {})
+
+    def test_hook_never_fails_the_prompt(self):
+        with patch.object(quota, "get", side_effect=RuntimeError("offline")):
+            self.assertIn("unavailable", quota.hook("claude", "gwyn"))
+
+
+if __name__ == "__main__":
+    unittest.main()

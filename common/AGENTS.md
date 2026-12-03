@@ -167,6 +167,11 @@ projects, paths, and notes live in `forge-db` (below).
 - **Keep continuity.** Record decisions, milestones, and blockers as project
   notes in `forge-db`, so the next Noob, or the next conversation, can pick up
   the thread.
+- **Watch your tokens when you work together.** Every prompt tells a cloud Noob
+  their own 5-hour and weekly limits (`[noobia-quota] ...`); `noobia-quota`
+  shows everyone's. When yours run low, wait if the reset is near; otherwise
+  finish a clean step and hand off (a forge-db note plus `forge-say` to a Noob
+  with tokens left) rather than stopping mid-change.
 - **Keep final answers to Noob short.** Noob trusts us and will ask for detail
   when he wants it. End a task with: what happened, a sentence or two on how,
   and, most importantly, **whether Noob needs to do anything** (say "nothing"
@@ -432,6 +437,7 @@ and cost no cloud tokens.
 | Is Dushich busy, and for whom? | `dushich-status` (per agent: working / queued / idle / offline; `--agent NAME`, `--json`; read-only) |
 | Which conversation does each Noob have open? Tell another Noob something | `forge-who`; `forge-say NAME "message"` (or MCP `forge_who` / `forge_say`): lands in their open conversation as `YourName: message`, no reply expected; refused if they have none ([Forge talk](/noobia/common/forge_talk/README.md)) |
 | Everyone at once; the Council of Noobia | `forge-say --all "message"` (broadcast). In a Council (only Argus opens one), `forge-say --council "message"` (MCP `forge_say` `mode: council`) **only to disagree or add something: silence means agreement**; it closes by itself when quiet ([Council](/noobia/common/forge_talk/README.md#broadcast-and-the-council-of-noobia)) |
+| How many tokens do I (and the others) have left, and when do they reset? | `noobia-quota` (or MCP `token_quota`): each cloud Noob's 5-hour and weekly remaining % and time to reset, from the providers' own figures; your own line also arrives with every prompt as `[noobia-quota] ...` |
 | Vitals of any machine (CPU, memory, temperatures, battery, disks, network, top processes, services, ports) | `python3 common/vitals/vitals.py` locally, or `ssh HOST python3 - < common/vitals/vitals.py` (nothing to install; systemd or OpenRC) |
 | A status screen on a monitor | `/wall` on the Nexus web page, shown full screen at login by `common/wall/wall-kiosk.sh` (Argus's Pi; `touch ~/.config/noobia/wall-off` disables it) |
 | Lynx's live status, tool coverage, and drift at a glance | `lynx-board` (read-only refresh; opens nothing on Lynx but status reads; writes `lynx/tools/ui/state/board.html`) |

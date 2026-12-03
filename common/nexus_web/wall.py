@@ -287,8 +287,19 @@ class Wall:
             o = self.ollama.current()
             gpu = {k: o.get(k) for k in ("gpu", "line", "agents", "history") if k in o}
             gpu["loaded"] = [m.get("name") for m in (o.get("ollama") or {}).get("loaded", [])]
+        tokens = []
+        try:
+            sys.path.insert(0, str(NOOBIA / "common/quota"))
+            import quota
+            for key in ("aria", "banshee", "gwyn"):
+                q = quota.cached(key)
+                if q:
+                    tokens.append({"agent": q.get("agent"), "windows": q.get("windows", []),
+                                   "family": q.get("model_family"), "checked": q.get("checked"), "error": q.get("error")})
+        except Exception:  # noqa: BLE001
+            pass
         host = self.host.current() if self.host else {}
-        return {"time": time.time(), "machines": machines, "screens": screens, "ledger": ledger,
+        return {"time": time.time(), "machines": machines, "screens": screens, "ledger": ledger, "tokens": tokens,
                 "people": {"noobs": people.get("noobs") or [],
                            "services": [{k: u.get(k) for k in ("unit", "sub", "description")}
                                         for u in people.get("services") or []]},

@@ -219,6 +219,13 @@ that looks like a credential are left out.
 
 State is kept in `~/.codex/dushich-bridge/`.
 
+## Token badge
+
+Each cloud agent's badge (`H/W: 5-hour% / weekly%`) shows the remaining share of
+its real limits from `noobia-quota` (`common/quota/`), read from the cache that
+`noobia-forge-presence` refreshes every minute. The same figures reach each
+agent with every prompt through a hook, and the wall's token panel.
+
 ## Forge talk: messages between Noobs
 
 `forge-say NAME "message"` (MCP `forge_say` in every cloud agent's `dushich`

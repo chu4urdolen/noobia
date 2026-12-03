@@ -33,14 +33,11 @@ table, config loader, token quota resolver, layout math, and pixbuf Cairo paints
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import subprocess
 import sys
 import time
-import urllib.request
-from datetime import datetime
 from pathlib import Path
 
 from avatar_pane import (
@@ -57,6 +54,7 @@ from dushich_window import compute_sidebar_layout, is_dushich_helper_working
 # Dushich helper status (common/dushich/status.py): optional, so a broken or
 # missing module only blanks the status line and never stops the Forge.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "dushich"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "quota"))
 try:
     import status as dushich_status
 except Exception:  # noqa: BLE001
@@ -226,134 +224,6 @@ _TOKEN_BADGE_CACHE: dict[str, tuple[float, str]] = {}
 CACHE_TTL = 15.0
 
 
-def _get_agy_token_quota() -> str:
-    now = time.time()
-    one_hour_ago = now - 3600
-    one_week_ago = now - 7 * 86400
-    total_1h = 0
-    total_7d = 0
-    pattern = str(
-        Path.home()
-        / ".gemini"
-        / "antigravity-cli"
-        / "brain"
-        / "*"
-        / ".system_generated"
-        / "logs"
-        / "transcript.jsonl"
-    )
-    for fpath in glob.glob(pattern):
-        try:
-            if os.path.getmtime(fpath) < one_week_ago:
-                continue
-            with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
-                for line in f:
-                    try:
-                        d = json.loads(line)
-                        ts_str = d.get("created_at")
-                        if not ts_str:
-                            continue
-                        dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
-                        ts_sec = dt.timestamp()
-                        if ts_sec < one_week_ago:
-                            continue
-                        toks = (d.get("input_tokens") or 0) + (d.get("output_tokens") or 0)
-                        if ts_sec >= one_hour_ago:
-                            total_1h += toks
-                        total_7d += toks
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-    if total_7d == 0 and total_1h == 0:
-        return "H/W: --% / --%"
-    h_rem = max(0, 100 - min(100, int(round((total_1h / 2_000_000) * 100))))
-    w_rem = max(0, 100 - min(100, int(round((total_7d / 50_000_000) * 100))))
-    return f"H/W: {h_rem}% / {w_rem}%"
-
-
-def _get_claude_token_quota() -> str:
-    # First priority: live official OAuth usage from Anthropic API (matches /usage)
-    for cred_path in [
-        Path("/noobia/gwyn-app-nub/private/claude/.credentials.json"),
-        Path.home() / ".claude" / ".credentials.json",
-    ]:
-        if cred_path.is_file():
-            try:
-                with open(cred_path, "r", encoding="utf-8") as f:
-                    cred = json.load(f)
-                token = (cred.get("claudeAiOauth") or {}).get("accessToken")
-                if token:
-                    req = urllib.request.Request(
-                        "https://api.anthropic.com/api/oauth/usage",
-                        headers={
-                            "Authorization": f"Bearer {token}",
-                            "User-Agent": "claude-code/2.1.329",
-                            "Accept": "application/json",
-                            "anthropic-beta": "claude-code-20250219",
-                        },
-                    )
-                    with urllib.request.urlopen(req, timeout=3) as resp:
-                        data = json.loads(resp.read().decode("utf-8"))
-                        fh = data.get("five_hour") or {}
-                        sd = data.get("seven_day") or {}
-                        u_h = fh.get("utilization")
-                        u_w = sd.get("utilization")
-                        if u_h is not None or u_w is not None:
-                            rem_h = (
-                                max(0, 100 - int(round(u_h)))
-                                if u_h is not None
-                                else 100
-                            )
-                            rem_w = (
-                                max(0, 100 - int(round(u_w)))
-                                if u_w is not None
-                                else 100
-                            )
-                            return f"H/W: {rem_h}% / {rem_w}%"
-            except Exception:
-                pass
-
-    # Fallback: scan local session logs
-    now = time.time()
-    one_hour_ago = now - 3600
-    one_week_ago = now - 7 * 86400
-    total_1h = 0
-    total_7d = 0
-    pattern = "/noobia/gwyn-app-nub/private/claude/projects/**/*.jsonl"
-    for fpath in glob.glob(pattern, recursive=True):
-        try:
-            if os.path.getmtime(fpath) < one_week_ago:
-                continue
-            with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
-                for line in f:
-                    try:
-                        d = json.loads(line)
-                        ts_str = d.get("timestamp")
-                        if not ts_str or not isinstance(ts_str, str):
-                            continue
-                        dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
-                        ts_sec = dt.timestamp()
-                        if ts_sec < one_week_ago:
-                            continue
-                        msg = d.get("message")
-                        if isinstance(msg, dict):
-                            usage = msg.get("usage") or {}
-                            toks = (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0)
-                            if ts_sec >= one_hour_ago:
-                                total_1h += toks
-                            total_7d += toks
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-    if total_7d == 0 and total_1h == 0:
-        return "H/W: --% / --%"
-    h_rem = max(0, 100 - min(100, int(round((total_1h / 500_000) * 100))))
-    w_rem = max(0, 100 - min(100, int(round((total_7d / 5_000_000) * 100))))
-    return f"H/W: {h_rem}% / {w_rem}%"
-
-
 def resolve_token_badge(
     agent: str,
     explicit_badge: str = "",
@@ -390,71 +260,16 @@ def resolve_token_badge(
     if cached and (now - cached[0]) < CACHE_TTL:
         return cached[1]
 
+    # Real figures from common/quota/quota.py (each provider's own numbers, refreshed every
+    # minute by noobia-forge-presence); read from its cache only, so drawing never waits.
     result = "H/W: --% / --%"
-    if agent_norm == "aria":
-        try:
-            sessions = sorted(
-                glob.glob(
-                    str(Path.home() / ".codex" / "sessions" / "**" / "*.jsonl"),
-                    recursive=True,
-                ),
-                key=os.path.getmtime,
-            )
-            for s in reversed(sessions[-10:]):
-                try:
-                    with open(s, "r", encoding="utf-8", errors="ignore") as f:
-                        for line in reversed(f.readlines()[-100:]):
-                            if "rate_limits" in line:
-                                d = json.loads(line)
-                                payload = d.get("payload") or {}
-                                rl = payload.get("rate_limits") or (
-                                    payload.get("info") or {}
-                                ).get("rate_limits")
-                                if isinstance(rl, dict):
-                                    p = rl.get("primary") or {}
-                                    sec = rl.get("secondary") or {}
-                                    hp = p.get("used_percent")
-                                    wp = sec.get("used_percent")
-                                    if hp is not None or wp is not None:
-                                        h_rem = (
-                                            max(0, 100 - int(round(hp)))
-                                            if hp is not None
-                                            else None
-                                        )
-                                        w_rem = (
-                                            max(0, 100 - int(round(wp)))
-                                            if wp is not None
-                                            else None
-                                        )
-                                        h_str = (
-                                            f"{h_rem}%"
-                                            if h_rem is not None
-                                            else "--%"
-                                        )
-                                        w_str = (
-                                            f"{w_rem}%"
-                                            if w_rem is not None
-                                            else "--%"
-                                        )
-                                        result = f"H/W: {h_str} / {w_str}"
-                                        break
-                        if result != "H/W: --% / --%":
-                            break
-                except Exception:
-                    continue
-        except Exception:
-            pass
-    elif agent_norm == "banshee":
-        try:
-            result = _get_agy_token_quota()
-        except Exception:
-            result = "H/W: --% / --%"
-    elif agent_norm == "gwyn":
-        try:
-            result = _get_claude_token_quota()
-        except Exception:
-            result = "H/W: --% / --%"
-
+    try:
+        import quota
+        q = quota.cached(agent_norm)
+        if q:
+            result = quota.badge(q)
+    except Exception:
+        pass
     _TOKEN_BADGE_CACHE[agent_norm] = (now, result)
     return result
 

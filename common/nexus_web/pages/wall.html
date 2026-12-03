@@ -34,6 +34,15 @@
   #gpuline { margin-left: auto; color: var(--dim); }
   #left { grid-area: left; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
   .machine { flex: 1 1 0; }
+  .slot { flex: 1.35 1 0; }
+  .pager { display: inline-flex; gap: 3px; margin-left: 4px; }
+  .pager i { width: 5px; height: 5px; border-radius: 50%; background: #334155; display: inline-block; }
+  .pager i.on { background: var(--cyan); }
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; font-size: 9.5px; color: var(--dim); }
+  .twocol div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { height: 5px; background: #1e293b; border-radius: 3px; overflow: hidden; margin: 1px 0 3px; }
+  .bar > i { display: block; height: 100%; }
+  #tokens .row { display: grid; grid-template-columns: 58px 1fr 1fr; gap: 6px; align-items: center; margin-bottom: 2px; }
   .machine .body { display: flex; flex-direction: column; }
   .machine canvas { width: 100%; flex: 1 1 auto; min-height: 30px; height: 0; display: block; margin: 1px 0 2px; }
   .kv { display: flex; flex-wrap: wrap; gap: 0 8px; }
@@ -48,7 +57,7 @@
   .tab.empty { opacity: .35; }
   #cycle { height: 2px; background: var(--cyan); width: 0; transition: width 1s linear; }
   #right { grid-area: right; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
-  #talk { flex: 3 1 0; } #notes { flex: 2 1 0; } #council { flex: 0 0 auto; }
+  #talk { flex: 1 1 0; } #council { flex: 0 0 auto; }
   .msg { margin-bottom: 4px; }
   .msg .who { font-weight: bold; }
   .msg .txt { color: #cbd5e1; }
@@ -75,7 +84,6 @@
   <div id="right">
     <div id="council" class="panel"><div class="head">council of noobia <span class="right" id="councilstate">no Council open</span></div></div>
     <div id="talk" class="panel"><div class="head">forge talk <span class="right dim">Noob to Noob</span></div><div class="body" id="talkbody"></div></div>
-    <div id="notes" class="panel"><div class="head">forge memory <span class="right dim">latest notes</span></div><div class="body" id="notesbody"></div></div>
   </div>
   <div id="code" class="panel"><div class="head">github · main <b id="codefile">…</b><span class="right" id="codemeta"></span></div><div class="body" id="codebody"><pre id="codetext"></pre></div></div>
   <div id="ledger" class="panel"><div class="head">argus · ledger <span class="right" id="ledgerdate"></span></div><div class="body"><div class="title" id="ledgertitle"></div><div class="text" id="ledgertext">waiting for the historian…</div></div></div>
@@ -174,32 +182,56 @@ function machineParts(m) {
     err: m.online === false ? esc(m.error || "") : "",
   };
 }
+const SLOTS = 2, MACHINE_S = 15;
+let machinePage = 0, machinePageAt = 0;
+function slotHTML() {
+  return `<div class="panel machine slot"><div class="head"><b class="name"></b><span class="dim model"></span><span class="pager"></span><span class="right state"></span></div>
+    <div class="body"><canvas></canvas><div class="kv"></div><div class="twocol procs2"></div><div class="disks dim" style="font-size:9.5px"></div>
+    <div class="svc"></div><div class="hot err" style="font-size:9px"></div></div></div>`;
+}
 function renderMachines() {
   const left = $("left");
-  if (!left.dataset.built) {   // build the cards once; afterwards only their contents change
-    left.innerHTML = data.machines.map(m => `<div class="panel machine" data-name="${esc(m.name)}">
-      <div class="head"><b>${esc(m.name)}</b><span class="dim model"></span><span class="right state"></span></div>
-      <div class="body"><canvas></canvas><div class="kv"></div><div class="procs"></div><div class="svc"></div><div class="hot err" style="font-size:9px"></div></div></div>`).join("") +
-      `<div class="panel machine" style="flex:0.75 1 0"><div class="head"><b>RTX 5090</b><span class="dim" id="gpumodels"></span></div>
-       <div class="body"><canvas id="gpucanvas"></canvas><div class="kv dim"><span style="color:var(--cyan)">util</span><span style="color:var(--warn)">power</span><span style="color:var(--pink)">vram</span></div>
-       <div class="svc" id="others"></div></div></div>`;
+  if (!left.dataset.built) {
+    left.innerHTML = Array.from({length: SLOTS}, slotHTML).join("") +
+      `<div class="panel machine" style="flex:0.8 1 0"><div class="head"><b>RTX 5090</b><span class="dim" id="gpumodels"></span></div>
+       <div class="body"><canvas id="gpucanvas"></canvas><div class="kv dim"><span style="color:var(--cyan)">util</span><span style="color:var(--warn)">power</span><span style="color:var(--pink)">vram</span><span id="gpunow"></span></div>
+       <div class="svc" id="others"></div></div></div>
+       <div class="panel" id="tokens" style="flex:0 0 auto"><div class="head">tokens left <span class="right dim">5-hour · weekly</span></div><div class="body" id="tokenbody"></div></div>`;
     left.dataset.built = "1";
-    left.querySelectorAll(".svc").forEach(el => drift(el, 6));
+    left.querySelectorAll(".slot .svc").forEach(el => drift(el, 6));
   }
-  for (const m of data.machines) {
-    const card = left.querySelector(`.machine[data-name="${CSS.escape(m.name)}"]`); if (!card) continue;
-    const parts = machineParts(m), h = m.history || {};
+  const ms = data.machines;
+  // more machines than windows: every MACHINE_S seconds the windows move on by one machine
+  if (!machinePageAt) machinePageAt = Date.now();
+  if (ms.length > SLOTS && Date.now() - machinePageAt > MACHINE_S * 1000) { machinePage = (machinePage + 1) % ms.length; machinePageAt = Date.now(); }
+  const start = ms.length > SLOTS ? machinePage : 0;
+  left.querySelectorAll(".slot").forEach((card, i) => {
+    const m = ms.length > SLOTS ? ms[(start + i) % ms.length] : ms[i];
+    card.style.display = m ? "" : "none"; if (!m) return;
+    const parts = machineParts(m), v = m.vitals || {}, h = m.history || {};
     card.classList.toggle("offline", m.online === false);
-    for (const k of ["model", "state", "kv", "procs", "svc", "err"]) setHTML(card.querySelector("." + k), parts[k]);
+    setHTML(card.querySelector(".name"), esc(m.name));
+    setHTML(card.querySelector(".pager"), ms.length > SLOTS ? ms.map(x => `<i class="${x === m ? "on" : ""}"></i>`).join("") : "");
+    for (const k of ["model", "state", "kv", "svc", "err"]) setHTML(card.querySelector("." + k), parts[k]);
+    setHTML(card.querySelector(".procs2"), (v.top || []).slice(0, 6).map(p => `<div>${esc(p.name)} <span style="color:var(--cyan)">${p.cpu_pct}%</span> ${p.rss_mib}M</div>`).join(""));
+    setHTML(card.querySelector(".disks"), (v.disks || []).slice(0, 3).map(d => `${esc(d.mount)} ${d.used_pct}% of ${d.total_gib}G`).join(" · ") +
+      (v.ports ? ` · ports ${v.ports.slice(0, 10).join(" ")}${v.ports.length > 10 ? " …" : ""}` : ""));
     spark(card.querySelector("canvas"), [
       {values: h.mem, color: "#f472b6", max: 100}, {values: h.temp, color: "#fbbf24", max: 100},
       {values: h.cpu, color: "#22d3ee", max: 100}, ...(h.bat && h.bat.some(x => x != null) ? [{values: h.bat, color: "#34d399", max: 100}] : [])]);
-  }
-  const gpu = (data.gpu || {}).history || {};
+  });
+  const gpu = (data.gpu || {}).history || {}, g = (data.gpu || {}).gpu || {};
   const others = (data.people.noobs || []).filter(n => n.name !== "Noob" && n.where !== "Nexus" && !["Lynx", "Argus"].includes(n.name));
   setHTML($("gpumodels"), "Ollama · " + esc(((data.gpu || {}).loaded || []).join(", ")));
+  setHTML($("gpunow"), `<span class="dim">${Math.round(g.util_pct ?? 0)}% · ${Math.round(g.power_w ?? 0)}W · ${Math.round((g.mem_used_mib ?? 0) / 1024)}/${Math.round((g.mem_total_mib ?? 0) / 1024)}G · ${Math.round(g.temp_c ?? 0)}°</span>`);
   setHTML($("others"), others.map(n => `<span class="chip"><span class="dot ${n.state === "online" ? "on" : ""}"></span>${esc(n.name)} <span class="dim">${esc(n.where || "")}</span></span>`).join(" &nbsp;"));
   spark($("gpucanvas"), [{values: gpu.mem, color: "#f472b6"}, {values: gpu.power, color: "#fbbf24", max: 400}, {values: gpu.util, color: "#22d3ee", max: 100}]);
+  const barColor = p => p == null ? "#334155" : p <= 15 ? "var(--hot)" : p <= 40 ? "var(--warn)" : "var(--ok)";
+  setHTML($("tokenbody"), (data.tokens || []).map(t => {
+    const w = Object.fromEntries((t.windows || []).map(x => [x.window, x.remaining_pct]));
+    const cell = p => `<div><span style="color:${barColor(p)}">${p ?? "?"}%</span><div class="bar"><i style="width:${p ?? 0}%;background:${barColor(p)}"></i></div></div>`;
+    return `<div class="row"><span style="color:${color(t.agent)}">${esc(t.agent)}</span>${cell(w["5-hour"])}${cell(w["weekly"])}</div>`;
+  }).join("") || '<span class="dim">no token figures yet</span>');
 }
 
 // ---- conversation, cycling through the Noobs -----------------------------------------------
@@ -245,9 +277,6 @@ function renderTalk() {
   $("councilstate").innerHTML = c && ["open", "asked"].includes(c.phase)
     ? `<span class="warn">Council #${c.id} ${c.phase === "asked" ? "asking: all resolved?" : "in session"}</span>`
     : c ? `<span class="dim">last: Council #${c.id} (${esc(c.phase)})</span>` : `<span class="dim">no Council yet</span>`;
-  const notes = ((data.work || {}).notes || []).slice(0, 25);
-  $("notesbody").innerHTML = notes.map(n =>
-    `<div class="note"><span class="dim">${esc((n.time || "").slice(11, 16))}</span> <span style="color:${color(n.author)}">${esc(n.author)}</span> <span class="dim">#${esc(n.project)}</span> ${esc((n.note || "").slice(0, 320))}</div>`).join("");
 }
 
 // ---- ledger excerpts --------------------------------------------------------------------------
@@ -306,7 +335,6 @@ async function poll() {
 setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("en-GB"); }, 1000);
 setInterval(poll, 3000);
 setInterval(nextLedger, 22000);
-drift($("notesbody"), 10);
 drift($("ledgertext").parentElement, 8);
 poll(); nextFile(); requestAnimationFrame(frame);
 setTimeout(() => location.reload(), 6 * 3600 * 1000);   // a fresh page every 6 hours: nothing piles up on a screen that runs for days

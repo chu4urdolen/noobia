@@ -38,6 +38,9 @@ SNAPSHOT_PATH = Path(os.environ.get("LYNX_SPECTRUM_SNAPSHOT", "/run/lynx/spectru
 KNOWN_BSSIDS_PATH = Path(os.environ.get("LYNX_KNOWN_BSSIDS", "/var/lib/noobia/radio/known_bssids.json"))
 HISTORY_DB_PATH = Path(os.environ.get("LYNX_SPECTRUM_HISTORY_DB", "/var/lib/noobia/radio/spectrum_history.db"))
 HISTORY_RETENTION_H = float(os.environ.get("LYNX_SPECTRUM_HISTORY_HOURS", "48"))
+WIND_CHIME_FLAG = Path(os.environ.get("LYNX_WIND_CHIME_ENABLED", "/var/lib/noobia/radio/wind_chime_enabled"))
+MUSIC_BOX_TOOL = Path(os.environ.get("LYNX_MUSIC_BOX_TOOL", "/var/lib/noobia/tools/music_box.py"))
+POWER_MODE_PATH = Path(os.environ.get("LYNX_POWER_MODE", "/var/lib/noobia/power-mode"))
 WIFI_IFACE = os.environ.get("LYNX_WIFI_IFACE", "wlan0")
 SPECTRUM_INTERVAL_S = float(os.environ.get("LYNX_SPECTRUM_INTERVAL_S", "30.0"))
 SPECTRUM_COOLDOWN_S = float(os.environ.get("LYNX_SPECTRUM_COOLDOWN_S", "90.0"))
@@ -415,9 +418,13 @@ class SpectrumHistory:
                     min_rssi INTEGER,
                     max_rssi INTEGER,
                     last_rssi INTEGER,
-                    transitions INTEGER NOT NULL DEFAULT 0
+                    transitions INTEGER NOT NULL DEFAULT 0,
+                    song TEXT
                 )"""
             )
+            cols = {r[1] for r in con.execute("PRAGMA table_info(neighbors)").fetchall()}
+            if "song" not in cols:
+                con.execute("ALTER TABLE neighbors ADD COLUMN song TEXT")
             con.execute(
                 """CREATE TABLE IF NOT EXISTS events (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -488,6 +495,13 @@ class SpectrumHistory:
                     "INSERT INTO events (ts, kind, ssid, bssid, band, channel, rssi_dbm) VALUES (?, 'appeared', ?, ?, ?, ?, ?)",
                     (ts, info["ssid"], bssid, info["band"], info["channel"], info["rssi_dbm"]),
                 )
+            chime_song: str | None = None
+            if appeared:
+                for bssid in appeared:
+                    row = con.execute("SELECT song FROM neighbors WHERE bssid = ?", (bssid,)).fetchone()
+                    if row and row[0] and str(row[0]).strip():
+                        chime_song = str(row[0]).strip()
+                        break
             for bssid in gone:
                 info = self._present[bssid]
                 con.execute(
@@ -502,6 +516,37 @@ class SpectrumHistory:
 
         self._present = cur
         self._seeded = True
+        if chime_song:
+            _play_wind_chime(chime_song)
+
+
+def _wind_chime_enabled() -> bool:
+    try:
+        if POWER_MODE_PATH.is_file() and POWER_MODE_PATH.read_text(encoding="utf-8").strip().lower() in ("power-saving", "powersave", "sleep"):
+            return False
+    except OSError:
+        pass
+    try:
+        if WIND_CHIME_FLAG.is_file():
+            return WIND_CHIME_FLAG.read_text(encoding="utf-8").strip().lower() not in ("0", "false", "off", "no")
+    except OSError:
+        pass
+    return True
+
+
+def _play_wind_chime(pattern: str) -> None:
+    if not pattern or not _wind_chime_enabled() or not MUSIC_BOX_TOOL.is_file():
+        return
+    payload = json.dumps({"action": "play", "pattern": pattern, "instrument": "chime", "period": 0.35})
+    try:
+        subprocess.Popen(
+            ["/usr/bin/python3", str(MUSIC_BOX_TOOL)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).communicate(input=payload.encode("utf-8"), timeout=12)
+    except Exception:
+        pass
 
 
 def write_snapshot(path: Path, payload: dict[str, Any]) -> None:

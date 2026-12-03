@@ -37,7 +37,7 @@ MODEL_CONTEXT_SPECS = {
 }
 
 DEFAULT_MODEL = "qwen3.8:27b"
-OLLAMA_CHAT_URL = "http://127.0.0.1:11434/api/chat"
+OLLAMA_CHAT_URL = os.environ.get("NOOBIA_DUSHICH_OLLAMA_HOST", "http://127.0.0.1:11435").rstrip("/") + "/api/chat"
 
 
 def calculate_model_context_size(model: str = DEFAULT_MODEL) -> tuple[int, int]:

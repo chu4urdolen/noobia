@@ -44,6 +44,8 @@ from pathlib import Path
 import signal
 import stat
 import sys
+import urllib.error
+import urllib.request
 try:
     from . import viewlog
 except ImportError:
@@ -105,7 +107,17 @@ def load_config(path=DEFAULT_CONFIG):
             from noob import Noob
         except ImportError:
             from autonomy.noob import Noob
-        config = Noob.load(path).autonomy_config()
+        noob = Noob.load(path)
+        config = noob.autonomy_config()
+        try:
+            brain = noob.url("brain")
+        except Exception:
+            brain = None
+        if isinstance(brain, str) and brain.startswith(("http://", "https://")) and "api.openai.com" not in brain:
+            base = brain.rstrip("/")
+            if base.endswith("/v1"):
+                base = base[:-3]
+            config.setdefault("trigger", {}).setdefault("gpu_status_url", base + "/gpu/status")
     _walk_inline_secrets(config)
     for key in ("host", "aigel", "adapter", "view"):
         if key not in config:
@@ -157,6 +169,31 @@ def load_adapter(spec, path, state_dir, kill_switch, log):
     if not issubclass(cls, agent_link.Adapter):
         raise ConfigError(f"{spec} is not an agent_link.Adapter")
     return cls(state_dir, kill_switch=kill_switch, log=log)
+
+
+def _make_gpu_busy_checker(url: str | None, cache_s: float = 0.4, timeout_s: float = 0.8):
+    """Poll Nexus inference proxy /gpu/status with short caching; fail open if unreachable."""
+    if not url:
+        return lambda: False
+    state = {"ts": 0.0, "busy": False}
+
+    def check() -> bool:
+        now = time.monotonic()
+        if now - state["ts"] < cache_s:
+            return state["busy"]
+        busy = False
+        try:
+            with urllib.request.urlopen(url, timeout=timeout_s) as resp:
+                if getattr(resp, "status", 200) == 200:
+                    data = json.loads(resp.read(2048).decode("utf-8", errors="replace"))
+                    busy = bool(data.get("busy", False))
+        except (OSError, ValueError, urllib.error.URLError):
+            busy = False
+        state["ts"] = now
+        state["busy"] = busy
+        return busy
+
+    return check
 
 
 class Daemon:
@@ -243,7 +280,9 @@ class Daemon:
                                    kill, self.log)
 
         t = config.get("trigger", {})
-        is_busy = getattr(adapter, "is_busy", lambda: False)
+        adapter_busy = getattr(adapter, "is_busy", lambda: False)
+        gpu_busy = _make_gpu_busy_checker(t.get("gpu_status_url"))
+        is_busy = lambda: bool(adapter_busy()) or bool(gpu_busy())
         chunker = trigger.Chunker(
             window_s=float(t.get("window_s", 60)), max_lines=int(t.get("max_lines", 15)),
             volume_resets_priority=bool(t.get("volume_resets_priority", True)),

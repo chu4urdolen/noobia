@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
@@ -22,7 +23,80 @@ LEGACY_MODEL_ALIASES = {"gpt-oss-20b"}
 EMBED_MODEL = "qwen3-embedding:0.6b"
 KEY_FILE = Path("/home/aria/.config/noobia/gpt-oss-20b.api-key")
 ALLOWED_POST = {"/v1/chat/completions", "/v1/responses", "/v1/embeddings"}
+GPU_INFERENCE_PATHS = {"/v1/chat/completions", "/v1/responses", "/api/chat", "/api/generate"}
 MAX_BODY = 16 * 1024 * 1024
+LOW_PRIORITY_IDLE_WAIT_S = 2.0
+
+
+class GpuArbiter:
+    """Priority GPU queue in front of Ollama.
+
+    - High-priority requests (Lynx / LAN Noobs) acquire immediately when the GPU is free.
+    - Low-priority requests (Dushich Helper & Solo) wait until the GPU is free with no
+      high-priority waiters AND has been idle for `low_idle_wait_s` (2.0 s).
+    """
+
+    def __init__(self, low_idle_wait_s: float = LOW_PRIORITY_IDLE_WAIT_S,
+                 clock=time.monotonic) -> None:
+        self.low_idle_wait_s = float(low_idle_wait_s)
+        self._clock = clock
+        self._cond = threading.Condition()
+        self._busy = False
+        self._holder: str | None = None
+        self._high_waiting = 0
+        self._low_waiting = 0
+        self._last_free_at = self._clock() - self.low_idle_wait_s
+
+    @contextmanager
+    def acquire(self, priority: str = "high"):
+        is_high = priority != "low"
+        with self._cond:
+            if is_high:
+                self._high_waiting += 1
+                try:
+                    while self._busy:
+                        self._cond.wait()
+                finally:
+                    self._high_waiting -= 1
+                self._busy = True
+                self._holder = "high"
+            else:
+                self._low_waiting += 1
+                try:
+                    while True:
+                        while self._busy or self._high_waiting > 0:
+                            self._cond.wait()
+                        remaining = self.low_idle_wait_s - (self._clock() - self._last_free_at)
+                        if remaining <= 0:
+                            break
+                        self._cond.wait(timeout=remaining)
+                finally:
+                    self._low_waiting -= 1
+                self._busy = True
+                self._holder = "low"
+        try:
+            yield
+        finally:
+            with self._cond:
+                self._busy = False
+                self._holder = None
+                self._last_free_at = self._clock()
+                self._cond.notify_all()
+
+    def status(self) -> dict:
+        with self._cond:
+            idle_s = 0.0 if self._busy else max(0.0, self._clock() - self._last_free_at)
+            return {
+                "busy": self._busy,
+                "holder": self._holder,
+                "high_waiting": self._high_waiting,
+                "low_waiting": self._low_waiting,
+                "idle_s": round(idle_s, 3),
+                "low_idle_wait_s": self.low_idle_wait_s,
+            }
+
+
+ARBITER = GpuArbiter()
 
 
 def resolve_model(path: str, requested) -> str | None:
@@ -55,6 +129,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
+        if path == "/gpu/status":
+            self.json_reply(200, ARBITER.status())
+            return
         if path == "/health":
             try:
                 connection = HTTPConnection("127.0.0.1", 11434, timeout=3)
@@ -108,6 +185,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         data["model"] = model
         body = json.dumps(data, separators=(",", ":")).encode("utf-8")
+        needs_gpu = path in GPU_INFERENCE_PATHS
+        req_priority = "low" if self.headers.get("X-Noobia-Priority", "").strip().lower() == "low" else "high"
+        if needs_gpu:
+            with ARBITER.acquire(req_priority):
+                self._forward_post(path, body)
+        else:
+            self._forward_post(path, body)
+
+    def _forward_post(self, path: str, body: bytes) -> None:
         connection = HTTPConnection("127.0.0.1", 11434, timeout=300)
         headers_sent = False
         try:
@@ -134,6 +220,96 @@ class Handler(BaseHTTPRequestHandler):
             connection.close()
 
 
+class DushichOllamaHandler(BaseHTTPRequestHandler):
+    """Loopback-only Ollama-compatible proxy for Dushich (low-priority GPU lane).
+
+    Metadata endpoints pass straight through to 127.0.0.1:11434; generation endpoints
+    queue through ARBITER.acquire('low') so Lynx always gets first claim on the GPU.
+    """
+    protocol_version = "HTTP/1.0"
+    server_version = "NoobiaDushichQueue/1"
+
+    def json_reply(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _proxy(self, method: str) -> None:
+        path = urlsplit(self.path).path
+        if method == "GET" and path == "/gpu/status":
+            self.json_reply(200, ARBITER.status())
+            return
+        body = None
+        if method in ("POST", "PUT", "PATCH"):
+            raw_len = self.headers.get("Content-Length")
+            if raw_len is not None:
+                try:
+                    length = int(raw_len)
+                except ValueError:
+                    self.json_reply(400, {"error": "invalid Content-Length"})
+                    return
+                if length < 0 or length > MAX_BODY:
+                    self.json_reply(413, {"error": "request too large"})
+                    return
+                body = self.rfile.read(length) if length else b""
+            else:
+                body = b""
+        needs_gpu = method == "POST" and path in GPU_INFERENCE_PATHS
+        if needs_gpu:
+            with ARBITER.acquire("low"):
+                self._forward(method, body)
+        else:
+            self._forward(method, body)
+
+    def _forward(self, method: str, body: bytes | None) -> None:
+        connection = HTTPConnection("127.0.0.1", 11434, timeout=600)
+        headers_sent = False
+        try:
+            fwd_headers = {}
+            ctype = self.headers.get("Content-Type")
+            if ctype:
+                fwd_headers["Content-Type"] = ctype
+            connection.request(method, self.path, body=body, headers=fwd_headers)
+            response = connection.getresponse()
+            self.send_response(response.status)
+            for hdr in ("Content-Type", "Cache-Control"):
+                val = response.getheader(hdr)
+                if val:
+                    self.send_header(hdr, val)
+            if not response.getheader("Cache-Control"):
+                self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            headers_sent = True
+            while chunk := response.read1(65536):
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except (OSError, HTTPException):
+            if not headers_sent and not self.wfile.closed:
+                try:
+                    self.json_reply(502, {"error": "Ollama unavailable"})
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+        finally:
+            connection.close()
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._proxy("GET")
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._proxy("HEAD")
+
+    def do_POST(self) -> None:  # noqa: N802
+        self._proxy("POST")
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        self._proxy("DELETE")
+
+
 def warm_model() -> None:
     """Load the one local model before advertising the LAN endpoint."""
     body = json.dumps({"model": OLLAMA_MODEL, "prompt": "", "stream": False,
@@ -158,11 +334,15 @@ def warm_model() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--dushich-port", type=int, default=11435,
+                        help="Loopback low-priority Ollama proxy port for Dushich (0 to disable)")
     parser.add_argument("--loopback-only", action="store_true")
     args = parser.parse_args()
     warm_model()
     hosts = ["127.0.0.1"] if args.loopback_only else ["127.0.0.1", "192.168.100.106"]
     servers = [ThreadingHTTPServer((host, args.port), Handler) for host in hosts]
+    if args.dushich_port > 0:
+        servers.append(ThreadingHTTPServer(("127.0.0.1", args.dushich_port), DushichOllamaHandler))
     for server in servers[1:]:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     servers[0].serve_forever()

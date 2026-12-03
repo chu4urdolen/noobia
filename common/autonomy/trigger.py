@@ -243,7 +243,32 @@ class Chunker:
                     l.get("p", 0) for _, l in (self._carried + self._current)
                     if not l.get("self_caused", False)
                 )
-                if priority_sum >= self.priority_threshold:
+                priority_triggered = (priority_sum >= self.priority_threshold)
+            else:
+                p_counts: dict[int, int] = {}
+                for _, l in (self._carried + self._current):
+                    if l.get("p", 0) >= 1 and not l.get("self_caused", False):
+                        p_val = l["p"]
+                        p_counts[p_val] = p_counts.get(p_val, 0) + 1
+                priority_triggered = any(count >= p_val for p_val, count in p_counts.items())
+
+            if priority_triggered:
+                all_lines = (
+                    list(self._overflow_carried)
+                    + [l for _, l in self._carried]
+                    + [l for _, l in self._current]
+                )
+                self._overflow_carried = []
+                self._carried = []
+                self._current = []
+                self._chunk_open_time = None
+                return [{"reason": "priority", "lines": all_lines}]
+
+            non_self_caused = sum(1 for _, l in self._current if not l.get("self_caused", False))
+            total_current_lines = len(self._carried) + len(self._current)
+            total_bytes = sum(_line_bytes(l) for _, l in self._carried) + sum(_line_bytes(l) for _, l in self._current)
+            if non_self_caused > self.max_lines or total_current_lines >= self.max_chunk_lines or total_bytes >= self.max_bytes:
+                if self.volume_resets_priority:
                     all_lines = (
                         list(self._overflow_carried)
                         + [l for _, l in self._carried]
@@ -251,14 +276,9 @@ class Chunker:
                     )
                     self._overflow_carried = []
                     self._carried = []
-                    self._current = []
-                    self._chunk_open_time = None
-                    return [{"reason": "priority", "lines": all_lines}]
-
-            non_self_caused = sum(1 for _, l in self._current if not l.get("self_caused", False))
-            if non_self_caused > self.max_lines:
-                all_lines = list(self._overflow_carried) + [l for _, l in self._current]
-                self._overflow_carried = []
+                else:
+                    all_lines = list(self._overflow_carried) + [l for _, l in self._current]
+                    self._overflow_carried = []
                 self._current = []
                 self._chunk_open_time = None
                 return [{"reason": "volume", "lines": all_lines}]

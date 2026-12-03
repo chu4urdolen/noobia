@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Forge talk: send a one-way message to another Noob (Aria, Banshee, Gwyn, Dushich, Lynx, Argus). It lands in their open conversation on the same channel as Noob's own words, as 'YourName: message'. No reply comes back. Fails if that Noob has no open conversation. action='who' lists who has a conversation open; action='status' with id checks a message you sent.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["say","who","status"],"description":"'say' (default) sends; 'who' shows who can be reached; 'status' checks a sent message by id."},"to":{"type":"string","description":"Who the message is for, for action='say'."},"message":{"type":"string","description":"What to say, for action='say' (up to 1500 characters)."},"id":{"type":"string","description":"Message id, for action='status'."}},"additionalProperties":false},"timeout":10}
+# NOOBIA_TOOL: {"description":"Forge talk: send a one-way message to another Noob (Aria, Banshee, Gwyn, Dushich, Lynx, Argus). It lands in their open conversation on the same channel as Noob's own words, as 'YourName: message'. No reply comes back. Fails if that Noob has no open conversation. action='who' is the live contact book: who is online, where, and who can be messaged now; action='status' with id checks a message you sent.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["say","who","status"],"description":"'say' (default) sends; 'who' shows who can be reached; 'status' checks a sent message by id."},"to":{"type":"string","description":"Who the message is for, for action='say'."},"message":{"type":"string","description":"What to say, for action='say' (up to 1500 characters)."},"id":{"type":"string","description":"Message id, for action='status'."}},"additionalProperties":false},"timeout":10}
 """Forge talk from a Noob's own machine (Lynx, Argus): put a message in the outbox.
 
 Nexus collects the outbox over its pinned SSH link (every ~20 s, in the forge-presence
@@ -85,7 +85,24 @@ def say(to: str, message: str) -> dict:
 
 
 def who() -> dict:
-    view = presence(home_dir())
+    """The live contact book: who is online, where, and who can be messaged right now."""
+    base = home_dir()
+    for name in ("contacts.json", "presence.json"):   # own service's book first, else Nexus's pushed one
+        try:
+            data = json.loads((base / name).read_text())
+        except (OSError, ValueError):
+            continue
+        book = data if name == "contacts.json" else data.get("contacts")
+        if book and book.get("contacts") and time.time() - book.get("heartbeat", 0) <= 600:
+            rows = []
+            for c in book["contacts"]:
+                msg = c.get("message")
+                rows.append({"name": c["name"], "online": c.get("online"), "where": c.get("where"),
+                             "can_message": None if msg is None else msg.get("can")})
+            return {"ok": True, "seen_from": book.get("seen_from"),
+                    "note": "can_message true: forge_say reaches their open conversation now; null: no Forge talk route",
+                    "contacts": rows}
+    view = presence(base)
     if not view:
         return {"ok": False, "error": "no fresh word from Nexus about who is online (it checks in every ~20 s)"}
     rows = {r.get("noob", k): (r.get("conversation_id") and "open conversation" or "no open conversation")

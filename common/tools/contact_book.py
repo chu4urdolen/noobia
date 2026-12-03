@@ -26,10 +26,16 @@ from contacts import CONTACT_BOOK, book_path, get, read, tables  # noqa: E402,F4
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="contact-book", description=__doc__.split("\n")[0])
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--live", action="store_true",
+                        help="the live contact book: who answers now, where, who can be messaged (forge-presence service)")
     sub = parser.add_subparsers(dest="cmd")
     g = sub.add_parser("get", help="one inhabitant or machine as JSON")
     g.add_argument("name")
     args = parser.parse_args(argv)
+    if args.live:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "forge_talk"))
+        import live_contacts
+        return live_contacts.main(["show"] + (["--json"] if args.json else []))
     try:
         if args.cmd == "get":
             entry = get(args.name)

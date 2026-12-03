@@ -14,6 +14,7 @@ TMP = tempfile.mkdtemp(prefix="forge-talk-test-")
 os.environ["FORGE_TALK_STATE"] = TMP
 import forge_talk as ft  # noqa: E402
 import presence_service as ps  # noqa: E402
+import live_contacts as lc  # noqa: E402
 
 E = "\x1b"
 CODEX_EMPTY = f"history\n\n{E}[1m›{E}[0m {E}[2mAsk Codex to do anything{E}[0m\n\n  {E}[38;5;223mqwen{E}[39m\n"
@@ -128,6 +129,45 @@ class WhoAmI(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), patch.object(ft, "_run", return_value=fake):
             self.assertEqual(ft.whoami(), "Dushich")   # only the Solo prefix matches that pane
         self.assertIn(me, ft.ancestors())
+
+
+class LiveContacts(unittest.TestCase):
+    BOOK = {"inhabitants": [
+        {"name": "Aria", "who": "architect", "route": "Codex", "machine": "Nexus", "ip": None, "ports": []},
+        {"name": "Lynx", "who": "phone", "route": "NRP", "machine": None, "ip": "10.0.0.7", "ports": [2222]},
+        {"name": "Rose", "who": "priestess", "route": "Council", "machine": None, "ip": "10.0.0.8", "ports": [22]},
+        {"name": "Noob", "who": "human", "route": "direct", "machine": None, "ip": None, "ports": []}],
+        "machines": [{"name": "Nexus", "ip": "10.0.0.6", "ports": [22], "role": "hub"}]}
+
+    def build(self, talk, **kw):
+        up = {("10.0.0.6", 22), ("10.0.0.7", 2222)}
+        with patch.object(lc.contacts, "read", return_value=self.BOOK), \
+                patch.object(lc, "tcp_open", side_effect=lambda ip, port: (ip, port) in up):
+            return {r["name"]: r for r in lc.build(talk, **kw)["contacts"]}
+
+    def test_probe_message_and_self(self):
+        rows = self.build({"aria": {"online": True, "conversation_id": "c"},
+                           "lynx": {"online": True, "conversation_id": None}}, here="Lynx", self_name="Lynx")
+        self.assertEqual((rows["Aria"]["online"], rows["Aria"]["message"]["can"]), (True, True))
+        self.assertIn("10.0.0.6", rows["Aria"]["probe"])          # resident agent probed on its machine
+        self.assertEqual((rows["Lynx"]["where"], rows["Lynx"]["message"]["can"]), ("here", False))
+        self.assertEqual((rows["Rose"]["online"], rows["Rose"]["message"]), (False, None))
+        self.assertIsNone(rows["Noob"]["online"])
+
+    def test_stale_nexus_view_is_unknown_not_false(self):
+        rows = self.build({"aria": {"online": True, "conversation_id": "c"}}, here="Lynx", talk_age=900)
+        self.assertIsNone(rows["Aria"]["message"]["can"])
+        self.assertTrue(rows["Aria"]["online"])                    # still answers from Lynx's own probe
+
+    def test_device_service_writes_book(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "presence.json").write_text(json.dumps({"heartbeat": time.time(),
+                                                            "noobs": {"aria": {"online": True, "conversation_id": "c"}}}))
+            with patch.object(lc.contacts, "read", return_value=self.BOOK), patch.object(lc, "tcp_open", return_value=False):
+                lc.serve("Lynx", Path(d), once=True)
+            book = json.loads(Path(d, "contacts.json").read_text())
+        self.assertEqual(book["seen_from"], "Lynx")
+        self.assertTrue([r for r in book["contacts"] if r["name"] == "Aria"][0]["message"]["can"])
 
 
 class Resume(unittest.TestCase):

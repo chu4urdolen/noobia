@@ -1,0 +1,23 @@
+#!/sbin/openrc-run
+# lynx-live-contacts: Lynx's live contact book (common/forge_talk/live_contacts.py).
+# Every 30 s (5 min in power saving) probes who answers from Lynx, merges Nexus's pushed
+# Forge talk view, writes /var/lib/noobia/forge-talk/contacts.json for her forge_say 'who'.
+# Read-only on the network (TCP connects only); never reboots or stops anything (Principle 10).
+# Disable: rc-service lynx-live-contacts stop; rc-update del lynx-live-contacts default
+description="Lynx live contact book: who is online, where, who can be messaged"
+supervisor="supervise-daemon"
+command="/usr/bin/python3"
+command_args="/usr/local/lib/noobia/forge_talk/live_contacts.py serve --self Lynx --dir /var/lib/noobia/forge-talk"
+respawn_delay=10
+respawn_max=0
+pidfile="/run/lynx/lynx-live-contacts.pid"
+output_log="/var/log/lynx-live-contacts.log"
+error_log="/var/log/lynx-live-contacts.log"
+
+depend() {
+    after lynx-wifi lynx-local-logs
+}
+
+start_pre() {
+    mkdir -p /run/lynx /var/lib/noobia/forge-talk
+}

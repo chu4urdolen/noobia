@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import forge_talk as ft  # noqa: E402
+import live_contacts  # noqa: E402
 
 LOCAL_S = 1.5
 REMOTE_S = 20.0
@@ -91,6 +92,7 @@ class Service:
                        for n in ft.NOOBS.values()}
         self.lock = threading.Lock()
         self.stop = threading.Event()
+        self.contacts: dict | None = None
         self.resume(ft.read_presence(max_age=RESUME_MAX_AGE_S))
 
     def resume(self, previous: dict | None) -> None:
@@ -124,7 +126,7 @@ class Service:
     def publish(self) -> None:
         with self.lock:
             data = {"heartbeat": time.time(), "updated_at": ft.now_iso(),
-                    "noobs": {k: self.rows[k] for k in ft.NOOBS if k in self.rows}}
+                    "noobs": {k: self.rows[k] for k in ft.NOOBS if k in self.rows}, "contacts": self.contacts}
         ft.write_atomic(ft.PRESENCE_FILE, json.dumps(data, indent=1))
 
     def remote_loop(self) -> None:
@@ -132,6 +134,16 @@ class Service:
             for noob in ft.NOOBS.values():
                 if noob.remote and not self.stop.is_set():
                     self.observe(noob)
+            try:
+                with self.lock:
+                    rows = dict(self.rows)
+                book = live_contacts.build(rows, here="Nexus")
+                with self.lock:
+                    self.contacts = book
+            except Exception as exc:
+                print(f"live contact book: {exc}", file=sys.stderr, flush=True)
+            for noob in ft.NOOBS.values():
+                if noob.remote and not self.stop.is_set():
                     self.outbox(noob)
             self.stop.wait(REMOTE_S)
 
@@ -142,7 +154,7 @@ class Service:
         if not (rows.get(noob.key) or {}).get("online"):
             return
         try:
-            for result in ft.collect_outbox(noob, rows):
+            for result in ft.collect_outbox(noob, rows, contacts=self.contacts):
                 print(f"{noob.name} outbox {result['id']}: {result.get('status')} -> {result.get('to')}", flush=True)
         except Exception as exc:
             print(f"{noob.name} outbox: {exc}", file=sys.stderr, flush=True)

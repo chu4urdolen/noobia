@@ -52,6 +52,22 @@ resumed. Changes are logged in `~/.local/state/noobia/forge-talk.db`
 - **Argus page chat**: one turn of `argus/tools/argus_web_chat.py` in the
   background (up to 3 min); his reply is only logged.
 
+## Live contact book
+
+`contact-book --live` (on Nexus) and the `who` action of Lynx's and Argus's
+tool show every inhabitant from the contact book: online or not, where, and
+whether Forge talk can reach them now. `live_contacts.py` builds it and runs
+anywhere: on Nexus inside the presence service (every 20 s, pushed to Lynx and
+Argus with each outbox visit), and on Lynx as her own OpenRC service
+`lynx-live-contacts`. It probes the contact book's ports from her side every
+30 s (5 min in power saving) and merges Nexus's pushed view of open
+conversations, writing `/var/lib/noobia/forge-talk/contacts.json`. Reachability
+comes from the machine's own probe, so her book still says who answers when
+Nexus is away. "Can message" shows as unknown when Nexus's view is older than
+2 min. Lynx's install packet: `install_lynx.py preflight|install|verify|rollback`.
+Her instructions (`/etc/noobia/AGENTS.md` on Lynx) carry the paragraph in
+`lynx-AGENTS-forge-talk.md`: she may ping any Noob on her own initiative.
+
 ## Lynx and Argus send by outbox
 
 They hold no key to Nexus and open no port. `forge_outbox.py` (stdlib only) is

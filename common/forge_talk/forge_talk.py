@@ -703,17 +703,17 @@ def _remote(noob: Noob, script: str, arg) -> subprocess.CompletedProcess:
     return _run(argv, timeout=25, input=script)
 
 
-def presence_snapshot(noob: Noob, rows: dict) -> dict:
-    return {"heartbeat": time.time(), "me": noob.name,
+def presence_snapshot(noob: Noob, rows: dict, contacts: dict | None = None) -> dict:
+    return {"heartbeat": time.time(), "me": noob.name, "contacts": contacts,
             "noobs": {k: {"noob": r.get("noob"), "online": r.get("online"),
                           "conversation_id": r.get("conversation_id"), "detail": r.get("detail")}
                       for k, r in rows.items()}}
 
 
-def collect_outbox(noob: Noob, rows: dict, deliver=None) -> list[dict]:
+def collect_outbox(noob: Noob, rows: dict, deliver=None, contacts: dict | None = None) -> list[dict]:
     """Push the presence view to a remote Noob, collect its outbox, deliver as that Noob, write results."""
     deliver = deliver or say
-    run = _remote(noob, OUTBOX_COLLECT, presence_snapshot(noob, rows))
+    run = _remote(noob, OUTBOX_COLLECT, presence_snapshot(noob, rows, contacts))
     m = re.search(r"^OUTBOX (.*)$", run.stdout, re.M)
     if run.returncode or not m:
         raise RuntimeError(f"{noob.name} outbox unreachable: " + (run.stderr.strip()[-200:] or f"exit {run.returncode}"))

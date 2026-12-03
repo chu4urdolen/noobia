@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from contextlib import closing
 from datetime import date, datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -110,11 +112,23 @@ def export(path: Path) -> bytes:
 
 def import_markdown(path: Path, source: Path) -> dict:
     """One-time copy of dated Markdown sections. Never edits the source."""
+    original, parsed, _ = parse_markdown(source)
+    with closing(connect(path)) as db, db:
+        if db.execute("SELECT 1 FROM entries LIMIT 1").fetchone():
+            raise ValueError("journal already contains entries; refusing duplicate import")
+        db.executemany("INSERT INTO entries(day,text) VALUES(?,?)", parsed)
+    if source.read_bytes() != original:
+        raise ValueError("Markdown source changed during import; verify entries")
+    return {"imported": len(parsed), "source_preserved": True}
+
+
+def parse_markdown(source: Path) -> tuple[bytes, list[tuple[str, str]], dict]:
     if source.is_symlink() or not source.is_file() or source.stat().st_size > 2_000_000:
         raise ValueError("unsafe Markdown source")
     original = source.read_bytes()
     content = original.decode("utf-8")
     matches = list(HEADER.finditer(content))
+    all_headings = len(re.findall(r"(?m)^##\s+", content))
     parsed = []
     for index, match in enumerate(matches):
         day = valid_day(match.group(1))
@@ -125,13 +139,28 @@ def import_markdown(path: Path, source: Path) -> dict:
             if len(text.encode("utf-8")) > MAX_TEXT:
                 raise ValueError("Markdown section exceeds entry limit")
             parsed.append((day, text))
-    with closing(connect(path)) as db, db:
-        if db.execute("SELECT 1 FROM entries LIMIT 1").fetchone():
-            raise ValueError("journal already contains entries; refusing duplicate import")
-        db.executemany("INSERT INTO entries(day,text) VALUES(?,?)", parsed)
+    return original, parsed, {"headings": all_headings, "dated": len(matches),
+                              "empty": len(matches) - len(parsed),
+                              "undated_or_malformed": all_headings - len(matches)}
+
+
+def verify_markdown(path: Path, source: Path) -> dict:
+    """Verify source preservation and that every importable section survives."""
+    original, parsed, heading_counts = parse_markdown(source)
+    with closing(connect(path, readonly=True)) as db:
+        integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+        rows = [tuple(row) for row in db.execute("SELECT day,text FROM entries")]
+    missing = Counter(parsed) - Counter(rows)
     if source.read_bytes() != original:
-        raise ValueError("Markdown source changed during import; verify entries")
-    return {"imported": len(parsed), "source_preserved": True}
+        raise ValueError("Markdown source changed during verification")
+    report = {"source_sha256": hashlib.sha256(original).hexdigest(),
+              "export_sha256": hashlib.sha256(export(path)).hexdigest(),
+              "source_entries": len(parsed), "database_entries": len(rows),
+              "missing_entries": sum(missing.values()), "integrity": integrity,
+              **heading_counts}
+    if integrity != "ok" or missing:
+        raise ValueError("journal verification failed: " + json.dumps(report))
+    return report
 
 
 def main(argv=None) -> int:
@@ -146,6 +175,8 @@ def main(argv=None) -> int:
     commands.add_parser("export")
     migration = commands.add_parser("import-markdown")
     migration.add_argument("source", type=Path)
+    verification = commands.add_parser("verify-markdown")
+    verification.add_argument("source", type=Path)
     args = parser.parse_args(argv)
     try:
         path = journal_path(args.noob)
@@ -156,6 +187,8 @@ def main(argv=None) -> int:
         elif args.command == "export":
             sys.stdout.buffer.write(export(path))
             return 0
+        elif args.command == "verify-markdown":
+            result = verify_markdown(path, args.source)
         else:
             result = import_markdown(path, args.source)
         print(json.dumps(result, ensure_ascii=False))

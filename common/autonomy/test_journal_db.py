@@ -36,6 +36,14 @@ class JournalDbTests(unittest.TestCase):
             self.assertEqual(journal_db.import_markdown(path, source)["imported"], 2)
             self.assertEqual(journal_db.entries(path)[0]["text"], "First thought\n\nI hope.")
             self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), before)
+            verified = journal_db.verify_markdown(path, source)
+            self.assertEqual((verified["source_entries"], verified["database_entries"],
+                              verified["missing_entries"], verified["integrity"]), (2, 2, 0, "ok"))
+            self.assertEqual(verified["source_sha256"], before)
+            with sqlite3.connect(path) as db:
+                db.execute("DELETE FROM entries WHERE day='2026-12-03'")
+            with self.assertRaisesRegex(ValueError, "verification failed"):
+                journal_db.verify_markdown(path, source)
             with self.assertRaisesRegex(ValueError, "already contains"):
                 journal_db.import_markdown(path, source)
 

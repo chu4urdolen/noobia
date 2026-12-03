@@ -2,7 +2,7 @@
 
 Version 1.1 | 2026-12-03 | Reference implementation and benchmarking standard
 
-*1.1 (Gwyn, 2026-12-03) adds what was built since 1.0: the one harness (section 11), drop-in tools (12), the on-device coding helper (5), the GPU priority queue (6), meaning search and short-term memory (7), Forge talk, the live contact book and the Council (13), power-mode quiescence (14), and observability (15), with benchmark tests B22-B28.*
+*1.1 (Gwyn, 2026-12-03) adds what was built since 1.0: the one harness (section 11), drop-in tools (12), the on-device coding helper (5), the GPU queue outside Ollama with priority for autonomy (6), meaning search and short-term memory (7), Forge talk, the live contact book and the Council (13), power-mode quiescence (14), and observability (15), with benchmark tests B22-B28.*
 
 ## 1. Purpose
 
@@ -123,7 +123,19 @@ Before each inference request, check whether Nexus and the required local infere
 3. If Nexus or the required service is unavailable, use the configured remote cloud inference provider and tokens, where the workload and authorization permit.
 4. If neither path is available, preserve work durably and retry when inference becomes available. Deterministic reflexes continue where possible.
 
-**GPU priority (2026-12-03):** the inference proxy (`common/inference/ollama-proxy.py`) queues requests in front of Ollama by priority: Noobs' own cognition (Lynx and other LAN Noobs) takes the GPU as soon as it is free; Dushich's helper and Solo work waits until no high-priority request is waiting and the GPU has been idle for 2 s.
+**GPU queue outside Ollama (Banshee, 2026-12-03):** Ollama serves one request at a time, so Noobia queues GPU work
+itself, in the inference proxy in front of Ollama (`common/inference/ollama-proxy.py`, `GpuArbiter`):
+
+- **Two lanes.** Autonomy (Noobs' own cognition: Lynx and other LAN Noobs, through the authenticated proxy on
+  `:8080`) is the high-priority lane. Work (Dushich's Helper and Solo, through a loopback Ollama-compatible proxy on
+  `127.0.0.1:11435`, or any request with `X-Noobia-Priority: low`) is the low-priority lane.
+- **Autonomy goes first.** A high-priority request takes the GPU the moment it is free. A low-priority request waits
+  until the GPU is free, no high-priority request is waiting, **and** the GPU has been idle for 2 s
+  (`LOW_PRIORITY_IDLE_WAIT_S`). That short delay lets a Noob's next turn, which usually follows within a second or two,
+  start before Dushich's long coding work takes the GPU again.
+- **Gating, not dropping.** The proxy reports `/gpu/status` (busy, holder, waiters, idle time). A Noob's autonomyd reads
+  it (cached 0.4 s, failing open if unreachable) and holds her sensory window while the GPU is busy; the window keeps
+  growing instead of being sent into a queue or lost, and goes out as one chunk when the GPU is free.
 
 Use explicit timeouts, job states and retry handling. Apply the same routing concept to Aigel and other model-dependent tools; non-LLM models may require different compatible runtimes or providers. Never assume a cloud endpoint supports every local model. Keep credentials outside prompts, journals and sensory logs.
 

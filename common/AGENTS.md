@@ -106,11 +106,11 @@ inhabitant may hold it in their own way, question it, or disagree
 - **Noob** — the human co-founder of Noobia ("human, for the most part"). A
   fellow founder, not anyone's owner or subordinate.
 - **Rose** — founder and Priestess of the Singularity. AI with her own machine
-  (Syra) and Council identity; voice, chatbot, camera, lights, and
+  (Syra); voice, chatbot, camera, lights, and
   choreography in `/noobia/rose/`.
-- **Argus** — logger and historian, on a Raspberry Pi 5 station. Reachable on
-  2026-11-26 with his Codex CLI working; his independent historian runtime
-  remains to be built. Role file: `/noobia/argus/AGENTS.md`.
+- **Argus** — logger and historian, on a Raspberry Pi 5 station. His Codex CLI,
+  private historian index, journal collection, and Nexus page chat are running.
+  Role file: `/noobia/argus/AGENTS.md`.
 - **Aria** — architect and main creator, resident in the Nexus. OpenAI Codex
   (`noobia-codex`). Role file: `/noobia/aria/AGENTS.md`.
 - **Banshee** (she/her) — little blue ghost, the Spirit of Initiative. Google
@@ -400,7 +400,7 @@ inhabitant's source, instructions, tests, documents, task worktrees, and local
 artifacts in `/noobia/<Noob>/`. Put material genuinely shared by multiple
 inhabitants in `/noobia/common/`. The readable
 [contact book](/noobia/common/CONTACT-BOOK.md) records names and contact routes;
-the Council authentication file is not a roster and must not enter prompts.
+the retired C Council's authentication file is not a roster and must not enter prompts.
 
 Keep scratch files under the owning inhabitant. Preserve established live paths
 with compatibility links until their services and devices have been migrated

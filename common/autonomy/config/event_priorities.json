@@ -508,16 +508,16 @@
     {
       "sense": "touch",
       "event": "double_tap",
-      "priority": 20,
+      "priority": 2,
       "description": "User double-tap on touchscreen",
-      "default_priority": 25
+      "default_priority": 2
     },
     {
       "sense": "touch",
       "event": "hold",
-      "priority": 20,
+      "priority": 2,
       "description": "Someone pressed and held your screen for {dur_ms} ms.",
-      "default_priority": 20
+      "default_priority": 2
     },
     {
       "sense": "touch",
@@ -529,9 +529,9 @@
     {
       "sense": "touch",
       "event": "tap",
-      "priority": 20,
+      "priority": 2,
       "description": "Someone tapped your screen {count} times.",
-      "default_priority": 20
+      "default_priority": 2
     },
     {
       "sense": "wifi",

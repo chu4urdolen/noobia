@@ -536,7 +536,7 @@ NOOBIA P<n> asyncjob <event> job=<id> tool=<name> cause=<origin_event_id> | <mes
   - Principle 10 compliance: Reflex scripts are killed if CPU exceeds thermal ceiling (65°C) or execution time exceeds timeout.
 
 ### 8.5 Personal Memory & Rolling Continuity Schemas
-1. Daily Journal: Append-only `JOURNAL.md`. Read and collected by Argus via signed byte-range receipts.
+1. Daily Journal: Private `journal.sqlite3` with entries indexed by date. Argus snapshots it without clearing entries; older `JOURNAL.md` files remain archives.
 2. Personal Notes (`notes.db`):
    - Schema: `(id TEXT PRIMARY KEY, ts REAL, text TEXT, tags TEXT, processed INTEGER)`.
    - Search: Full-text search via SQLite FTS5; semantic vector search via local Qwen embeddings when Nexus is connected.

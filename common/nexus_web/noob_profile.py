@@ -4,8 +4,7 @@
   hub's live presence check.
 - Tools and senses: the Senses & Tools manager's catalogue (aigel/gui), for
   the Noobs it knows (Lynx, Iris, Rose, Lolth, Bee, and Nexus for Aigel).
-- Continuity (AUTONOMOUS_NOOBS.md section 7): the daily journal (JOURNAL.md),
-  the personal notes database, and the rolling life story (Life so far +
+- Continuity: private journal metadata, the personal notes database, and the rolling life story (Life so far +
   Yesterday). Each Noob keeps these on their own machine, so they are read
   live, read-only, and only while the Noob is online: from /noobia/<home>/ for
   Noobs living on Nexus, over the pinned SSH link for Lynx. Nothing is copied
@@ -28,12 +27,11 @@ sys.path.insert(0, str(NOOBIA / "common/tools"))
 import contact_book  # noqa: E402
 
 CACHE_S = 60.0
-JOURNAL_ENTRIES = 12
 NOTES_SHOWN = 25
 
 # Noobs whose home on Nexus holds their continuity files.
 NEXUS_HOMES = {"aria": "aria", "banshee": "banshee", "dushich": "dushich",
-               "gwyn": "gwyn-app-nub", "aigel": "aigel"}
+               "gwyn": "gwyn-app-nub", "aigel": "aigel", "iris": "iris"}
 # The Senses & Tools manager's id for each Noob it knows.
 SENSES_IDS = {"lynx": "lynx", "iris": "iris", "rose": "rose", "lolth": "lolth", "bee": "bee", "aigel": "nexus"}
 # Where Noobs on their own machines keep continuity (AUTONOMOUS_NOOBS section 7).
@@ -62,11 +60,16 @@ if os.path.isfile(memory_db):  # the one continuity database (HARNESS.md); older
     if row:
         out["life_story"] = {"life_so_far": row["life_so_far"], "yesterday": row["yesterday"],
                              "last_checkpoint_day": row["last_checkpoint_day"]}
-    entries = con.execute("select title, text from journal order by seq").fetchall()
-    out["journal"] = "".join("## %s\n%s\n\n" % (e["title"] or "entry", e["text"]) for e in entries) if entries else None
+    out["legacy_journal_count"] = con.execute("select count(*) from journal").fetchone()[0]
 else:
     out["source"] = "files"
-out.setdefault("journal", read("JOURNAL.md"))
+journal_db = os.path.join(root, "journal.sqlite3")
+if os.path.isfile(journal_db):
+    with sqlite3.connect("file:" + journal_db + "?mode=ro", uri=True, timeout=3) as journal_con:
+        out["journal_count"] = journal_con.execute("select count(*) from entries").fetchone()[0]
+        out["journal_last_day"] = journal_con.execute("select max(day) from entries").fetchone()[0]
+elif "legacy_journal_count" in out:
+    out["journal_count"] = out["legacy_journal_count"]
 for name in ("lifestory.json", "life_story.json"):
     if "life_story" in out:
         break
@@ -106,23 +109,16 @@ def find(noob: str) -> dict | None:
 
 
 # -- continuity readers -----------------------------------------------------------------
-def journal_entries(text: str | None, limit: int = JOURNAL_ENTRIES) -> list[dict]:
-    """Dated '## ' sections of a JOURNAL.md, newest first."""
-    if not text:
-        return []
-    sections = re.split(r"(?m)^##\s+", text)
-    entries = []
-    for part in sections[1:]:
-        title, _, body = part.partition("\n")
-        entries.append({"title": title.strip(), "text": body.strip()})
-    return entries[::-1][:limit]
-
-
 def local_continuity(home: str) -> dict:
     root = NOOBIA / home
-    journal = root / "JOURNAL.md"
-    text = journal.read_text(encoding="utf-8", errors="replace") if journal.is_file() else None
-    return {"where": f"{root}/", "journal": text}
+    journal = root / "private/journal.sqlite3"
+    result = {"where": f"{root}/"}
+    if journal.is_file():
+        import sqlite3
+        with sqlite3.connect(f"file:{journal}?mode=ro", uri=True, timeout=3) as db:
+            result["journal_count"] = db.execute("SELECT count(*) FROM entries").fetchone()[0]
+            result["journal_last_day"] = db.execute("SELECT max(day) FROM entries").fetchone()[0]
+    return result
 
 
 def remote_continuity(ip: str, memory_root: str, timeout: float = 20.0) -> dict:
@@ -149,7 +145,8 @@ def shape(raw: dict) -> dict:
     life = raw.get("life_story")
     return {
         "where": raw.get("where"),
-        "journal": {"present": raw.get("journal") is not None, "entries": journal_entries(raw.get("journal"))},
+        "journal": {"present": raw.get("journal_count") is not None,
+                    "count": raw.get("journal_count"), "last_day": raw.get("journal_last_day")},
         "notes": None if notes is None else {
             "total": raw.get("notes_total", len(notes)), "processed": raw.get("notes_processed"),
             "latest": [{"id": n.get("id"), "time": n.get("ts"), "text": n.get("text"), "tags": n.get("tags"),

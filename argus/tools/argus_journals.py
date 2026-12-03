@@ -18,9 +18,12 @@ NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 DEFAULT_DB = NOOBIA / "argus/data/history.sqlite3"
 MAX_JOURNAL_BYTES = 2 * 1024 * 1024
 SOURCES = {
-    "Aria": "aria/JOURNAL.md",
-    "Dushich": "dushich/JOURNAL.md",
-    "Gwyn": "gwyn-app-nub/JOURNAL.md",
+    "Aria": "aria/private/journal.sqlite3",
+    "Banshee": "banshee/private/journal.sqlite3",
+    "Dushich": "dushich/private/journal.sqlite3",
+    "Gwyn": "gwyn-app-nub/private/journal.sqlite3",
+    "Iris": "iris/private/journal.sqlite3",
+    "Aigel": "aigel/private/journal.sqlite3",
 }
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS journal_snapshots (
@@ -77,6 +80,24 @@ def status(connection):
             for source, count, latest in rows}
 
 
+def latest_entries(connection, source):
+    if source not in SOURCES:
+        raise ValueError("unregistered journal source")
+    row = connection.execute(
+        "SELECT snapshot_id,sha256,raw_bytes FROM journal_snapshots "
+        "WHERE source=? ORDER BY snapshot_id DESC LIMIT 1", (source,)).fetchone()
+    if row is None:
+        return {"source": source, "entries": [], "snapshot_id": None}
+    try:
+        payload = json.loads(row[2])
+    except (ValueError, UnicodeError) as error:
+        raise ValueError("latest journal snapshot is legacy Markdown") from error
+    if payload.get("format") != "noobia-journal-v1" or not isinstance(payload.get("entries"), list):
+        raise ValueError("invalid journal export")
+    return {"source": source, "snapshot_id": row[0],
+            "sha256": row[1], "entries": payload["entries"]}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
@@ -85,14 +106,18 @@ def main(argv=None):
     capture_command.add_argument("source", choices=sorted(SOURCES))
     capture_command.add_argument("--mtime-ns", type=int, required=True)
     commands.add_parser("status")
+    latest = commands.add_parser("latest-entries")
+    latest.add_argument("source", choices=sorted(SOURCES))
     args = parser.parse_args(argv)
     try:
         with closing(connect(args.db)) as connection:
             if args.command == "capture":
                 result = capture(connection, args.source,
                                  sys.stdin.buffer.read(MAX_JOURNAL_BYTES + 1), args.mtime_ns)
-            else:
+            elif args.command == "status":
                 result = status(connection)
+            else:
+                result = latest_entries(connection, args.source)
         print(json.dumps(result, sort_keys=True))
         return 0
     except (OSError, sqlite3.Error, ValueError) as error:

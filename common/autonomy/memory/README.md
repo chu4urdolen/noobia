@@ -4,7 +4,7 @@ Every Noob has the same three kinds of persistent history, on their own machine:
 
 | Part | File | Module |
 | --- | --- | --- |
-| Daily journal, for Argus (7.1) | `JOURNAL.md` | `journal.py` |
+| Private date-indexed journal, for Argus | `journal.sqlite3` | `../journal_db.py`, `../tools/journal.py` |
 | Personal notes (7.2) | `notes.db` (SQLite + FTS5) | `notes.py` |
 | Rolling life story (7.3): Life so far + Yesterday | `lifestory.json` | `consolidate.py`, `boot.py` |
 | Recall by meaning (7.2 "semantic search") | `memory.db` table `memory_vectors` | `semantic.py` |

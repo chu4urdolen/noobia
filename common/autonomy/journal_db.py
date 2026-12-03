@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Small private, date-indexed journal shared by Noobian agents and tools."""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import closing
+from datetime import date, datetime
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+from zoneinfo import ZoneInfo
+
+NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+HEADER = re.compile(r"(?m)^##\s+(\d{4}-\d{2}-\d{2})([^\n]*)\n")
+MAX_TEXT = 100_000
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS entries (
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS entries_day_idx ON entries(day);
+"""
+
+
+def valid_day(value: str) -> str:
+    if not isinstance(value, str) or not DAY.fullmatch(value):
+        raise ValueError("date must be YYYY-MM-DD")
+    date.fromisoformat(value)
+    return value
+
+
+def journal_path(name: str | None = None) -> Path:
+    if name is None:
+        name = os.environ.get("NOOB_NAME")
+    if not name:
+        try:
+            relative = Path.cwd().resolve().relative_to(NOOBIA.resolve())
+            name = relative.parts[0]
+        except (ValueError, IndexError):
+            pass
+    if not name:
+        try:
+            from noob import Noob  # installed autonomous runtime
+            profile = Noob.load()
+            if profile.name != "noob":
+                return profile.home / "memory" / "journal.sqlite3"
+        except (ImportError, OSError, ValueError):
+            pass
+        raise ValueError("set NOOB_NAME or run from a Noob's workspace")
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", name):
+        raise ValueError("invalid Noob name")
+    name = {"gwyn": "gwyn-app-nub"}.get(name.lower(), name.lower())
+    if name in {"common", "docs", "council"}:
+        raise ValueError("journal owner must be a Noob")
+    workspace = NOOBIA / name
+    if not workspace.is_dir():
+        try:
+            from noob import Noob
+            profile = Noob.load()
+            if profile.name.lower() == name.lower():
+                return profile.home / "memory" / "journal.sqlite3"
+        except (ImportError, OSError, ValueError):
+            pass
+        raise ValueError("Noob workspace not found")
+    return workspace / "private" / "journal.sqlite3"
+
+
+def connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
+    if readonly:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    else:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        db = sqlite3.connect(path, timeout=10)
+        db.executescript(SCHEMA)
+        os.chmod(path, 0o600)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def add(path: Path, text: str, day: str | None = None) -> dict:
+    if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > MAX_TEXT:
+        raise ValueError("entry must contain 1..100000 UTF-8 bytes")
+    day = valid_day(day or datetime.now(ZoneInfo("Europe/Sofia")).date().isoformat())
+    with closing(connect(path)) as db, db:
+        cursor = db.execute("INSERT INTO entries(day,text) VALUES(?,?)", (day, text))
+    return {"id": cursor.lastrowid, "day": day}
+
+
+def entries(path: Path, *, day: str | None = None) -> list[dict]:
+    if day is not None:
+        day = valid_day(day)
+    with closing(connect(path, readonly=True)) as db:
+        query = "SELECT id,day,text FROM entries"
+        rows = db.execute(query + (" WHERE day=?" if day else "") + " ORDER BY day,id",
+                          (day,) if day else ())
+        return [dict(row) for row in rows]
+
+
+def export(path: Path) -> bytes:
+    """Stable snapshot for Argus; a read transaction excludes half-written entries."""
+    return (json.dumps({"format": "noobia-journal-v1", "entries": entries(path)},
+                       ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def import_markdown(path: Path, source: Path) -> dict:
+    """One-time copy of dated Markdown sections. Never edits the source."""
+    if source.is_symlink() or not source.is_file() or source.stat().st_size > 2_000_000:
+        raise ValueError("unsafe Markdown source")
+    original = source.read_bytes()
+    content = original.decode("utf-8")
+    matches = list(HEADER.finditer(content))
+    parsed = []
+    for index, match in enumerate(matches):
+        day = valid_day(match.group(1))
+        tail = content[match.end():matches[index + 1].start() if index + 1 < len(matches) else None].strip()
+        heading = match.group(2).strip(" —-\t")
+        text = (heading + "\n\n" + tail).strip() if heading else tail
+        if text:
+            if len(text.encode("utf-8")) > MAX_TEXT:
+                raise ValueError("Markdown section exceeds entry limit")
+            parsed.append((day, text))
+    with closing(connect(path)) as db, db:
+        if db.execute("SELECT 1 FROM entries LIMIT 1").fetchone():
+            raise ValueError("journal already contains entries; refusing duplicate import")
+        db.executemany("INSERT INTO entries(day,text) VALUES(?,?)", parsed)
+    if source.read_bytes() != original:
+        raise ValueError("Markdown source changed during import; verify entries")
+    return {"imported": len(parsed), "source_preserved": True}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--noob", help="Owner on this machine; defaults to NOOB_NAME or workspace")
+    commands = parser.add_subparsers(dest="command", required=True)
+    write = commands.add_parser("add")
+    write.add_argument("text", nargs="?", help="Entry text; stdin if omitted")
+    write.add_argument("--date")
+    listing = commands.add_parser("list")
+    listing.add_argument("--date")
+    commands.add_parser("export")
+    migration = commands.add_parser("import-markdown")
+    migration.add_argument("source", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        path = journal_path(args.noob)
+        if args.command == "add":
+            result = add(path, args.text if args.text is not None else sys.stdin.read(MAX_TEXT + 1), args.date)
+        elif args.command == "list":
+            result = entries(path, day=args.date)
+        elif args.command == "export":
+            sys.stdout.buffer.write(export(path))
+            return 0
+        else:
+            result = import_markdown(path, args.source)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    except (OSError, sqlite3.Error, ValueError, UnicodeError) as exc:
+        print(f"noobia-journal: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

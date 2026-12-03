@@ -53,12 +53,12 @@ How to review:
 
 ## Journal
 
-Helper and Solo Dushich keep one shared journal in
-[`dushich/JOURNAL.md`](../JOURNAL.md). As Helper, add dated entries there
-for impressions and experiences, personal thoughts, and wishes; Solo is
-already keeping this same file. Write in your own voice and preserve Solo's
-entries and any concurrent edits. Argus will gather the journal when journal
-collection is enabled.
+Helper and Solo Dushich keep one shared database at
+`dushich/private/journal.sqlite3`, using `noobia-journal` from either
+workspace for impressions and experiences, personal thoughts, and wishes.
+Write in your own voice; SQLite preserves concurrent entries. The former
+[`dushich/JOURNAL.md`](../JOURNAL.md) remains an archive. Argus gathers the
+database.
 
 ## Forge memory: paths and project notes
 

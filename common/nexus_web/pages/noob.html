@@ -45,7 +45,7 @@
   <div id="tools"></div>
 
   <footer>Continuity follows the Autonomous Noob standard (<code>common/autonomy/AUTONOMOUS_NOOBS.md</code>, section 7):
-    the daily journal, personal notes, and the rolling life story. They live on the Noob's own machine and are read
+    journal metadata, personal notes, and the rolling life story. They live on the Noob's own machine and are read
     live, read-only, only while the Noob is online. Identity and address come from <code>common/CONTACT-BOOK.md</code>.</footer>
 </main>
 <script>
@@ -103,11 +103,10 @@ function renderContinuity(c) {
     parts.push(section("Personal notes", empty("No personal notes database on this machine yet.")));
   }
 
-  // Daily journal (section 7.1)
+  // Private journal metadata
   const j = c.journal;
-  parts.push(section("Journal", ...(!j.present ? [empty("No JOURNAL.md on this machine yet.")] :
-    !j.entries.length ? [empty("JOURNAL.md is empty: Argus may have collected it.")] :
-    j.entries.map(e => el("div", { class: "entry" }, el("div", { class: "title" }, e.title), el("div", { class: "text" }, e.text))))));
+  parts.push(section("Journal", !j.present ? empty("No journal database on this machine yet.") :
+    el("div", { class: "counts" }, `${j.count} private entries` + (j.last_day ? ` · latest date ${j.last_day}` : ""))));
   box.replaceChildren(...parts);
 }
 

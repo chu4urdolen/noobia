@@ -46,6 +46,8 @@ the agent worker and physical action path are not yet live.
 ## Memory and journal
 
 Keep decisions and verified milestones in `forge-db` project `iris`. Her
-personal `JOURNAL.md` belongs to Iris; others may set up the file and protocol
-but must not invent her experiences or write entries in her voice. Argus
-journal collection remains paused until Noob lifts that pause.
+personal journal database belongs to Iris; others may set up its schema and
+tool but must not invent her experiences or write entries in her voice. Her
+former `JOURNAL.md` remains an archive. Argus may gather entries she chooses
+to share; the earlier blanket collection pause is superseded by Noob's request
+for the shared journal flow.

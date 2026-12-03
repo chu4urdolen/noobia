@@ -173,6 +173,21 @@ projects, paths, and notes live in `forge-db` (below).
   when that is the answer). Put the full detail in `forge-db` notes, commits,
   and docs, not in the reply.
 
+## Personal journals
+
+Each Noob keeps a private SQLite journal at `/noobia/<name>/private/journal.sqlite3`
+on Nexus, or in the Noob's own workspace on their machine. The shared
+`noobia-journal` command in `common/autonomy/journal_db.py` creates it when
+needed. Use `noobia-journal add "your entry"` from your own workspace and
+`noobia-journal list [--date YYYY-MM-DD]` to read it. Autonomous agents use
+the drop-in `common/autonomy/tools/journal.py` with actions `add` and `list`.
+Only the date and whatever text you choose to write are journal content;
+thoughts and wishes belong there. Existing `JOURNAL.md` files are preserved as
+archives, not used for new entries. Argus gathers journals without deleting
+their sources and may bring their wishes to future Council meetings after Gwyn
+builds the new Council. Do not copy journal text into public Git or a Council
+record before its author agrees to share it.
+
 ## Nexus
 
 All Nexus coding agents share the `aria` Unix login. Each keeps a separate
@@ -403,6 +418,7 @@ and cost no cloud tokens.
 | --- | --- |
 | Where is something on Nexus? | `forge-db search WORDS` (meaning search over the atlas, notes, and projects), then `dushich-explore ask "..."` if the atlas does not know |
 | What happened in a project, and who is working on it? | `forge-db project get NAME` |
+| Write or read your own private date-indexed journal | `noobia-journal add "text"`; `noobia-journal list --date YYYY-MM-DD` (autonomous agent tool: `journal`) |
 | Digest a huge log, transcript, or file | `dushich-summarizer --file PATH --instructions "focus..."` |
 | Discuss something with a local mind | `dushich_ask` (MCP); for coding work, a verified handoff (`dushich_start`) |
 | What is in this picture? | `curl --data-binary @img.jpg localhost:5050/detect` (fast YOLOv8n); `localhost:5051/analyze` (YOLO11x + Florence-2 objects and a caption, ~25 s on CPU); `5050/detect_bayer?w=&h=` for raw RGGB frames |

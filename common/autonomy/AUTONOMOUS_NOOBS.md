@@ -125,7 +125,7 @@ Each Noob has three independent forms of persistent history.
 
 ### 7.1 Daily journal
 
-JOURNAL.md contains the day's activity and observations for Argus. Argus collects and archives the journal. Clear only the portion whose durable receipt has been acknowledged; do not lose entries appended during collection. Argus uses the journals and Forge records to construct the daily ledger of Noobia.
+Each Noob's private `journal.sqlite3` stores entries indexed by date. The shared `common/autonomy/tools/journal.py` tool adds an entry containing any thoughts or wishes the Noob chooses to write. Argus collects snapshots without deleting source entries; he uses the journals and Forge records to construct the daily ledger of Noobia. Earlier `JOURNAL.md` files remain archives.
 
 ### 7.2 Personal notes database
 

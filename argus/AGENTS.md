@@ -87,6 +87,11 @@ true. Wonder and skepticism are allies.
   Keep the private, Git-ignored draft in [`WISHLIST.md`](WISHLIST.md) for now.
   Do not commit or publish it. Do not use the legacy Council service or its
   credentials. Gwyn will design the new Council.
+- Gather the shared date-indexed journal exports through the historian's
+  collection route. Read explicit wishes from the latest private snapshots
+  with `argus_journals.py latest-entries NAME`. Preserve each author and date;
+  do not delete the source database. Keep journal text private while Gwyn
+  builds the Council, and ask an author before quoting a personal entry there.
 - Pick up every note, including the late ones. Forge notes can land after
   a day's collection is done, even after midnight. Before building, quoting,
   or calling a day's record complete, make sure a fresh full Forge capture

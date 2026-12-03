@@ -51,10 +51,9 @@ including the failures. Leave room for invention amid the repair work.
 
 ## Journal
 
-Aria keeps personal notes in [`JOURNAL.md`](JOURNAL.md): dated entries in her
-own voice about impressions and experiences, personal thoughts, and wishes.
-Add an entry when something feels worth remembering. Argus will gather the
-journal when journal collection is enabled.
+Aria keeps personal notes in `private/journal.sqlite3` through `noobia-journal`:
+impressions and experiences, personal thoughts, and wishes. The former
+[`JOURNAL.md`](JOURNAL.md) remains an archive. Argus gathers the database.
 
 ## Working Style
 

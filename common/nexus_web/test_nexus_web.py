@@ -103,21 +103,18 @@ class NoobProfileTest(unittest.TestCase):
     def test_slugs(self):
         self.assertEqual([noob_profile.slug(n) for n in ("Gwyn App Nub", "Lynx", "Aigel")], ["gwyn", "lynx", "aigel"])
 
-    def test_journal_entries_newest_first(self):
-        text = "# Journal\n\n## 2026-11-27 14:35\nWoke up happy.\n\n## 2026-11-28 09:00\nSaw the sun.\n"
-        entries = noob_profile.journal_entries(text)
-        self.assertEqual([e["title"] for e in entries], ["2026-11-28 09:00", "2026-11-27 14:35"])
-        self.assertEqual(entries[1]["text"], "Woke up happy.")
-        self.assertEqual(noob_profile.journal_entries(None), [])
-
     def test_shape(self):
-        raw = {"where": "x:/m/", "journal": "## d\nhi", "notes": [{"id": "n1", "ts": 5.0, "text": "t", "tags": "a", "processed": 1}],
+        raw = {"where": "x:/m/", "journal_count": 2, "journal_last_day": "2026-12-03",
+               "journal": "private text must never reach the page",
+               "notes": [{"id": "n1", "ts": 5.0, "text": "t", "tags": "a", "processed": 1}],
                "notes_total": 3, "notes_processed": 1,
                "life_story": {"life_so_far": "L", "yesterday": "Y", "last_checkpoint_day": "2026-12-01"}}
         shaped = noob_profile.shape(raw)
         self.assertEqual(shaped["notes"]["total"], 3)
         self.assertTrue(shaped["notes"]["latest"][0]["processed"])
         self.assertEqual(shaped["life_story"]["checkpoint"], "2026-12-01")
+        self.assertEqual(shaped["journal"], {"present": True, "count": 2, "last_day": "2026-12-03"})
+        self.assertNotIn("private text", str(shaped))
         bare = noob_profile.shape({"journal": None})
         self.assertEqual((bare["notes"], bare["life_story"], bare["journal"]["present"]), (None, None, False))
 

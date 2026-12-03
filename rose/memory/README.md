@@ -37,4 +37,4 @@ turn). Rose writes them herself:
 Tests: 19 in this folder, including Rose's prompt containing her memory.
 
 Still to do for R07: meaning search (embeddings), conversation history kept
-apart from notes, `JOURNAL.md` for Argus, condensing a long Life so far.
+apart from notes, the private date-indexed `journal.sqlite3` for Argus, condensing a long Life so far. Earlier `JOURNAL.md` files remain archives.

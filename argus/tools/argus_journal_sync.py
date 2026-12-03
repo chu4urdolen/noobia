@@ -15,6 +15,8 @@ from argus_journals import MAX_JOURNAL_BYTES, SOURCES
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 REMOTE = NOOBIA / "argus/tools/argus_journals.py"
+sys.path.insert(0, str(NOOBIA / "common/autonomy"))
+import journal_db  # type: ignore  # noqa: E402
 
 
 def read_source(path):
@@ -39,7 +41,10 @@ def sync():
     results = []
     for source, relative_path in SOURCES.items():
         path = NOOBIA / relative_path
-        data, mtime_ns = read_source(path)
+        data = journal_db.export(path)
+        if not data or len(data) > MAX_JOURNAL_BYTES:
+            raise ValueError(f"journal export too large: {source}")
+        mtime_ns = path.stat().st_mtime_ns
         command = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                    "-o", "ConnectTimeout=5", "argus", "python3", str(REMOTE),
                    "capture", source, "--mtime-ns", str(mtime_ns)]

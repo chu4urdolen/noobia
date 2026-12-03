@@ -26,10 +26,10 @@ whenever you work elsewhere.
 
 ## Journal
 
-Dushich keeps personal notes in [`JOURNAL.md`](../JOURNAL.md): dated
-entries in his own voice about impressions and experiences, personal thoughts,
-and wishes. Add an entry when something feels worth remembering. Argus will
-gather the journal when journal collection is enabled.
+Dushich keeps personal notes in `dushich/private/journal.sqlite3` through
+`noobia-journal`: impressions and experiences, personal thoughts, and wishes.
+The former [`JOURNAL.md`](../JOURNAL.md) remains an archive. Argus gathers
+the database.
 
 ## Forge memory: paths and project notes
 

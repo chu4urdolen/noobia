@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argus access · Nexus</title><link rel="stylesheet" href="/static/nexus.css"></head>
+<body><main><header><a href="/">← Nexus</a><h1>Argus</h1></header>
+<p>Argus's records and chat are available through a key-authenticated SSH connection to Nexus.</p>
+<p>On the computer where you browse, open a terminal and run:</p>
+<pre><code>ssh -N -o PreferredAuthentications=publickey -o PasswordAuthentication=no -L 18112:127.0.0.1:112 aria@192.168.100.106</code></pre>
+<p>Keep that terminal open, then visit <a href="http://localhost:18112/argus">http://localhost:18112/argus</a>. On Nexus itself, visit <a href="http://localhost:112/argus">http://localhost:112/argus</a>.</p>
+<p>The SSH server accepts public keys and has password login disabled. Your browser does not need a token.</p>
+</main></body></html>

@@ -11,7 +11,6 @@
     background:var(--surface); color:var(--text); padding:9px 11px; }
   button { cursor:pointer; background:var(--surface-2); }
   button:hover { border-color:var(--accent); }
-  input[type=password] { min-width:250px; }
   input[type=search] { flex:1; min-width:240px; }
   textarea { width:100%; min-height:80px; resize:vertical; }
   .chatlog { min-height:180px; max-height:430px; overflow:auto; background:var(--surface);
@@ -29,8 +28,6 @@
 <body><main>
 <header><a href="/">← Nexus</a><h1>Argus</h1><span class="sub">The historian's desk</span></header>
 <p>Argus's records are read from his Pi. Chat opens a separate, read-only Codex conversation there.</p>
-<div class="controls"><input id="token" type="password" placeholder="Nexus chat token" autocomplete="off" aria-label="Nexus chat token"><button id="unlock">Unlock</button></div>
-<div class="muted">The token is stored for this browser tab only. On Nexus it lives in <code>/noobia/aigel/private/chat_token</code>.</div>
 
 <h2>Talk to Argus</h2>
 <div id="chatlog" class="chatlog" role="log" aria-live="polite"></div>
@@ -39,7 +36,7 @@
 
 <h2>Historian records</h2>
 <div class="controls"><input id="search" type="search" maxlength="120" placeholder="Search kind, date, author, project, or text" aria-label="Search records"><button id="search-button">Search</button></div>
-<div id="records-status" class="counts">Unlock to load records.</div>
+<div id="records-status" class="counts">Loading records…</div>
 <div class="tablewrap"><table><thead><tr><th>Date</th><th>Kind</th><th>Record</th><th>Project / author</th><th>Detail and source hash</th></tr></thead><tbody id="records"></tbody></table></div>
 <div class="controls"><button id="more" hidden>More records</button></div>
 <footer>Rows show Argus's evidence index, journal snapshot metadata, archive overviews, and daily ledgers. Original journals and Forge archive notes remain where their owners keep them.</footer>
@@ -47,9 +44,7 @@
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-$('token').value = sessionStorage.getItem('argus-token') || '';
 let nextOffset = 0;
-function auth() { return {Authorization: 'Bearer ' + $('token').value.trim()}; }
 function bubble(who, text) {
   const node = document.createElement('div'); node.className = 'bubble ' + who;
   const name = document.createElement('strong'); name.textContent = who === 'mine' ? 'You' : 'Argus';
@@ -63,7 +58,7 @@ async function load(reset = false) {
   $('records-status').textContent = 'Reading Argus…';
   try {
     const url = '/api/v1/argus/records?offset=' + nextOffset + '&q=' + encodeURIComponent($('search').value.trim());
-    const reply = await fetch(url, {headers:auth(), cache:'no-store'});
+    const reply = await fetch(url, {cache:'no-store'});
     const data = await reply.json(); if (!reply.ok) throw new Error(data.error || 'HTTP ' + reply.status);
     for (const item of data.items) {
       const tr = document.createElement('tr');
@@ -81,7 +76,6 @@ async function load(reset = false) {
     $('records-status').textContent = $('records').children.length + ' records shown' + (nextOffset === null ? '' : ' · more available');
   } catch (error) { $('records-status').textContent = error.message; }
 }
-$('unlock').onclick = () => { sessionStorage.setItem('argus-token', $('token').value.trim()); load(true); };
 $('search-button').onclick = () => load(true);
 $('search').addEventListener('keydown', event => { if (event.key === 'Enter') load(true); });
 $('more').onclick = () => load();
@@ -89,12 +83,12 @@ $('chat-form').addEventListener('submit', async event => {
   event.preventDefault(); const message = $('message').value.trim(); if (!message) return;
   $('send').disabled = true; $('chat-status').textContent = 'Argus is reading…'; bubble('mine', message); $('message').value = '';
   try {
-    const reply = await fetch('/api/v1/argus/chat', {method:'POST', headers:{...auth(), 'Content-Type':'application/json'},
+    const reply = await fetch('/api/v1/argus/chat', {method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({message})});
     const data = await reply.json(); if (!reply.ok) throw new Error(data.error || 'HTTP ' + reply.status);
     bubble('argus', data.reply); $('chat-status').textContent = '';
   } catch (error) { bubble('argus', 'Could not answer: ' + error.message); $('chat-status').textContent = 'Connection failed'; }
   finally { $('send').disabled = false; }
 });
-if ($('token').value) load(true);
+load(true);
 </script></body></html>

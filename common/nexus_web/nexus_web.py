@@ -8,7 +8,7 @@ One port for Nexus's pages instead of one per page:
                          recent work
     /ollama              Ollama view: Ollama's line per agent, GPU, models, history
     /argus               Argus chat and historian records
-    /api/v1/argus/...    Token-protected pinned-SSH bridge to Argus
+    /api/v1/argus/...    Key-authenticated SSH tunnel to Argus bridge
     /aigel               Aigel's page (hers, unchanged)
     /senses              the Senses & Tools manager (aigel/gui, unchanged; was :5055)
     /noob/<name>         one page per Noob: tools, senses, and continuity (journal,
@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import argparse
 import argus_bridge  # noqa: E402
-import hmac
+import ipaddress
 import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -73,8 +73,7 @@ def load_senses():
     return module.SensesGUIHandler
 
 
-def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profiles=None,
-                 argus_token=None):
+def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profiles=None):
     """aigel: (intake, web, require_signed_agent_replies) or None; senses: handler class or None."""
     bases = []
     web = None
@@ -108,13 +107,20 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
             self._reply(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
                         "application/json; charset=utf-8")
 
-        def _argus_auth(self):
-            if not argus_token:
-                self._json(503, {"error": "Argus page access is not configured"})
-                return False
-            if not hmac.compare_digest(self.headers.get("Authorization", ""),
-                                       "Bearer " + argus_token):
-                self._json(401, {"error": "Chat token required"})
+        def _argus_local(self, write=False):
+            """Only a local browser or an SSH-forwarded connection may use Argus."""
+            try:
+                local_peer = ipaddress.ip_address(self.client_address[0]).is_loopback
+            except ValueError:
+                local_peer = False
+            host = self.headers.get("Host", "").lower()
+            local_host = host.split(":", 1)[0] in ("localhost", "127.0.0.1")
+            origin = self.headers.get("Origin")
+            return local_peer and local_host and (not write or not origin or origin == "http://" + host)
+
+        def _argus_auth(self, write=False):
+            if not self._argus_local(write):
+                self._json(403, {"error": "Open Argus through a key-authenticated SSH tunnel"})
                 return False
             return True
 
@@ -205,7 +211,8 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                     self._json(200, found)
                 return
             if path in PAGES:
-                self._reply(200, read_page(PAGES[path]), "text/html; charset=utf-8")
+                page = "argus_access.html" if path == "/argus" and not self._argus_local() else PAGES[path]
+                self._reply(200, read_page(page), "text/html; charset=utf-8")
                 return
             if path in STATIC:
                 name, kind = STATIC[path]
@@ -237,7 +244,7 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
         def do_POST(self):  # noqa: N802
             p = self.path.split("?")[0]
             if p == "/api/v1/argus/chat":
-                if not self._argus_auth():
+                if not self._argus_auth(write=True):
                     return
                 try:
                     size = int(self.headers.get("Content-Length", "0"))
@@ -323,8 +330,7 @@ def main() -> int:
         u["unit"]: u["description"] for u in people.current().get("services", [])}).start()
     profiles = noob_profile.Profiles(people)
     httpd = ThreadingHTTPServer((args.bind, args.port),
-                                make_handler(sampler, aigel, people, host, senses, profiles,
-                                             argus_token=args.chat_token))
+                                make_handler(sampler, aigel, people, host, senses, profiles))
     httpd.daemon_threads = True
     if log is not None:
         log.write(f"aigel intake listening on {args.bind}:{args.port} (nexus-web) hosts={sorted(hosts)}")

@@ -577,6 +577,9 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         exclude = frozenset()
     speech = s.speech_tools
     speak_tool = next((t for t in ('speak', f'{s.name.lower()}_speech') if t in entries), None)
+    if sense and speak_tool:
+        instructions += (f'\n\nVOICE RULE: Whenever you call any tool, always also call {speak_tool} '
+                         'in the same turn with a brief, natural sentence in your own words.')
     is_heard_speech = sense and ('you heard someone say:' in prompt.lower())
     one_round = s.one_round and sense and not is_heard_speech
     data_tools = s.data_tools | catalog.dropin_names()
@@ -620,15 +623,12 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             has_data = any(c.get('name') in data_tools for c in calls)
             # Continue to next round if:
             # - she called a data-reading tool and hasn't already spoken a full answer, OR
-            # - someone spoke directly to her and she hasn't spoken back yet.
+            # - she reacted with a tool without speaking yet (so she says something in her own words!).
             spoken_now = one_round_answer(output, calls) if has_speech else ''
             need_followup_for_data = has_data and (not has_speech or len(spoken_now) <= 45)
-            need_followup_for_voice = is_heard_speech and not ever_spoke
-            if (need_followup_for_data or need_followup_for_voice) and not is_last:
-                continue
-            # Only speak actual assistant text if she wrote words without calling speak;
-            # NEVER speak robotic canned phrases like "Giving a gentle buzz." aloud!
-            if sense and not ever_spoke and speak_tool:
+            # If she wrote actual assistant text alongside a non-data tool call, speak it now
+            # without spending an extra round (never speak robotic canned phrases aloud).
+            if sense and not ever_spoke and speak_tool and not need_followup_for_data:
                 text_out = _output_text(output)
                 if text_out:
                     sp = catalog.run(speak_tool, {'text': text_out}, exclude)
@@ -637,6 +637,13 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     calls.append({'type': 'function_call', 'name': speak_tool, 'arguments': json.dumps({'text': text_out})})
                     has_speech = True
                     ever_spoke = True
+            any_tool_ok = any(a.get('ok') for a in answers)
+            need_followup_for_voice = sense and bool(speak_tool) and any_tool_ok and not ever_spoke
+            if (need_followup_for_data or need_followup_for_voice) and not is_last:
+                if need_followup_for_voice and not has_data:
+                    turn.append({'role': 'user',
+                                 'content': f'Now say one brief, natural sentence aloud about what you just did, using {speak_tool}.'})
+                continue
             has_action = any(c.get('name') not in speech for c in calls)
             if one_round or (ever_spoke and has_action) or (is_heard_speech and ever_spoke):
                 final = one_round_answer(output, calls)

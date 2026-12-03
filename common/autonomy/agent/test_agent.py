@@ -244,6 +244,37 @@ class AgentTest(unittest.TestCase):
             # No mechanical fallback narration ("Scouting my cellular airspace." / "Giving a gentle buzz.")
             self.assertEqual(ans, '(scan_cellular)')
 
+    def test_sense_silent_tool_prompts_spoken_followup(self):
+        payloads = []
+
+        def send(base, key, payload):
+            payloads.append(payload)
+            if len(payloads) == 1:
+                return {'status': 'completed', 'output': [
+                    {'type': 'function_call', 'name': 'lynx_haptic_pulse', 'arguments': '{}', 'call_id': 'c1'}
+                ]}
+            return {'status': 'completed', 'output': [
+                {'type': 'function_call', 'name': 'speak',
+                 'arguments': '{"text": "Just stretching my whiskers!"}', 'call_id': 'c2'}
+            ]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'lynx_haptic_pulse.json').write_text(json.dumps({
+                'description': 'Buzz', 'parameters': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}
+            }))
+            (root / 'lynx_haptic_pulse.sh').write_text('#!/bin/sh\nprintf "ok\\n"\n')
+            (root / 'speak.json').write_text(json.dumps({
+                'description': 'Speak', 'parameters': {'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text'], 'additionalProperties': False}
+            }))
+            (root / 'speak.sh').write_text('#!/bin/sh\nprintf "said\\n"\n')
+            catalog = Catalog(root)
+            ans = respond('SENSE: A soft tap on the screen.', catalog=catalog,
+                          choose=lambda: ('http://local', 'model', 'secret'), send=send)
+            self.assertEqual(len(payloads), 2)
+            self.assertEqual(ans, 'Just stretching my whiskers!')
+            self.assertIn('VOICE RULE', payloads[0]['instructions'])
+
     def test_persistent_conversation_memory_with_context_shifting(self):
         with tempfile.TemporaryDirectory() as directory:
             mem_file = Path(directory) / 'conversation.json'

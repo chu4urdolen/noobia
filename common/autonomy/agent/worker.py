@@ -239,7 +239,7 @@ def record_thought(text: str, written_by_tool: bool) -> None:
     """Append her final words to her thought file, unless a tool (her speech) already did."""
     path = settings().thought_file
     clean = sanitize_text(text.strip()) if text else ""
-    if written_by_tool or not clean:
+    if written_by_tool or not clean or (clean.startswith("(") and clean.endswith(")")):
         return
     try:
         existing = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""

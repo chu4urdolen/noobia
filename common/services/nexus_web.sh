@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nexus_web.sh — Nexus web service (:112): hub, Ollama view, and Aigel (intake, page, chat)
+# nexus_web.sh — Nexus web backend (loopback :18112), behind HTTPS :112
 set -euo pipefail
 
 export NOOBIA="${NOOBIA:-/noobia}"
@@ -31,8 +31,8 @@ if [[ -e "$PRIVATE_DIR/aigel.disable" ]]; then
 fi
 
 exec /usr/bin/python3 "$NOOBIA/common/nexus_web/nexus_web.py" "${AIGEL_SWITCH[@]}" \
-    --bind 0.0.0.0 \
-    --port 112 \
+    --bind 127.0.0.1 \
+    --port 18112 \
     --hosts "$HOSTS_FILE" \
     --state "$STATE_FILE" \
     --chat-token "$CHAT_TOKEN"

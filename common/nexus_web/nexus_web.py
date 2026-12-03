@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""nexus-web: Nexus's one web service (port 112) — hub, Ollama, Aigel, Argus, Senses.
+"""nexus-web backend (loopback :18112) — hub, Ollama, Aigel, Argus, Senses.
 
 One port for Nexus's pages instead of one per page:
 
@@ -120,7 +120,7 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
 
         def _argus_auth(self, write=False):
             if not self._argus_local(write):
-                self._json(403, {"error": "Open Argus through a key-authenticated SSH tunnel"})
+                self._json(403, {"error": "Open Argus through the HTTPS certificate gateway"})
                 return False
             return True
 
@@ -211,8 +211,9 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                     self._json(200, found)
                 return
             if path in PAGES:
-                page = "argus_access.html" if path == "/argus" and not self._argus_local() else PAGES[path]
-                self._reply(200, read_page(page), "text/html; charset=utf-8")
+                if path == "/argus" and not self._argus_auth():
+                    return
+                self._reply(200, read_page(PAGES[path]), "text/html; charset=utf-8")
                 return
             if path in STATIC:
                 name, kind = STATIC[path]

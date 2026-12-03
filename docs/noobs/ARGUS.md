@@ -26,8 +26,8 @@ archive is copied into Argus's evidence index and summarized in his history
 database while its original notes remain in Forge. Council work is outside
 this historian slice.
 
-The [Nexus Argus page](../../common/nexus_web/README.md) at `/argus` on port
-112 provides a key-authenticated SSH tunnel to a table of historian records and a separate
+The [Nexus Argus page](../../common/nexus_web/README.md) at `https://192.168.100.106:112/argus`
+provides a client-certificate protected table of historian records and a separate
 read-only chat session on his Pi. It reads his live database over pinned SSH.
 
 For a live conversation, [Argus's tmux launcher](../../argus/SESSION.md) keeps

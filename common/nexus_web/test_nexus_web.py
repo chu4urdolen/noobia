@@ -252,8 +252,9 @@ class ServerTest(unittest.TestCase):
     def test_argus_requires_local_key_tunnel_and_serves_records_and_chat(self):
         remote_host = {"Host": "192.168.100.106:112"}
         request = urllib.request.Request(self.base + "/argus", headers=remote_host)
-        with urllib.request.urlopen(request, timeout=5) as reply:
-            self.assertIn(b"ssh -N", reply.read())
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request, timeout=5)
+        self.assertEqual(error.exception.code, 403)
         for path, data in (("/api/v1/argus/records", None), ("/api/v1/argus/chat", b'{}')):
             request = urllib.request.Request(self.base + path, data=data, headers=remote_host)
             with self.assertRaises(urllib.error.HTTPError) as error:

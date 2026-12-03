@@ -28,6 +28,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import sqlite3
 import subprocess
 import syslog
 import time
@@ -35,6 +36,8 @@ from typing import Any
 
 SNAPSHOT_PATH = Path(os.environ.get("LYNX_SPECTRUM_SNAPSHOT", "/run/lynx/spectrum.json"))
 KNOWN_BSSIDS_PATH = Path(os.environ.get("LYNX_KNOWN_BSSIDS", "/var/lib/noobia/radio/known_bssids.json"))
+HISTORY_DB_PATH = Path(os.environ.get("LYNX_SPECTRUM_HISTORY_DB", "/var/lib/noobia/radio/spectrum_history.db"))
+HISTORY_RETENTION_H = float(os.environ.get("LYNX_SPECTRUM_HISTORY_HOURS", "48"))
 WIFI_IFACE = os.environ.get("LYNX_WIFI_IFACE", "wlan0")
 SPECTRUM_INTERVAL_S = float(os.environ.get("LYNX_SPECTRUM_INTERVAL_S", "30.0"))
 SPECTRUM_COOLDOWN_S = float(os.environ.get("LYNX_SPECTRUM_COOLDOWN_S", "90.0"))
@@ -389,6 +392,118 @@ def _save_known_bssids(path: Path, bssids: set[str]) -> None:
         pass
 
 
+class SpectrumHistory:
+    """Bounded SQLite history log of Wi-Fi neighbor sightings and appeared/gone transitions."""
+
+    def __init__(self, db_path: Path = HISTORY_DB_PATH, retention_hours: float = HISTORY_RETENTION_H):
+        self.db_path = Path(db_path)
+        self.retention_s = max(3600.0, float(retention_hours) * 3600.0)
+        self._present: dict[str, dict[str, Any]] = {}
+        self._seeded = False
+        self._last_prune = 0.0
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as con:
+            con.execute(
+                """CREATE TABLE IF NOT EXISTS neighbors (
+                    bssid TEXT PRIMARY KEY,
+                    ssid TEXT NOT NULL,
+                    band TEXT,
+                    channel INTEGER,
+                    first_seen REAL NOT NULL,
+                    last_seen REAL NOT NULL,
+                    sightings INTEGER NOT NULL DEFAULT 1,
+                    min_rssi INTEGER,
+                    max_rssi INTEGER,
+                    last_rssi INTEGER,
+                    transitions INTEGER NOT NULL DEFAULT 0
+                )"""
+            )
+            con.execute(
+                """CREATE TABLE IF NOT EXISTS events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts REAL NOT NULL,
+                    kind TEXT NOT NULL,
+                    ssid TEXT NOT NULL,
+                    bssid TEXT NOT NULL,
+                    band TEXT,
+                    channel INTEGER,
+                    rssi_dbm INTEGER
+                )"""
+            )
+            con.execute("CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)")
+
+    def _connect(self) -> sqlite3.Connection:
+        con = sqlite3.connect(str(self.db_path), timeout=5.0)
+        con.execute("PRAGMA journal_mode=WAL")
+        return con
+
+    def record_scan(self, aps: list[dict[str, Any]], now: float | None = None) -> None:
+        ts = float(now if now is not None else time.time())
+        cur: dict[str, dict[str, Any]] = {}
+        for ap in aps:
+            bssid = str(ap.get("bssid") or "").lower()
+            if not bssid:
+                continue
+            cur[bssid] = {
+                "ssid": str(ap.get("ssid") or "<hidden>"),
+                "band": ap.get("band"),
+                "channel": ap.get("channel"),
+                "rssi_dbm": ap.get("rssi_dbm"),
+            }
+
+        appeared = [b for b in cur if b not in self._present] if self._seeded else []
+        gone = [b for b in self._present if b not in cur] if self._seeded else []
+
+        with self._connect() as con:
+            for bssid, info in cur.items():
+                rssi = info["rssi_dbm"]
+                is_new = 1 if bssid in appeared else 0
+                con.execute(
+                    """INSERT INTO neighbors
+                       (bssid, ssid, band, channel, first_seen, last_seen, sightings, min_rssi, max_rssi, last_rssi, transitions)
+                       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+                       ON CONFLICT(bssid) DO UPDATE SET
+                           ssid = CASE WHEN excluded.ssid != '<hidden>' THEN excluded.ssid ELSE neighbors.ssid END,
+                           band = COALESCE(excluded.band, neighbors.band),
+                           channel = COALESCE(excluded.channel, neighbors.channel),
+                           last_seen = excluded.last_seen,
+                           sightings = neighbors.sightings + 1,
+                           min_rssi = CASE
+                               WHEN neighbors.min_rssi IS NULL THEN excluded.min_rssi
+                               WHEN excluded.min_rssi IS NULL THEN neighbors.min_rssi
+                               WHEN excluded.min_rssi < neighbors.min_rssi THEN excluded.min_rssi
+                               ELSE neighbors.min_rssi END,
+                           max_rssi = CASE
+                               WHEN neighbors.max_rssi IS NULL THEN excluded.max_rssi
+                               WHEN excluded.max_rssi IS NULL THEN neighbors.max_rssi
+                               WHEN excluded.max_rssi > neighbors.max_rssi THEN excluded.max_rssi
+                               ELSE neighbors.max_rssi END,
+                           last_rssi = COALESCE(excluded.last_rssi, neighbors.last_rssi),
+                           transitions = neighbors.transitions + ?""",
+                    (bssid, info["ssid"], info["band"], info["channel"], ts, ts, rssi, rssi, rssi, is_new, is_new),
+                )
+            for bssid in appeared:
+                info = cur[bssid]
+                con.execute(
+                    "INSERT INTO events (ts, kind, ssid, bssid, band, channel, rssi_dbm) VALUES (?, 'appeared', ?, ?, ?, ?, ?)",
+                    (ts, info["ssid"], bssid, info["band"], info["channel"], info["rssi_dbm"]),
+                )
+            for bssid in gone:
+                info = self._present[bssid]
+                con.execute(
+                    "INSERT INTO events (ts, kind, ssid, bssid, band, channel, rssi_dbm) VALUES (?, 'gone', ?, ?, ?, ?, ?)",
+                    (ts, info["ssid"], bssid, info["band"], info["channel"], info["rssi_dbm"]),
+                )
+                con.execute("UPDATE neighbors SET transitions = transitions + 1 WHERE bssid = ?", (bssid,))
+            if ts - self._last_prune >= 600.0:
+                con.execute("DELETE FROM events WHERE ts < ?", (ts - self.retention_s,))
+                con.execute("DELETE FROM neighbors WHERE last_seen < ?", (ts - max(self.retention_s, 7 * 86400.0),))
+                self._last_prune = ts
+
+        self._present = cur
+        self._seeded = True
+
+
 def write_snapshot(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
@@ -410,11 +525,17 @@ def run_once(snapshot_path: Path = SNAPSHOT_PATH) -> dict[str, Any]:
 
 
 def run_loop(snapshot_path: Path = SNAPSHOT_PATH,
-             known_path: Path = KNOWN_BSSIDS_PATH) -> None:
+             known_path: Path = KNOWN_BSSIDS_PATH,
+             history_path: Path = HISTORY_DB_PATH) -> None:
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
     known = _load_known_bssids(known_path)
     tracker = SpectrumTracker(known_bssids=known)
+    history: SpectrumHistory | None = None
+    try:
+        history = SpectrumHistory(history_path)
+    except (OSError, sqlite3.Error):
+        history = None
 
     while _RUNNING:
         tick_start = time.monotonic()
@@ -422,6 +543,11 @@ def run_loop(snapshot_path: Path = SNAPSHOT_PATH,
         aps = scan_wifi_spectrum()
         if aps:
             spec = summarize_spectrum(aps)
+            if history is not None:
+                try:
+                    history.record_scan(aps, now)
+                except (OSError, sqlite3.Error):
+                    pass
             prev_known_count = len(tracker.known_bssids)
             for ev, fields, text in tracker.evaluate(aps, spec, now):
                 emit_sense(1, "spectrum", ev, fields, text)

@@ -32,8 +32,10 @@ class HistoryTest(unittest.TestCase):
         with sqlite3.connect(self.db) as old:
             old.execute("PRAGMA user_version=2")
             old.execute("CREATE TABLE daily_ledgers (ledger_id INTEGER PRIMARY KEY)")
+            old.execute("INSERT INTO daily_ledgers (ledger_id) VALUES (17)")
         with connect(self.db) as connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(connection.execute("SELECT ledger_id FROM daily_ledgers").fetchone()[0], 17)
             result = add_mysticism(connection, title="Unexplained light", account="Witness account",
                                    evidence_type="testimony", source_ref="archive:case-1",
                                    observed_date="2026-12-03", alternative_explanations="Aircraft")

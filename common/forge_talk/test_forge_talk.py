@@ -131,6 +131,36 @@ class WhoAmI(unittest.TestCase):
         self.assertIn(me, ft.ancestors())
 
 
+class EnterTaken(unittest.TestCase):
+    def run_with_screens(self, screens):
+        keys = []
+        def fake_tmux(found, *args, input=None, ssh=None):
+            if args[0] == "send-keys":
+                keys.append(args[-1])
+            out = screens.pop(0) if args[0] == "capture-pane" and screens else (screens[-1] if args[0] == "capture-pane" and screens else "")
+            return type("R", (), {"returncode": 0, "stdout": out if args[0] == "capture-pane" else "0", "stderr": ""})()
+        with patch.object(ft, "_tmux", fake_tmux), patch.object(ft.time, "sleep"):
+            with patch.object(ft, "still_in_box", side_effect=lambda f, t, ssh=None: bool(screens) and screens.pop(0) == "stuck"):
+                ft.type_into_pane({"pane": "%1"}, "Argus: For Noob's journal migration, please coordinate")
+        return keys
+
+    def test_enter_taken_first_time(self):
+        self.assertEqual(self.run_with_screens(["clear"]), ["Enter"])
+
+    def test_enter_pressed_again_when_message_stays(self):
+        self.assertEqual(self.run_with_screens(["stuck", "clear"]), ["Enter", "Enter"])
+
+    def test_still_in_box_reads_the_prompt(self):
+        found = {"pane": "%1"}
+        stuck = f"\u276f\xa0Argus: For Noob's journal migration, please\n"
+        cleared = f"\u276f\xa0\x1b[2mPress up to edit queued messages\x1b[0m\n"
+        typed = "\u276f\xa0OK this message was on the prompt\n"
+        for screen, expect in ((stuck, True), (cleared, False), (typed, False)):
+            r = type("R", (), {"returncode": 0, "stdout": screen, "stderr": ""})()
+            with patch.object(ft, "_tmux", return_value=r), patch.object(ft.time, "sleep"):
+                self.assertEqual(ft.still_in_box(found, "Argus: For Noob's journal migration, please coordinate", wait_s=0), expect)
+
+
 class LiveContacts(unittest.TestCase):
     BOOK = {"inhabitants": [
         {"name": "Aria", "who": "architect", "route": "Codex", "machine": "Nexus", "ip": None, "ports": []},

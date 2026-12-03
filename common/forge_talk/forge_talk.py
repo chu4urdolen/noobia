@@ -393,9 +393,29 @@ def type_into_pane(found: dict, text: str, ssh=None) -> None:
         if done.returncode:
             raise RuntimeError(f"tmux {step[0]} failed: {done.stderr.strip()}")
     time.sleep(0.5)  # let the CLI finish taking the paste before Enter
-    done = _tmux(found, "send-keys", "-t", pane, "Enter", ssh=ssh)
-    if done.returncode:
-        raise RuntimeError(f"tmux send-keys failed: {done.stderr.strip()}")
+    for attempt in range(3):
+        done = _tmux(found, "send-keys", "-t", pane, "Enter", ssh=ssh)
+        if done.returncode:
+            raise RuntimeError(f"tmux send-keys failed: {done.stderr.strip()}")
+        if not still_in_box(found, text, ssh=ssh):
+            return
+        # Noob saw a message left on the prompt (2026-12-03): Enter was not taken. Press again,
+        # but only while the box holds exactly our message, never anything someone typed.
+    raise RuntimeError("the message stayed in the input box after three Enters; Noob may need to press Enter")
+
+
+def still_in_box(found: dict, text: str, ssh=None, wait_s: float = 2.0) -> bool:
+    """True if the input box still shows the start of our message `wait_s` after Enter."""
+    norm = lambda t: " ".join(t.split())
+    ours = norm(text)
+    deadline = time.time() + wait_s
+    while True:
+        box = norm(input_line(_tmux(found, "capture-pane", "-e", "-p", "-t", found["pane"], ssh=ssh).stdout) or "")
+        n = min(len(box), 24)
+        stuck = n >= 8 and ours[:n] == box[:n]
+        if not stuck or time.time() >= deadline:
+            return stuck
+        time.sleep(0.5)
 
 
 def transcript_for(noob: Noob, found: dict) -> Path | None:

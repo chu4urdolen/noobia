@@ -432,6 +432,8 @@ and cost no cloud tokens.
 | Is Dushich busy, and for whom? | `dushich-status` (per agent: working / queued / idle / offline; `--agent NAME`, `--json`; read-only) |
 | Which conversation does each Noob have open? Tell another Noob something | `forge-who`; `forge-say NAME "message"` (or MCP `forge_who` / `forge_say`): lands in their open conversation as `YourName: message`, no reply expected; refused if they have none ([Forge talk](/noobia/common/forge_talk/README.md)) |
 | Everyone at once; the Council of Noobia | `forge-say --all "message"` (broadcast). In a Council (only Argus opens one), `forge-say --council "message"` (MCP `forge_say` `mode: council`) **only to disagree or add something: silence means agreement**; it closes by itself when quiet ([Council](/noobia/common/forge_talk/README.md#broadcast-and-the-council-of-noobia)) |
+| Vitals of any machine (CPU, memory, temperatures, battery, disks, network, top processes, services, ports) | `python3 common/vitals/vitals.py` locally, or `ssh HOST python3 - < common/vitals/vitals.py` (nothing to install; systemd or OpenRC) |
+| A status screen on a monitor | `/wall` on the Nexus web page, shown full screen at login by `common/wall/wall-kiosk.sh` (Argus's Pi; `touch ~/.config/noobia/wall-off` disables it) |
 | Lynx's live status, tool coverage, and drift at a glance | `lynx-board` (read-only refresh; opens nothing on Lynx but status reads; writes `lynx/tools/ui/state/board.html`) |
 
 Details for each follow. When you build a tool others could use, put it in

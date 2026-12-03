@@ -1,0 +1,295 @@
+"""The Noobia wall: data for the status screen on Argus's monitor (/wall).
+
+One sampler thread per kind of data, all read-only and bounded:
+
+- machines: `common/vitals/vitals.py` on every machine with a route (Nexus locally, Argus's
+  Pi over `ssh argus`, Lynx over her pinned link), every 5 s (Lynx 10 s, 60 s while she
+  saves power). Each machine keeps a 10-minute history for the scrolling graphs.
+- screens: what each Noob's conversation looks like right now. Forge agents: their tmux pane
+  as it appears in the Forge window (any CLI). Lynx: the tail of her spoken thoughts. Argus:
+  his web chat turns.
+- talk: the latest Forge talk messages and the Council of Noobia's state.
+- ledger: excerpts from Argus's daily evidence ledgers (a random day, refreshed every 5 min).
+- git: recent commits on main and, per file, its full text at that commit (on demand).
+
+The screens are private enough that the HTTPS gateway serves /api/v1/wall only to the
+machines in WALL_CLIENTS (Argus's Pi and Nexus).
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+import json
+import os
+from pathlib import Path
+import random
+import re
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+
+NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
+VITALS = NOOBIA / "common/vitals/vitals.py"
+STATE = Path(os.environ.get("HOME", "/home/aria")) / ".local/state/noobia"
+HISTORY_POINTS = 120
+SCREEN_LINES = 220
+for _p in (NOOBIA / "common/forge_talk", NOOBIA / "lynx/tools", NOOBIA / "common/autonomy"):
+    if str(_p) not in sys.path:
+        sys.path.append(str(_p))
+
+CONTROL = ["-o", "ControlMaster=auto", "-o", f"ControlPath={STATE}/wall-ssh-%C", "-o", "ControlPersist=120"]
+ARGUS_SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", *CONTROL, "argus"]
+
+
+def lynx_ssh(command: str) -> list[str]:
+    from lynx_wifi_v19_contact import ssh_command
+    argv = ssh_command("192.168.100.107", command)
+    argv[-2:-2] = ["-p", "2222", *CONTROL]
+    return argv
+
+
+# Machines with a route for vitals. Others in the contact book appear with reachability only.
+MACHINES = [
+    {"name": "Nexus", "who": "Aria, Banshee, Dushich, Gwyn, Aigel", "argv": None, "every": 5},
+    {"name": "Argus Pi", "who": "Argus", "argv": lambda: ARGUS_SSH + ["python3", "-"], "every": 5},
+    {"name": "Lynx", "who": "Lynx", "argv": lambda: lynx_ssh("python3 -"), "every": 10, "saving_every": 60},
+]
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
+
+
+def _run(argv, timeout=15, input=None) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input=input)
+
+
+class Wall:
+    def __init__(self, people=None, host=None, ollama=None):
+        self.people, self.host, self.ollama = people, host, ollama
+        self.lock = threading.Lock()
+        self.machines: dict[str, dict] = {}
+        self.history: dict[str, dict] = {m["name"]: {k: deque(maxlen=HISTORY_POINTS)
+                                                    for k in ("t", "cpu", "mem", "temp", "net", "bat")}
+                                         for m in MACHINES}
+        self.screens: dict[str, dict] = {}
+        self.ledger: dict = {"date": None, "items": []}
+        self._git: tuple[float, dict] = (0.0, {})
+        self._stop = threading.Event()
+        self._threads = [threading.Thread(target=f, name=f"wall-{f.__name__}", daemon=True)
+                         for f in (self._machines_loop, self._screens_loop, self._remote_screens_loop, self._ledger_loop)]
+
+    def start(self) -> "Wall":
+        STATE.mkdir(parents=True, exist_ok=True)
+        for t in self._threads:
+            t.start()
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    # -- machines --------------------------------------------------------------------------------
+    def sample_machine(self, m: dict) -> dict:
+        if m["argv"] is None:
+            run = _run([sys.executable, str(VITALS)], timeout=10)
+        else:
+            run = _run(m["argv"](), timeout=20, input=VITALS.read_text())
+        if run.returncode:
+            raise RuntimeError((run.stderr or run.stdout).strip()[-200:] or f"exit {run.returncode}")
+        return json.loads(run.stdout)
+
+    def _record(self, name: str, v: dict) -> None:
+        h = self.history[name]
+        temps = list((v.get("temps") or {}).values())
+        net = sum(x["rx_kbps"] + x["tx_kbps"] for x in (v.get("net") or {}).values())
+        h["t"].append(int(v["time"]))
+        h["cpu"].append(v.get("cpu_pct"))
+        h["mem"].append((v.get("memory") or {}).get("used_pct"))
+        h["temp"].append(max(temps) if temps else None)
+        h["net"].append(round(net, 1))
+        h["bat"].append((v.get("battery") or {}).get("capacity"))
+
+    def _machines_loop(self) -> None:
+        due = {m["name"]: 0.0 for m in MACHINES}
+        with ThreadPoolExecutor(max_workers=len(MACHINES)) as pool:
+            while not self._stop.is_set():
+                now = time.time()
+                todo = [m for m in MACHINES if due[m["name"]] <= now]
+                futures = {m["name"]: pool.submit(self.sample_machine, m) for m in todo}
+                for m in todo:
+                    name = m["name"]
+                    try:
+                        v = futures[name].result(timeout=30)
+                        with self.lock:
+                            self.machines[name] = {"name": name, "who": m["who"], "online": True, "vitals": v,
+                                                   "checked": time.time()}
+                            self._record(name, v)
+                        saving = str(v.get("power_mode", "")).startswith("saving")
+                        due[name] = time.time() + (m.get("saving_every", m["every"]) if saving else m["every"])
+                    except Exception as exc:  # an offline machine stays on the wall, marked offline
+                        with self.lock:
+                            old = self.machines.get(name, {})
+                            self.machines[name] = {**old, "name": name, "who": m["who"], "online": False,
+                                                   "error": f"{type(exc).__name__}: {exc}"[:200], "checked": time.time()}
+                        due[name] = time.time() + 30
+                self._stop.wait(1.0)
+
+    # -- screens ---------------------------------------------------------------------------------
+    def _presence(self) -> dict:
+        try:
+            return json.loads((STATE / "forge-presence.json").read_text()).get("noobs") or {}
+        except (OSError, ValueError):
+            return {}
+
+    def capture_pane(self, row: dict) -> str | None:
+        if not row.get("pane") or row.get("route") != "tmux" or row.get("host") not in (None, "Nexus"):
+            return None
+        argv = ["tmux"] + (["-L", row["socket"]] if row.get("socket") else []) + \
+            ["capture-pane", "-p", "-J", "-S", f"-{SCREEN_LINES}", "-t", row["pane"]]
+        run = _run(argv, timeout=5)
+        if run.returncode:
+            return None
+        lines = ANSI.sub("", run.stdout).rstrip().splitlines()
+        return "\n".join(lines[-SCREEN_LINES:])
+
+    def _screens_loop(self) -> None:
+        while not self._stop.is_set():
+            rows = self._presence()
+            for key in ("aria", "banshee", "dushich", "gwyn"):
+                row = rows.get(key) or {}
+                try:
+                    text = self.capture_pane(row)
+                except Exception:  # noqa: BLE001
+                    text = None
+                with self.lock:
+                    self.screens[key] = {"noob": row.get("noob", key.title()), "kind": "terminal",
+                                         "cli": row.get("cli"), "conversation": row.get("conversation_id"),
+                                         "text": text, "updated": time.time() if text is not None else None}
+            self._stop.wait(2.0)
+
+    def _remote_screens_loop(self) -> None:
+        import argus_bridge
+        while not self._stop.is_set():
+            try:
+                run = _run(lynx_ssh("tail -n 120 /var/lib/noobia/lynx_thought.txt"), timeout=20)
+                if run.returncode == 0:
+                    with self.lock:
+                        self.screens["lynx"] = {"noob": "Lynx", "kind": "thoughts", "text": run.stdout.rstrip(),
+                                                "updated": time.time()}
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                items = argus_bridge.history(0).get("items") or []
+                lines = []
+                for it in items[-40:]:
+                    when = time.strftime("%H:%M", time.localtime(it.get("at", 0)))
+                    text = it.get("text", "")
+                    lines.append(f"[{when}] {text if ':' in text[:20] else 'Noob: ' + text}")
+                    if it.get("reply"):
+                        lines.append(f"        Argus: {it['reply']}")
+                with self.lock:
+                    self.screens["argus"] = {"noob": "Argus", "kind": "chat", "text": "\n".join(lines),
+                                             "updated": time.time()}
+            except Exception:  # noqa: BLE001
+                pass
+            self._stop.wait(10.0)
+
+    # -- ledger ----------------------------------------------------------------------------------
+    def _ledger_loop(self) -> None:
+        first = date(2026, 11, 22)
+        while not self._stop.is_set():
+            days = (date.today() - first).days
+            for _ in range(4):
+                day = (first + timedelta(days=random.randint(0, max(0, days - 1)))).isoformat()
+                try:
+                    run = _run([sys.executable, str(NOOBIA / "argus/tools/argus_client.py"), "ledger", day], timeout=40)
+                    md = json.loads(run.stdout).get("markdown") or ""
+                except Exception:  # noqa: BLE001
+                    continue
+                items = []
+                for line in md.splitlines():
+                    if line.startswith("- **"):
+                        m = re.match(r"- \*\*(.+?)\*\*:\s*(.*)", line)
+                        if m:
+                            body = re.sub(r"\s*\[[^\[\]]*\]\s*$", "", m.group(2)).strip()   # drop the trailing citation
+                            items.append({"title": m.group(1), "text": body[:700]})
+                if items:
+                    random.shuffle(items)
+                    with self.lock:
+                        self.ledger = {"date": day, "items": items[:30]}
+                    break
+            self._stop.wait(300.0)
+
+    # -- talk, council -----------------------------------------------------------------------------
+    @staticmethod
+    def talk() -> dict:
+        out = {"messages": [], "council": None}
+        try:
+            conn = sqlite3.connect(f"file:{STATE / 'forge-talk.db'}?mode=ro", uri=True, timeout=2)
+            rows = conn.execute("SELECT id, at, sender, target, status, substr(text, 1, 600) FROM messages "
+                                "ORDER BY id DESC LIMIT 30").fetchall()
+            out["messages"] = [{"id": r[0], "at": r[1], "from": r[2], "to": r[3], "status": r[4], "text": r[5]}
+                               for r in reversed(rows)]
+            c = conn.execute("SELECT id, opened_at, agenda, phase FROM councils ORDER BY id DESC LIMIT 1").fetchone()
+            if c:
+                out["council"] = {"id": c[0], "opened_at": c[1], "agenda": c[2][:300], "phase": c[3]}
+            conn.close()
+        except sqlite3.Error:
+            pass
+        return out
+
+    # -- git -------------------------------------------------------------------------------------
+    def git(self) -> dict:
+        at, cached = self._git
+        if time.time() - at < 60 and cached:
+            return cached
+        run = _run(["git", "-C", str(NOOBIA), "log", "main", "-n", "30", "--since=4 days ago",
+                    "--format=\x1e%h\x1f%an\x1f%at\x1f%s", "--name-status", "--no-renames"], timeout=15)
+        commits = []
+        for block in run.stdout.split("\x1e")[1:]:
+            head, _, rest = block.partition("\n")
+            h, author, at_s, subject = (head.split("\x1f") + ["", "", "0", ""])[:4]
+            files = []
+            for line in rest.splitlines():
+                parts = line.split("\t")
+                if len(parts) == 2 and parts[0] in ("A", "M"):
+                    files.append({"status": parts[0], "path": parts[1]})
+            commits.append({"hash": h, "author": author, "time": int(at_s or 0), "subject": subject, "files": files})
+        result = {"commits": commits}
+        self._git = (time.time(), result)
+        return result
+
+    def git_file(self, rev: str, path: str) -> dict:
+        if not re.fullmatch(r"[0-9a-f]{7,40}", rev or ""):
+            raise ValueError("invalid commit")
+        commit = next((c for c in self.git()["commits"] if c["hash"].startswith(rev[:7])), None)
+        if not commit or path not in [f["path"] for f in commit["files"]]:
+            raise ValueError("that file is not in a recent commit")
+        run = subprocess.run(["git", "-C", str(NOOBIA), "show", f"{rev}:{path}"], capture_output=True, timeout=10)
+        data = run.stdout[:300_000]
+        if run.returncode or b"\x00" in data[:8000]:
+            return {"rev": rev, "path": path, "binary": True, "text": ""}
+        return {"rev": rev, "path": path, "binary": False, "truncated": len(run.stdout) > len(data),
+                "text": data.decode("utf-8", "replace")}
+
+    # -- one bundle for the page ------------------------------------------------------------------
+    def current(self) -> dict:
+        with self.lock:
+            machines = [dict(self.machines.get(m["name"], {"name": m["name"], "who": m["who"], "online": None}),
+                             history={k: list(v) for k, v in self.history[m["name"]].items()})
+                        for m in MACHINES]
+            screens = dict(self.screens)
+            ledger = dict(self.ledger)
+        people = self.people.current() if self.people else {}
+        gpu = {}
+        if self.ollama:
+            o = self.ollama.current()
+            gpu = {k: o.get(k) for k in ("gpu", "line", "agents", "history") if k in o}
+            gpu["loaded"] = [m.get("name") for m in (o.get("ollama") or {}).get("loaded", [])]
+        host = self.host.current() if self.host else {}
+        return {"time": time.time(), "machines": machines, "screens": screens, "ledger": ledger,
+                "people": {"noobs": people.get("noobs") or [],
+                           "services": [{k: u.get(k) for k in ("unit", "sub", "description")}
+                                        for u in people.get("services") or []]},
+                "gpu": gpu, "work": host.get("work"), **self.talk()}

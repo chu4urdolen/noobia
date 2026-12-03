@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Noobia wall
+Comment=Noobia status screen (common/wall/wall-kiosk.sh)
+Exec=/noobia/common/wall/wall-kiosk.sh
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

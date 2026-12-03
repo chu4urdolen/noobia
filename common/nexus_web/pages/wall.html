@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noobia wall</title>
+<style>
+  :root {
+    --bg: #06080d; --panel: #0d1119; --line: #1c2333; --text: #c9d3e3; --dim: #6b7790; --hot: #f87171;
+    --ok: #34d399; --warn: #fbbf24; --cyan: #22d3ee; --pink: #f472b6; --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font: 11px/1.3 "DejaVu Sans Mono", "Noto Sans Mono", ui-monospace, monospace; cursor: none; }
+  #wall { display: grid; height: 100vh; width: 100vw; gap: 4px; padding: 4px;
+    grid-template-columns: 318px minmax(0, 1fr) 350px;
+    grid-template-rows: 26px minmax(0, 1fr) 208px;
+    grid-template-areas: "top top top" "left conv right" "left code ledger"; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; overflow: hidden;
+    display: flex; flex-direction: column; min-height: 0; }
+  .head { display: flex; gap: 6px; align-items: baseline; padding: 2px 6px; border-bottom: 1px solid var(--line);
+    color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
+  .head b { color: var(--text); letter-spacing: .02em; text-transform: none; font-size: 11px; }
+  .head .right { margin-left: auto; text-transform: none; letter-spacing: 0; }
+  .body { flex: 1; min-height: 0; overflow: hidden; padding: 3px 6px; }
+  .dim { color: var(--dim); } .ok { color: var(--ok); } .warn { color: var(--warn); } .hot { color: var(--hot); }
+  #top { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 8px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 5px; white-space: nowrap; overflow: hidden; }
+  #top .brand { font-weight: bold; letter-spacing: .25em; color: #e2e8f0; }
+  #clock { color: #e2e8f0; font-size: 13px; }
+  .chip { display: inline-flex; align-items: center; gap: 3px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #374151; display: inline-block; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 5px var(--ok); } .dot.talk { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+  #gpuline { margin-left: auto; color: var(--dim); }
+  #left { grid-area: left; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+  .machine { flex: 1 1 0; }
+  .machine .body { display: flex; flex-direction: column; }
+  .machine canvas { width: 100%; flex: 1 1 auto; min-height: 30px; height: 0; display: block; margin: 1px 0 2px; }
+  .kv { display: flex; flex-wrap: wrap; gap: 0 8px; }
+  .kv span b { color: #e5e7eb; font-weight: normal; }
+  .svc { height: 26px; overflow: hidden; color: var(--dim); font-size: 9.5px; line-height: 1.3; }
+  .procs { color: var(--dim); font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #conv { grid-area: conv; }
+  #conv pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 10.5px; line-height: 1.28; }
+  .tabs { display: flex; gap: 4px; margin-left: 10px; }
+  .tab { padding: 0 5px; border-radius: 3px; color: var(--dim); text-transform: none; letter-spacing: 0; }
+  .tab.active { background: #1e293b; color: #fff; }
+  .tab.empty { opacity: .35; }
+  #cycle { height: 2px; background: var(--cyan); width: 0; transition: width 1s linear; }
+  #right { grid-area: right; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+  #talk { flex: 3 1 0; } #notes { flex: 2 1 0; } #council { flex: 0 0 auto; }
+  .msg { margin-bottom: 4px; }
+  .msg .who { font-weight: bold; }
+  .msg .txt { color: #cbd5e1; }
+  .note { margin-bottom: 5px; }
+  #code { grid-area: code; }
+  #code pre { margin: 0; font-size: 8.5px; line-height: 1.18; color: #93a4c0; white-space: pre; }
+  #code .ln { color: #3b4458; display: inline-block; width: 4ch; text-align: right; margin-right: 1ch; }
+  #ledger { grid-area: ledger; }
+  #ledger .title { color: #fde68a; font-weight: bold; margin-bottom: 3px; }
+  #ledger .text { color: #d1d5db; font-size: 10.5px; line-height: 1.35; transition: opacity .8s; }
+  .fade { opacity: 0; }
+  .offline { opacity: .45; }
+</style>
+</head>
+<body>
+<div id="wall">
+  <div id="top"><span class="brand">☁ NOOBIA</span><span id="clock">--:--:--</span><span id="chips"></span><span id="gpuline"></span></div>
+  <div id="left"></div>
+  <div id="conv" class="panel">
+    <div class="head">conversation <b id="convname">…</b><span id="convmeta" class="dim"></span><span class="tabs" id="tabs"></span><span class="right" id="convage"></span></div>
+    <div id="cycle"></div>
+    <div class="body" id="convbody"><pre id="convtext"></pre></div>
+  </div>
+  <div id="right">
+    <div id="council" class="panel"><div class="head">council of noobia <span class="right" id="councilstate">no Council open</span></div></div>
+    <div id="talk" class="panel"><div class="head">forge talk <span class="right dim">Noob to Noob</span></div><div class="body" id="talkbody"></div></div>
+    <div id="notes" class="panel"><div class="head">forge memory <span class="right dim">latest notes</span></div><div class="body" id="notesbody"></div></div>
+  </div>
+  <div id="code" class="panel"><div class="head">github · main <b id="codefile">…</b><span class="right" id="codemeta"></span></div><div class="body" id="codebody"><pre id="codetext"></pre></div></div>
+  <div id="ledger" class="panel"><div class="head">argus · ledger <span class="right" id="ledgerdate"></span></div><div class="body"><div class="title" id="ledgertitle"></div><div class="text" id="ledgertext">waiting for the historian…</div></div></div>
+</div>
+<script>
+"use strict";
+const COLORS = {Noob: "#f8fafc", Aria: "#7dd3fc", Banshee: "#60a5fa", Dushich: "#fbbf24", Gwyn: "#c4b5fd",
+  "Gwyn App Nub": "#c4b5fd", Lynx: "#f472b6", Argus: "#34d399", Rose: "#fb7185", Aigel: "#fde68a", Iris: "#a3e635"};
+const ORDER = ["aria", "banshee", "dushich", "gwyn", "lynx", "argus"];
+const CONV_S = 30;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
+const color = name => COLORS[name] || "#cbd5e1";
+let data = null, convIndex = -1, convStarted = 0;
+
+function ago(t) {
+  if (!t) return "";
+  const s = Math.max(0, Date.now() / 1000 - t);
+  return s < 60 ? `${Math.round(s)}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`;
+}
+function fmtUp(s) { if (!s) return "?"; const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d${h}h` : h ? `${h}h${m}m` : `${m}m`; }
+
+// ---- graphs: newest point at the right edge, so they scroll left as data arrives -------------
+function spark(canvas, series) {
+  const r = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * r) { canvas.width = w * r; canvas.height = h * r; }
+  const g = canvas.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+  g.strokeStyle = "#161c29"; g.lineWidth = 1;
+  for (const y of [0.25, 0.5, 0.75]) { g.beginPath(); g.moveTo(0, h * y); g.lineTo(w, h * y); g.stroke(); }
+  for (const s of series) {
+    const vals = s.values || []; if (vals.length < 2) continue;
+    const max = s.max ?? Math.max(1, ...vals.filter(v => v != null)), step = w / 119;
+    g.strokeStyle = s.color; g.lineWidth = 1.2; g.beginPath(); let started = false;
+    vals.forEach((v, i) => {
+      if (v == null) { started = false; return; }
+      const x = w - (vals.length - 1 - i) * step, y = h - 1 - (Math.min(v, max) / max) * (h - 2);
+      started ? g.lineTo(x, y) : g.moveTo(x, y); started = true;
+    });
+    g.stroke();
+  }
+}
+
+// ---- generic scroller: things that do not fit drift down, rest, and start over --------------
+const drifters = new Map();
+function drift(el, pxPerSec = 12) { drifters.set(el, {speed: pxPerSec, pause: 3}); }
+let lastFrame = performance.now();
+function frame(now) {
+  const dt = (now - lastFrame) / 1000; lastFrame = now;
+  for (const [el, st] of drifters) {
+    if (!el.isConnected) { drifters.delete(el); continue; }
+    const max = el.scrollHeight - el.clientHeight;
+    if (max <= 1) { el.scrollTop = 0; continue; }
+    if (st.pause > 0) { st.pause -= dt; continue; }
+    if (st.atEnd) { st.atEnd = false; st.pos = 0; el.scrollTop = 0; st.pause = 2; continue; }   // rested at the end: back to the top
+    st.pos = (st.pos ?? el.scrollTop) + st.speed * dt;
+    if (st.pos >= max) { st.pos = max; st.pause = 4; st.atEnd = true; }
+    el.scrollTop = st.pos;
+  }
+  codeFrame(dt);
+  requestAnimationFrame(frame);
+}
+
+// ---- top bar --------------------------------------------------------------------------------
+function renderTop() {
+  const noobs = (data.people.noobs || []).filter(n => n.state !== "human");
+  const open = {};
+  for (const [k, s] of Object.entries(data.screens || {})) open[s.noob] = !!s.text;
+  $("chips").innerHTML = noobs.map(n => {
+    const on = n.state === "online";
+    return `<span class="chip"><span class="dot ${on ? "on" : ""}"></span><span style="color:${on ? color(n.name) : "#4b5563"}">${esc(n.name.replace(" App Nub", ""))}</span></span>`;
+  }).join(" ");
+  const gpu = (data.gpu || {}).gpu || {};
+  const line = (data.gpu.line || []).map(l => `${l.agent}:${l.label}`).join(" › ");
+  $("gpuline").innerHTML = `RTX 5090 <b style="color:#e5e7eb">${Math.round(gpu.util_pct ?? 0)}%</b> ${Math.round(gpu.power_w ?? 0)}W ${Math.round(gpu.temp_c ?? 0)}°C · Qwen ${line ? `<span class="warn">${esc(line)}</span>` : '<span class="dim">idle</span>'}`;
+}
+
+// ---- machines ---------------------------------------------------------------------------------
+function setHTML(el, html) { if (el && el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } }
+function machineParts(m) {
+  const v = m.vitals || {}, mem = v.memory || {}, temps = Object.entries(v.temps || {});
+  const hot = temps.length ? temps[0] : null, bat = v.battery, svc = v.services || {};
+  const net = Object.values(v.net || {}).reduce((a, n) => [a[0] + n.rx_kbps, a[1] + n.tx_kbps], [0, 0]);
+  const fmtNet = k => k > 1000 ? (k / 1000).toFixed(1) + "M" : Math.round(k) + "k";
+  return {
+    model: esc((v.model || "").replace("Raspberry Pi", "Pi").slice(0, 26)),
+    state: m.online === false ? `<span class="hot">offline</span>` : m.online ? `<span class="ok">up ${fmtUp(v.uptime_s)}</span>` : `<span class="dim">…</span>`,
+    kv: `<span style="color:var(--cyan)">cpu <b>${v.cpu_pct ?? "?"}%</b></span>
+        <span style="color:var(--pink)">mem <b>${mem.used_gib ?? "?"}/${mem.total_gib ?? "?"}G</b></span>
+        ${hot ? `<span style="color:var(--warn)">${esc(hot[0].slice(0, 10))} <b>${hot[1]}°</b></span>` : ""}
+        ${bat ? `<span style="color:var(--ok)">bat <b>${bat.capacity ?? "?"}%</b> ${esc((bat.status || "").slice(0, 5).toLowerCase())}</span>` : ""}
+        <span class="dim">net ${fmtNet(net[0])}↓ ${fmtNet(net[1])}↑</span>
+        <span class="dim">load ${(v.load || []).slice(0, 1).join("")}</span>
+        ${v.power_mode ? `<span class="dim">power ${esc(v.power_mode)}</span>` : ""}`,
+    procs: (v.top || []).slice(0, 4).map(p => `${esc(p.name)} ${p.cpu_pct}%`).join(" · ") || "&nbsp;",
+    svc: `${(svc.failed || []).map(x => `<span class="hot">✗ ${esc(x)}</span>`).join(" ")} ${(svc.running || []).map(esc).join(" · ")}`,
+    err: m.online === false ? esc(m.error || "") : "",
+  };
+}
+function renderMachines() {
+  const left = $("left");
+  if (!left.dataset.built) {   // build the cards once; afterwards only their contents change
+    left.innerHTML = data.machines.map(m => `<div class="panel machine" data-name="${esc(m.name)}">
+      <div class="head"><b>${esc(m.name)}</b><span class="dim model"></span><span class="right state"></span></div>
+      <div class="body"><canvas></canvas><div class="kv"></div><div class="procs"></div><div class="svc"></div><div class="hot err" style="font-size:9px"></div></div></div>`).join("") +
+      `<div class="panel machine" style="flex:0.75 1 0"><div class="head"><b>RTX 5090</b><span class="dim" id="gpumodels"></span></div>
+       <div class="body"><canvas id="gpucanvas"></canvas><div class="kv dim"><span style="color:var(--cyan)">util</span><span style="color:var(--warn)">power</span><span style="color:var(--pink)">vram</span></div>
+       <div class="svc" id="others"></div></div></div>`;
+    left.dataset.built = "1";
+    left.querySelectorAll(".svc").forEach(el => drift(el, 6));
+  }
+  for (const m of data.machines) {
+    const card = left.querySelector(`.machine[data-name="${CSS.escape(m.name)}"]`); if (!card) continue;
+    const parts = machineParts(m), h = m.history || {};
+    card.classList.toggle("offline", m.online === false);
+    for (const k of ["model", "state", "kv", "procs", "svc", "err"]) setHTML(card.querySelector("." + k), parts[k]);
+    spark(card.querySelector("canvas"), [
+      {values: h.mem, color: "#f472b6", max: 100}, {values: h.temp, color: "#fbbf24", max: 100},
+      {values: h.cpu, color: "#22d3ee", max: 100}, ...(h.bat && h.bat.some(x => x != null) ? [{values: h.bat, color: "#34d399", max: 100}] : [])]);
+  }
+  const gpu = (data.gpu || {}).history || {};
+  const others = (data.people.noobs || []).filter(n => n.name !== "Noob" && n.where !== "Nexus" && !["Lynx", "Argus"].includes(n.name));
+  setHTML($("gpumodels"), "Ollama · " + esc(((data.gpu || {}).loaded || []).join(", ")));
+  setHTML($("others"), others.map(n => `<span class="chip"><span class="dot ${n.state === "online" ? "on" : ""}"></span>${esc(n.name)} <span class="dim">${esc(n.where || "")}</span></span>`).join(" &nbsp;"));
+  spark($("gpucanvas"), [{values: gpu.mem, color: "#f472b6"}, {values: gpu.power, color: "#fbbf24", max: 400}, {values: gpu.util, color: "#22d3ee", max: 100}]);
+}
+
+// ---- conversation, cycling through the Noobs -----------------------------------------------
+function screensWithText() { return ORDER.filter(k => (data.screens[k] || {}).text); }
+function renderConv(force) {
+  const live = screensWithText();
+  if (!live.length) { $("convtext").textContent = "No conversations to show yet."; return; }
+  const elapsed = (Date.now() - convStarted) / 1000;
+  if (force || convIndex < 0 || elapsed >= CONV_S || !live.includes(ORDER[convIndex])) {
+    const from = convIndex;
+    let i = (convIndex + 1) % ORDER.length;
+    while (!live.includes(ORDER[i])) i = (i + 1) % ORDER.length;
+    convIndex = i; convStarted = Date.now();
+    if (from !== i) { $("cycle").style.transition = "none"; $("cycle").style.width = "0"; }
+  }
+  const key = ORDER[convIndex], s = data.screens[key];
+  $("convname").textContent = s.noob; $("convname").style.color = color(s.noob);
+  $("convmeta").textContent = s.kind === "terminal" ? `${s.cli || ""} ${s.conversation ? s.conversation.slice(0, 8) : "no open conversation"}` :
+    s.kind === "thoughts" ? "spoken thoughts" : "web chat";
+  $("convage").textContent = ago(s.updated);
+  $("tabs").innerHTML = ORDER.map(k => {
+    const t = data.screens[k]; const name = t ? t.noob : k;
+    return `<span class="tab ${k === key ? "active" : ""} ${t && t.text ? "" : "empty"}" style="${k === key ? `color:${color(name)}` : ""}">${esc(name)}</span>`;
+  }).join("");
+  const body = $("convbody"), pre = $("convtext");
+  if (pre.dataset.key !== key || pre.textContent !== s.text) {
+    pre.textContent = s.text; pre.dataset.key = key;
+    body.scrollTop = body.scrollHeight;          // live text: always show the newest lines
+  }
+  requestAnimationFrame(() => { $("cycle").style.transition = "width 1s linear"; $("cycle").style.width = Math.min(100, (Date.now() - convStarted) / 10 / CONV_S) + "%"; });
+}
+
+// ---- talk, council, notes -------------------------------------------------------------------
+function renderTalk() {
+  const body = $("talkbody");
+  body.innerHTML = (data.messages || []).map(m => {
+    const text = (m.text || "").replace(/^[A-Za-z ]+:\s/, "");
+    const when = new Date(Date.parse(m.at)).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
+    return `<div class="msg"><span class="dim">${when}</span> <span class="who" style="color:${color(m.from)}">${esc(m.from)}</span><span class="dim">→</span><span class="who" style="color:${color(m.to)}">${esc(m.to)}</span> <span class="txt">${esc(text.slice(0, 260))}${text.length > 260 ? "…" : ""}</span></div>`;
+  }).join("");
+  body.scrollTop = body.scrollHeight;
+  const c = data.council;
+  $("councilstate").innerHTML = c && ["open", "asked"].includes(c.phase)
+    ? `<span class="warn">Council #${c.id} ${c.phase === "asked" ? "asking: all resolved?" : "in session"}</span>`
+    : c ? `<span class="dim">last: Council #${c.id} (${esc(c.phase)})</span>` : `<span class="dim">no Council yet</span>`;
+  const notes = ((data.work || {}).notes || []).slice(0, 25);
+  $("notesbody").innerHTML = notes.map(n =>
+    `<div class="note"><span class="dim">${esc((n.time || "").slice(11, 16))}</span> <span style="color:${color(n.author)}">${esc(n.author)}</span> <span class="dim">#${esc(n.project)}</span> ${esc((n.note || "").slice(0, 320))}</div>`).join("");
+}
+
+// ---- ledger excerpts --------------------------------------------------------------------------
+let ledgerIndex = 0;
+function nextLedger() {
+  const l = data && data.ledger; if (!l || !l.items || !l.items.length) return;
+  const item = l.items[ledgerIndex++ % l.items.length];
+  $("ledgertext").classList.add("fade");
+  setTimeout(() => {
+    $("ledgerdate").textContent = l.date; $("ledgertitle").textContent = item.title;
+    $("ledgertext").textContent = item.text; $("ledgertext").classList.remove("fade");
+    $("ledgertext").parentElement.scrollTop = 0;
+  }, 800);
+}
+
+// ---- github: the full text of each recently changed file, scrolling --------------------------
+let git = null, codeQueue = [], codePos = 0, codeHold = 0, codeBusy = false;
+async function loadGit() {
+  try { git = await (await fetch("/api/v1/wall/git")).json(); } catch (e) { return; }
+  codeQueue = [];
+  for (const c of git.commits || []) for (const f of c.files) codeQueue.push({c, f});
+}
+async function nextFile() {
+  if (codeBusy) return; codeBusy = true;
+  try {
+    if (!codeQueue.length) await loadGit();
+    const item = codeQueue.shift(); if (!item) return;
+    const r = await (await fetch(`/api/v1/wall/file?rev=${item.c.hash}&path=${encodeURIComponent(item.f.path)}`)).json();
+    if (r.error || r.binary || !r.text) { codeHold = 0.1; return; }
+    $("codefile").textContent = item.f.path;
+    $("codemeta").innerHTML = `<span style="color:${color(item.c.author)}">${esc(item.c.author)}</span> ${item.c.hash} · ${esc(item.c.subject.slice(0, 70))} · ${ago(item.c.time)}`;
+    $("codetext").innerHTML = r.text.split("\n").map((l, i) => `<span class="ln">${i + 1}</span>${esc(l)}`).join("\n") + (r.truncated ? "\n… (truncated)" : "");
+    $("codebody").scrollTop = 0; codePos = 0; codeHold = 2.5;
+  } finally { codeBusy = false; }
+}
+function codeFrame(dt) {
+  const el = $("codebody"); if (codeBusy) return;
+  if (codeHold > 0) { codeHold -= dt; if (codeHold <= 0 && !$("codetext").textContent) nextFile(); return; }
+  const max = el.scrollHeight - el.clientHeight;
+  codePos += 38 * dt; el.scrollTop = codePos;
+  if (codePos >= max) nextFile();
+}
+
+// ---- loop -------------------------------------------------------------------------------------
+async function poll() {
+  try {
+    const r = await fetch("/api/v1/wall", {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status === 403 ? "this screen is only for Argus's Pi and Nexus" : `HTTP ${r.status}`);
+    data = await r.json();
+    renderTop(); renderMachines(); renderConv(false); renderTalk();
+    if (!$("ledgertitle").textContent) nextLedger();
+  } catch (e) {
+    $("gpuline").innerHTML = `<span class="hot">${esc(e.message)}</span>`;
+  }
+}
+setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("en-GB"); }, 1000);
+setInterval(poll, 3000);
+setInterval(nextLedger, 22000);
+drift($("notesbody"), 10);
+drift($("ledgertext").parentElement, 8);
+poll(); nextFile(); requestAnimationFrame(frame);
+setTimeout(() => location.reload(), 6 * 3600 * 1000);   // a fresh page every 6 hours: nothing piles up on a screen that runs for days
+</script>
+</body>
+</html>

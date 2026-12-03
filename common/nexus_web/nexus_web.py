@@ -17,6 +17,9 @@ One port for Nexus's pages instead of one per page:
     /api/v1/presence     the hub's Noobs and services (JSON, every 30 s)
     /api/v1/host         the hub's health, ports, boots, disks, work (JSON, every 5 s)
     /api/v1/ollama       the Ollama view's data (JSON, every 2 s)
+    /wall                the status screen on Argus's monitor: machines, conversations,
+                         Forge talk, Council, notes, GitHub code, Argus's ledger
+    /api/v1/wall, /api/v1/wall/git, /api/v1/wall/file   its data (gateway: Argus's Pi and Nexus only)
     /api/noobs, /api/noob/...   the Senses manager's API, unchanged
     /static/nexus.css, /static/charts.js   shared look and charts
     everything else      Aigel's intake and API, unchanged (/api/v1/chunk,
@@ -42,6 +45,7 @@ import json
 import os
 from pathlib import Path
 import re
+import urllib.parse as url_parse
 import sys
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
@@ -53,8 +57,9 @@ import host_stats  # noqa: E402
 import noob_profile  # noqa: E402
 import ollama_stats  # noqa: E402
 import presence  # noqa: E402
+import wall  # noqa: E402
 
-PAGES = {"/": "hub.html", "/ollama": "ollama.html", "/argus": "argus.html"}
+PAGES = {"/": "hub.html", "/ollama": "ollama.html", "/argus": "argus.html", "/wall": "wall.html"}
 STATIC = {"/static/nexus.css": ("nexus.css", "text/css; charset=utf-8"),
           "/static/charts.js": ("charts.js", "text/javascript; charset=utf-8")}
 SENSES_API = re.compile(r"^/api/(noobs$|noob/)")
@@ -73,7 +78,7 @@ def load_senses():
     return module.SensesGUIHandler
 
 
-def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profiles=None):
+def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profiles=None, board=None):
     """aigel: (intake, web, require_signed_agent_replies) or None; senses: handler class or None."""
     bases = []
     web = None
@@ -236,6 +241,23 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
             if path == "/api/v1/ollama":
                 self._json(200, sampler.current())
                 return
+            if path.startswith("/api/v1/wall"):
+                if board is None:
+                    self._json(404, {"error": "the wall is not part of this server"})
+                    return
+                try:
+                    if path == "/api/v1/wall":
+                        self._json(200, board.current())
+                    elif path == "/api/v1/wall/git":
+                        self._json(200, board.git())
+                    elif path == "/api/v1/wall/file":
+                        q = url_parse.parse_qs(url_parse.urlsplit(self.path).query)
+                        self._json(200, board.git_file(q.get("rev", [""])[0], q.get("path", [""])[0]))
+                    else:
+                        self._json(404, {"error": "not found"})
+                except ValueError as exc:
+                    self._json(400, {"error": str(exc)})
+                return
             if path == "/api/v1/presence":
                 self._json(200, people.current() if people else {"ready": False})
                 return
@@ -352,8 +374,9 @@ def main() -> int:
     host = host_stats.HostSampler(unit_descriptions=lambda: {
         u["unit"]: u["description"] for u in people.current().get("services", [])}).start()
     profiles = noob_profile.Profiles(people)
+    board = wall.Wall(people, host, sampler).start()
     httpd = ThreadingHTTPServer((args.bind, args.port),
-                                make_handler(sampler, aigel, people, host, senses, profiles))
+                                make_handler(sampler, aigel, people, host, senses, profiles, board))
     httpd.daemon_threads = True
     if log is not None:
         log.write(f"aigel intake listening on {args.bind}:{args.port} (nexus-web) hosts={sorted(hosts)}")
@@ -364,7 +387,7 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        for s in (sampler, people, host):
+        for s in (sampler, people, host, board):
             s.stop()
         httpd.server_close()
     return 0

@@ -20,6 +20,9 @@ NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 CERTS = NOOBIA / "argus/private/web_tls"
 
 
+# Who may read /api/v1/wall (live terminals): loopback, Nexus, Argus's Pi (contact book addresses).
+WALL_CLIENTS = {"127.0.0.1", "::1", "192.168.100.106", "192.168.100.105"}
+
 class MixedHTTPServer(ThreadingHTTPServer):
     def __init__(self, address, handler, context):
         super().__init__(address, handler)
@@ -73,6 +76,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if path.startswith("/api/v1/wall"):
+            # The wall shows the Noobs' live terminals: only Argus's Pi (its screen) and Nexus.
+            if self.client_address[0].removeprefix("::ffff:") not in WALL_CLIENTS:
+                self._reply(403, b"The Noobia wall is shown only on Argus's screen and Nexus")
+                return
         if path == "/argus" or path.startswith("/api/v1/argus/"):
             if not secure or not self.connection.getpeercert():
                 self._reply(403, b"Argus requires HTTPS and a browser certificate")

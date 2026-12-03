@@ -403,3 +403,5 @@
 !/tools/memory/*.md
 !/tools/memory/*.initd
 !/tools/memory/lynx-note
+!/tools/memory/recall_memory.json
+!/tools/memory/recall_memory.sh

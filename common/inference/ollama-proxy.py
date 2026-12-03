@@ -17,9 +17,23 @@ from urllib.parse import urlsplit
 MODEL_ALIAS = "qwen3.8-27b"
 OLLAMA_MODEL = "qwen3.8:27b"
 LEGACY_MODEL_ALIASES = {"gpt-oss-20b"}
+# Embeddings for Noobs' private memory search (Gwyn, 2026-12-03). Already loaded beside Qwen
+# (OLLAMA_MAX_LOADED_MODELS=2), so serving it never evicts Qwen. Only on /v1/embeddings.
+EMBED_MODEL = "qwen3-embedding:0.6b"
 KEY_FILE = Path("/home/aria/.config/noobia/gpt-oss-20b.api-key")
 ALLOWED_POST = {"/v1/chat/completions", "/v1/responses", "/v1/embeddings"}
 MAX_BODY = 16 * 1024 * 1024
+
+
+def resolve_model(path: str, requested) -> str | None:
+    """The Ollama model a request may use, or None if it is not allowed."""
+    if not isinstance(requested, str):
+        return None
+    if path == "/v1/embeddings" and requested == EMBED_MODEL:
+        return EMBED_MODEL
+    if requested in {MODEL_ALIAS, OLLAMA_MODEL, *LEGACY_MODEL_ALIASES}:
+        return OLLAMA_MODEL
+    return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -88,12 +102,11 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             self.json_reply(400, {"error": "invalid JSON"})
             return
-        if not isinstance(data, dict) or data.get("model") not in {
-            MODEL_ALIAS, OLLAMA_MODEL, *LEGACY_MODEL_ALIASES
-        }:
+        model = resolve_model(path, data.get("model")) if isinstance(data, dict) else None
+        if model is None:
             self.json_reply(400, {"error": "unknown model"})
             return
-        data["model"] = OLLAMA_MODEL
+        data["model"] = model
         body = json.dumps(data, separators=(",", ":")).encode("utf-8")
         connection = HTTPConnection("127.0.0.1", 11434, timeout=300)
         headers_sent = False

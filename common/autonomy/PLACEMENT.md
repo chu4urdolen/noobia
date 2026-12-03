@@ -1,0 +1,75 @@
+# Where code lives: Lynx's files or common autonomy
+
+*Rule by Tom, 2026-12-03. Audit and plan by Gwyn, the same day, against `main`.*
+
+## The rule
+
+1. **A function only Lynx has lives in `lynx/`.** Her hardware readers (touch over
+   NRP, the BMI260, the CAMSV camera, the alert slider), her display, her power
+   modes and boot chain, her install packets, and her words (patterns,
+   personality, tool names) all stay with her.
+2. **Anything another Noob could use moves to `common/autonomy/`** when it is about
+   autonomy, the agent, senses, memory or continuity. Other shared code goes to
+   `common/`.
+3. **What follows from this:**
+   - Common code never imports from `lynx/`.
+   - Common code never defaults to Lynx's values (her name, `/etc/lynx`,
+     `/var/log/lynx`). Those come from her `noob.json` through `noob.py`.
+   - When a shared service needs a Lynx-only function, the function stays in
+     `lynx/` and the service loads it by name. This is a plug-in, not a copy.
+4. **Moving code that runs on her phone** is a reviewed install packet, like any
+   change on Lynx. Moving repo-only code (tests, builders, docs) needs no packet.
+
+## A. Generic code still in `lynx/`: moves to common
+
+| # | Lynx file | Goes to | Why it is generic | When |
+|---|---|---|---|---|
+| A1 | `senses/common/lynx_senses_lib.py`, `lynx_sense_kit.py`, `lynx_senses_loop.py` | `common/autonomy/sensekit/` (already exists, unused) | sense line emit, state cache, baseline, hysteresis and the loop are the same for every Noob; only the readers are Lynx's | packet H6a: her 21 live senses switch to sensekit; `lynx_senses_lib` keeps only her hardware readers |
+| A2 | `tools/agent/lynx_aigel_adapter.py` | `common/autonomy/agent/adapter.py` | "a message becomes a job in the common job queue" is every Noob's route; the 5 s touch debounce becomes a COALESCE rule in `noob.json` | packet H6b (autonomyd loads it by `adapter.spec`) |
+| A3 | `tools/agent/lynx_injection.py` | already `common/autonomy/agent/injection.py` (a twin) | prompt-injection checks protect every Noob | H6b: the adapter and `security/run_security_regression.py` switch, then the Lynx copy goes |
+| A4 | `tools/agent/lynx_agent_health.py`, `lynx_codex_tool.py` | already `agent/health.py`, `agent/coder_tool.py` (twins) | queue health and "ask my coder" are common tools | H6b: her two tool scripts point at the common ones, then the copies go |
+| A5 | `tools/agent/lynx_reflex.py` | `common/autonomy/reflex/tool.py` | the reflex engine is common; its agent tool is too | packet H6c |
+| A6 | `tools/stream_logger.py` | `common/autonomy/stream_logger.py`, log in `<home>/logs/stream.jsonl` | common `harness.py` and `agent/agent.py` already import it (by reaching into `lynx/tools`) | H6c, together with `lynx-stream-log` and Banshee's debug screen, which read the log path |
+| A7 | builder helpers in `autonomy/make_patterns.py` | `common/autonomy/patterns_build.py` (exists) | every Noob builds patterns the same way; Lynx keeps only her pattern list | repo only, anytime: check `patterns-lynx.json` comes out byte-identical |
+| A8 | the SSH copy helper in `tools/memory/install_h2.py` (`remote`, `cat > X.new && chmod && mv`) | `common/autonomy/sh/` or a small `common/autonomy/install.py` | every Noob's install packet needs exactly this | repo only, with the next packet |
+
+## B. Lynx-only code in common: moves to Lynx or is neutralized
+
+| # | Common file | What is Lynx's in it | Fix |
+|---|---|---|---|
+| B1 | `events.py`, `aigel_client.py`, `pattern_db.py`, `reflex/engine.py`, `reflex/noob_reflex.py`, `memory/journal.py` | default name/host `"lynx"`, author `"lynx-coder"` | required argument, or `Noob.load().name`. Today a second Noob that forgets the argument silently becomes "lynx" |
+| B2 | `views.py`, `prioritizer.py` | default log `/var/log/lynx/messages`, default source `lynx-bluetoothd` | from `noob.json` `logs.view` and `autonomy.prioritizer.sources` (Lynx's file already has both) |
+| B3 | `route.py`, `memory/boot.py`, `memory/lifestory.py` | `/etc/lynx/*.key`, `/etc/lynx/brain.json`, seed "I am Lynx…" | `noob.json` `keys` and `memory.seed`; `route.py` itself retires (B7) |
+| B4 | `memory/consolidate.py` | imports `lynx/tools/lynx_wifi_v19_contact.ssh_command`; `MEMORY_DIRS` and `SEEDS` for Lynx only | the common SSH helper (A8) plus the contact book; per-Noob values from each Noob's `noob.json` |
+| B5 | `harness.py` | puts `/noobia/lynx/tools` on `sys.path` (for `stream_logger`) | goes away with A6 |
+| B6 | `services/detect/service.py` | Bayer and CAMSV decoding for Lynx's camera | **stays as it is, on purpose.** The decoder lives in Lynx's files (`lynx/tools/camera/lynx_camera_c1_wrapper.py`). The shared Nexus detect service only mounts it as `/detect_bayer` and imports it lazily. That is rule 3's plug-in shape. |
+| B7 | `profile.py` (+ `test_profile.py`), `route.py` | superseded by `noob.py` (config) and `agent.backend` / `noob.brain_backends` (inference) | retire: `profile.py` is used only by `agent/test_agent_subsystem.py`, `route.py` only by `bench/runner.py`; switch those, then delete |
+| B8 | `memory/notes.py` | the old `notes.db` API that `store.py` (`memory.db`) replaced | retire after `boot.py`, `consolidate.py`, `lifestory.py` and `nexus_web/noob_profile.py` use `store.py` |
+| B9 | `services/detect/camera_sense.py` | an early Lynx camera sense; her real one is `lynx/senses/camera/` | delete, with its one use in `test_detect_service.py` |
+| B10 | `bench/runner.py` | target `lynx` and her tool names | parameterize by `noob.json`; stays in common, because the benchmark is for every Noob |
+| B11 | `common/autonomy/test_config_snapshot.py` | tested a Lynx tool | **done 2026-12-03**: now `lynx/tools/test_lynx_config_snapshot.py` |
+
+`services/hear` lists Noobia's names (Lynx, Tom, the Noobs) as a Whisper prompt.
+That's shared vocabulary, not a Lynx function, so it stays.
+
+## Order
+
+1. **Repo-only, no device:** A7, A8, B7, B9, B10, B11 (done).
+2. **H6a:** senses on sensekit (A1). This is the biggest step, and it's where
+   Banshee's sense work is. Coordinate in `lynx/LYNX_LOCK.md`.
+3. **H6b:** agent edge (A2-A4, B1, B2) in one packet, because they meet in the
+   adapter.
+4. **H6c:** reflex tool and stream logger (A5, A6, B5), with Banshee's debug
+   screen.
+5. **H6d:** memory and continuity cleanup (B3, B4, B8).
+
+When this is done, a new Noob is one `noob.json` plus its own readers and words,
+which is HARNESS.md step H5.
+
+## Applied today: semantic memory (packet LNX-MEM2)
+
+Built to the rule from the start:
+- The search engine is common (`memory/semantic.py`), and so is the note tool.
+- Lynx's only part is her tool manifest, `recall_memory`, in
+  `lynx/tools/memory/`.
+- Nothing names Lynx: the database, endpoints and key all come from `noob.json`.

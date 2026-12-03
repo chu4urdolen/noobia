@@ -1,0 +1,15 @@
+{
+  "name": "recall_memory",
+  "description": "Remember something: search your own memories (your personal notes and journal) by meaning, not only by exact words. Ask in plain language, e.g. 'when was I scared?' or 'what do I know about Iris?'. Returns your closest memories with when they happened and a similarity score (about 0.45 or more is a strong match). If Nexus is away it searches by words and says so.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "What you want to remember, in your own words"
+      }
+    },
+    "required": ["query"]
+  },
+  "timeout": 20
+}

@@ -1,13 +1,20 @@
 #!/sbin/openrc-run
-# lynx-mixer: userspace audio mixer owning hw:0,0 so speech, chimes, and music_box play simultaneously.
+# lynx-mixer: resilient userspace audio mixer owning hw:0,0 so speech, chimes, and music_box play simultaneously.
 description="Lynx userspace audio mixer daemon (hw:0,0)"
+supervisor="supervise-daemon"
 command="/usr/bin/python3"
 command_args="/usr/local/bin/lynx-mixer"
-command_background=true
+respawn_delay=2
+respawn_max=0
 pidfile="/run/lynx/lynx-mixer.pid"
 output_log="/var/log/lynx-mixer.log"
 error_log="/var/log/lynx-mixer.log"
 
 depend() {
     after lynx-audio lynx-local-logs
+}
+
+start_pre() {
+    mkdir -p /run/lynx
+    rm -f /run/lynx/audio_mixer.sock
 }

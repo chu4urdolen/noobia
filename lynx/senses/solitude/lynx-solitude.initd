@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+
+name="lynx-solitude"
+description="Lynx solitude / loneliness sense service (emits mood.lonely after 15m without social contact)"
+supervisor="supervise-daemon"
+command="/usr/bin/python3"
+command_args="/usr/local/bin/lynx-solitude-service"
+pidfile="/run/lynx/lynx-solitude.pid"
+output_log="/var/log/lynx-solitude.log"
+error_log="/var/log/lynx-solitude.log"
+respawn_delay=5
+respawn_max=5
+respawn_period=600
+
+depend() {
+    need localmount
+    after lynx-local-logs noobia-autonomyd
+}

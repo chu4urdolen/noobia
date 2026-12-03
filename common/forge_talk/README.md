@@ -29,7 +29,7 @@ Forge tmux session (`probe.py`):
 | Banshee | Antigravity | held `antigravity-cli/presence/<id>.lock` | its `conversations/<id>.db` has `steps` |
 | Gwyn | Claude Code | `private/claude/sessions/<pid>.json` (`sessionId`, `status`) | its transcript has a user entry |
 | Lynx | her agent | one persistent conversation (`memory.db` key `agent`); ID `agent-<boot id>` | her agent worker runs |
-| Argus | Codex on his Pi | interactive Codex in tmux there, else the Nexus-page chat session (`argus/data/web_chat_session.json`) | page chat: last turn within 3 h |
+| Argus | Codex on his Pi | interactive Codex in tmux there, else his chat page's heartbeat `argus/data/web_chat_open.json` (`{"session_id", "heartbeat"}`, renewed while the page is open) | heartbeat under 90 s old; until the page writes it, a page-chat turn in the last 15 min |
 
 A new, empty conversation on screen is **not** a conversation: messages are refused.
 

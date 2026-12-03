@@ -34,7 +34,8 @@ STATE_DIR = Path(os.environ.get("FORGE_TALK_STATE", HOME / ".local/state/noobia"
 PRESENCE_FILE = STATE_DIR / "forge-presence.json"
 TALK_DB = STATE_DIR / "forge-talk.db"
 FRESH_S = 15             # presence older than this is not trusted for routing
-ARGUS_CHAT_ACTIVE_S = 3 * 3600   # Argus's page chat counts as open this long after its last turn
+ARGUS_PAGE_FRESH_S = 90  # Argus's chat page counts as open while it renews its heartbeat this often
+ARGUS_INTERIM_TURN_S = 15 * 60  # until the page writes that heartbeat: a chat turn this recent counts as open
 MAX_CHARS = 4000
 KEYBOARD_IDLE_S = 10     # nobody may have typed into the target terminal for this long
 QUEUE_EXPIRE_S = 30 * 60 # a waiting message is dropped (status expired) after this
@@ -215,11 +216,17 @@ ARGUS_EXTRA = r'''
 import json as _j, os as _o, time as _t
 _s = probe(None, "", [])
 _s["panes"] = [p for p in _s["panes"] if any("/thread-writer-locks/" in f for f in p["files"])]
-_c = "/noobia/argus/data/web_chat_session.json"
+_c = "/noobia/argus/data/web_chat_open.json"   # written by the chat page while someone has it open
 try:
-    _s["web_chat"] = {"session_id": _j.load(open(_c)).get("session_id"), "mtime": _o.stat(_c).st_mtime, "now": _t.time()}
+    _d = _j.load(open(_c))
+    _s["web_chat"] = {"session_id": _d.get("session_id"), "heartbeat": float(_d.get("heartbeat", 0)), "now": _t.time()}
 except Exception:
     _s["web_chat"] = None
+try:
+    _f = "/noobia/argus/data/web_chat_session.json"
+    _s["web_chat_turn"] = {"session_id": _j.load(open(_f)).get("session_id"), "mtime": _o.stat(_f).st_mtime, "now": _t.time()}
+except Exception:
+    _s["web_chat_turn"] = None
 print(_j.dumps(_s))
 '''
 
@@ -241,12 +248,17 @@ def detect_argus() -> dict:
         return found
     chat = snap.get("web_chat") or {}
     sid = chat.get("session_id")
-    if sid and UUID_RE.fullmatch(sid) and chat["now"] - chat["mtime"] <= ARGUS_CHAT_ACTIVE_S:
-        age = int((chat["now"] - chat["mtime"]) / 60)
+    if sid and UUID_RE.fullmatch(sid) and chat["now"] - chat["heartbeat"] <= ARGUS_PAGE_FRESH_S:
         return {**base, "route": "argus-web-chat", "online": True, "conversation_id": sid,
-                "detail": f"Nexus-page chat with Argus, last turn {age} min ago"}
+                "detail": "his chat page is open (heartbeat " + str(int(chat["now"] - chat["heartbeat"])) + " s ago)"}
+    turn = snap.get("web_chat_turn") or {}
+    tid = turn.get("session_id")
+    if not snap.get("web_chat") and tid and UUID_RE.fullmatch(tid) and turn["now"] - turn["mtime"] <= ARGUS_INTERIM_TURN_S:
+        return {**base, "route": "argus-web-chat", "online": True, "conversation_id": tid,
+                "detail": f"page chat, last turn {int((turn['now'] - turn['mtime']) / 60)} min ago "
+                          "(interim rule until the page writes its open-heartbeat)"}
     return {**base, "route": None, "online": True, "conversation_id": None,
-            "detail": "Argus is up but no conversation is open (no Codex in tmux, page chat idle > 3 h)"}
+            "detail": "Argus is up but no conversation is open (no Codex in tmux on his Pi, no chat page open)"}
 
 
 def detect(noob: Noob) -> dict:

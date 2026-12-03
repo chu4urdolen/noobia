@@ -194,7 +194,7 @@ function renderMachines() {
   if (!left.dataset.built) {
     left.innerHTML = Array.from({length: SLOTS}, slotHTML).join("") +
       `<div class="panel machine" style="flex:0.8 1 0"><div class="head"><b>RTX 5090</b><span class="dim" id="gpumodels"></span></div>
-       <div class="body"><canvas id="gpucanvas"></canvas><div class="kv dim"><span style="color:var(--cyan)">util</span><span style="color:var(--warn)">power</span><span style="color:var(--pink)">vram</span><span id="gpunow"></span></div>
+       <div class="body"><canvas id="gpucanvas"></canvas><div class="kv dim"><span style="color:var(--cyan)">util</span><span style="color:var(--warn)">power</span><span style="color:var(--pink)">vram</span><span class="dim">· last 4 min</span><span id="gpunow"></span></div>
        <div class="svc" id="others"></div></div></div>
        <div class="panel" id="tokens" style="flex:0 0 auto"><div class="head">tokens left <span class="right dim">5-hour · weekly</span></div><div class="body" id="tokenbody"></div></div>`;
     left.dataset.built = "1";
@@ -225,7 +225,7 @@ function renderMachines() {
   setHTML($("gpumodels"), "Ollama · " + esc(((data.gpu || {}).loaded || []).join(", ")));
   setHTML($("gpunow"), `<span class="dim">${Math.round(g.util_pct ?? 0)}% · ${Math.round(g.power_w ?? 0)}W · ${Math.round((g.mem_used_mib ?? 0) / 1024)}/${Math.round((g.mem_total_mib ?? 0) / 1024)}G · ${Math.round(g.temp_c ?? 0)}°</span>`);
   setHTML($("others"), others.map(n => `<span class="chip"><span class="dot ${n.state === "online" ? "on" : ""}"></span>${esc(n.name)} <span class="dim">${esc(n.where || "")}</span></span>`).join(" &nbsp;"));
-  spark($("gpucanvas"), [{values: gpu.mem, color: "#f472b6"}, {values: gpu.power, color: "#fbbf24", max: 400}, {values: gpu.util, color: "#22d3ee", max: 100}]);
+  spark($("gpucanvas"), [{values: gpu.mem, color: "#f472b6", max: (g.mem_total_mib || 32768) / 1024}, {values: gpu.power, color: "#fbbf24", max: 400}, {values: gpu.util, color: "#22d3ee", max: 100}]);
   const barColor = p => p == null ? "#334155" : p <= 15 ? "var(--hot)" : p <= 40 ? "var(--warn)" : "var(--ok)";
   setHTML($("tokenbody"), (data.tokens || []).map(t => {
     const w = Object.fromEntries((t.windows || []).map(x => [x.window, x.remaining_pct]));

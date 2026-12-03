@@ -16,7 +16,7 @@ below (the inhabitant lives there), or `—` when none is known yet. **Probe
 ports** are the Noob-facing TCP ports a presence check may knock on.
 **Finished** marks a Noob whose setup is done (`yes`): every finished Noob
 must be present (an open conversation) before Argus can open a Council of
-Noobia ([Forge talk](forge_talk/README.md#council-of-noobia)).
+Noobia ([Forge talk](forge_talk/README.md#broadcast-and-the-council-of-noobia)).
 
 | Inhabitant | Who and where | Current contact route | Agent instructions | Address | Probe ports | Finished |
 | --- | --- | --- | --- | --- | --- | --- |

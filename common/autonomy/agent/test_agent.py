@@ -273,7 +273,7 @@ class AgentTest(unittest.TestCase):
                           choose=lambda: ('http://local', 'model', 'secret'), send=send)
             self.assertEqual(len(payloads), 2)
             self.assertEqual(ans, 'Just stretching my whiskers!')
-            self.assertIn('VOICE RULE', payloads[0]['instructions'])
+            self.assertIn('Voice rule', payloads[0]['instructions'])
 
     def test_forge_say_is_verbalized_aloud(self):
         spoken = []

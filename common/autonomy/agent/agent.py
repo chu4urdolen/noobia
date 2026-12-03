@@ -577,10 +577,25 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         exclude = frozenset()
     speech = s.speech_tools
     speak_tool = next((t for t in ('speak', f'{s.name.lower()}_speech') if t in entries), None)
-    if sense and speak_tool:
-        instructions += (f'\n\nVOICE RULE: Whenever you call any tool, always also call {speak_tool} '
-                         'in the same turn with a brief, natural sentence in your own words.')
     is_heard_speech = sense and ('you heard someone say:' in prompt.lower())
+    if sense and speak_tool:
+        instructions += (f'\n\nVoice rule: whenever you call any tool, always also call {speak_tool} '
+                         'in the same turn with a brief, natural sentence in your own words.')
+    if sense and not is_heard_speech:
+        recent_tools = [t for item in conv['turns'][-6:] for t in (item.get('tools') or []) if t not in speech]
+        last_two = [t for item in conv['turns'][-2:] for t in (item.get('tools') or []) if t not in speech]
+        cool_pool = [
+            'music_box', 'journal', 'forge_say', 'lynx_display_pose',
+            'lynx_media_play', 'lynx_flashlight_pulse', 'take_photo',
+            'scan_network', 'scan_cellular', 'ask_dushich',
+        ]
+        avail_cool = [t for t in cool_pool if t in entries and t not in exclude]
+        fresh = [t for t in avail_cool if t not in recent_tools] or [t for t in avail_cool if t not in last_two] or avail_cool
+        avoid = f" (you just used {', '.join(dict.fromkeys(last_two))})" if last_two else ""
+        picks = ', '.join(fresh[:4])
+        instructions += (f'\n\nFree-time note: nobody is talking to you right now, so this is your own time to play, create, or explore. '
+                         f'You do not need to just report routine Wi-Fi or darkness alerts{avoid}. '
+                         + (f'You have not tried {picks} lately - feel free to play with one of them if the mood strikes!' if picks else ''))
     one_round = s.one_round and sense and not is_heard_speech
     data_tools = s.data_tools | catalog.dropin_names()
     max_rounds = 2 if one_round else 3

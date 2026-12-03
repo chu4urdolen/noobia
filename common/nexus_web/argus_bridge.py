@@ -46,3 +46,7 @@ def chat(message):
 
 def heartbeat():
     return call("argus_web_chat.py", "--heartbeat", timeout=10)
+
+
+def history(after=0):
+    return call("argus_web_chat.py", "--history", after, timeout=10)

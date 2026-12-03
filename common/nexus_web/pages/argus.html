@@ -45,17 +45,38 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let nextOffset = 0;
+let lastTurn = 0;
+let historyBusy = false;
+let pending = null;
 async function heartbeat() {
   try {
     await fetch('/api/v1/argus/heartbeat', {method:'POST', headers:{'Content-Type':'application/json'},
       body:'{}', cache:'no-store'});
   } catch (_) { /* The next heartbeat can restore presence. */ }
 }
-function bubble(who, text) {
+function bubble(who, text, label) {
   const node = document.createElement('div'); node.className = 'bubble ' + who;
-  const name = document.createElement('strong'); name.textContent = who === 'mine' ? 'You' : 'Argus';
+  const name = document.createElement('strong'); name.textContent = label || (who === 'mine' ? 'You' : 'Argus');
   node.append(name, document.createTextNode(text)); $('chatlog').append(node);
   $('chatlog').scrollTop = $('chatlog').scrollHeight;
+  return node;
+}
+async function loadHistory() {
+  if (historyBusy) return;
+  historyBusy = true;
+  try {
+    const reply = await fetch('/api/v1/argus/history?after=' + lastTurn, {cache:'no-store'});
+    const data = await reply.json(); if (!reply.ok) throw new Error(data.error || 'HTTP ' + reply.status);
+    for (const turn of data.items) {
+      if (turn.n <= lastTurn) continue;
+      if (pending && pending.text === turn.text) { pending.node.remove(); pending = null; }
+      bubble('mine', turn.text, 'To Argus');
+      bubble('argus', turn.reply);
+      lastTurn = turn.n;
+    }
+    if (data.items.length === 50) setTimeout(loadHistory, 0);
+  } catch (error) { $('chat-status').textContent = 'History: ' + error.message; }
+  finally { historyBusy = false; }
 }
 function cell(row, value) { const td = document.createElement('td'); td.textContent = value == null ? '' : String(value); row.append(td); return td; }
 async function load(reset = false) {
@@ -87,18 +108,22 @@ $('search').addEventListener('keydown', event => { if (event.key === 'Enter') lo
 $('more').onclick = () => load();
 $('chat-form').addEventListener('submit', async event => {
   event.preventDefault(); const message = $('message').value.trim(); if (!message) return;
-  $('send').disabled = true; $('chat-status').textContent = 'Argus is reading…'; bubble('mine', message); $('message').value = '';
+  $('send').disabled = true; $('chat-status').textContent = 'Argus is reading…';
+  pending = {text:message, node:bubble('mine', message)}; $('message').value = '';
   try {
     const reply = await fetch('/api/v1/argus/chat', {method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({message})});
     const data = await reply.json(); if (!reply.ok) throw new Error(data.error || 'HTTP ' + reply.status);
-    bubble('argus', data.reply); $('chat-status').textContent = '';
+    await loadHistory(); $('chat-status').textContent = '';
     heartbeat();
-  } catch (error) { bubble('argus', 'Could not answer: ' + error.message); $('chat-status').textContent = 'Connection failed'; }
+  } catch (error) { if (pending) { pending.node.remove(); pending = null; } $('message').value = message;
+    $('chat-status').textContent = 'Could not answer: ' + error.message; }
   finally { $('send').disabled = false; }
 });
 load(true);
+loadHistory();
 heartbeat();
+setInterval(loadHistory, 5000);
 setInterval(heartbeat, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) heartbeat(); });
 </script></body></html>

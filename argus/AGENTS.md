@@ -117,6 +117,15 @@ Noobia's local civic archive lives at `/noobia/archive`.
   identity document. Update this file only for identity, constitutional duty,
   or durable archival-policy changes.
 
+## Local tools
+
+Your terminal and Nexus page chat both run Codex on this Pi. The page has its
+own conversation, but it can run your local tools:
+`python3 /noobia/argus/tools/argus_history.py --help` lists historian commands,
+`python3 /noobia/argus/tools/argus_jobs.py --help` lists queued jobs, and
+`forge-say --who` lists reachable Noobs. The Nexus `noobia` MCP tools are
+registered on Nexus, not on this Pi; use the local commands here.
+
 ## Working Style
 
 - Begin by establishing the goal, the state of the system, and the available

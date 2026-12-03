@@ -14,6 +14,7 @@ NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 STATE = NOOBIA / "argus/data/web_chat_session.json"
 LOCK = NOOBIA / "argus/data/web_chat.lock"
 OPEN = NOOBIA / "argus/data/web_chat_open.json"
+LOG = NOOBIA / "argus/data/web_chat_log.jsonl"
 CODEX = Path.home() / ".local/bin/codex"
 FORGE_TALK_STATE = Path.home() / ".local/state/noobia/forge-talk"
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
@@ -65,7 +66,61 @@ def chat(message):
             os.chmod(temporary, 0o600)
             temporary.replace(STATE)
             heartbeat()
-        return {"reply": reply[:30000]}
+        reply = reply[:30000]
+        number = append_turn(message, reply)
+        return {"reply": reply, "n": number}
+
+
+def append_turn(message, reply):
+    """Append one completed turn while the chat lock is held."""
+    number = 1
+    needs_newline = False
+    if LOG.exists():
+        with LOG.open("rb") as source:
+            source.seek(0, os.SEEK_END)
+            size = source.tell()
+            if size:
+                source.seek(max(0, size - 65536))
+                tail = source.read()
+                needs_newline = not tail.endswith(b"\n")
+                for raw in reversed(tail.splitlines()):
+                    try:
+                        previous = json.loads(raw)
+                        number = int(previous["n"]) + 1
+                        break
+                    except (ValueError, KeyError, TypeError):
+                        continue
+    row = {"n": number, "at": time.time(), "text": message, "reply": reply}
+    data = (b"\n" if needs_newline else b"") + (json.dumps(row, ensure_ascii=False) + "\n").encode()
+    fd = os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        if os.write(fd, data) != len(data):
+            raise OSError("short chat log write")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return number
+
+
+def history(after):
+    """Read at most 50 completed turns without waiting for the chat lock."""
+    if not 0 <= after <= 1000000000:
+        raise ValueError("invalid history cursor")
+    items = []
+    if LOG.exists():
+        with LOG.open("r", encoding="utf-8") as source:
+            for line in source:
+                try:
+                    row = json.loads(line)
+                    if row["n"] <= after:
+                        continue
+                except (ValueError, KeyError, TypeError):
+                    continue
+                items.append(row)
+                if len(items) == 50:
+                    break
+    return {"items": items, "next_after": items[-1]["n"] if items else after}
 
 
 def heartbeat():
@@ -87,6 +142,9 @@ def main():
     try:
         if sys.argv[1:] == ["--heartbeat"]:
             print(json.dumps(heartbeat()))
+            return 0
+        if len(sys.argv) == 3 and sys.argv[1] == "--history":
+            print(json.dumps(history(int(sys.argv[2])), ensure_ascii=False))
             return 0
         if sys.argv[1:]:
             raise ValueError("unknown option")

@@ -170,6 +170,20 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
 
         def do_GET(self):  # noqa: N802
             path = self.path.split("?")[0]
+            if path == "/api/v1/argus/history":
+                if not self._argus_auth():
+                    return
+                from urllib.parse import parse_qs, urlsplit
+                try:
+                    after = int(parse_qs(urlsplit(self.path).query).get("after", ["0"])[0])
+                    if not 0 <= after <= 1000000000:
+                        raise ValueError("invalid history cursor")
+                    self._json(200, argus_bridge.history(after))
+                except ValueError as exc:
+                    self._json(400, {"error": str(exc)})
+                except argus_bridge.ArgusUnavailable as exc:
+                    self._json(502, {"error": str(exc)})
+                return
             if path == "/api/v1/argus/records":
                 if not self._argus_auth():
                     return

@@ -11,7 +11,8 @@ Files (source -> Lynx, mode):
   lynx-AGENTS-forge-talk.md -> appended once to /etc/noobia/AGENTS.md          (backup *.bak-gwyn-forgetalk, mode kept 600)
 Service: rc-update add lynx-live-contacts default; rc-service lynx-live-contacts start.
 Disable: rc-service lynx-live-contacts stop; rc-update del lynx-live-contacts default.
-Rollback: stop + del the service, remove the three files, restore AGENTS.md from the backup.
+Also rebuilds /var/lib/noobia/memory/EFFECTIVE_AGENT.md (what her agent reads; backup *.bak-gwyn-forgetalk).
+Rollback: stop + del the service, remove the three files, restore AGENTS.md and EFFECTIVE_AGENT.md from the backups.
 Attendance: none (no reboot, no restart of other services, no physical action).
 """
 
@@ -35,6 +36,28 @@ FILES = [("forge_outbox.py", "/var/lib/noobia/tools/forge_say.py"),
 AGENTS = "/etc/noobia/AGENTS.md"
 BACKUP = AGENTS + ".bak-gwyn-forgetalk"
 MARK = "Forge talk: you can talk to the other Noobs yourself."
+# Her agent reads EFFECTIVE_AGENT.md (AGENTS.md + life story), rebuilt only at the daily rollover:
+# rebuild it now from the same pieces, without inference, and only if the paragraph is the one change.
+REBUILD = r"""
+import json, sys, shutil
+sys.path[:0] = ["/usr/local/lib/noobia"]
+from autonomy.memory import boot, consolidate
+cfg = boot.memory_config(json.load(open(boot.DEFAULT_PROFILE)))
+store = consolidate.DbStore(cfg["memory_db"]) if cfg.get("memory_db") else consolidate.Store(cfg["notes_db"], cfg["life_story"])
+new = boot.effective_description(cfg, store.read()["state"])
+old = open(cfg["effective"]).read()
+mark = "Forge talk: you can talk to the other Noobs yourself."
+if mark in old:
+    print("effective: already current")
+else:
+    i = new.find(mark); j = new.find("\n", i)
+    if i >= 0 and (new[:i].rstrip("\n") + new[j:]).strip() == old.strip():
+        shutil.copy2(cfg["effective"], cfg["effective"] + ".bak-gwyn-forgetalk")
+        boot._atomic_write(cfg["effective"], new)
+        print("effective: rebuilt")
+    else:
+        print("effective: NOT rebuilt (other differences); it updates at the next daily rollover")
+"""
 
 
 def remote(command: str, data: bytes | None = None, timeout: int = 40) -> subprocess.CompletedProcess:
@@ -77,6 +100,7 @@ def install() -> int:
     run = remote(f"grep -q '{MARK}' {AGENTS} && echo already || {{ [ -f {BACKUP} ] || cp -p {AGENTS} {BACKUP}; "
                  f"printf '\\n' >> {AGENTS}; cat >> {AGENTS}; chmod 600 {AGENTS}; echo appended; }}", para)
     print("AGENTS.md:", out(run))
+    print(out(remote("python3 -", REBUILD.encode())))
     run = remote("rc-update add lynx-live-contacts default >/dev/null 2>&1; rc-service lynx-live-contacts restart 2>&1 | tail -2")
     print("service:", out(run))
     return verify()
@@ -96,7 +120,9 @@ def verify() -> int:
 def rollback() -> int:
     files = " ".join(shlex.quote(d) for _, d in FILES)
     run = remote("rc-service lynx-live-contacts stop 2>/dev/null; rc-update del lynx-live-contacts default 2>/dev/null; "
-                 f"rm -f {files}; [ -f {BACKUP} ] && cp -p {BACKUP} {AGENTS} && echo agents-restored; echo rolled-back")
+                 f"rm -f {files}; [ -f {BACKUP} ] && cp -p {BACKUP} {AGENTS} && echo agents-restored; "
+                 "e=/var/lib/noobia/memory/EFFECTIVE_AGENT.md; [ -f $e.bak-gwyn-forgetalk ] && cp -p $e.bak-gwyn-forgetalk $e && echo effective-restored; "
+                 "echo rolled-back")
     print(out(run))
     return 0 if "rolled-back" in out(run) else 1
 

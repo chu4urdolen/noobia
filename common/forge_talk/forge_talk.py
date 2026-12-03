@@ -299,6 +299,9 @@ def db() -> sqlite3.Connection:
     conn.execute("""CREATE TABLE IF NOT EXISTS messages (
         id INTEGER PRIMARY KEY, at TEXT NOT NULL, sender TEXT NOT NULL, target TEXT NOT NULL,
         conversation_id TEXT, route TEXT, status TEXT NOT NULL, detail TEXT, text TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS outbox_seen (
+        noob TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, result TEXT NOT NULL,
+        PRIMARY KEY (noob, id))""")
     conn.execute("""CREATE TABLE IF NOT EXISTS presence_changes (
         id INTEGER PRIMARY KEY, at TEXT NOT NULL, noob TEXT NOT NULL,
         old_conversation TEXT, new_conversation TEXT, detail TEXT)""")
@@ -621,3 +624,98 @@ def whoami() -> str | None:
         if os.environ.get(f"NOOBIA_{noob.key.upper()}_SESSION"):
             return noob.name
     return None
+
+
+# -- outboxes on Lynx and Argus (they send through Nexus) ---------------------------------------
+OUTBOX_EXPIRE_S = 600
+OUTBOX_DIR_PY = r"""
+import base64, json, os, sys, time
+from pathlib import Path
+def home_dir():
+    if os.environ.get("FORGE_TALK_OUTBOX"):
+        return Path(os.environ["FORGE_TALK_OUTBOX"])
+    if os.access("/var/lib/noobia", os.W_OK):
+        return Path("/var/lib/noobia/forge-talk")
+    return Path.home() / ".local/state/noobia/forge-talk"
+base = home_dir(); arg = json.loads(base64.b64decode(sys.argv[1]))
+"""
+OUTBOX_COLLECT = OUTBOX_DIR_PY + r"""
+base.mkdir(parents=True, exist_ok=True); os.chmod(base, 0o700)
+tmp = base / ".presence.tmp"; tmp.write_text(json.dumps(arg)); os.chmod(tmp, 0o600); tmp.replace(base / "presence.json")
+out = []
+for f in sorted((base / "outbox").glob("[0-9]*.json")) if (base / "outbox").is_dir() else []:
+    try:
+        out.append(json.loads(f.read_text()))
+    except Exception:
+        f.rename(f.with_suffix(".bad"))
+print("OUTBOX " + json.dumps(out[:20]))
+"""
+OUTBOX_FINISH = OUTBOX_DIR_PY + r"""
+res = base / "results"; res.mkdir(parents=True, exist_ok=True)
+for msg_id, result in arg.items():
+    if "/" in msg_id or msg_id.startswith("."):
+        continue
+    tmp = res / ("." + msg_id + ".tmp"); tmp.write_text(json.dumps(result)); os.chmod(tmp, 0o600)
+    tmp.replace(res / (msg_id + ".json"))
+    try:
+        (base / "outbox" / (msg_id + ".json")).unlink()
+    except FileNotFoundError:
+        pass
+for f in res.glob("*.json"):
+    if time.time() - f.stat().st_mtime > 7 * 86400:
+        f.unlink()
+print("FINISHED", len(arg))
+"""
+
+
+def _remote(noob: Noob, script: str, arg) -> subprocess.CompletedProcess:
+    b64 = base64.b64encode(json.dumps(arg).encode()).decode()
+    argv = lynx_ssh(f"python3 - {b64}") if noob.kind == "lynx" else ARGUS_SSH + ["python3", "-", b64]
+    return _run(argv, timeout=25, input=script)
+
+
+def presence_snapshot(noob: Noob, rows: dict) -> dict:
+    return {"heartbeat": time.time(), "me": noob.name,
+            "noobs": {k: {"noob": r.get("noob"), "online": r.get("online"),
+                          "conversation_id": r.get("conversation_id"), "detail": r.get("detail")}
+                      for k, r in rows.items()}}
+
+
+def collect_outbox(noob: Noob, rows: dict, deliver=None) -> list[dict]:
+    """Push the presence view to a remote Noob, collect its outbox, deliver as that Noob, write results."""
+    deliver = deliver or say
+    run = _remote(noob, OUTBOX_COLLECT, presence_snapshot(noob, rows))
+    m = re.search(r"^OUTBOX (.*)$", run.stdout, re.M)
+    if run.returncode or not m:
+        raise RuntimeError(f"{noob.name} outbox unreachable: " + (run.stderr.strip()[-200:] or f"exit {run.returncode}"))
+    results = {}
+    for item in json.loads(m.group(1)):
+        msg_id = str(item.get("id", ""))
+        if not re.fullmatch(r"[0-9T]+-[0-9a-f]{8}", msg_id):
+            continue
+        with db() as conn:
+            seen = conn.execute("SELECT result FROM outbox_seen WHERE noob = ? AND id = ?", (noob.key, msg_id)).fetchone()
+        if seen:                                    # delivered before; only the cleanup was lost
+            results[msg_id] = json.loads(seen[0])
+            continue
+        if time.time() - float(item.get("created") or 0) > OUTBOX_EXPIRE_S:
+            result = {"id": msg_id, "ok": False, "status": "expired",
+                      "detail": f"waited more than {OUTBOX_EXPIRE_S // 60} min for Nexus; not sent"}
+        else:
+            try:
+                result = deliver(noob.name, str(item.get("to", "")), str(item.get("message", "")))
+                result = {"id": msg_id, **{k: result.get(k) for k in ("ok", "to", "status", "detail", "conversation_id")}}
+            except (LookupError, ValueError) as exc:
+                result = {"id": msg_id, "ok": False, "status": "refused", "detail": str(exc)}
+            except Exception as exc:
+                result = {"id": msg_id, "ok": False, "status": "failed", "detail": f"delivery failed: {exc}"}
+        result["at"] = now_iso()
+        with db() as conn:
+            conn.execute("INSERT OR REPLACE INTO outbox_seen (noob, id, at, result) VALUES (?,?,?,?)",
+                         (noob.key, msg_id, result["at"], json.dumps(result)))
+        results[msg_id] = result
+    if results:
+        done = _remote(noob, OUTBOX_FINISH, results)
+        if done.returncode:
+            raise RuntimeError(f"could not write results on {noob.name}: {done.stderr.strip()[-200:]}")
+    return list(results.values())

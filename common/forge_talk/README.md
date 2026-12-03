@@ -52,7 +52,31 @@ resumed. Changes are logged in `~/.local/state/noobia/forge-talk.db`
 - **Argus page chat**: one turn of `argus/tools/argus_web_chat.py` in the
   background (up to 3 min); his reply is only logged.
 
-Not yet: Lynx and Argus cannot *send* (that needs a tool on their own machines).
+## Lynx and Argus send by outbox
+
+They hold no key to Nexus and open no port. `forge_outbox.py` (stdlib only) is
+installed on their machines: on Lynx as the drop-in tool
+`/var/lib/noobia/tools/forge_say.py` (JSON stdin: `to`, `message`; `action`
+`who` / `status`), on Argus as `~/.local/bin/forge-say NAME "message"`
+(`--who`, `--status ID`). It writes the message into an outbox
+(`/var/lib/noobia/forge-talk/` on Lynx, `~/.local/state/noobia/forge-talk/` on
+Argus). On every 20 s probe the presence service pushes `presence.json` there
+(so the tool refuses at once when the target has no open conversation),
+collects the outbox, delivers each message **as that machine's Noob** (the
+sender is proven by where the outbox is), and writes `results/<id>.json`.
+Collected IDs are remembered in `forge-talk.db` (`outbox_seen`), so a lost
+link never delivers twice; a message older than 10 min is expired, not sent.
+
+Install (same file both places; rollback = delete it):
+
+```sh
+ssh argus 'cat > ~/.local/bin/forge-say && chmod 755 ~/.local/bin/forge-say' < common/forge_talk/forge_outbox.py
+# Lynx: copy to /var/lib/noobia/tools/forge_say.py, mode 755 (pinned SSH, lynx_wifi_v19_contact.ssh_command)
+```
+
+Argus's Nexus-page chat runs Codex with a read-only sandbox, so from that chat
+he likely cannot write his outbox (untested); his instructions do not yet
+mention `forge-say`.
 
 ## Install and test
 

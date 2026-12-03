@@ -170,5 +170,66 @@ class Say(unittest.TestCase):
         self.assertIn((msg_id, "expired"), ft.deliver_waiting(lambda noob: {}))
 
 
+class Outbox(unittest.TestCase):
+    """The device tool and Nexus's collector, with the 'remote' scripts run locally."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="forge-outbox-")
+        os.environ["FORGE_TALK_OUTBOX"] = self.dir
+        self.tool = Path(__file__).resolve().parent / "forge_outbox.py"
+
+    def tearDown(self):
+        os.environ.pop("FORGE_TALK_OUTBOX", None)
+
+    def tool_call(self, args):
+        import subprocess
+        run = subprocess.run([sys.executable, str(self.tool)], input=json.dumps(args), capture_output=True,
+                             text=True, timeout=10)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def local_remote(self, noob, script, arg):
+        import base64, subprocess
+        return subprocess.run([sys.executable, "-", base64.b64encode(json.dumps(arg).encode()).decode()],
+                              input=script, capture_output=True, text=True, timeout=10)
+
+    def test_round_trip_once(self):
+        rows = {"gwyn": {"noob": "Gwyn", "online": True, "conversation_id": "c"},
+                "banshee": {"noob": "Banshee", "online": True, "conversation_id": None, "detail": "empty"}}
+        sent = []
+        deliver = lambda sender, to, msg: sent.append((sender, to, msg)) or {"ok": True, "to": to, "status": "delivered"}
+        lynx = ft.NOOBS["lynx"]
+        with patch.object(ft, "_remote", self.local_remote):
+            ft.collect_outbox(lynx, rows, deliver)              # pushes presence.json
+            self.assertFalse(self.tool_call({"to": "Banshee", "message": "hi"})["ok"])   # no conversation
+            self.assertFalse(self.tool_call({"to": "Lynx", "message": "hi"})["ok"])      # herself
+            queued = self.tool_call({"to": "gwyn", "message": "Hello from the phone"})
+            self.assertEqual(queued["status"], "queued")
+            ft.collect_outbox(lynx, rows, deliver)
+            ft.collect_outbox(lynx, rows, deliver)
+        self.assertEqual(sent, [("Lynx", "Gwyn", "Hello from the phone")])
+        self.assertEqual(self.tool_call({"action": "status", "id": queued["id"]})["status"], "delivered")
+        self.assertEqual(list(Path(self.dir, "outbox").glob("*.json")), [])
+
+    def test_crash_after_delivery_does_not_repeat(self):
+        rows = {"gwyn": {"noob": "Gwyn", "online": True, "conversation_id": "c"}}
+        sent = []
+        deliver = lambda sender, to, msg: sent.append(msg) or {"ok": True, "to": to, "status": "delivered"}
+        argus = ft.NOOBS["argus"]
+        with patch.object(ft, "_remote", self.local_remote):
+            ft.collect_outbox(argus, rows, deliver)
+            self.tool_call({"to": "Gwyn", "message": "once"})
+            real = self.local_remote
+            def lose_finish(noob, script, arg):
+                if script is ft.OUTBOX_FINISH:
+                    raise OSError("link dropped")
+                return real(noob, script, arg)
+            with patch.object(ft, "_remote", lose_finish):
+                with self.assertRaises(OSError):
+                    ft.collect_outbox(argus, rows, deliver)
+            ft.collect_outbox(argus, rows, deliver)
+        self.assertEqual(sent, ["once"])
+
+
 if __name__ == "__main__":
     unittest.main()

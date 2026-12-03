@@ -132,7 +132,20 @@ class Service:
             for noob in ft.NOOBS.values():
                 if noob.remote and not self.stop.is_set():
                     self.observe(noob)
+                    self.outbox(noob)
             self.stop.wait(REMOTE_S)
+
+    def outbox(self, noob: ft.Noob) -> None:
+        """Lynx and Argus send by outbox: collect it while they are reachable."""
+        with self.lock:
+            rows = dict(self.rows)
+        if not (rows.get(noob.key) or {}).get("online"):
+            return
+        try:
+            for result in ft.collect_outbox(noob, rows):
+                print(f"{noob.name} outbox {result['id']}: {result.get('status')} -> {result.get('to')}", flush=True)
+        except Exception as exc:
+            print(f"{noob.name} outbox: {exc}", file=sys.stderr, flush=True)
 
     def run(self) -> None:
         threading.Thread(target=self.remote_loop, daemon=True, name="remote").start()

@@ -171,6 +171,37 @@ def load_adapter(spec, path, state_dir, kill_switch, log):
     return cls(state_dir, kill_switch=kill_switch, log=log)
 
 
+COUNCIL_PRESENCE_FILE = "/var/lib/noobia/forge-talk/presence.json"
+COUNCIL_FRESH_S = 120.0
+
+
+def _make_council_hold_checker(path: str | None, cache_s: float = 2.0, fresh_s: float = COUNCIL_FRESH_S):
+    """True while a Council of Noobia is open (Tom, 2026-12-03): the Noob hears only chat, so her
+    senses wait in the window (held, never dropped) and arrive together after the Council.
+
+    Nexus pushes `council` inside presence.json every ~20 s. A stale file (Nexus away for longer
+    than `fresh_s`) never holds, so a lost Nexus cannot mute a Noob."""
+    if not path:
+        return lambda: False
+    state = {"ts": -1e9, "hold": False}
+
+    def check() -> bool:
+        now = time.monotonic()
+        if now - state["ts"] < cache_s:
+            return state["hold"]
+        hold = False
+        try:
+            data = json.loads(Path(path).read_text())
+            fresh = time.time() - float(data.get("heartbeat") or 0) <= fresh_s
+            hold = bool(fresh and data.get("council"))
+        except (OSError, ValueError, TypeError):
+            hold = False
+        state["ts"], state["hold"] = now, hold
+        return hold
+
+    return check
+
+
 def _make_gpu_busy_checker(url: str | None, cache_s: float = 0.4, timeout_s: float = 0.8):
     """Poll Nexus inference proxy /gpu/status with short caching; fail open if unreachable."""
     if not url:
@@ -282,7 +313,8 @@ class Daemon:
         t = config.get("trigger", {})
         adapter_busy = getattr(adapter, "is_busy", lambda: False)
         gpu_busy = _make_gpu_busy_checker(t.get("gpu_status_url"))
-        is_busy = lambda: bool(adapter_busy()) or bool(gpu_busy())
+        council_hold = _make_council_hold_checker(t.get("council_hold_file", COUNCIL_PRESENCE_FILE))
+        is_busy = lambda: bool(adapter_busy()) or bool(gpu_busy()) or bool(council_hold())
         chunker = trigger.Chunker(
             window_s=float(t.get("window_s", 60)), max_lines=int(t.get("max_lines", 15)),
             volume_resets_priority=bool(t.get("volume_resets_priority", True)),

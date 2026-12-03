@@ -125,3 +125,5 @@ install -m 644 common/forge_talk/noobia-forge-presence.service ~/.config/systemd
 systemctl --user daemon-reload && systemctl --user enable --now noobia-forge-presence.service
 python3 -m unittest discover -s common/forge_talk -p 'test_*.py'
 ```
+
+**Quiet during a Council.** The presence push to Lynx (and any autonomous Noob) carries `council`; while it is set, her autonomyd holds sense windows (held, not dropped) so she hears only chat until the Council closes. A push older than 2 minutes never holds (`common/autonomy/autonomyd.py`, `_make_council_hold_checker`).

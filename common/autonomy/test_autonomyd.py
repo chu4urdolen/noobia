@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -250,3 +251,28 @@ class DaemonTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CouncilHold(unittest.TestCase):
+    """Tom, 2026-12-03: during a Council an autonomous Noob hears only chat; senses wait."""
+
+    def check(self, data):
+        import json as _json
+        import tempfile as _tempfile
+        import autonomyd as _ad
+        with _tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presence.json"
+            if data is not None:
+                path.write_text(_json.dumps(data))
+            return _ad._make_council_hold_checker(str(path), cache_s=0)()
+
+    def test_open_council_holds(self):
+        self.assertTrue(self.check({"heartbeat": time.time(), "council": {"id": 1, "phase": "open"}}))
+
+    def test_no_council_no_hold(self):
+        self.assertFalse(self.check({"heartbeat": time.time(), "council": None}))
+        self.assertFalse(self.check({"heartbeat": time.time()}))      # older Nexus: no field
+
+    def test_stale_or_missing_file_never_mutes(self):
+        self.assertFalse(self.check({"heartbeat": time.time() - 600, "council": {"id": 1}}))
+        self.assertFalse(self.check(None))

@@ -723,8 +723,18 @@ def _remote(noob: Noob, script: str, arg) -> subprocess.CompletedProcess:
     return _run(argv, timeout=25, input=script)
 
 
+def open_council_brief() -> dict | None:
+    """The open Council, if any (pushed to autonomous Noobs so they hold their senses meanwhile)."""
+    try:
+        import council
+        c = council.current()
+    except Exception:  # noqa: BLE001
+        return None
+    return {"id": c["id"], "phase": c["phase"], "opened_at": c["opened_at"]} if c else None
+
+
 def presence_snapshot(noob: Noob, rows: dict, contacts: dict | None = None) -> dict:
-    return {"heartbeat": time.time(), "me": noob.name, "contacts": contacts,
+    return {"heartbeat": time.time(), "me": noob.name, "contacts": contacts, "council": open_council_brief(),
             "noobs": {k: {"noob": r.get("noob"), "online": r.get("online"),
                           "conversation_id": r.get("conversation_id"), "detail": r.get("detail")}
                       for k, r in rows.items()}}

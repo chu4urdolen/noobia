@@ -37,6 +37,10 @@ HOME = Path(os.environ.get("HOME", "/home/aria"))
 STATE = Path(os.environ.get("NOOBIA_STATE", HOME / ".local/state/noobia"))
 CACHE = STATE / "quota.json"
 CACHE_S = 60
+# Anthropic's usage endpoint answers 429 when asked every minute: ask it at most every 5 min,
+# and after a 429 wait 15 min. Figures between checks are the last good ones.
+MIN_AGE_S = {"gwyn": 300}
+BACKOFF_S = 900
 CLAUDE_CREDENTIALS = Path(os.environ.get("NOOBIA", "/noobia")) / "gwyn-app-nub/private/claude/.credentials.json"
 CODEX_HOMES = {"aria": HOME / ".codex"}
 LOCAL = {"dushich": "Dushich", "lynx": "Lynx", "aigel": "Aigel"}
@@ -148,20 +152,30 @@ def get(agent: str, max_age: float = CACHE_S) -> dict:
         return {"agent": LOCAL[key], "local": True, "windows": [], "source": "local Qwen on Nexus: no cloud limit"}
     if key not in SOURCES:
         raise LookupError(f"unknown agent {agent!r}; cloud agents: {', '.join(CLOUD.values())}")
+    max_age = max(max_age, MIN_AGE_S.get(key, 0))
+
+    def fresh(c):
+        return c and (time.time() - c.get("checked", 0) < max_age or time.time() < c.get("backoff_until", 0))
+
     cached = _load().get(key)
-    if cached and time.time() - cached.get("checked", 0) < max_age:
+    if fresh(cached):
         return cached
     STATE.mkdir(parents=True, exist_ok=True)
     with open(STATE / ".quota.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)          # one refresh at a time; others then read its result
         cached = _load().get(key)
-        if cached and time.time() - cached.get("checked", 0) < max_age:
+        if fresh(cached):
             return cached
         try:
             result = {"agent": CLOUD[key], "local": False, **SOURCES[key](), "checked": time.time()}
-        except Exception as exc:  # keep the last good figures, marked stale
-            result = {**(cached or {"agent": CLOUD[key], "local": False, "windows": []}),
-                      "error": f"{type(exc).__name__}: {exc}"[:200], "checked": time.time()}
+        except Exception as exc:  # keep the last good figures (and when they were measured), marked stale
+            prev = cached or {"agent": CLOUD[key], "local": False, "windows": []}
+            result = {**prev, "error": f"{type(exc).__name__}: {exc}"[:200], "checked": time.time(),
+                      "measured": prev.get("measured", prev.get("checked"))}
+            if "429" in str(exc):
+                result["backoff_until"] = time.time() + BACKOFF_S
+        else:
+            result["measured"] = result["checked"]
         data = _load()
         data[key] = result
         tmp = CACHE.with_suffix(".tmp")
@@ -216,8 +230,9 @@ def line(q: dict) -> str:
     text = f"{q['agent']} tokens left: " + (", ".join(parts) if parts else "unknown")
     if q.get("model_family"):
         text += f" [{q['model_family']}]"
-    if q.get("error"):
-        text += f" (last check failed: {q['error'][:80]})"
+    measured = q.get("measured") or q.get("checked")
+    if q.get("error") and measured and time.time() - measured > 1800:   # only when the figures are old
+        text += f" (figures from {time.strftime('%H:%M', time.localtime(measured))}; last check failed)"
     return text + advice(q)
 
 

@@ -68,6 +68,22 @@ class Output(unittest.TestCase):
             self.assertIn("injectSteps", first)
             self.assertEqual(again, {})
 
+    def test_rate_limit_backs_off_and_keeps_figures(self):
+        calls = []
+        def boom():
+            calls.append(1)
+            raise RuntimeError("HTTP Error 429: Too Many Requests")
+        good = {"agent": "Gwyn", "local": False, "windows": self.Q["windows"], "checked": time.time() - 400,
+                "measured": time.time() - 400}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(quota, "STATE", Path(tmp)), \
+                patch.object(quota, "CACHE", Path(tmp) / "quota.json"), patch.dict(quota.SOURCES, {"gwyn": boom}):
+            (Path(tmp) / "quota.json").write_text(json.dumps({"gwyn": good}))
+            first = quota.get("gwyn")
+            second = quota.get("gwyn", max_age=0)     # inside the back-off: no second call
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(first["windows"], good["windows"])
+        self.assertNotIn("failed", quota.line(first))   # 7-minute-old figures are still fine to show
+
     def test_hook_never_fails_the_prompt(self):
         with patch.object(quota, "get", side_effect=RuntimeError("offline")):
             self.assertIn("unavailable", quota.hook("claude", "gwyn"))

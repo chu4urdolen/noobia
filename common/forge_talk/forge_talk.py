@@ -620,17 +620,34 @@ def say(sender: str, target: str, message: str) -> dict:
             "status": status, "detail": detail}
 
 
+def ancestors(pid: int | None = None) -> list[int]:
+    chain, pid = [], pid or os.getpid()
+    while pid and pid > 1 and pid not in chain:
+        chain.append(pid)
+        try:
+            pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            break
+    return chain
+
+
 def whoami() -> str | None:
-    """The sending Noob, from FORGE_TALK_FROM or the Forge tmux session this process runs in."""
+    """The sending Noob: FORGE_TALK_FROM, else the Forge terminal this process runs inside.
+    The terminal is found by process ancestry, since a CLI's shell tool may drop $TMUX."""
     if os.environ.get("FORGE_TALK_FROM"):
         return os.environ["FORGE_TALK_FROM"]
-    pane, tmux_env = os.environ.get("TMUX_PANE"), os.environ.get("TMUX")
-    if pane and tmux_env:
-        sock = tmux_env.split(",")[0]
-        run = _run(["tmux", "-S", sock, "display-message", "-p", "-t", pane, "#S"], timeout=5)
-        session = run.stdout.strip()
-        for noob in NOOBS.values():
-            if noob.prefix and session.startswith(noob.prefix):
+    mine = set(ancestors())
+    for noob in NOOBS.values():
+        if not noob.prefix:
+            continue
+        args = ["tmux"] + (["-L", noob.socket] if noob.socket else []) + ["list-panes", "-a", "-F", "#{session_name} #{pane_pid}"]
+        try:
+            out = _run(args, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for line in out.splitlines():
+            session, _, pid = line.partition(" ")
+            if session.startswith(noob.prefix) and pid.isdigit() and int(pid) in mine:
                 return noob.name
     for noob in NOOBS.values():  # launcher session variables
         if os.environ.get(f"NOOBIA_{noob.key.upper()}_SESSION"):

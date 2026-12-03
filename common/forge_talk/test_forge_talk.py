@@ -121,6 +121,15 @@ class Debounce(unittest.TestCase):
         self.assertEqual((row["conversation_id"], change), (None, ("a", None)))
 
 
+class WhoAmI(unittest.TestCase):
+    def test_found_by_ancestry_without_tmux_env(self):
+        me = os.getpid()
+        fake = type("R", (), {"stdout": f"noobia-dushich-solo-1 {os.getppid()}\n"})()
+        with patch.dict(os.environ, {}, clear=True), patch.object(ft, "_run", return_value=fake):
+            self.assertEqual(ft.whoami(), "Dushich")   # only the Solo prefix matches that pane
+        self.assertIn(me, ft.ancestors())
+
+
 class Resume(unittest.TestCase):
     def test_restart_keeps_since(self):
         service = ps.Service.__new__(ps.Service)

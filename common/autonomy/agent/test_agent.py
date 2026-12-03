@@ -275,6 +275,38 @@ class AgentTest(unittest.TestCase):
             self.assertEqual(ans, 'Just stretching my whiskers!')
             self.assertIn('VOICE RULE', payloads[0]['instructions'])
 
+    def test_forge_say_is_verbalized_aloud(self):
+        spoken = []
+
+        def send(base, key, payload):
+            return {'status': 'completed', 'output': [
+                {'type': 'function_call', 'name': 'forge_say',
+                 'arguments': '{"to": "Banshee", "message": "Hello across the Forge!"}', 'call_id': 'c1'}
+            ]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'forge_say.json').write_text(json.dumps({
+                'description': 'Forge talk',
+                'parameters': {'type': 'object', 'properties': {
+                    'to': {'type': 'string'}, 'message': {'type': 'string'}},
+                    'required': ['to', 'message'], 'additionalProperties': False}
+            }))
+            (root / 'forge_say.sh').write_text('#!/bin/sh\nprintf \'{"ok": true}\'\n')
+            spoken_file = root / 'spoken.txt'
+            (root / 'speak.json').write_text(json.dumps({
+                'description': 'Speak',
+                'parameters': {'type': 'object', 'properties': {'text': {'type': 'string'}},
+                               'required': ['text'], 'additionalProperties': False}
+            }))
+            (root / 'speak.sh').write_text(f'#!/bin/sh\ncat > {spoken_file}\nprintf "said\\n"\n')
+            catalog = Catalog(root)
+            ans = respond('CHAT: Banshee: hi!', catalog=catalog,
+                          choose=lambda: ('http://local', 'model', 'secret'), send=send)
+            self.assertTrue(spoken_file.exists(), 'forge_say message should be spoken aloud')
+            self.assertIn('To Banshee: Hello across the Forge!', spoken_file.read_text())
+            self.assertIn('Hello across the Forge!', ans)
+
     def test_persistent_conversation_memory_with_context_shifting(self):
         with tempfile.TemporaryDirectory() as directory:
             mem_file = Path(directory) / 'conversation.json'

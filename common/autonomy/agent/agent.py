@@ -620,11 +620,34 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             has_speech = any(c.get('name') in speech for c in calls)
             if has_speech:
                 ever_spoke = True
+            spoken_now = one_round_answer(output, calls) if has_speech else ''
+            # Verbalize outgoing forge_say messages through her speakers too (Noob 2026-12-03).
+            if speak_tool:
+                for call, answer in list(zip(calls, answers)):
+                    if call.get('name') != 'forge_say' or not answer.get('ok'):
+                        continue
+                    try:
+                        fargs = json.loads(call.get('arguments', '{}'))
+                    except (ValueError, TypeError):
+                        continue
+                    if str(fargs.get('action') or 'say').lower() != 'say':
+                        continue
+                    fmsg = str(fargs.get('message') or '').strip()
+                    if not fmsg or fmsg.lower() in spoken_now.lower():
+                        continue
+                    fto = str(fargs.get('to') or '').strip()
+                    utterance = fmsg if (not fto or fmsg.lower().startswith(fto.lower())) else f'To {fto}: {fmsg}'
+                    sp = catalog.run(speak_tool, {'text': utterance}, exclude)
+                    if record:
+                        record({'event': 'tool', 'name': speak_tool, 'ok': sp.get('ok', False)})
+                    calls.append({'type': 'function_call', 'name': speak_tool, 'arguments': json.dumps({'text': utterance})})
+                    has_speech = True
+                    ever_spoke = True
+                    spoken_now = f'{spoken_now} {utterance}'.strip()
             has_data = any(c.get('name') in data_tools for c in calls)
             # Continue to next round if:
             # - she called a data-reading tool and hasn't already spoken a full answer, OR
             # - she reacted with a tool without speaking yet (so she says something in her own words!).
-            spoken_now = one_round_answer(output, calls) if has_speech else ''
             need_followup_for_data = has_data and (not has_speech or len(spoken_now) <= 45)
             # If she wrote actual assistant text alongside a non-data tool call, speak it now
             # without spending an extra round (never speak robotic canned phrases aloud).

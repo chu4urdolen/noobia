@@ -291,14 +291,3 @@ detection passed against a local simulated relay; Kasa and Tuya library APIs
 were inspected, but no real plug test has been possible yet. There is no
 automatic plug action or startup service. Dependencies are isolated in `.venv`
 and recorded in `requirements.txt`.
-
-## Council addresses
-
-`update-council-addresses.py` is a scoped root repair for Nexus/Syra. It preserves
-credentials, backs up each modified file, updates Noob/Aria to `.106`, Argus to
-his saved `.105`, and Rose's hub/bridge/web routes to `.106`. Administrator
-authentication is required; verification of each machine's applied state is
-recorded in the repair logs. Nexus's repair completed and its contact entries
-were verified. Syra's repair also completed, with backups under
-`/var/backups/noobia-council-addresses-20261006-204959/`; her hub, bridge, and web
-routes were verified at `.106`. It does not send Council messages.

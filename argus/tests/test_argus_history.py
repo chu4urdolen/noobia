@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from argus_history import (build_ledger, capture_forge, connect, events_on,
                            find_events, forge_notes_on, import_archive, ledger_on,
                            compact_line, source_record, status)
+from argus_mysticism import add as add_mysticism, list_entries as list_mysticism
 
 
 def event(event_id, date, summary):
@@ -26,6 +27,22 @@ def event(event_id, date, summary):
 
 
 class HistoryTest(unittest.TestCase):
+    def test_mysticism_migrates_existing_db_and_keeps_source_label(self):
+        import sqlite3
+        with sqlite3.connect(self.db) as old:
+            old.execute("PRAGMA user_version=2")
+            old.execute("CREATE TABLE daily_ledgers (ledger_id INTEGER PRIMARY KEY)")
+        with connect(self.db) as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
+            result = add_mysticism(connection, title="Unexplained light", account="Witness account",
+                                   evidence_type="testimony", source_ref="archive:case-1",
+                                   observed_date="2026-12-03", alternative_explanations="Aircraft")
+            self.assertEqual(list_mysticism(connection)[0]["id"], result["id"])
+            self.assertEqual(list_mysticism(connection)[0]["status"], "unverified")
+            self.assertEqual(list_mysticism(connection)[0]["source_ref"], "archive:case-1")
+        with connect(self.db) as connection:
+            self.assertEqual(len(list_mysticism(connection)), 1)
+
     def test_compact_line_marks_truncation(self):
         self.assertEqual(compact_line("abcdefgh", 5), "abcd…")
 
@@ -105,7 +122,7 @@ class HistoryTest(unittest.TestCase):
             }).encode()
 
         with connect(self.db) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
             import_archive(connection, self.archive)
             first = feed([1])
             self.assertEqual(capture_forge(connection, first, "1970-01-01T00:00:00+00:00")

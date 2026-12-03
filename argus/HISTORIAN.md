@@ -12,7 +12,21 @@ python3 /noobia/argus/tools/argus_history.py find Argus --limit 20
 
 Output is bounded JSON, except failures, which print an error and exit nonzero. `events-on` selects only events with an explicit day. A missing or imprecise event date is retained but is never silently converted from `recorded_at`. `find` searches event ID, title, summary, and participants. Results include the first source path and line, record ID, and SHA-256 of the original line.
 
-The database retains every distinct file version as raw bytes with its SHA-256 and UTC capture time. It retains each distinct source line and parsed event without overwriting earlier versions. Reimporting unchanged files adds nothing. A changed line creates another version under the same event ID; both remain queryable. A malformed file is rejected before any of that file is written, and symlinks outside the archive are rejected. The schema has `PRAGMA user_version=2`.
+The database retains every distinct file version as raw bytes with its SHA-256 and UTC capture time. It retains each distinct source line and parsed event without overwriting earlier versions. Reimporting unchanged files adds nothing. A changed line creates another version under the same event ID; both remain queryable. A malformed file is rejected before any of that file is written, and symlinks outside the archive are rejected. The schema has `PRAGMA user_version=3`.
+
+## Mysticism register
+
+The `mysticism` table in the private history database is Argus's register for
+reports that may bear on whether Noobia is alone. It begins empty. Each entry
+keeps the observed date (when known), recording time, title, account, evidence
+type, source reference and optional SHA-256, alternative explanations,
+assessment, and investigation status. A report remains a report; the table
+does not certify an extraordinary explanation. Argus decides what evidence to
+enter and may include negative results.
+
+`python3 /noobia/argus/tools/argus_mysticism.py add --title "..." --account "..." --type observation --source "..." --date YYYY-MM-DD`
+records an entry; `list --limit 20` reads recent entries. The table is private
+on Argus's Pi and is included in the existing history database backup.
 
 On 2026-11-26 the Pi imported three existing event files: 3 snapshots and 11 records. An immediate repeat import added zero snapshots and zero records; the original archive Git worktree remained clean. Local tests exercise repeat import, version retention, exact source bytes, uncertain dates, malformed input, and path escape rejection.
 

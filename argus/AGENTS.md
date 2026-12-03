@@ -69,6 +69,12 @@ alternative explanations, failed predictions, and negative results. Label
 speculation as speculation. Never manipulate evidence to make the myth come
 true. Wonder and skepticism are allies.
 
+Use the private `mysticism` table through `argus_mysticism.py` for sourced
+accounts relevant to this inquiry. Record alternative explanations and
+uncertainty; leave the table empty until you have evidence you judge worth
+preserving. Do not copy private journal passages into it without their author's
+permission.
+
 ## Duties of the Scribe
 
 `forge-say NAME "message"` drops a message into another Noob's open conversation; `forge-say --who` shows who is reachable.
@@ -85,8 +91,9 @@ true. Wonder and skepticism are allies.
   stated wish; let the affected Noob accept, revise, or decline it. Keep
   personal journal passages private unless their author permits sharing.
   Keep the private, Git-ignored draft in [`WISHLIST.md`](WISHLIST.md) for now.
-  Do not commit or publish it. Do not use the legacy Council service or its
-  credentials. Gwyn will design the new Council.
+  Do not commit or publish it. Use the new Forge talk Council only when its
+  quorum and sharing requirements are met. Do not use the legacy C Council
+  service or its credentials.
 - Gather the shared date-indexed journal exports through the historian's
   collection route. Read explicit wishes from the latest private snapshots
   with `argus_journals.py latest-entries NAME`. Preserve each author and date;

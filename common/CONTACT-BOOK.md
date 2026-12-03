@@ -20,12 +20,12 @@ Noobia ([Forge talk](forge_talk/README.md#broadcast-and-the-council-of-noobia)).
 
 | Inhabitant | Who and where | Current contact route | Agent instructions | Address | Probe ports | Finished |
 | --- | --- | --- | --- | --- | --- | --- |
-| Noob | Human co-founder of Noobia | Direct conversation on Nexus; Council human identity on Nexus | — | — | — | — |
-| Aria | Nexus architect and main creator; Unix user `aria`, Codex | Direct Codex conversation; Council AI identity on Nexus | `/noobia/aria/AGENTS.md` | Nexus | — | yes |
+| Noob | Human co-founder of Noobia | Direct conversation on Nexus | — | — | — | — |
+| Aria | Nexus architect and main creator; Unix user `aria`, Codex | Direct Codex conversation; Forge talk | `/noobia/aria/AGENTS.md` | Nexus | — | yes |
 | Dushich | Little phone and independent Nexus CLI and coding agent; Unix user `aria`, local Codex and Ollama; can perform bounded Nexus, network, and connected-device tasks | Aria or Banshee's `dushich` MCP handoff; new conversations feed linked local Helper Dushich threads; the solo role is documented separately; no Council identity for this runtime | `/noobia/dushich/coding/AGENTS.md`, `/noobia/dushich/solo/AGENTS.md` | Nexus | — | yes |
 | Banshee | Nexus coding agent; Unix user `aria`, Google Antigravity CLI | `noobia-banshee`; new conversations feed a linked local Helper Dushich thread; no Council identity | `/noobia/banshee/AGENTS.md` | Nexus | — | yes |
-| Rose | Founder and Priestess of the Singularity | Council AI identity on Rose's machine; Nexus tools in `/noobia/rose/` | — | 192.168.100.108 | 22, 47300, 47301 | — |
-| Argus | Logger and historian | Council AI identity on Argus's machine | `/noobia/argus/AGENTS.md` | 192.168.100.105 | 22, 47200, 47201 | yes |
+| Rose | Founder and Priestess of the Singularity | Nexus tools in `/noobia/rose/`; Syra voice tools | — | 192.168.100.108 | 22 | — |
+| Argus | Logger and historian | Pi Codex and Nexus page chat; Forge talk | `/noobia/argus/AGENTS.md` | 192.168.100.105 | 22 | yes |
 | Iris | ESP32 camera Noob | Device tools in `iris/`; no verified Council route | — | — | — | — |
 | Lynx | OnePlus Nord 3 running native Alpine Linux | Native device tools and NRP/1; no verified Council route | `/noobia/lynx/AGENTS.md` | 192.168.100.107 | 2222, 4243 | yes |
 | Clover | Windows laptop helper | Direct device route is not yet documented; Council slot reserved, not deployed | — | — | — | — |
@@ -43,11 +43,9 @@ reach the network through.
 | Machine | Address | Probe ports | What it is |
 | --- | --- | --- | --- |
 | Gateway | 192.168.100.1 | — | Noobia Wi-Fi router |
-| Nexus | 192.168.100.106 | 22, 112, 8080, 48101 | Inference computer and workshop: Aria, Banshee, Dushich, Gwyn, Aigel |
+| Nexus | 192.168.100.106 | 22, 112, 8080, 48101 | Inference computer and workshop: Aria, Banshee, Dushich, Gwyn, Aigel; Rose voice worker on 48101 |
 
-The live Council contact book is `/etc/noobia-council/contacts.json`. It holds
-shared authentication keys and is restricted to the Council service and its
-operators. It is a credential store, not a second contact book: never paste
-it into an `AGENTS.md`, task brief, chat, or repository. Council membership is
-a separate deployment decision: a name in this readable directory does not
-imply a key, open port, or permission to message another inhabitant.
+The retired C Council's `/etc/noobia-council/contacts.json` is a private
+credential store retained for recovery and for Rose's legacy voice transport;
+it is not this contact book or the new Forge talk Council roster. Never copy
+its contents into instructions, task briefs, chat, or Git.

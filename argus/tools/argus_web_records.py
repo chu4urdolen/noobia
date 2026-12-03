@@ -38,6 +38,11 @@ def list_records(db=DB, offset=0, limit=50, query=""):
             sources.append("SELECT 'Forge archive overview' category,cast(summary_id AS TEXT) id,"
                            "captured_at stamp,'' owner,'' actor,markdown detail,source_digest sha "
                            "FROM forge_archive_summaries")
+        if "mysticism" in names:
+            sources.append("SELECT 'Mysticism' category,cast(id AS TEXT) id,"
+                           "coalesce(observed_date,recorded_at) stamp,'' owner,'Argus' actor,"
+                           "title||' — '||account||' [source: '||source_ref||']' detail,"
+                           "coalesce(source_sha256,'') sha FROM mysticism")
         union = " UNION ALL ".join(sources)
         # Bound snippets before sending them across SSH or to the browser.
         sql = f"SELECT category,id,stamp,owner,actor,substr(detail,1,2000),sha FROM ({union})"

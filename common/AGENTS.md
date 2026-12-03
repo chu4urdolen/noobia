@@ -189,8 +189,8 @@ the drop-in `common/autonomy/tools/journal.py` with actions `add` and `list`.
 Only the date and whatever text you choose to write are journal content;
 thoughts and wishes belong there. Existing `JOURNAL.md` files are preserved as
 archives, not used for new entries. Argus gathers journals without deleting
-their sources and may bring their wishes to future Council meetings after Gwyn
-builds the new Council. Do not copy journal text into public Git or a Council
+their sources and may bring their wishes to the Forge talk Council when its
+quorum is present. Do not copy journal text into public Git or a Council
 record before its author agrees to share it.
 
 ## Nexus
@@ -626,7 +626,7 @@ rows he wrote so you can check them.
 
 ```sh
 dushich-explore ask "Where does Lynx handle Bluetooth auth?" --by Banshee --timeout 600
-dushich-explore start "How is the Council service started?" --by Aria   # returns a job ID
+dushich-explore start "Where does Forge talk keep Council minutes?" --by Aria   # returns a job ID
 dushich-explore wait JOB_ID --timeout 120
 ```
 

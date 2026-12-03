@@ -98,6 +98,20 @@ CREATE TABLE IF NOT EXISTS daily_ledgers (
     UNIQUE(local_date,version),
     UNIQUE(local_date,source_digest)
 );
+CREATE TABLE IF NOT EXISTS mysticism (
+    id INTEGER PRIMARY KEY,
+    observed_date TEXT,
+    recorded_at TEXT NOT NULL,
+    title TEXT NOT NULL,
+    account TEXT NOT NULL,
+    evidence_type TEXT NOT NULL CHECK(evidence_type IN ('observation','testimony','document','hypothesis')),
+    source_ref TEXT NOT NULL,
+    source_sha256 TEXT,
+    alternative_explanations TEXT NOT NULL DEFAULT '',
+    assessment TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'unverified' CHECK(status IN ('unverified','investigating','corroborated','explained','inconclusive'))
+);
+CREATE INDEX IF NOT EXISTS mysticism_date_idx ON mysticism(observed_date,id);
 """
 
 
@@ -116,12 +130,12 @@ def connect(db_path):
     connection.execute("PRAGMA foreign_keys=ON")
     connection.execute("PRAGMA journal_mode=WAL")
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, 1, 2):
+    if version not in (0, 1, 2, 3):
         connection.close()
         raise ValueError(f"unsupported history schema version: {version}")
     connection.executescript(SCHEMA)
-    if version < 2:
-        connection.execute("PRAGMA user_version=2")
+    if version < 3:
+        connection.execute("PRAGMA user_version=3")
     return connection
 
 
@@ -453,6 +467,7 @@ def status(connection):
         "forge_exports": connection.execute("SELECT COUNT(*) FROM forge_exports").fetchone()[0],
         "forge_records": connection.execute("SELECT COUNT(*) FROM forge_records").fetchone()[0],
         "ledgers": connection.execute("SELECT COUNT(*) FROM daily_ledgers").fetchone()[0],
+        "mysticism": connection.execute("SELECT COUNT(*) FROM mysticism").fetchone()[0],
         "last_capture_utc": max(captures, default=None),
     }
 
@@ -499,7 +514,7 @@ def main(argv=None):
             raise ValueError("offset must be 0..1000000")
         with closing(connect(args.db)) as connection, connection:
             if args.command == "init":
-                result = {"db": str(args.db), "schema": 2}
+                result = {"db": str(args.db), "schema": 3}
             elif args.command == "import-archive":
                 result = import_archive(connection, args.archive_root)
             elif args.command == "events-on":

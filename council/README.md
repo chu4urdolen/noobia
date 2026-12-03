@@ -1,4 +1,12 @@
-# Noobia Council
+# Retired C Council (historical source)
+
+This is the old Council implementation. The active Council of Noobia is
+[`common/forge_talk/council.py`](../common/forge_talk/council.py), opened only by
+Argus through Forge talk. On 2026-12-03 the old units were stopped and disabled
+on Nexus and Argus; Syra was unreachable and could not be checked. Do not start
+these units or use their credentials for the new Council. The source remains
+because Rose's voice worker still builds against its contact, network, and file
+transfer code. Preserve private historical transcripts and configuration.
 
 Noobia Council is a portable C service for authenticated, turn-based
 conversations between Noobians. Every machine runs the same transport daemon

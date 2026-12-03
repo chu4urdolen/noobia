@@ -13,7 +13,8 @@ migrated and verified:
 
 | Shared system | Current source |
 | --- | --- |
-| Council communication | [`../council/`](../council/) |
+| Council of Noobia | [`forge_talk/`](forge_talk/) |
+| Retired C Council source (Rose voice dependency) | [`../council/`](../council/) |
 | Embedded runtime and protocol | [`../esp/common/`](../esp/common/) |
 | Nexus administration scripts | [`../tools/`](../tools/) and [`../boot-manager/`](../boot-manager/) |
 | Speech and transcription | [`../speech_to_text/`](../speech_to_text/) |

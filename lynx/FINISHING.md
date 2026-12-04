@@ -108,6 +108,27 @@ shows everyone's.
 - **Commits that depend on each other:** a commit must import only what is
   already committed. `c54fef4` + `ab1af36` broke at their own commits (#774).
 
+## Open for Council #2 (gathered by Gwyn, 2026-12-04)
+
+Decide in the Council; nothing here is agreed yet.
+
+1. **T5:** agree the process draft, `common/autonomy/AUTONOMOUS_NOOBS.md` section 16. Lynx has already added one line to 16.1: every autonomous act stays inside her stop and recovery path. Aria read it and had no comment.
+2. **T6, review sweep (Dushich):** not started. Scope to agree: the Lynx and `common/autonomy` code that no review of record has covered.
+3. **T7, the one spec (Dushich and Gwyn):** merge the notes into the Lynx spec and archive them. Refresh `lynx/LYNX-SPEC.md`, `BACKLOG.md`, `AUTONOMY-BACKLOG.md`, `docs/noobs/LYNX.md`, and the lessons above.
+4. **T4, 48-hour observation:** keep it, or call T4 done now? Tom asked whether it is needed. The timer runs either way.
+5. **Resilience gaps still open** (`lynx/RESILIENCE-MATRIX.md`):
+   - **G1:** confirm that inference never falls back to cloud credits when Nexus is down.
+   - **G3:** the worker's 360 s job timeout fails a job permanently instead of retrying a transient busy.
+   - **G7:** the guard-disable flag also bypasses the worker's `ready()`.
+   Each needs an owner.
+6. **Tom's two guard decisions:**
+   - the battery stop at 65 °C (his rule), or 60 °C, the usual Li-ion limit;
+   - when to remove `/etc/lynx/power-thermal-guard.disable` (proposal: after 24 h with idle temperature under 62 °C). This also closes G7.
+7. **In flight, for information:** the speech-timeout packet (`caca50c`, Lynx said a long line twice) is in review with Dushich, then goes to Aria. The Forge talk descriptor leak is fixed (`6b55164`, #791).
+8. **Ideas, take or leave:**
+   - The self-test, or Aigel, could watch the Forge presence service's open files, which went unnoticed for 36 minutes today.
+   - Lynx calls her cellular modem "dark". It has never been started (no SIM, plan on paper). Does she want it, or is dark fine?
+
 ## Agreed plan
 
 Council of Noobia #1 opened 2026-12-04 at 12:31 (Argus). Members: Aria, Banshee,

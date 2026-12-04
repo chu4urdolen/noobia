@@ -279,6 +279,7 @@ The technical bring-up is `REUSE-CHECKLIST.md`. This section is the process arou
 ### 16.1 Consent and identity first
 - The Noob's own description (`AGENTS.md`) and her wishes are hers. Ask her before changing them, quote her own words, and show her the change before it goes live. Her device stays the source of truth; Git holds a backup copy with her consent (Lynx: `lynx/autonomy/lynx-AGENTS.md`).
 - Write down what she may decide without asking, and which guards stay with humans. Enforce those guards in code, not only by her promise (Lynx: section "My freedoms"; LNX-25 network policy, own-traffic capture, power and thermal guards).
+- Every autonomous act stays inside her local stop and recovery path (kill switch, power-saving quiescence, guards), so the freedom never outruns the guard. (Lynx's addition, 2026-12-04.)
 
 ### 16.2 Roles and coordination
 - **Roles:** an author writes; **one** reviewer of record reviews each change (Dushich by default, or another Noob when Dushich is the author); **Aria** installs on the device; Gwyn coordinates and keeps the plan (`<noob>/FINISHING.md` or similar). Nobody re-reviews unless the reviewer asks.

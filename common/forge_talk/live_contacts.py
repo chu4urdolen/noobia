@@ -45,6 +45,9 @@ def talk_key(name: str) -> str | None:
     return key if key in TALKABLE else None
 
 
+SSH_PORTS = (22, 2222)
+
+
 def tcp_open(ip: str, port: int, timeout: float = PROBE_TIMEOUT_S) -> bool:
     try:
         with socket.create_connection((ip, port), timeout=timeout):
@@ -59,9 +62,11 @@ def probe(entry: dict) -> dict:
         return {"reachable": None, "probe": "no address on record"}
     if not ports:
         return {"reachable": None, "probe": f"{ip}: no probe port on record"}
-    answered = [p for p in ports if tcp_open(ip, p)]
-    if answered:
-        return {"reachable": True, "probe": f"{ip} answers on {', '.join(map(str, answered))}"}
+    # One answer is enough. SSH ports go last: a bare TCP open there is logged by the Noob's
+    # SSH server as a pre-auth visit, and Lynx's security sense counts those as probes.
+    for p in sorted(ports, key=lambda p: p in SSH_PORTS):
+        if tcp_open(ip, p):
+            return {"reachable": True, "probe": f"{ip} answers on {p}"}
     return {"reachable": False, "probe": f"{ip} does not answer on {', '.join(map(str, ports))}"}
 
 

@@ -331,6 +331,22 @@ class Council(unittest.TestCase):
         self.assertIn("only Argus", result[0]["detail"])
 
 
+class ContactProbe(unittest.TestCase):
+    def test_ssh_port_is_only_a_fallback(self):
+        tried = []
+        def fake(ip, port, timeout=None):
+            tried.append(port)
+            return port == 4243 or (port == 2222 and fake.ssh_up)
+        fake.ssh_up = True
+        with patch.object(lc, "tcp_open", fake):
+            self.assertTrue(lc.probe({"ip": "10.0.0.7", "ports": [2222, 4243]})["reachable"])
+            self.assertEqual(tried, [4243])            # never knocked on SSH
+            tried.clear()
+            with patch.object(lc, "tcp_open", lambda ip, p, timeout=None: tried.append(p) or p == 2222):
+                self.assertTrue(lc.probe({"ip": "10.0.0.7", "ports": [2222, 4243]})["reachable"])
+            self.assertEqual(tried, [4243, 2222])      # SSH only when nothing else answers
+
+
 class Resume(unittest.TestCase):
     def test_restart_keeps_since(self):
         service = ps.Service.__new__(ps.Service)

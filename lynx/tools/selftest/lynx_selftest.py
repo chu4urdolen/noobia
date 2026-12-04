@@ -16,7 +16,8 @@ Assertions (ids are stable; the matrix is lynx/RESILIENCE-MATRIX.md, T2):
   queue        no agent job waits longer than 10 min while she is active
   private_dbs  memory, notes, journal, events, reflexes pass PRAGMA quick_check (no content read)
   network      wlan0 has carrier and an IPv4 address
-  guards       guard services run and no cooling device is ceded (blocked)
+  guards       guard services run and no cooling device is ceded (blocked); warn while
+               the guard-disable flag bypasses them (G7)
   senses       a sense event was captured in the last 15 min
   reflexes     enabled reflexes have fired at least once and none failed recently
   loneliness   when she has been lonely for a while, she did something outward since (Lynx's ask)
@@ -49,6 +50,7 @@ CORE = ("lynx-senses", "noobia-autonomyd", "lynx-agent-worker", "lynx-noobd", "l
         "lynx-display", "lynx-wifi", "lynx-solitude", "lynx-inspiration", "lynx-live-contacts")
 GUARDS = ("lynx-charge-guard", "lynx-health", "lynx-battery-reserve")
 RANK = {"pass": 0, "warn": 1, "fail": 2}
+GUARD_DISABLE_FLAG = "/etc/lynx/power-thermal-guard.disable"
 
 
 def probe(timeout: float = 45) -> dict:
@@ -119,9 +121,17 @@ def judge(p: dict | None, error: str | None = None, inference: bool | None = Non
 
     gdown = [n for n in GUARDS if svc.get(n) != "started"]
     ceded = [d for d, v in (p.get("cooling_blocked") or {}).items() if v not in ("0", None)]
-    add("guards", not gdown and not ceded, "guards running, no cooling device ceded" if not gdown and not ceded else
-        "; ".join(filter(None, ["not started: " + ", ".join(gdown) if gdown else "",
-                                "ceded: " + ", ".join(ceded) if ceded else ""])))
+    bypassed = bool(p.get("guard_disable_flag_present"))
+    flag_note = (f"thermal guards bypassed by {GUARD_DISABLE_FLAG} (worker ready() and the guards "
+                 "cannot enter saving while it exists; G7, removal is Tom's decision)")
+    if gdown or ceded:
+        add("guards", False, "; ".join(filter(None, ["not started: " + ", ".join(gdown) if gdown else "",
+                                                     "ceded: " + ", ".join(ceded) if ceded else "",
+                                                     flag_note if bypassed else ""])))
+    elif bypassed:
+        add("guards", False, "guards running, no cooling device ceded, but " + flag_note, warn_only=True)
+    else:
+        add("guards", True, "guards running, no cooling device ceded")
 
     age = p.get("last_sense_ago_s")
     add("senses", age is not None and age <= SENSE_MAX_AGE_S,

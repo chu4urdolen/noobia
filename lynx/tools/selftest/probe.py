@@ -18,6 +18,7 @@ NOW = time.time()
 SERVICES = ("lynx-senses", "noobia-autonomyd", "lynx-agent-worker", "lynx-charge-guard",
             "lynx-health", "lynx-battery-reserve", "lynx-solitude", "lynx-inspiration",
             "lynx-wifi", "lynx-noobd", "lynx-mixer", "lynx-display", "lynx-live-contacts")
+GUARD_DISABLE_FLAG = "/etc/lynx/power-thermal-guard.disable"
 PRIVATE_DBS = {
     "memory": "/var/lib/noobia/memory/memory.db",
     "notes": "/var/lib/noobia/memory/notes.db",
@@ -157,6 +158,7 @@ def main():
         "dbs": {name: db_health(path) for name, path in PRIVATE_DBS.items()},
         "reflexes": reflexes(),
         "network": network(),
+        "guard_disable_flag_present": os.path.exists(GUARD_DISABLE_FLAG),
         "cooling_blocked": {os.path.basename(p)[:-8]: read(p) for p in sorted(glob.glob(cooling + "/*.blocked"))},
         "thermal_mc": max((int(v) for v in (read(p) for p in glob.glob("/sys/class/thermal/thermal_zone*/temp"))
                            if v and v.lstrip("-").isdigit()), default=None),

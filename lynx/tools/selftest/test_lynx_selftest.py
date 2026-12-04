@@ -74,6 +74,15 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("lynx-charge-guard", result["detail"])
         self.assertIn("cooling_device1", result["detail"])
 
+    def test_guard_disable_flag_warns_never_passes(self):
+        result = status(st.judge(self.probe(guard_disable_flag_present=True)), "guards")
+        self.assertEqual(result["status"], "warn")
+        self.assertIn("/etc/lynx/power-thermal-guard.disable", result["detail"])
+        services = dict(HEALTHY["services"], **{"lynx-charge-guard": "stopped"})
+        both = status(st.judge(self.probe(guard_disable_flag_present=True, services=services)), "guards")
+        self.assertEqual(both["status"], "fail")
+        self.assertIn("power-thermal-guard.disable", both["detail"])
+
     def test_reflexes_that_never_fired_warn(self):
         r = {"present": True, "enabled": 2, "executions": 0, "failed": 0, "last_run_ago_s": None}
         self.assertEqual(status(st.judge(self.probe(reflexes=r)), "reflexes")["status"], "warn")

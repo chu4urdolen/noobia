@@ -24,6 +24,8 @@ Assertions (ids are stable; the matrix is lynx/RESILIENCE-MATRIX.md, T2):
   behaviour    no tool in a loop (>=25 calls in 10 min fails, >=15 warns), no tool failing half
                its calls, under 100 thoughts an hour, and her context shifting keeps up
                (<=24 turns, summary <=2000 chars). `lynx-selftest tools` shows the table.
+  boot_pins    the files the boot hand-off checks by hash still match its pins, read from
+               lynx/linux-port/persistent-openrc-handoff.sh (Banshee); a drift means the next boot is refused
   inference    the Nexus inference proxy answers /health
 """
 
@@ -31,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 from pathlib import Path
 import sqlite3
@@ -165,6 +168,7 @@ def judge(p: dict | None, error: str | None = None, inference: bool | None = Non
     add("senses", fresh and not errs, detail, warn_only=not active and not errs)
 
     add_behaviour(p.get("behaviour") or {}, add)
+    add_boot_pins(p, add)
 
     r = p.get("reflexes", {})
     if not r.get("present") or not r.get("enabled"):
@@ -205,6 +209,36 @@ def connect() -> sqlite3.Connection:
 
 def overall(results: list[dict]) -> str:
     return max((r["status"] for r in results), key=RANK.get, default="pass")
+
+
+HANDOFF = NOOBIA / "lynx/linux-port/persistent-openrc-handoff.sh"
+
+
+def boot_pins() -> dict:
+    """{path on Lynx: pinned sha256} read from the boot hand-off script, so the check follows it."""
+    pins, path = {}, None
+    try:
+        for line in HANDOFF.read_text().splitlines():
+            m = re.search(r'sha256sum "\$persistent_root(/[^"]+)"', line)
+            if m:
+                path = m.group(1)
+                continue
+            m = re.search(r'= ([0-9a-f]{64}) \]', line)
+            if m and path:
+                pins[path], path = m.group(1), None
+    except OSError:
+        pass
+    return pins
+
+
+def add_boot_pins(p: dict, add) -> None:
+    pins, have = boot_pins(), p.get("boot_hashes") or {}
+    if not pins or not have:
+        add("boot_pins", False, "boot pins not readable" if not pins else "probe did not report boot hashes", warn_only=True)
+        return
+    drift = [f"{path} {have.get(path, '?')[:8]} != pin {want[:8]}" for path, want in pins.items() if have.get(path) != want]
+    add("boot_pins", not drift, ("NEXT BOOT WOULD BE REFUSED: " + "; ".join(drift)) if drift
+        else f"{len(pins)} files match the boot hand-off pins")
 
 
 def add_behaviour(b: dict, add) -> None:

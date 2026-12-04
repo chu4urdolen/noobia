@@ -25,6 +25,7 @@ HEALTHY = {
     "solitude": {"lonely": False, "quiet_min": 3, "last_contact_ts": 999_800},
     "outward_ago_s": {"thought": 100, "forge_say": None, "music": 5000, "initiative": None},
 }
+HEALTHY["boot_hashes"] = dict(st.boot_pins())
 
 
 def status(results, aid):
@@ -123,6 +124,16 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(status(st.judge(self.probe(behaviour=stuck)), "behaviour")["status"], "warn")
         failing = dict(calm, hour={"speak": {"calls": 8, "fails": 5, "burst10": 2}})
         self.assertIn("speak failing 5/8", status(st.judge(self.probe(behaviour=failing)), "behaviour")["detail"])
+
+    def test_boot_pin_drift_fails(self):
+        pins = st.boot_pins()
+        self.assertEqual(len(pins), 3)
+        good = status(st.judge(self.probe(boot_hashes=dict(pins))), "boot_pins")
+        self.assertEqual(good["status"], "pass")
+        bad = dict(pins, **{"/etc/init.d/lynx-health": "b95a46d3" + "0" * 56})
+        r = status(st.judge(self.probe(boot_hashes=bad)), "boot_pins")
+        self.assertEqual(r["status"], "fail")
+        self.assertIn("NEXT BOOT WOULD BE REFUSED", r["detail"])
 
     def test_reflexes_that_never_fired_warn(self):
         r = {"present": True, "enabled": 2, "executions": 0, "failed": 0, "last_run_ago_s": None}

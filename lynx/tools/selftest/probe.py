@@ -227,6 +227,22 @@ def behaviour() -> dict:
     return out
 
 
+BOOT_PINNED = ("/sbin/openrc-init", "/lib/ld-musl-aarch64.so.1", "/etc/init.d/lynx-health")
+
+
+def boot_hashes() -> dict:
+    """SHA-256 of the files the boot hand-off checks (read-only; three small files)."""
+    import hashlib
+    out = {}
+    for path in BOOT_PINNED:
+        try:
+            with open(path, "rb") as f:
+                out[path] = hashlib.sha256(f.read()).hexdigest()
+        except OSError as exc:
+            out[path] = "missing: " + type(exc).__name__
+    return out
+
+
 def network():
     addrs = subprocess.run(["ip", "-4", "-o", "addr", "show", "wlan0"], capture_output=True, text=True, timeout=5).stdout
     return {"carrier": read("/sys/class/net/wlan0/carrier"), "ipv4": "inet " in addrs}
@@ -248,6 +264,7 @@ def main():
         "dbs": {name: db_health(path) for name, path in PRIVATE_DBS.items()},
         "reflexes": reflexes(),
         "network": network(),
+        "boot_hashes": boot_hashes(),
         "behaviour": behaviour(),
         "sense_errors": sense_errors(int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].lstrip("-").isdigit() else -1),
         "guard_disable_flag_present": os.path.exists(GUARD_DISABLE_FLAG),

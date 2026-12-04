@@ -367,6 +367,14 @@ class SenseTest(unittest.TestCase):
         # Once prepared, the very next look works: no pause was ever taken.
         self.assertTrue(self.step(self.seen(("cat", 0.9)), 1700)[0].startswith("NOOBIA P1"))
 
+    def test_nexus_unreachable_is_not_a_failure(self):
+        # 2026-12-04: a 27-min Noobia AP outage counted as camera failures and
+        # dropped both cameras for the rest of the boot.
+        down = {"ok": False, "busy": False, "error": "Nexus detection unreachable: URLError"}
+        for t in range(1000, 2800, 60):          # 30 minutes of outage
+            self.assertEqual(self.step(down, t), [])
+        self.assertTrue(self.step(self.seen(("cat", 0.9)), 2900)[0].startswith("NOOBIA P1"))
+
     def test_success_resets_the_failure_count(self):
         bad = {"ok": False, "busy": False, "error": "x"}
         self.step(bad, 1000)

@@ -137,12 +137,17 @@ def _look_once(camera, state, sense, t, dry_run, look, n_cams):
             # A known state, not a malfunction: the stack is prepared per boot
             # (lynx-camera-keeper on Nexus). Wait quietly; no failure count.
             return {"detail": result.get("error")}, True
+        if "Nexus detection unreachable" in str(result.get("error", "")):
+            # The network or Nexus is down, not the camera (2026-12-04: a 27-min
+            # AP outage dropped both cameras "for this boot"). Wait; no count.
+            return {"detail": result.get("error")}, True
         fails = state.setdefault("cam_failures", {})
         fails[camera] = int(fails.get(camera, 0)) + 1
         state["failures"] = fails[camera]
         detail = f"{camera}: {result.get('error', 'unknown')}"
         if fails[camera] >= MAX_FAILURES and n_cams > 1:
-            state.setdefault("dropped", []).append(camera)
+            if camera not in state.setdefault("dropped", []):
+                state["dropped"].append(camera)
             emitted.append(emit_line(sense, 3, "camera", "unavailable",
                                      fields={"cam": camera, "failures": fails[camera]},
                                      text=f"{camera} camera paused for this boot: {detail}"[:200],

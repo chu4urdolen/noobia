@@ -45,7 +45,8 @@ def _handle_signal(_signum: int, _frame: Any) -> None:
 
 def is_power_saving(path: Path = POWER_MODE_PATH) -> bool:
     try:
-        return path.read_text(encoding="utf-8").strip().lower() in ("power-saving", "powersave", "sleep")
+        mode = path.read_text(encoding="utf-8").strip().lower()
+        return mode.startswith("saving") or mode in ("power-saving", "powersave", "sleep")
     except OSError:
         return False
 

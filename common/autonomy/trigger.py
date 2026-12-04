@@ -160,8 +160,15 @@ class Chunker:
             parsed = dict(parsed, p=self.uniform_priority)
         self._current.append((now, parsed))
 
-        # While busy (e.g. agent queueing on GPU), expand the window and do not close early
+        # While busy (e.g. agent queueing on GPU), expand the window and do not close early,
+        # but keep the in-memory buffer bounded to max_chunk_lines and max_bytes (T2 G2).
         if self.is_busy():
+            while len(self._current) > self.max_chunk_lines:
+                self._current.pop(0)
+                self.overflow_count += 1
+            while len(self._current) > 1 and sum(_line_bytes(l) for _, l in self._current) > self.max_bytes:
+                self._current.pop(0)
+                self.overflow_count += 1
             return []
 
         # Check PRIORITY trigger

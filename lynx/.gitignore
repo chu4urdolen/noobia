@@ -409,3 +409,12 @@
 !/tools/memory/lynx-note
 !/tools/memory/recall_memory.json
 !/tools/memory/recall_memory.sh
+
+# Council #1 T2 Resilience (Banshee, 2026-12-04)
+!/RESILIENCE-MATRIX.md
+!/tools/resilience_t2/
+/tools/resilience_t2/*
+!/tools/resilience_t2/*.sh
+!/tools/resilience_t2/*.initd
+!/tools/resilience_t2/*.py
+!/tools/resilience_t2/PACKET.md

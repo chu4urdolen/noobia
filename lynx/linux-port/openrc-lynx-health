@@ -3,7 +3,10 @@
 # are proven. Keeping it outside OpenRC's process cgroup preserves monitoring
 # across an init handoff and routine service changes.
 description="Lynx battery, thermal and cooling health supervision"
-health_script=/usr/libexec/lynx-health-supervisor.sh
+# G5b (2026-12-04): canonical copy first (reads guards.conf); the legacy
+# /usr/libexec copy is now a symlink to it; the RAM copy is last resort.
+health_script=/usr/libexec/lynx/quiet-watchers/lynx-health-supervisor.sh
+[ -r "$health_script" ] || health_script=/usr/libexec/lynx-health-supervisor.sh
 [ -r "$health_script" ] || health_script=/run/lynx/lynx-health-supervisor.sh
 health_state=/run/lynx/health-supervisor
 

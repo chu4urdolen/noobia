@@ -30,6 +30,10 @@ depend() {
 
 kill_named() {
     for p in $(pgrep -f "sh /run/lynx/$1"); do kill "$p" 2>/dev/null; done
+    # G5b (2026-12-04): a supervisor started straight from the canonical
+    # storage copy (the G5b packet restart one-liner) must be stopped too;
+    # the guard switch must never leave a live watcher behind.
+    for p in $(pgrep -f "sh /usr/libexec/lynx/quiet-watchers/$1"); do kill "$p" 2>/dev/null; done
 }
 
 start_one() {

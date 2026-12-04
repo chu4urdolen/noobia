@@ -10,6 +10,13 @@ RUN=/run/lynx
 PROC=/proc
 THERMAL=/sys/class/thermal
 STATE=$RUN/health-supervisor
+# G5b (2026-12-04, Council #2 item 6): the battery-cell stop threshold is
+# configurable, defaulting to the 60 C Tom decided. Same guards.conf the
+# other watchers read (shell-sourced); a missing key or a non-number falls
+# back to 60000 instead of the old hard-coded 65000.
+[ -r /etc/lynx/guards.conf ] && . /etc/lynx/guards.conf
+BATTERY_STOP_MILLIDEG=${BATTERY_STOP_MILLIDEG:-60000}
+case "$BATTERY_STOP_MILLIDEG" in ''|*[!0-9]*) BATTERY_STOP_MILLIDEG=60000;; esac
 
 fail() { echo "LYNX_HEALTH_REFUSED $*" >&2; return 1; }
 
@@ -43,7 +50,7 @@ health_once() {
         case "$number" in ''|*[!0-9]*) fail 'invalid battery numbers'; return 1;; esac
     done
     [ "$now" -ge "$sampled" ] && [ "$((now-sampled))" -le 15 ] || { fail 'stale battery sample'; return 1; }
-    [ "$battery" -gt 0 ] && [ "$battery" -lt 65000 ] || { fail 'battery too hot or invalid'; return 1; }
+    [ "$battery" -gt 0 ] && [ "$battery" -lt "$BATTERY_STOP_MILLIDEG" ] || { fail 'battery too hot or invalid'; return 1; }
     [ "$capacity" -ge 5 ] && [ "$capacity" -le 100 ] || { fail 'battery charge critical or invalid'; return 1; }
 
     cpu=0 soc=0 maximum=0
@@ -70,7 +77,7 @@ health_once() {
         cooling=$((cooling+1))
     done
     [ "$cooling" -eq 3 ] || { fail 'CPU cooling controls missing'; return 1; }
-    echo "LYNX_HEALTH_OK battery_millidegrees=$battery capacity_percent=$capacity thermal_max_millidegrees=$maximum cooling_controls=$cooling"
+    echo "LYNX_HEALTH_OK battery_millidegrees=$battery capacity_percent=$capacity battery_stop_millidegrees=$BATTERY_STOP_MILLIDEG thermal_max_millidegrees=$maximum cooling_controls=$cooling"
 }
 
 case "${1:-}" in

@@ -2,6 +2,7 @@
 """Read-only, compact local health and access snapshot for Lynx Alpine."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,10 @@ SERVICES = (
     'lynx-power-history',
 )
 GAUGE = Path('/sys/bus/i2c/devices/7-0055/battery_snapshot')
+# G5b (2026-12-04, Council #2 item 6): the guard configuration is visible.
+GUARDS_CONF = Path('/etc/lynx/guards.conf')
+GUARD_SWITCH = Path('/etc/lynx/power-thermal-guard.disable')
+HEALTH_PIDFILE = Path('/run/lynx/health-supervisor/pid')
 
 
 def read(path):
@@ -23,6 +28,40 @@ def read(path):
         return Path(path).read_text(errors='replace')[:4096].strip()
     except OSError:
         return None
+
+
+def read_bytes(path):
+    try:
+        return Path(path).read_bytes()
+    except OSError:
+        return None
+
+
+def parse_shell_conf(text):
+    """Parse the shell-sourced guards.conf: KEY=VALUE lines.
+
+    Tolerates blank lines, full-line and inline comments, export prefixes,
+    and optionally quoted values. Never raises: bad lines are skipped, and
+    the callers treat an absent key as unconfigured."""
+    conf = {}
+    if text is None:
+        return conf
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        if line.startswith('export '):
+            line = line[7:].strip()
+        if '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        value = value.split('#', 1)[0].strip()
+        if len(value) >= 2 and value[0] in '\"\'' and value[-1] == value[0]:
+            value = value[1:-1]
+        key = key.strip()
+        if key:
+            conf[key] = value
+    return conf
 
 
 def integer(value):
@@ -39,6 +78,67 @@ def command(*argv):
         return result.returncode, result.stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return None, ''
+
+
+def supervisor_identity():
+    """Which copy of lynx-health-supervisor.sh is actually running.
+
+    Read-only: pidfile, /proc/<pid>/cmdline, and the script's own hash.
+    Any unreadable step leaves the later fields None rather than guessing."""
+    info = {'pid': None, 'script_path': None, 'sha256': None,
+            'reads_guards_conf': None}
+    pid = integer(read(HEALTH_PIDFILE))
+    if pid is None:
+        return info
+    info['pid'] = pid
+    cmdline = read('/proc/%d/cmdline' % pid)
+    if cmdline is None:
+        return info
+    args = [a for a in cmdline.replace('\x00', ' ').split() if a]
+    script = next((a for a in args
+                   if a.endswith('lynx-health-supervisor.sh')), None)
+    if script is None:
+        return info
+    info['script_path'] = script
+    data = read_bytes(script)
+    if data is None:
+        return info
+    info['sha256'] = hashlib.sha256(data).hexdigest()
+    info['reads_guards_conf'] = (
+        'BATTERY_STOP_MILLIDEG' in data.decode('utf-8', 'replace'))
+    return info
+
+
+def guards_section():
+    """Visible guard configuration: what conf says, whether the switch is
+    on, and which supervisor copy is actually running (G5b, 2026-12-04)."""
+    conf = parse_shell_conf(read(GUARDS_CONF))
+    return {
+        'battery_stop_millideg': integer(conf.get('BATTERY_STOP_MILLIDEG')),
+        'thermal_stop_millideg': integer(conf.get('THERMAL_STOP_MILLIDEG')),
+        'guard_disable_flag': os.path.exists(GUARD_SWITCH),
+        'supervisor': supervisor_identity(),
+    }
+
+
+def guards_issues(section):
+    """Facts, not interpretations: name exactly what is not as it should be.
+
+    A missing pidfile is a real state (the guard switch stops watchers on
+    purpose) - the switch itself is reported separately, so readers can
+    correlate. These are issues for --assert-ready only when the guards
+    must be live, which the worker's skip_if already handles."""
+    issues = []
+    supervisor = section['supervisor']
+    if supervisor['pid'] is None:
+        issues.append('health_supervisor_not_running')
+    elif supervisor['script_path'] is None:
+        issues.append('health_supervisor_unidentified')
+    elif not supervisor['reads_guards_conf']:
+        issues.append('health_supervisor_stale')
+    if section['battery_stop_millideg'] is None:
+        issues.append('battery_stop_millideg_unconfigured')
+    return issues
 
 
 def snapshot():
@@ -138,8 +238,10 @@ def snapshot():
         uptime_seconds = int(float(uptime_raw.split()[0]))
     except (AttributeError, ValueError, IndexError):
         uptime_seconds = None
+    guards = guards_section()
+    issues.extend(guards_issues(guards))
     return {
-        'schema': 2,
+        'schema': 3,
         'boot_id': read('/proc/sys/kernel/random/boot_id'),
         'uptime_seconds': uptime_seconds,
         'alpine_release': read('/etc/alpine-release'),
@@ -152,6 +254,7 @@ def snapshot():
         'root_filesystem': {'source': root_source, 'type': root_type,
                             'ext4_errors_count': ext4_errors},
         'power_log_bytes': power_log_bytes,
+        'guards': guards,
         'issues': issues,
     }
 

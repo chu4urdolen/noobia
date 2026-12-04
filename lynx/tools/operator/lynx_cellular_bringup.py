@@ -119,11 +119,26 @@ def _write_pin_failed_latch(latch_path: Path, reason: str) -> None:
 
 
 _CPIN_SECRET_RE = re.compile(r'(?i)(AT\+CPIN\s*=\s*)"?[^"\s,;]+"?')
+_CGDCONT_SECRET_RE = re.compile(r'(?i)((?:AT\+CGDCONT|AT\+EIAAPN|\+CGDCONT:)\s*=?\s*\d+\s*,\s*"[^"]*"\s*,\s*)"[^"]*"')
+_EIF_RE = re.compile(r"\+EIF:\s*(\d+)\s*,\s*\"?ifup\"?", re.IGNORECASE)
 
 
 def redact_secrets(text: str) -> str:
-    """Redact SIM PIN digits from AT+CPIN=... commands and echoed modem replies."""
-    return _CPIN_SECRET_RE.sub(r'\1"<redacted>"', text)
+    """Redact SIM PIN and APN strings from AT commands and echoed modem replies."""
+    text = _CPIN_SECRET_RE.sub(r'\1"<redacted>"', text)
+    text = _CGDCONT_SECRET_RE.sub(r'\1"<redacted>"', text)
+    return text
+
+
+def parse_eif_interface(lines: list[str], default: str = "ccmni0") -> str:
+    """Parse MediaTek '+EIF: <id>, ifup, ...' -> 'ccmni<id % 100>' (default ccmni0)."""
+    for line in lines:
+        m = _EIF_RE.search(line)
+        if m:
+            idx = int(m.group(1)) % 100
+            if 0 <= idx <= 20:
+                return f"ccmni{idx}"
+    return default
 
 
 def log(msg: str) -> None:
@@ -147,7 +162,7 @@ def emit_sense_line(priority: int, event: str, fields: dict[str, str], text: str
 
 
 def running_ccci_daemons(proc_root: Path = Path("/proc")) -> list[str]:
-    """Return any currently running CCCI daemon names (ccci_mdinit, ccci_rpcd)."""
+    """Return any currently running CCCI daemon names via /proc/<pid>/comm and cmdline."""
     found: set[str] = set()
     try:
         for entry in proc_root.iterdir():
@@ -155,10 +170,19 @@ def running_ccci_daemons(proc_root: Path = Path("/proc")) -> list[str]:
                 continue
             try:
                 comm = (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip()
+                if comm in CCCI_DAEMONS:
+                    found.add(comm)
+                    continue
             except OSError:
-                continue
-            if comm in CCCI_DAEMONS:
-                found.add(comm)
+                pass
+            try:
+                raw_cmd = (entry / "cmdline").read_bytes()
+                tokens = [Path(t).name for t in raw_cmd.decode("utf-8", errors="ignore").split("\x00") if t]
+                for daemon in CCCI_DAEMONS:
+                    if daemon in tokens:
+                        found.add(daemon)
+            except OSError:
+                pass
     except OSError:
         pass
     return sorted(found)
@@ -591,20 +615,42 @@ def configure_cellular(
             log(f"SIM ready; no APN configured in {conf_path}, skipping PDP activation.")
             return True
 
-        log(f"Configuring APN: {apn}...")
+        # Enable MediaTek data path (NEVER send AT+EDALLOW?, which hangs the AT channel).
+        log("Enabling MediaTek data allow (AT+EDALLOW=1)...")
+        res = send_at(fd, "AT+EDALLOW=1", timeout=5.0)
+        log(f"EDALLOW -> {res}")
+
+        log("Configuring APN from private cellular.conf...")
         res = send_at(fd, f'AT+CGDCONT=1,"IP","{apn}"')
-        log(f"CGDCONT -> {res}")
+        log(f"CGDCONT -> {[redact_secrets(l) for l in res]}")
+
+        # Wait up to 30 s for LTE registration (CEREG stat 1=home or 5=roaming)
+        log("Waiting up to 30s for LTE registration (AT+CEREG?)...")
+        reg_deadline = time.monotonic() + 30.0
+        registered = False
+        while time.monotonic() < reg_deadline:
+            cereg = send_at(fd, "AT+CEREG?", timeout=3.0)
+            if any(re.search(r"\+CEREG:\s*\d+,\s*[15]\b", l) for l in cereg):
+                log(f"LTE registered: {cereg}")
+                registered = True
+                break
+            time.sleep(2.0)
+        if not registered:
+            log("Notice: LTE registration not confirmed within 30s; proceeding with attach/PDP attempt.")
 
         log("Attaching to packet domain (AT+CGATT=1)...")
-        res = send_at(fd, "AT+CGATT=1", timeout=5.0)
+        res = send_at(fd, "AT+CGATT=1", timeout=8.0)
         log(f"CGATT -> {res}")
 
         log("Activating PDP context (AT+CGACT=1,1)...")
-        res = send_at(fd, "AT+CGACT=1,1", timeout=8.0)
-        log(f"CGACT -> {res}")
+        cgact_res = send_at(fd, "AT+CGACT=1,1", timeout=10.0)
+        log(f"CGACT -> {[redact_secrets(l) for l in cgact_res]}")
+
+        iface = parse_eif_interface(cgact_res, default="ccmni0")
+        log(f"Selected data interface: {iface}")
 
         log("Querying assigned IP (AT+CGPADDR=1)...")
-        res = send_at(fd, "AT+CGPADDR=1")
+        res = send_at(fd, "AT+CGPADDR=1", timeout=5.0)
         log(f"CGPADDR -> {res}")
 
         ip_addr = None
@@ -615,17 +661,21 @@ def configure_cellular(
                     ip_addr = parts[1].replace('"', '').strip()
 
         if ip_addr and re.match(r"^\d+\.\d+\.\d+\.\d+$", ip_addr):
-            log(f"Acquired Cellular IP: {ip_addr}")
+            log(f"Acquired Cellular IP: {ip_addr} on {iface}")
             # Configure network interface
-            subprocess.run(["ip", "link", "set", "ccmni0", "up"], check=False)
-            # Remove any stale IP on ccmni0
-            subprocess.run(["ip", "addr", "flush", "dev", "ccmni0"], check=False)
-            subprocess.run(["ip", "addr", "add", f"{ip_addr}/32", "dev", "ccmni0"], check=False)
+            subprocess.run(["ip", "link", "set", iface, "up"], check=False)
+            # Remove any stale IP on iface
+            subprocess.run(["ip", "addr", "flush", "dev", iface], check=False)
+            subprocess.run(["ip", "addr", "add", f"{ip_addr}/32", "dev", iface], check=False)
             # Routing table 100 for cellular
             subprocess.run(["ip", "rule", "del", "from", ip_addr, "table", "100"], check=False)
             subprocess.run(["ip", "rule", "add", "from", ip_addr, "table", "100"], check=False)
-            subprocess.run(["ip", "route", "replace", "default", "dev", "ccmni0", "table", "100"], check=False)
-            log("Network interface ccmni0 successfully configured!")
+            subprocess.run(["ip", "route", "replace", "default", "dev", iface, "table", "100"], check=False)
+            # Notify MT6983 MD1 that host ccmni interface is UP for downlink RX (libmtk-ril.so)
+            log('Notifying modem interface state UP (AT+EPDN=1,"ifst",1)...')
+            ifst_res = send_at(fd, 'AT+EPDN=1,"ifst",1', timeout=5.0)
+            log(f"EPDN ifst -> {ifst_res}")
+            log(f"Network interface {iface} successfully configured!")
             return True
         else:
             log(f"Notice: No valid IPv4 returned yet ({ip_addr}).")

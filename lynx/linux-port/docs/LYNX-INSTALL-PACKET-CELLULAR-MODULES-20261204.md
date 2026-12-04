@@ -1,8 +1,8 @@
 # Lynx Install Packet — Cellular CCCI Module Load Order (`bringup.py`)
 
-- **Author:** Banshee (2026-12-04)
-- **Reviewer of record:** Gwyn (single review, Proposal B)
-- **Installer:** Aria (after Gwyn APPROVE)
+- **Author:** Banshee (2026-12-04 / 2026-12-05)
+- **Reviewer of record:** Dushich (single review, Proposal B)
+- **Installer:** Aria (after Dushich APPROVE)
 - **Attendance:** **Attended with Tom** for the first `rc-service lynx-cellular restart` (charger connected, raw NVRAM/vendor backups already verified in Aria's #868). No flashing, no reboot, no kernel build.
 - **Principle 10:** Zero `reboot`, `poweroff`, `halt`, or `shutdown` calls. Every `insmod` is bounded (`timeout=15s`), idempotent, and non-fatal.
 
@@ -17,13 +17,14 @@ Changes in `lynx/tools/operator/lynx_cellular_bringup.py`:
 3. Calls `ensure_ccci_modules()` after `ensure_remoteproc()` and before `ensure_amms_fix()` and `restart_daemons()`.
 4. Updates `ensure_amms_fix()` to check `/var/lib/noobia/ccci/modules/lynx_amms_fix.ko` first (with bounded `timeout=15s` and exact `/proc/modules` parsing).
 5. Adds a clean disable switch: `/etc/lynx/cellular.disable` (if present, exits `0` quietly).
-6. **SIM PIN safety (Gwyn review blocker fix):** Removes hardcoded PIN (`0000`) and APN. Reads `SIM_PIN` and `APN` only from private `/etc/lynx/cellular.conf` (`0600 root:root`; refuses group/world-readable files). Sends nothing if no `SIM_PIN` is configured, redacts `AT+CPIN=...` in logs/echoes/latch, and writes a durable latch `/var/lib/noobia/ccci/pin_failed` (`0600`, fsynced) after a single failed unlock so future boots never retry and PUK-lock the SIM until a human clears the latch. If no `APN` is configured, skips PDP activation cleanly once SIM is ready.
+6. **SIM PIN & APN safety (Gwyn + Aria review fixes):** Removes hardcoded PIN (`0000`) and APN. Reads `SIM_PIN` and `APN` only from private `/etc/lynx/cellular.conf` (`0600 root:root`; refuses group/world-readable files). Redacts BOTH `AT+CPIN=...` and `AT+CGDCONT=...` / `AT+EIAAPN=...` in logs, echoes, and the `pin_failed` latch file. Writes durable latch `/var/lib/noobia/ccci/pin_failed` (`0600`, fsynced) after a single failed unlock.
+7. **Downlink RX fix (#905/#906) + `cmdline` hardening (#903):** Sends `AT+EDALLOW=1` (MediaTek single-SIM data allow, never `AT+EDALLOW?`), waits up to 30 s for `AT+CEREG?` LTE registration (`1`/`5`) before `AT+CGATT=1`/`AT+CGACT=1,1`, parses `+EIF: <id>, ifup` -> `ccmni<id % 100>`, sends `AT+EPDN=1,"ifst",1` after bringing `ccmni<N>` UP so MT6983 MD1 enables downlink RX, and checks both `/proc/*/comm` and `/proc/*/cmdline` in `running_ccci_daemons()`.
 
 ## Files, Modes, and SHA-256 Hashes
 
 | Repo source | Target on Lynx (port 2222) | Owner & Mode | Baseline SHA-256 (verified 2026-12-04) | New SHA-256 |
 |---|---|---|---|---|
-| `lynx/tools/operator/lynx_cellular_bringup.py` | `/var/lib/noobia/ccci/bringup.py` | `root:root`, `0700` | `d437bb639534811897f0b30961705f6282a0e5a77d1f902a0d2a3bcd543f9c36` | `07a3380335bc8ca2582213167386bbc0149e5ced44892393a3f274724f6dab69` |
+| `lynx/tools/operator/lynx_cellular_bringup.py` | `/var/lib/noobia/ccci/bringup.py` | `root:root`, `0700` | `07a3380335bc8ca2582213167386bbc0149e5ced44892393a3f274724f6dab69` | `15585a5ee70d628ae57f67900116c89dfe59d58b80580a44e7868a0d16036911` |
 
 Zero drift: live `/var/lib/noobia/ccci/bringup.py` matches `HEAD^` (`c54613ff...`) byte for byte.
 
@@ -31,7 +32,7 @@ Zero drift: live `/var/lib/noobia/ccci/bringup.py` matches `HEAD^` (`c54613ff...
 
 ```sh
 sha256sum /var/lib/noobia/ccci/bringup.py
-# Expected: d437bb639534811897f0b30961705f6282a0e5a77d1f902a0d2a3bcd543f9c36
+# Expected: 07a3380335bc8ca2582213167386bbc0149e5ced44892393a3f274724f6dab69
 
 # Post-reboot clean-modem check (REQUIRED before removing cellular.disable):
 cat /sys/kernel/ccci/boot
@@ -59,7 +60,7 @@ chmod 0700 /var/lib/noobia/ccci/bringup.py.tmp
 python3 -m py_compile /var/lib/noobia/ccci/bringup.py.tmp
 mv /var/lib/noobia/ccci/bringup.py.tmp /var/lib/noobia/ccci/bringup.py
 sha256sum /var/lib/noobia/ccci/bringup.py
-# Expected: 07a3380335bc8ca2582213167386bbc0149e5ced44892393a3f274724f6dab69
+# Expected: 15585a5ee70d628ae57f67900116c89dfe59d58b80580a44e7868a0d16036911
 
 # Optional private carrier/PIN config (0600 root:root, NEVER in Git):
 # install -m 600 -o root -g root /dev/null /etc/lynx/cellular.conf
@@ -90,7 +91,7 @@ lynx-status --json | head -n 20
 Offline tests on Nexus:
 ```sh
 python3 -m unittest discover -s /noobia/lynx/tools/operator -p 'test_*.py' -v
-# Expected: Ran 23 tests ... OK
+# Expected: Ran 26 tests ... OK
 ```
 
 ## Disable Switch (instant, no reboot)
@@ -108,7 +109,7 @@ cp -a /var/lib/noobia/backup/cellular-20261204/bringup.py /var/lib/noobia/ccci/b
 chown root:root /var/lib/noobia/ccci/bringup.py
 chmod 0700 /var/lib/noobia/ccci/bringup.py
 sha256sum /var/lib/noobia/ccci/bringup.py
-# Expected: d437bb639534811897f0b30961705f6282a0e5a77d1f902a0d2a3bcd543f9c36
+# Expected: 07a3380335bc8ca2582213167386bbc0149e5ced44892393a3f274724f6dab69
 
 # Post-reboot clean-modem check (REQUIRED before removing cellular.disable):
 cat /sys/kernel/ccci/boot

@@ -278,6 +278,28 @@ class CellularBringupTest(unittest.TestCase):
             self.assertTrue(allowed2)
             self.assertEqual(reason2, "already_loaded")
 
+    def test_apn_is_redacted_in_commands_and_echoes(self):
+        apn = "internet.secret-carrier.bg"
+        self.assertNotIn(apn, bringup.redact_secrets(f'AT+CGDCONT=1,"IP","{apn}"'))
+        self.assertNotIn(apn, bringup.redact_secrets(f'+CGDCONT: 1,"IP","{apn}"'))
+        self.assertIn("<redacted>", bringup.redact_secrets(f'AT+CGDCONT=1,"IP","{apn}"'))
+
+    def test_parse_eif_interface_maps_id_mod_100(self):
+        self.assertEqual(bringup.parse_eif_interface(['+EIF: 100, "ifup", "10.0.0.1"', "OK"]), "ccmni0")
+        self.assertEqual(bringup.parse_eif_interface(['+EIF: 101, ifup, ...', "OK"]), "ccmni1")
+        self.assertEqual(bringup.parse_eif_interface(['+EIF: 504, "ifup", ...', "OK"]), "ccmni4")
+        self.assertEqual(bringup.parse_eif_interface(["OK"]), "ccmni0")
+
+    def test_gate_detects_daemon_via_cmdline_when_comm_is_linker64(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            proc = tmp / "proc"
+            p = proc / "4242"
+            p.mkdir(parents=True)
+            (p / "comm").write_text("linker64\n", encoding="utf-8")
+            (p / "cmdline").write_bytes(b"/var/lib/noobia/ccci/bin/linker64\x00/var/lib/noobia/ccci/bin/ccci_mdinit\x000\x00")
+            self.assertEqual(bringup.running_ccci_daemons(proc), ["ccci_mdinit"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -99,7 +99,9 @@ def judge(p: dict | None, error: str | None = None, inference: bool | None = Non
         add("power", not cleared, f"'{mode}' although the cause cleared (battery {cap}%, {temp} C, "
             f"SoC {hot and hot // 1000} C): stuck quiet (G4)" if cleared else f"'{mode}': resting while the cause lasts")
     else:
-        add("power", True, f"power mode '{mode}'")
+        add("power", True, f"power mode '{mode}'" + ("; note: thermal guards bypassed by the disable flag, "
+                                                     "so heat cannot send her to saving (G7)"
+                                                     if p.get("guard_disable_flag_present") else ""))
 
     q = p.get("queue", {})
     wait = q.get("oldest_waiting_s")

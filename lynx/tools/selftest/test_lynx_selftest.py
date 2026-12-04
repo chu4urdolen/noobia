@@ -78,6 +78,9 @@ class JudgeTest(unittest.TestCase):
         result = status(st.judge(self.probe(guard_disable_flag_present=True)), "guards")
         self.assertEqual(result["status"], "warn")
         self.assertIn("/etc/lynx/power-thermal-guard.disable", result["detail"])
+        power = status(st.judge(self.probe(guard_disable_flag_present=True)), "power")
+        self.assertEqual(power["status"], "pass")  # a note, not a new assertion
+        self.assertIn("bypassed", power["detail"])
         services = dict(HEALTHY["services"], **{"lynx-charge-guard": "stopped"})
         both = status(st.judge(self.probe(guard_disable_flag_present=True, services=services)), "guards")
         self.assertEqual(both["status"], "fail")

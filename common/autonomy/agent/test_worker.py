@@ -221,6 +221,21 @@ class WorkerTest(unittest.TestCase):
             self.assertFalse(worker.inference_ready())
             key.assert_not_called()
 
+    def test_g1_nexus_down_with_readable_cloud_key_opens_the_gate(self):
+        # G1 (Council #2): documents the current contract. With Nexus unreachable and a
+        # readable cloud key, the worker proceeds on cloud credits. On Lynx this is
+        # dormant only because /etc/lynx/openai.key does not exist (verified 2026-12-04).
+        # If the allow_cloud_fallback gate (default off) lands, this test must flip.
+        with patch.object(worker.urllib.request, 'urlopen', side_effect=URLError('offline')), \
+             patch.object(worker, 'read_key', return_value='sk-test'):
+            self.assertTrue(worker.inference_ready())
+
+    def test_g1_nexus_down_with_invalid_cloud_key_still_waits(self):
+        # A cloud key that fails validation keeps the fallback dormant: the job waits.
+        with patch.object(worker.urllib.request, 'urlopen', side_effect=URLError('offline')), \
+             patch.object(worker, 'read_key', side_effect=RuntimeError('Invalid inference credential')):
+            self.assertFalse(worker.inference_ready())
+
     def test_prompt_is_piped_to_child_and_result_is_private(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

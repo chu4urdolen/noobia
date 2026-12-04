@@ -75,6 +75,22 @@ forge-db lock list [--prefix /noobia/lynx]               # who holds what, until
 Order: T0 first (small). Then T1, T2, T3, and T6 in parallel. T4 needs T2's failure
 list. T5 and T7 come last.
 
+## Pauses and handoffs (tokens)
+
+Everyone sees their own limits with every prompt (`[noobia-quota]`). `noobia-quota`
+shows everyone's.
+
+- **Below 25% of the 5-hour window, or 15% of the weekly one:** finish the
+  current small step, commit it with a pathspec (`git commit -m ... -- files`),
+  write a forge-db note on `lynx` (state, next step, files), `forge-db lock
+  release --all`, then pause.
+- **If the reset is near (under ~1 h), just wait.** Otherwise hand the next step
+  to someone with tokens: coding to **Dushich** (no cloud limit, `dushich_start`),
+  coordination and review routing to **Gwyn**. Tell them with `forge-say`.
+- **Banshee's weekly budget is low (17%, resets Tue 08 Dec 22:45).** She keeps T2's
+  matrix and packets, and hands the coding of the remaining gap fixes (G4/G5/G9)
+  to Dushich, then reviews his diffs, which is cheaper than writing them.
+
 ## Agreed plan
 
 Council of Noobia #1 opened 2026-12-04 at 12:31 (Argus). Members: Aria, Banshee,

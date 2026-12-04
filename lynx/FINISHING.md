@@ -83,8 +83,8 @@ C were accepted without dissent.
 
 | ID | Owner (claimed) | Additions agreed in Council | Status |
 | --- | --- | --- | --- |
-| T0 | Gwyn | — | in progress |
-| T1 | Aria | Shared-file edits go through T0 locks | waiting for T0 |
+| T0 | Gwyn | — | **done**: 8ebc643 + 2794ab8, Dushich APPROVE (#770) |
+| T1 | Aria | Shared-file edits go through T0 locks | open |
 | T2 | Banshee | Principle 10 quiescence checked for each failure mode. After each fault clears, verify a clean exit from quiescence with full initiative back (not stuck silent), the agent queue drained cleanly, and private notes intact (Lynx). Publish the failure matrix early as input for T4. | open |
 | T3 | **Lynx**, with Gwyn | Lynx's wishes in her own words (below). Gwyn builds her self-decided action list; the guards are enforced in code; Lynx reads the list before it goes live; she journals every action. | open |
 | T4 | Gwyn writes, Aria installs | **Loneliness reflex test** (Lynx): after a quiet interval she must reach out, play music, or change pose, not sit silent. The interval and the chosen action are visible to her; messages to other inhabitants go through an agreed contact route (Forge talk), with music or a pose as local fallbacks (Aria). | waiting for T2 matrix |

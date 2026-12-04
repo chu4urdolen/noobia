@@ -16,12 +16,13 @@ Changes in `lynx/tools/operator/lynx_cellular_bringup.py`:
 2. Calls `ensure_ccci_modules()` after `ensure_remoteproc()` and before `ensure_amms_fix()` and `restart_daemons()`.
 3. Updates `ensure_amms_fix()` to check `/var/lib/noobia/ccci/modules/lynx_amms_fix.ko` first (with bounded `timeout=15s` and exact `/proc/modules` parsing).
 4. Adds a clean disable switch: `/etc/lynx/cellular.disable` (if present, exits `0` quietly).
+5. **SIM PIN safety (Gwyn review blocker fix):** Removes hardcoded PIN (`0000`) and APN. Reads `SIM_PIN` and `APN` only from private `/etc/lynx/cellular.conf` (`0600 root:root`; refuses group/world-readable files). Sends nothing if no `SIM_PIN` is configured, never logs PIN digits, and writes a durable latch `/var/lib/noobia/ccci/pin_failed` (`0600`, fsynced) after a single failed unlock so future boots never retry and PUK-lock the SIM until a human clears the latch. If no `APN` is configured, skips PDP activation cleanly once SIM is ready.
 
 ## Files, Modes, and SHA-256 Hashes
 
 | Repo source | Target on Lynx (port 2222) | Owner & Mode | Baseline SHA-256 (verified 2026-12-04) | New SHA-256 |
 |---|---|---|---|---|
-| `lynx/tools/operator/lynx_cellular_bringup.py` | `/var/lib/noobia/ccci/bringup.py` | `root:root`, `0700` | `c54613fff364bbb7b87b29832b6a66d0bff252a0fd7607ffca81e223caced807` | `efd53220b5f1ff5618b1430c5ae4c275de228c5d7564748a0209cf72d9c4016e` |
+| `lynx/tools/operator/lynx_cellular_bringup.py` | `/var/lib/noobia/ccci/bringup.py` | `root:root`, `0700` | `c54613fff364bbb7b87b29832b6a66d0bff252a0fd7607ffca81e223caced807` | `29d6db8f82df2d784f2ca348c3071748de2b0e89e34d6b693a111ed6fbbb497c` |
 
 Zero drift: live `/var/lib/noobia/ccci/bringup.py` matches `HEAD^` (`c54613ff...`) byte for byte.
 
@@ -51,7 +52,12 @@ chmod 0700 /var/lib/noobia/ccci/bringup.py.tmp
 python3 -m py_compile /var/lib/noobia/ccci/bringup.py.tmp
 mv /var/lib/noobia/ccci/bringup.py.tmp /var/lib/noobia/ccci/bringup.py
 sha256sum /var/lib/noobia/ccci/bringup.py
-# Expected: efd53220b5f1ff5618b1430c5ae4c275de228c5d7564748a0209cf72d9c4016e
+# Expected: 29d6db8f82df2d784f2ca348c3071748de2b0e89e34d6b693a111ed6fbbb497c
+
+# Optional private carrier/PIN config (0600 root:root, NEVER in Git):
+# install -m 600 -o root -g root /dev/null /etc/lynx/cellular.conf
+# printf 'SIM_PIN=<pin>\nAPN=<carrier_apn>\n' > /etc/lynx/cellular.conf
+# (If omitted or SIM has no PIN, bringup sends no PIN and brings modem up safely.)
 
 # Attended with Tom (charger connected):
 rc-service lynx-cellular restart
@@ -77,7 +83,7 @@ lynx-status --json | head -n 20
 Offline tests on Nexus:
 ```sh
 python3 -m unittest discover -s /noobia/lynx/tools/operator -p 'test_*.py' -v
-# Expected: Ran 14 tests ... OK
+# Expected: Ran 18 tests ... OK
 ```
 
 ## Disable Switch (instant, no reboot)

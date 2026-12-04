@@ -107,6 +107,59 @@ class CellularBringupTest(unittest.TestCase):
         forbidden = re.compile(r"(?m)^\s*[\"']?(?:/sbin/)?(?:reboot|poweroff|openrc-shutdown|halt|shutdown)\b")
         self.assertIsNone(forbidden.search(src))
 
+    def test_conf_refuses_world_readable_and_reads_0600(self):
+        with tempfile.TemporaryDirectory() as td:
+            conf = Path(td) / "cellular.conf"
+            conf.write_text("SIM_PIN=1234\nAPN=internet.example\n", encoding="utf-8")
+            conf.chmod(0o644)
+            self.assertEqual(bringup.load_cellular_conf(conf), {})
+            conf.chmod(0o600)
+            self.assertEqual(bringup.load_cellular_conf(conf), {"pin": "1234", "apn": "internet.example"})
+
+    def test_sim_pin_sends_nothing_when_unconfigured(self):
+        with tempfile.TemporaryDirectory() as td:
+            latch = Path(td) / "pin_failed"
+            sent = []
+            def fake_send(cmd):
+                sent.append(cmd)
+                return ["+CPIN: SIM PIN", "OK"] if cmd == "AT+CPIN?" else ["ERROR"]
+            ok = bringup.unlock_sim_if_needed(fake_send, pin=None, latch_path=latch)
+            self.assertFalse(ok)
+            self.assertEqual(sent, ["AT+CPIN?"])
+            self.assertFalse(latch.exists())
+
+    def test_sim_pin_latches_after_one_failure_and_never_retries(self):
+        with tempfile.TemporaryDirectory() as td:
+            latch = Path(td) / "pin_failed"
+            sent = []
+            def fake_send(cmd):
+                sent.append(cmd)
+                if cmd == "AT+CPIN?":
+                    return ["+CPIN: SIM PIN", "OK"]
+                return ["+CME ERROR: 16"]
+            # First attempt fails -> writes latch
+            self.assertFalse(bringup.unlock_sim_if_needed(fake_send, pin="9999", latch_path=latch))
+            self.assertTrue(latch.is_file())
+            self.assertEqual(sent, ["AT+CPIN?", 'AT+CPIN="9999"'])
+
+            # Second attempt (next boot) -> latch blocks any PIN send!
+            sent.clear()
+            self.assertFalse(bringup.unlock_sim_if_needed(fake_send, pin="9999", latch_path=latch))
+            self.assertEqual(sent, ["AT+CPIN?"])
+
+    def test_sim_pin_unlock_ok_does_not_latch(self):
+        with tempfile.TemporaryDirectory() as td:
+            latch = Path(td) / "pin_failed"
+            sent = []
+            def fake_send(cmd):
+                sent.append(cmd)
+                if cmd == "AT+CPIN?":
+                    return ["+CPIN: SIM PIN", "OK"]
+                return ["OK"]
+            self.assertTrue(bringup.unlock_sim_if_needed(fake_send, pin="1234", latch_path=latch))
+            self.assertEqual(sent, ["AT+CPIN?", 'AT+CPIN="1234"'])
+            self.assertFalse(latch.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

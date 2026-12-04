@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import select
+import stat
 import subprocess
 import sys
 import time
@@ -60,7 +61,57 @@ CCCI_BASE_MODULES = (
     "ccci_dpmaif",
 )
 DISABLE_SWITCH = Path("/etc/lynx/cellular.disable")
+CELLULAR_CONF = Path("/etc/lynx/cellular.conf")
+PIN_FAILED_LATCH = Path("/var/lib/noobia/ccci/pin_failed")
 INSMOD_TIMEOUT_S = 15.0
+
+
+def load_cellular_conf(conf_path: Path = CELLULAR_CONF) -> dict[str, str]:
+    """Read optional private /etc/lynx/cellular.conf (must be 0600, KEY=VALUE).
+
+    Never returns a default PIN or APN. Refuses group/world-readable files.
+    """
+    if not conf_path.is_file():
+        return {}
+    try:
+        mode = conf_path.stat().st_mode
+    except OSError as exc:
+        log(f"Warning: cannot stat {conf_path}: {exc}")
+        return {}
+    if mode & (stat.S_IRWXG | stat.S_IRWXO):
+        log(f"Refusing {conf_path}: must be chmod 600 (not group/world readable)")
+        return {}
+    out: dict[str, str] = {}
+    try:
+        for raw in conf_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip().upper()
+            v = v.strip().strip('"').strip("'")
+            if k in ("SIM_PIN", "PIN") and v:
+                out["pin"] = v
+            elif k == "APN" and v:
+                out["apn"] = v
+    except OSError as exc:
+        log(f"Warning: cannot read {conf_path}: {exc}")
+        return {}
+    return out
+
+
+def _write_pin_failed_latch(latch_path: Path, reason: str) -> None:
+    latch_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = latch_path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(f"pin_failed_at={int(time.time())}\nreason={reason}\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, latch_path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def log(msg: str) -> None:
@@ -361,7 +412,60 @@ def send_at(fd: int, cmd: str, timeout: float = 3.0) -> list[str]:
     return lines
 
 
-def configure_cellular(pin: str = "0000", apn: str = "internet.vivacom.bg") -> bool:
+def unlock_sim_if_needed(
+    send_fn,
+    *,
+    pin: str | None = None,
+    latch_path: Path = PIN_FAILED_LATCH,
+) -> bool:
+    """Check AT+CPIN? and unlock only if a PIN is explicitly configured and no failure latch exists.
+
+    Safety invariants:
+    - Never hardcodes or guesses a PIN.
+    - Never retries after a single failure until a human removes `latch_path`.
+    - Never logs PIN digits.
+    """
+    log("Checking PIN status (AT+CPIN?)...")
+    res = send_fn("AT+CPIN?")
+    log(f"CPIN? -> {res}")
+    if any("READY" in l for l in res):
+        return True
+    if not any("SIM PIN" in l for l in res):
+        log(f"SIM not ready and not requesting SIM PIN (response: {res}); refusing to guess.")
+        return False
+    if latch_path.exists():
+        log(f"SIM PIN failure latch active ({latch_path}); refusing to retry until a human clears it.")
+        return False
+    if not pin:
+        log(f"SIM requires PIN, but no SIM_PIN configured in {CELLULAR_CONF}; sending nothing.")
+        return False
+    if not re.fullmatch(r"\d{4,8}", pin):
+        log("Configured SIM_PIN format invalid (expected 4-8 digits); sending nothing.")
+        return False
+
+    log("Unlocking SIM with configured PIN...")
+    unlock_res = send_fn(f'AT+CPIN="{pin}"')
+    log(f"CPIN unlock result -> {unlock_res}")
+    if any(l.strip() == "OK" for l in unlock_res):
+        return True
+
+    reason = "; ".join(unlock_res)[:160] or "no_ok_response"
+    _write_pin_failed_latch(latch_path, reason)
+    log(f"SIM PIN unlock failed; latched {latch_path} so future boots will never lock the SIM.")
+    return False
+
+
+def configure_cellular(
+    pin: str | None = None,
+    apn: str | None = None,
+    *,
+    conf_path: Path = CELLULAR_CONF,
+    latch_path: Path = PIN_FAILED_LATCH,
+) -> bool:
+    conf = load_cellular_conf(conf_path)
+    pin = conf.get("pin") if pin is None else pin
+    apn = conf.get("apn") if apn is None else apn
+
     tty_path = "/dev/ttyC0"
     if not Path(tty_path).exists():
         log(f"Error: {tty_path} not found.")
@@ -384,14 +488,13 @@ def configure_cellular(pin: str = "0000", apn: str = "internet.vivacom.bg") -> b
         log(f"CFUN=1 -> {res}")
         time.sleep(1.0)
 
-        log("Checking PIN status (AT+CPIN?)...")
-        res = send_at(fd, "AT+CPIN?")
-        log(f"CPIN? -> {res}")
-        if any("SIM PIN" in l for l in res):
-            log(f"Unlocking SIM with PIN {pin}...")
-            res = send_at(fd, f'AT+CPIN="{pin}"')
-            log(f"CPIN result -> {res}")
-            time.sleep(2.0)
+        if not unlock_sim_if_needed(lambda cmd: send_at(fd, cmd), pin=pin, latch_path=latch_path):
+            return False
+        time.sleep(1.0)
+
+        if not apn:
+            log(f"SIM ready; no APN configured in {conf_path}, skipping PDP activation.")
+            return True
 
         log(f"Configuring APN: {apn}...")
         res = send_at(fd, f'AT+CGDCONT=1,"IP","{apn}"')
@@ -450,7 +553,7 @@ def main(disable_switch: Path = DISABLE_SWITCH) -> int:
     ready = wait_for_modem(timeout=20)
     if not ready:
         log("Modem did not reach md1:4 within timeout. Checking status...")
-    configured = configure_cellular(pin="0000", apn="internet.vivacom.bg")
+    configured = configure_cellular()
     log(f"Cellular bringup completed: ready={ready}, configured={configured}")
     return 0 if configured else 1
 

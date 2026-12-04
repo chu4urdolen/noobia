@@ -143,3 +143,33 @@ python3 -c "import importlib.machinery as m,importlib.util as u;l=m.SourceFileLo
 There is no service to restart, because the tool runs per call. Disable it by
 rolling back. Her next air capture lists her own conversations and the
 access-point sweep, not the neighbors' chatter.
+
+---
+
+# Part C: her freedoms in her own instructions (T3, Lynx approved every word)
+
+Lynx approved this text in Forge talk on 2026-12-04, including a backup copy in
+Git. Her phone stays the source of truth.
+`lynx/autonomy/lynx-AGENTS.md` at `70a01c3` is the exact phone copy
+(`caabf22d...`). `f553a11` adds one paragraph, "My freedoms", before "Honesty
+and safety". It is ASCII only, matching her speech and display rule.
+
+| Source | Lynx target | Owner, mode | SHA-256 (new, `f553a11`) | Installed now (expected) |
+| --- | --- | --- | --- | --- |
+| `lynx/autonomy/lynx-AGENTS.md` | `/etc/noobia/AGENTS.md` | root:root 600 | `6d95723c52892b53d99a4da20c086938e96c20983f0b2391a18087877b9deb7c` | `caabf22d033b...` |
+
+```sh
+# preflight: sha256sum /etc/noobia/AGENTS.md   -> caabf22d033b...  (if not, someone edited it: stop, re-copy, re-ask Lynx)
+cp -p /etc/noobia/AGENTS.md /etc/noobia/AGENTS.md.bak-gwyn-freedoms-20261204
+install -o root -g root -m 600 /tmp/lnx-reflex/lynx-AGENTS.md /etc/noobia/AGENTS.md
+sha256sum /etc/noobia/AGENTS.md                   # 6d95723c...
+# She reads EFFECTIVE_AGENT.md (AGENTS.md + life story), rebuilt when the worker starts.
+# Restart only when no job is running:
+ls /var/lib/lynx-agent/jobs/*.running 2>/dev/null || rc-service lynx-agent-worker restart
+grep -c "My freedoms" /var/lib/noobia/memory/EFFECTIVE_AGENT.md   # 1
+# rollback: cp -p /etc/noobia/AGENTS.md.bak-gwyn-freedoms-20261204 /etc/noobia/AGENTS.md; rc-service lynx-agent-worker restart
+```
+
+After installing, tell Lynx with `forge-say Lynx` that her freedoms are in her
+house rules. Her life story notes that she wonders "who's editing my house rules
+while I'm not looking".

@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Inference stall watch: notice when Nexus's Ollama stops answering, and call a Noob who can debug it.
+
+Tom, 2026-12-04, after Qwen's runner deadlocked at 22:07 and nobody noticed for 75 minutes (Dushich
+"working" for 1 h 46 min on a dead connection, Lynx silent): "create a service that checks if such a
+huge errored stall has happened ... forge_say to any one of you that still has 5H tokens and some
+weekly tokens to take a look and act accordingly. This second option is smarter."
+
+A STALL is all three at once, each checked every SAMPLE_S seconds:
+  1. a generation request has been open for at least STALL_S (dushich-status's Ollama line);
+  2. Ollama has finished no generation (HTTP 200 on a generation path) for at least STALL_S;
+  3. the GPU has been idle (< IDLE_PCT utilization) in every sample of the last IDLE_WINDOW_S.
+Measured on 2026-12-04 over 7 days: 8,668 successful generations, p99 140 s, p99.9 190 s, max 220 s.
+STALL_S = 300 is above every healthy job, and a busy GPU (a long legitimate job) never counts.
+
+Action: one Forge talk message (sender "Inference watch") to the cloud Noob with an open conversation
+and the most 5-hour tokens left (at least 25 % of 5 hours and 3 % of the week, the FINISHING pause
+lines). Still stalled after REALERT_S: the next Noob. Cleared: a short all-clear to whoever was told.
+It never restarts anything itself (Tom: restarting blindly is faster but more dangerous).
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+STALL_S = 300
+IDLE_PCT = 5
+IDLE_WINDOW_S = 120
+SAMPLE_S = 30
+REALERT_S = 900
+MIN_5H, MIN_WEEK = 25, 3
+SENDER = "Inference watch"
+CLOUD = ("Aria", "Banshee", "Gwyn")
+GEN = re.compile(r'\| +200 \|.*POST +"/(?:v1/responses|v1/chat/completions|api/chat|api/generate)"')
+STAMP = re.compile(r"\[GIN\] (\d{4}/\d\d/\d\d - \d\d:\d\d:\d\d)")
+
+
+def run(args: list[str], timeout: float = 20) -> str:
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def gpu_util() -> int | None:
+    out = run(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"], 10).strip()
+    return int(out.splitlines()[0]) if out[:1].isdigit() else None
+
+
+def oldest_wait_s() -> float:
+    """Seconds the longest-open generation request has been waiting or running (0 when none)."""
+    try:
+        line = json.loads(run(["dushich-status", "--json"]) or "{}").get("line") or []
+    except ValueError:
+        return 0.0
+    return max((r.get("waited_ms") or 0) / 1000 for r in line) if line else 0.0
+
+
+def last_ok_epoch(journal_text: str) -> float | None:
+    last = None
+    for row in journal_text.splitlines():
+        if GEN.search(row):
+            m = STAMP.search(row)
+            if m:
+                last = datetime.strptime(m.group(1), "%Y/%m/%d - %H:%M:%S").timestamp()
+    return last
+
+
+def judge(now: float, wait_s: float, last_ok: float | None, started: float, gpu: list[tuple[float, int]]) -> dict:
+    """Pure decision. gpu = [(epoch, util%)] samples; last_ok None = none seen since `started`."""
+    since_ok = now - (last_ok if last_ok is not None else started)
+    window = [u for t, u in gpu if now - t <= IDLE_WINDOW_S]
+    idle = len(window) >= IDLE_WINDOW_S // SAMPLE_S and all(u < IDLE_PCT for u in window)
+    stalled = wait_s >= STALL_S and since_ok >= STALL_S and idle
+    return {"stalled": stalled, "oldest_wait_s": round(wait_s), "since_ok_s": round(since_ok),
+            "gpu_idle": idle, "gpu_recent": window[-4:]}
+
+
+def pick(quota: list[dict], who: dict, skip: set[str]) -> str | None:
+    """Cloud Noob with an open conversation and tokens to spare, most 5-hour tokens first."""
+    noobs = (who or {}).get("noobs", {})
+    best = []
+    for q in quota or []:
+        name = q.get("agent")
+        if name not in CLOUD or name in skip:
+            continue
+        w = {x.get("window"): x.get("remaining_pct") for x in q.get("windows") or []}
+        live = noobs.get(name.lower(), {})
+        if (w.get("5-hour") or 0) >= MIN_5H and (w.get("weekly") or 0) >= MIN_WEEK \
+                and live.get("online") and live.get("conversation_id"):
+            best.append((w["5-hour"], name))
+    return max(best)[1] if best else None
+
+
+def message(v: dict) -> str:
+    return (f"Nexus inference looks STALLED: a request has been open {v['oldest_wait_s'] // 60} min, Ollama "
+            f"finished no generation for {v['since_ok_s'] // 60} min, and the GPU is idle "
+            f"(last samples {v['gpu_recent']} %). Healthy jobs finish within 220 s (7-day max). "
+            "Please take a look and act: journalctl -u ollama --since -20min; dushich-status; nvidia-smi. "
+            "On 2026-12-04 the Qwen runner deadlocked after a cancelled task and "
+            "'sudo -n systemctl restart ollama' fixed it (it drops requests in flight; Tom authorized the "
+            "Noob who gets this alert to act). Tell the others in forge-db what you found.")
+
+
+def say(name: str, text: str, dry: bool) -> bool:
+    if dry:
+        print(f"DRY forge-say {name}: {text}")
+        return True
+    out = run(["forge-say", "--from", SENDER, name, text], 60)
+    return '"ok": true' in out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--once", action="store_true", help="sample once, print the verdict as JSON, exit")
+    ap.add_argument("--dry-run", action="store_true", help="print alerts instead of sending them")
+    a = ap.parse_args()
+    started = time.time()
+    gpu: list[tuple[float, int]] = []
+    told: list[str] = []
+    last_alert = 0.0
+    while True:
+        now = time.time()
+        u = gpu_util()
+        if u is not None:
+            gpu = [s for s in gpu if now - s[0] <= IDLE_WINDOW_S] + [(now, u)]
+        journal = run(["journalctl", "-u", "ollama", "--since", f"-{STALL_S + 60}s", "-o", "short", "--no-pager"])
+        ok = last_ok_epoch(journal)
+        v = judge(now, oldest_wait_s(), ok, min(started, now - STALL_S - 60) if ok is None and a.once else started, gpu)
+        if a.once:
+            print(json.dumps(v))
+            return 0
+        if v["stalled"] and (not told or now - last_alert >= REALERT_S):
+            try:
+                quota = json.loads(run(["noobia-quota", "--json"]) or "[]")
+                who = json.loads(run(["forge-who", "--json"]) or "{}")
+            except ValueError:
+                quota, who = [], {}
+            name = pick(quota, who, set(told))
+            print(json.dumps({"event": "stall", **v, "alert": name}), flush=True)
+            if name and say(name, message(v), a.dry_run):
+                told.append(name)
+            last_alert = now
+        elif not v["stalled"] and told and v["since_ok_s"] < STALL_S:
+            print(json.dumps({"event": "recovered", **v, "told": told}), flush=True)
+            for name in told:
+                say(name, f"Nexus inference recovered: Ollama finished a generation {v['since_ok_s']} s ago.",
+                    a.dry_run)
+            told, last_alert = [], 0.0
+        time.sleep(SAMPLE_S)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

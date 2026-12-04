@@ -1,0 +1,21 @@
+[Unit]
+Description=Inference stall watch: notice when Ollama stops answering and ask a Noob with tokens to debug it
+After=network-online.target ollama.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aria
+Group=aria
+Environment=NOOBIA=/noobia
+Environment=PATH=/noobia/common/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=/noobia/common/services
+ExecStart=/usr/bin/python3 /noobia/common/services/inference_stall_watch.py
+Restart=always
+RestartSec=30
+SyslogIdentifier=inference-stall-watch
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

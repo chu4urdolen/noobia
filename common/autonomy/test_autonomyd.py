@@ -253,6 +253,49 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class Reflexes(DaemonTest):
+    def make(self, mode="active"):
+        sys.path.insert(0, str(Path(ad.__file__).resolve().parent / "reflex"))
+        from engine import ReflexEngine
+        db = self.d / "reflexes.db"
+        engine = ReflexEngine(db, noob_name="lynx", cooldown_s=0)
+        out = self.d / "fired"
+        script = self.d / "buzz.sh"
+        script.write_text(f'#!/bin/sh\necho "$1 $NOOBIA_EVENT" >> {out}\n')
+        script.chmod(0o755)
+        engine.add_rule(r"touch hold", f"{script} pulse")
+        (self.d / "power-mode").write_text(mode + "\n")
+        self.config["reflex"] = {"db_path": str(db), "power_mode_file": str(self.d / "power-mode"),
+                                 "threaded": False}
+        reader = FakeReader()
+        return self.daemon(reader=reader), reader, out
+
+    def test_matching_sense_line_runs_the_reflex_once(self):
+        dm, reader, out = self.make()
+        reader.sense += ["NOOBIA P3 touch hold | held", "NOOBIA P5 wifi rssi.low | weak"]
+        dm.step()
+        self.assertEqual(out.read_text(), "pulse NOOBIA P3 touch hold | held\n")
+        self.assertEqual(dm.reflexes.fired, 1)
+        self.assertTrue(any("autonomyd reflex id=1 exit=0" in l for l in self.logs), self.logs)
+
+    def test_reflexes_rest_in_saving_mode_and_under_kill_switch(self):
+        dm, reader, out = self.make("saving too warm")
+        reader.sense.append("NOOBIA P3 touch hold | held")
+        dm.step()
+        self.assertFalse(out.exists())
+        (self.d / "power-mode").write_text("active\n")
+        Path(self.config["kill_switch"]).write_text("")
+        reader.sense.append("NOOBIA P3 touch hold | held")
+        dm.step()
+        self.assertFalse(out.exists())
+
+    def test_no_database_means_no_reflexes_and_says_so(self):
+        self.config["reflex"] = {"db_path": str(self.d / "none.db")}
+        dm = self.daemon()
+        self.assertIsNone(dm.reflexes)
+        self.assertTrue(any("no reflex database" in l for l in self.logs))
+
+
 class CouncilHold(unittest.TestCase):
     """Tom, 2026-12-03: during a Council an autonomous Noob hears only chat; senses wait."""
 

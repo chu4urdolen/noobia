@@ -41,9 +41,11 @@ import importlib
 import json
 import os
 from pathlib import Path
+import queue
 import signal
 import stat
 import sys
+import threading
 import urllib.error
 import urllib.request
 try:
@@ -227,6 +229,97 @@ def _make_gpu_busy_checker(url: str | None, cache_s: float = 0.4, timeout_s: flo
     return check
 
 
+DEFAULT_REFLEX_DB = "/var/lib/noobia/reflex/reflexes.db"
+DEFAULT_POWER_MODE = "/var/lib/noobia/power-mode"
+
+
+class ReflexRunner:
+    """Feeds every captured sense line to the Noob's reflex engine, off the main loop.
+
+    Reflexes are deterministic: a regex on the line runs a local command (see
+    reflex/engine.py). They run in one worker thread behind a bounded queue, so a
+    slow script never delays the daemon; when the queue is full the oldest line
+    is dropped and counted. Reflexes rest while the kill switch exists or the
+    power mode is 'saving ...' (Principle 10).
+    """
+
+    def __init__(self, engine, *, log, kill_switch: Path, power_mode_file: Path,
+                 timeout_s: float = 5.0, max_queue: int = 50, threaded: bool = True):
+        self.engine, self.log, self.kill_switch = engine, log, kill_switch
+        self.power_mode_file, self.timeout_s = power_mode_file, timeout_s
+        self.engine.is_quiet = self.quiet
+        self.queue: queue.Queue = queue.Queue(maxsize=max_queue)
+        self.dropped = self.fired = self._seq = 0
+        self.threaded = threaded
+        if threaded:
+            threading.Thread(target=self._work, name="reflexes", daemon=True).start()
+
+    def quiet(self) -> bool:
+        try:
+            return self.power_mode_file.read_text(encoding="utf-8").strip().lower().startswith("saving")
+        except OSError:
+            return False
+
+    def feed(self, line: str) -> None:
+        if self.kill_switch.exists():
+            return
+        self._seq += 1
+        item = (f"{time.time_ns()}-{self._seq}", line)
+        if not self.threaded:
+            self._run(*item)
+            return
+        while True:
+            try:
+                self.queue.put_nowait(item)
+                return
+            except queue.Full:
+                try:
+                    self.queue.get_nowait()
+                    self.dropped += 1
+                except queue.Empty:
+                    pass
+
+    def _work(self) -> None:
+        while True:
+            self._run(*self.queue.get())
+
+    def _run(self, event_id: str, line: str) -> None:
+        try:
+            for r in self.engine.handle_event(event_id, line, timeout_s=self.timeout_s):
+                if r["exit_code"] is not None:
+                    self.fired += 1
+                self.log(f"autonomyd reflex id={r['reflex_id']} exit={r['exit_code']} "
+                         f"| {str(r['output'])[:160]}")
+        except Exception as exc:  # a broken rule or database must never stop the daemon
+            self.log(f"autonomyd reflex error: {type(exc).__name__}: {str(exc)[:160]}")
+
+
+def make_reflex_runner(config, kill_switch: Path, log):
+    """A ReflexRunner when the Noob has a reflex database, else None (with the reason logged)."""
+    rc = config.get("reflex", {})
+    if not rc.get("enabled", True):
+        log("autonomyd reflexes disabled in config")
+        return None
+    db = Path(rc.get("db_path", DEFAULT_REFLEX_DB))
+    if not db.exists():
+        log(f"autonomyd reflexes off: no reflex database at {db}")
+        return None
+    try:
+        try:
+            from reflex.engine import ReflexEngine
+        except ImportError:
+            from engine import ReflexEngine  # flat install next to autonomyd
+        engine = ReflexEngine(db, noob_name=config["host"], cooldown_s=float(rc.get("cooldown_s", 2.0)))
+    except Exception as exc:
+        log(f"autonomyd reflexes off: {type(exc).__name__}: {str(exc)[:160]}")
+        return None
+    return ReflexRunner(engine, log=log, kill_switch=kill_switch,
+                        power_mode_file=Path(rc.get("power_mode_file", DEFAULT_POWER_MODE)),
+                        timeout_s=float(rc.get("timeout_s", 5.0)),
+                        max_queue=int(rc.get("max_queue", 50)),
+                        threaded=bool(rc.get("threaded", True)))
+
+
 class Daemon:
     """Everything wired from config; collaborators can be overridden for tests."""
 
@@ -237,6 +330,7 @@ class Daemon:
         self.emit = emit or syslog_line
         kill = Path(config.get("kill_switch", agent_link.DEFAULT_KILL_SWITCH))
         self.kill_switch = kill
+        self.reflexes = make_reflex_runner(config, kill, self.log)
 
         view = config["view"]
         if reader is None:
@@ -376,6 +470,10 @@ class Daemon:
 
     def _read_new_and_capture(self):
         lines = self.reader.read_new()
+        if self.reflexes is not None:
+            for line in lines:
+                if "autonomy heartbeat" not in line and "status.sample" not in line:
+                    self.reflexes.feed(line)
         if self.event_store and lines:
             failed = 0
             for line in lines:

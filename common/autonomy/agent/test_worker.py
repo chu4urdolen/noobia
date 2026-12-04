@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 HERE = Path(__file__).resolve().parent
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 sys.path.insert(0, str(HERE))
-from jobqueue import JobQueue  # noqa: E402
+from jobqueue import JobQueue, QueueError  # noqa: E402
 import worker  # noqa: E402
 
 NEXUS = "http://nexus.test:8080/v1"
@@ -121,6 +121,80 @@ class WorkerTest(unittest.TestCase):
                 queue.pending_replies()
             self.assertTrue((queue.root / ('0' * 32 + '.reply.bad')).is_file())
             self.assertEqual(queue.pending_replies(), [(job_id, 'next answer')])
+
+    def test_reply_retries_are_bounded_then_quarantined(self):
+        # G11: the outbox has a bound; past it the reply is quarantined with its history,
+        # the one-shot alert fires, and the later replies are not held hostage.
+        with tempfile.TemporaryDirectory() as directory:
+            queue = JobQueue(Path(directory) / 'jobs')
+            stuck, free = 'f' * 32, 'a' * 32
+            for job_id, text in ((free, 'first answer'), (stuck, 'stuck answer')):
+                queue.create_job('question', job_id=job_id)
+                queue.claim_next()
+                queue.finish(job_id, True, text, reply_pending=True)
+
+            class Accepted:
+                status = 200
+                def __enter__(self):
+                    return self
+                def __exit__(self, *_):
+                    return False
+
+            def send(req, **kw):
+                if b'stuck answer' in req.data:
+                    raise URLError('offline')
+                return Accepted()
+
+            worker.use(lynx_settings(max_reply_retries=3))
+            with patch.object(worker.urllib.request, 'urlopen', side_effect=send), \
+                 patch.object(worker, 'agent_response_headers', return_value={}):
+                worker.deliver_replies(queue)  # cycle 1: free delivered, stuck attempt 1
+                self.assertEqual(queue.reply_attempts(stuck), 1)
+                worker.deliver_replies(queue)  # cycle 2: stuck attempt 2
+                worker.deliver_replies(queue)  # cycle 3: stuck at the cap -> quarantined
+            dead = json.loads((queue.root / (stuck + '.reply.dead')).read_text())
+            self.assertEqual(dead['text'], 'stuck answer')
+            self.assertEqual(dead['attempts'], 3)
+            self.assertEqual(dead['last_reason'], 'URLError')
+            self.assertIn('exhausted_ns', dead)
+            self.assertFalse((queue.root / (stuck + '.reply')).exists())
+            self.assertEqual(queue.pending_replies(), [])  # nothing left pending, nothing dropped
+
+    def test_reply_attempt_ledger_is_durable_and_quarantine_inspectable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            queue = JobQueue(Path(directory) / 'jobs')
+            job_id = queue.create_job('a question')
+            queue.claim_next()
+            queue.finish(job_id, True, 'an answer', reply_pending=True)
+            self.assertEqual(queue.reply_attempts(job_id), 0)
+            self.assertEqual(queue.note_reply_attempt(job_id, 'URLError'), 1)
+            self.assertEqual(queue.reply_attempts(job_id), 1)
+            self.assertEqual(queue.pending_replies(), [(job_id, 'an answer')])  # still deliverable
+            with self.assertRaisesRegex(QueueError, 'not queued'):
+                queue.note_reply_attempt('0' * 32, 'URLError')
+            with self.assertRaisesRegex(QueueError, 'not queued'):
+                queue.quarantine_reply('0' * 32, 'URLError')
+            queue.quarantine_reply(job_id, 'HTTPError')
+            dead = json.loads((queue.root / (job_id + '.reply.dead')).read_text())
+            self.assertEqual((dead['attempts'], dead['last_reason']), (2, 'HTTPError'))
+            self.assertIn('exhausted_ns', dead)
+            self.assertFalse((queue.root / (job_id + '.reply')).exists())
+            self.assertEqual(queue.pending_replies(), [])
+
+    def test_reply_bookkeeping_failure_does_not_crash_the_worker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            queue = JobQueue(Path(directory) / 'jobs')
+            job_id = queue.create_job('a question')
+            queue.claim_next()
+            queue.finish(job_id, True, 'an answer', reply_pending=True)
+            worker.use(lynx_settings(max_reply_retries=3))
+            with patch.object(worker.urllib.request, 'urlopen', side_effect=URLError('offline')), \
+                 patch.object(worker, 'agent_response_headers', return_value={}), \
+                 patch.object(queue, 'reply_attempts', side_effect=OSError('spool full')), \
+                 patch.object(queue, 'note_reply_attempt', side_effect=OSError('spool full')):
+                worker.deliver_replies(queue)  # must not raise
+            self.assertEqual(queue.pending_replies(), [(job_id, 'an answer')])  # still there
+            self.assertFalse((queue.root / (job_id + '.reply.dead')).exists())
 
     def test_missing_agent_executable_finishes_job_without_crashing(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -237,6 +311,9 @@ class WorkerTest(unittest.TestCase):
     def test_lynx_worker_retry_policy_is_explicit(self):
         self.assertEqual(LYNX["max_job_retries"], 2)
         self.assertEqual(LYNX["retry_delay_s"], 30)
+
+    def test_lynx_worker_reply_policy_is_explicit(self):
+        self.assertEqual(LYNX["max_reply_retries"], 200)
 
     def test_timeout_retries_bounded_then_hard_fails(self):
         # G3: a timeout is requeued, not a verdict; only after the cap is it a hard failure.

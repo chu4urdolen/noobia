@@ -16,7 +16,8 @@ HEALTHY = {
     "at": 1_000_000, "boot_id": "1f727d50-x", "uptime_s": 3600, "power_mode": "active",
     "battery": {"capacity": 75, "current_ma": 300, "temp_c": 33.9}, "thermal_mc": 44000,
     "services": {n: "started" for n in st.CORE + st.GUARDS},
-    "queue": {"pending": 0, "running": 0, "done": 10, "oldest_waiting_s": None},
+    "queue": {"pending": 0, "running": 0, "done": 10, "oldest_waiting_s": None,
+              "replies_quarantined": 0},
     "dbs": {n: {"present": True, "check": "ok"} for n in ("memory", "notes", "journal", "events", "reflexes")},
     "network": {"carrier": "1", "ipv4": True}, "cooling_blocked": {"cooling_device0": "0"},
     "last_sense_ago_s": 20, "reflexes": {"present": True, "enabled": 2, "executions": 5, "failed": 0,
@@ -59,6 +60,13 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(status(st.judge(self.probe(queue=q)), "queue")["status"], "fail")
         resting = st.judge(self.probe(queue=q, power_mode="saving low_capacity", battery={"capacity": 10}))
         self.assertEqual(status(resting, "queue")["status"], "pass")
+
+    def test_quarantined_replies_warn_and_point_at_the_dead_letter(self):
+        q = {"pending": 0, "running": 0, "done": 3, "oldest_waiting_s": None, "replies_quarantined": 1}
+        results = st.judge(self.probe(queue=q))
+        self.assertEqual(status(results, "replies")["status"], "warn")
+        self.assertIn(".reply.dead", status(results, "replies")["detail"])
+        self.assertEqual(st.overall(results), "warn")  # an alert for a person, not a device failure
 
     def test_damaged_private_db_fails_without_reading_content(self):
         dbs = copy.deepcopy(HEALTHY["dbs"])

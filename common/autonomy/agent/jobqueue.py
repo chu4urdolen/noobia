@@ -343,6 +343,51 @@ class JobQueue:
             reply.unlink()
             self._sync_dir()
 
+    def reply_attempts(self, job_id: str) -> int:
+        """Delivery attempts already recorded for this queued reply (G11)."""
+        with self._locked():
+            reply = self._path(job_id, "reply")
+            if not self._regular(reply):
+                raise QueueError("reply is not queued")
+            with reply.open("r", encoding="utf-8") as stream:
+                return int(json.load(stream).get("attempts", 0))
+
+    def note_reply_attempt(self, job_id: str, reason: str) -> int:
+        """Count one failed delivery attempt; the reply stays queued (G11)."""
+        if not isinstance(reason, str) or not 1 <= len(reason) <= 200:
+            raise QueueError("invalid reply failure reason")
+        with self._locked():
+            reply = self._path(job_id, "reply")
+            if not self._regular(reply):
+                raise QueueError("reply is not queued")
+            with reply.open("r", encoding="utf-8") as stream:
+                data = json.load(stream)
+            data["attempts"] = int(data.get("attempts", 0)) + 1
+            data["last_reason"] = reason
+            data["last_attempt_ns"] = time.time_ns()
+            self._write(reply, data)
+            return data["attempts"]
+
+    def quarantine_reply(self, job_id: str, reason: str) -> None:
+        """Move a reply past its retry cap to an inspectable dead letter (G11)."""
+        if not isinstance(reason, str) or not 1 <= len(reason) <= 200:
+            raise QueueError("invalid reply failure reason")
+        with self._locked():
+            reply = self._path(job_id, "reply")
+            if not self._regular(reply):
+                raise QueueError("reply is not queued")
+            dead = self._path(job_id, "reply.dead")
+            if dead.exists() or dead.is_symlink():
+                raise QueueError("reply already quarantined")
+            with reply.open("r", encoding="utf-8") as stream:
+                data = json.load(stream)
+            data["attempts"] = int(data.get("attempts", 0)) + 1
+            data["last_reason"] = reason
+            data["exhausted_ns"] = time.time_ns()
+            self._write(dead, data)
+            reply.unlink()
+            self._sync_dir()
+
     def cancel(self, job_id: str) -> bool:
         with self._locked():
             pending = self._path(job_id, "pending")

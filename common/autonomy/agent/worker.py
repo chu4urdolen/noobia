@@ -58,6 +58,7 @@ class WorkerSettings:
     timeout_s: float = 360.0
     max_job_retries: int = 2      # bounded requeues after a timeout kill (G3)
     retry_delay_s: float = 30.0   # base requeue delay; doubles per attempt, capped at 3600 s
+    max_reply_retries: int = 200  # G11: bounded outbox attempts before quarantine (~100 min at the 30 s cadence)
     power_mode: Path = Path("/var/lib/noobia/power-mode")
     events_db: Path | None = None
     reply_url: str | None = None          # Aigel's agent_response endpoint
@@ -76,7 +77,8 @@ class WorkerSettings:
         for attr in ("stop_file", "thought_file"):
             if w.get(attr):
                 setattr(s, attr, Path(w[attr]))
-        for attr in ("command", "user_env", "timeout_s", "max_job_retries", "retry_delay_s", "ready"):
+        for attr in ("command", "user_env", "timeout_s", "max_job_retries", "retry_delay_s",
+                     "max_reply_retries", "ready"):
             if attr in w:
                 setattr(s, attr, w[attr])
         if paths.get("power_mode"):
@@ -349,8 +351,26 @@ def deliver_replies(queue):
                     raise RuntimeError("Aigel reply rejected")
             queue.mark_reply_sent(job_id)
         except (OSError, ValueError, RuntimeError, urllib.error.URLError, QueueError) as exc:
+            reason = type(exc).__name__
+            cap = max(1, int(s.max_reply_retries))
+            attempts = 0
+            quarantined = False
+            try:
+                attempts = queue.reply_attempts(job_id) + 1
+                if attempts >= cap:
+                    queue.quarantine_reply(job_id, reason)
+                    quarantined = True
+                else:
+                    queue.note_reply_attempt(job_id, reason)
+            except (OSError, ValueError, QueueError) as book_exc:
+                print(json.dumps({"event": "reply_bookkeeping_error", "job_id": job_id,
+                                  "reason": type(book_exc).__name__}), flush=True)
+            if quarantined:
+                print(json.dumps({"event": "reply_quarantined", "job_id": job_id,
+                                  "attempts": attempts, "reason": reason}), flush=True)
+                continue  # G11: this reply is out of the way; the later ones still flow
             print(json.dumps({"event": "reply_retry_pending", "job_id": job_id,
-                              "reason": type(exc).__name__}), flush=True)
+                              "reason": reason, "attempts": attempts}), flush=True)
             break
 
 

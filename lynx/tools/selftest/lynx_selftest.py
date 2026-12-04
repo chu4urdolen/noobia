@@ -111,6 +111,13 @@ def judge(p: dict | None, error: str | None = None, inference: bool | None = Non
         q.get("error") or (f"a job has waited {wait // 60} min while active" if stuck else
                            f"{q.get('pending', 0)} pending, {q.get('running', 0)} running, {q.get('done', 0)} done"))
 
+    dead = q.get("replies_quarantined")
+    if dead:
+        add("replies", False, f"{dead} reply/replies quarantined past the retry cap (G11): inspect "
+            "/var/lib/lynx-agent/jobs/*.reply.dead and tell someone", warn_only=True)
+    elif dead is not None:
+        add("replies", True, "no quarantined replies")
+
     bad = {n: d.get("check") for n, d in p.get("dbs", {}).items() if d.get("present") and d.get("check") != "ok"}
     missing = [n for n, d in p.get("dbs", {}).items() if not d.get("present")]
     add("private_dbs", not bad, ("intact: " + ", ".join(sorted(p.get("dbs", {}))) if not bad else

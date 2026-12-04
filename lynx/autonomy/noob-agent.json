@@ -159,6 +159,7 @@
       "timeout_s": 360,
       "max_job_retries": 2,
       "retry_delay_s": 30,
+      "max_reply_retries": 200,
       "ready": {
         "command": [
           "/usr/local/bin/lynx-status",

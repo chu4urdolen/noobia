@@ -99,7 +99,8 @@ def db_health(path):
 
 
 def queue():
-    out = {"pending": 0, "running": 0, "done": 0, "oldest_waiting_s": None}
+    out = {"pending": 0, "running": 0, "done": 0, "oldest_waiting_s": None,
+           "replies_quarantined": 0}
     try:
         names = os.listdir(JOBS)
     except OSError:
@@ -108,6 +109,8 @@ def queue():
         kind = name.rsplit(".", 1)[-1]
         if kind in out:
             out[kind] += 1
+        if name.endswith(".reply.dead"):
+            out["replies_quarantined"] += 1
         if kind in ("pending", "running"):
             age = NOW - (mtime(os.path.join(JOBS, name)) or NOW)
             out["oldest_waiting_s"] = max(out["oldest_waiting_s"] or 0, round(age))

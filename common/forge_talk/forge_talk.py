@@ -305,9 +305,24 @@ def who(live: bool = False) -> dict:
 
 
 # -- message log -------------------------------------------------------------------------------
+class _ClosingConnection(sqlite3.Connection):
+    """`with db() as conn:` commits (or rolls back) AND closes.
+
+    Plain sqlite3 connections only commit on exit and stay open; the
+    long-running presence service leaked one per call until it hit the
+    1024 open-file limit (2026-12-04 14:12: no publishing, no delivery).
+    """
+
+    def __exit__(self, *exc):
+        try:
+            return super().__exit__(*exc)
+        finally:
+            self.close()
+
+
 def db() -> sqlite3.Connection:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(TALK_DB, timeout=5)
+    conn = sqlite3.connect(TALK_DB, timeout=5, factory=_ClosingConnection)
     conn.execute("""CREATE TABLE IF NOT EXISTS messages (
         id INTEGER PRIMARY KEY, at TEXT NOT NULL, sender TEXT NOT NULL, target TEXT NOT NULL,
         conversation_id TEXT, route TEXT, status TEXT NOT NULL, detail TEXT, text TEXT NOT NULL)""")

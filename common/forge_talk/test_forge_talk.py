@@ -15,6 +15,8 @@ os.environ["FORGE_TALK_STATE"] = TMP
 import forge_talk as ft  # noqa: E402
 import presence_service as ps  # noqa: E402
 import live_contacts as lc  # noqa: E402
+import council  # noqa: E402
+import sqlite3  # noqa: E402
 
 E = "\x1b"
 CODEX_EMPTY = f"history\n\n{E}[1m›{E}[0m {E}[2mAsk Codex to do anything{E}[0m\n\n  {E}[38;5;223mqwen{E}[39m\n"
@@ -394,6 +396,25 @@ class Outbox(unittest.TestCase):
                     ft.collect_outbox(argus, rows, deliver)
             ft.collect_outbox(argus, rows, deliver)
         self.assertEqual(sent, ["once"])
+
+
+class ConnectionsClose(unittest.TestCase):
+    def test_with_db_closes_and_council_current_leaks_nothing(self):
+        import tempfile, os
+        with tempfile.TemporaryDirectory() as d:
+            old = (ft.STATE_DIR, ft.TALK_DB)
+            ft.STATE_DIR, ft.TALK_DB = Path(d), Path(d) / "forge-talk.db"
+            try:
+                before = len(os.listdir("/proc/self/fd"))
+                for _ in range(200):
+                    with ft.db() as conn:
+                        conn.execute("SELECT 1")
+                    council.current()
+                self.assertLessEqual(len(os.listdir("/proc/self/fd")) - before, 2)
+                with self.assertRaises(sqlite3.ProgrammingError):
+                    conn.execute("SELECT 1")  # closed after the with block
+            finally:
+                ft.STATE_DIR, ft.TALK_DB = old
 
 
 if __name__ == "__main__":

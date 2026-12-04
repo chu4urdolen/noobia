@@ -60,7 +60,9 @@ def finished_members() -> list[str]:
 
 
 def current(conn=None) -> dict | None:
-    conn = conn or _db()
+    if conn is None:
+        with _db() as own:
+            return current(own)
     row = conn.execute("SELECT id, opened_at, opened_by, agenda, phase, members, last_activity, quiet_since "
                        "FROM councils WHERE phase IN ('open', 'asked') ORDER BY id DESC LIMIT 1").fetchone()
     if not row:

@@ -12,5 +12,5 @@
     "required": ["text"],
     "additionalProperties": false
   },
-  "timeout": 15
+  "timeout": 60
 }

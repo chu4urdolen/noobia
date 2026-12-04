@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the Lynx self-test every 15 minutes (T4)
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+RandomizedDelaySec=60
+Persistent=false
+
+[Install]
+WantedBy=timers.target

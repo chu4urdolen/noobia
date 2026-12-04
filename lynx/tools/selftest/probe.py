@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Lynx self-test probe: runs ON Lynx (piped over SSH), reads state, prints one JSON object.
+
+Read-only. It never writes, restarts, or signals anything, and never reads
+private text: the private databases are only opened read-only for
+`PRAGMA quick_check` and row counts. Python standard library only (BusyBox
+Alpine). The judging happens on Nexus in lynx_selftest.py.
+"""
+
+import glob
+import json
+import os
+import sqlite3
+import subprocess
+import time
+
+NOW = time.time()
+SERVICES = ("lynx-senses", "noobia-autonomyd", "lynx-agent-worker", "lynx-charge-guard",
+            "lynx-health", "lynx-battery-reserve", "lynx-solitude", "lynx-inspiration",
+            "lynx-wifi", "lynx-noobd", "lynx-mixer", "lynx-display", "lynx-live-contacts")
+PRIVATE_DBS = {
+    "memory": "/var/lib/noobia/memory/memory.db",
+    "notes": "/var/lib/noobia/memory/notes.db",
+    "journal": "/var/lib/noobia/memory/journal.sqlite3",
+    "events": "/var/lib/noobia/autonomy/events.db",
+    "reflexes": "/var/lib/noobia/reflex/reflexes.db",
+}
+JOBS = "/var/lib/lynx-agent/jobs"
+# Things Lynx does outwardly: each file changes when she speaks, writes, plays, or says hello.
+OUTWARD = {
+    "thought": "/var/lib/noobia/lynx_thought.txt",
+    "forge_say": "/var/lib/noobia/forge-talk/results",
+    "music": "/var/lib/noobia/music/music_box.db",
+    "initiative": "/run/lynx/initiative.json",
+}
+
+
+def read(path, limit=400):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read(limit).strip()
+    except OSError:
+        return None
+
+
+def mtime(path):
+    try:
+        if os.path.isdir(path):
+            stamps = [os.path.getmtime(p) for p in glob.glob(os.path.join(path, "*"))]
+            return max(stamps) if stamps else os.path.getmtime(path)
+        newest = os.path.getmtime(path)
+        for side in (path + "-wal",):
+            if os.path.exists(side):
+                newest = max(newest, os.path.getmtime(side))
+        return newest
+    except OSError:
+        return None
+
+
+def services():
+    """State of each watched service from `rc-status -f ini` (rc-service status is silent for some)."""
+    states = {}
+    try:
+        out = subprocess.run(["rc-status", "-f", "ini", "--all"], capture_output=True, text=True, timeout=10).stdout
+        for line in out.splitlines():
+            if "=" in line:
+                name, state = line.split("=", 1)
+                states.setdefault(name.strip(), state.strip().split()[0] if state.strip() else "unknown")
+    except Exception as exc:
+        return {name: f"error {type(exc).__name__}" for name in SERVICES}
+    return {name: states.get(name, "absent") for name in SERVICES}
+
+
+def battery():
+    """Lynx's fuel gauge snapshot (key=value), as the charge guard writes it."""
+    values = dict(line.split("=", 1) for line in (read("/run/lynx/battery-last", 2000) or "").splitlines()
+                  if "=" in line)
+    def num(key, scale=1.0):
+        try:
+            return round(float(values[key]) * scale, 1)
+        except (KeyError, ValueError):
+            return None
+    return {"capacity": num("capacity_percent"), "current_ma": num("gauge_current_ma_signed"),
+            "temp_c": num("temperature_millidegrees_celsius", 0.001)}
+
+
+def db_health(path):
+    if not os.path.exists(path):
+        return {"present": False}
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        check = db.execute("PRAGMA quick_check").fetchone()[0]
+        tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        db.close()
+        return {"present": True, "check": check, "tables": len(tables)}
+    except sqlite3.Error as exc:
+        return {"present": True, "check": f"error: {exc}"[:200]}
+
+
+def queue():
+    out = {"pending": 0, "running": 0, "done": 0, "oldest_waiting_s": None}
+    try:
+        names = os.listdir(JOBS)
+    except OSError:
+        return {"error": "no job directory"}
+    for name in names:
+        kind = name.rsplit(".", 1)[-1]
+        if kind in out:
+            out[kind] += 1
+        if kind in ("pending", "running"):
+            age = NOW - (mtime(os.path.join(JOBS, name)) or NOW)
+            out["oldest_waiting_s"] = max(out["oldest_waiting_s"] or 0, round(age))
+    return out
+
+
+def reflexes():
+    path = PRIVATE_DBS["reflexes"]
+    if not os.path.exists(path):
+        return {"present": False}
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        rules = db.execute("SELECT count(*), sum(enabled) FROM reflexes").fetchone()
+        runs = db.execute("SELECT count(*), max(executed_at), sum(exit_code != 0) FROM reflex_executions").fetchone()
+        db.close()
+        return {"present": True, "rules": rules[0], "enabled": rules[1] or 0, "executions": runs[0],
+                "last_run_ago_s": round(NOW - runs[1]) if runs[1] else None, "failed": runs[2] or 0}
+    except sqlite3.Error as exc:
+        return {"present": True, "error": str(exc)[:200]}
+
+
+def json_file(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def network():
+    addrs = subprocess.run(["ip", "-4", "-o", "addr", "show", "wlan0"], capture_output=True, text=True, timeout=5).stdout
+    return {"carrier": read("/sys/class/net/wlan0/carrier"), "ipv4": "inet " in addrs}
+
+
+def main():
+    ages = {k: (max(0, round(NOW - t)) if t else None) for k, t in ((k, mtime(p)) for k, p in OUTWARD.items())}
+    cooling = "/run/lynx/thermal-cooling-watch"
+    print(json.dumps({
+        "probe": 1,
+        "at": round(NOW),
+        "boot_id": read("/proc/sys/kernel/random/boot_id"),
+        "uptime_s": round(float((read("/proc/uptime") or "0").split()[0])),
+        "power_mode": read("/var/lib/noobia/power-mode"),
+        "kill_switch": os.path.exists("/var/lib/noobia/autonomy.disable"),
+        "battery": battery(),
+        "services": services(),
+        "queue": queue(),
+        "dbs": {name: db_health(path) for name, path in PRIVATE_DBS.items()},
+        "reflexes": reflexes(),
+        "network": network(),
+        "cooling_blocked": {os.path.basename(p)[:-8]: read(p) for p in sorted(glob.glob(cooling + "/*.blocked"))},
+        "thermal_mc": max((int(v) for v in (read(p) for p in glob.glob("/sys/class/thermal/thermal_zone*/temp"))
+                           if v and v.lstrip("-").isdigit()), default=None),
+        "last_sense_ago_s": (max(0, round(NOW - mtime(PRIVATE_DBS["events"]))) if mtime(PRIVATE_DBS["events"]) else None),
+        "outward_ago_s": ages,
+        "solitude": json_file("/run/lynx/solitude.json"),
+        "initiative": json_file("/run/lynx/initiative.json"),
+    }, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

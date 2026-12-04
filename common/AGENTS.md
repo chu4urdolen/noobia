@@ -442,6 +442,7 @@ and cost no cloud tokens.
 | Vitals of any machine (CPU, memory, temperatures, battery, disks, network, top processes, services, ports) | `python3 common/vitals/vitals.py` locally, or `ssh HOST python3 - < common/vitals/vitals.py` (nothing to install; systemd or OpenRC) |
 | A status screen on a monitor | `/wall` on the Nexus web page, shown full screen at login by `common/wall/wall-kiosk.sh` (Argus's Pi; `touch ~/.config/noobia/wall-off` disables it) |
 | Lynx's live status, tool coverage, and drift at a glance | `lynx-board` (read-only refresh; opens nothing on Lynx but status reads; writes `lynx/tools/ui/state/board.html`) |
+| Is Lynx healthy and autonomous right now, and since when? | `lynx-selftest status` (11 assertions: services, power recovery, queue, private-DB integrity, network, guards, senses, reflexes, loneliness, inference; a timer runs `lynx-selftest run` every 15 min; `history` for past runs; read-only on Lynx) |
 
 Details for each follow. When you build a tool others could use, put it in
 `common/`, link it from `common/bin/`, and add it to this table.

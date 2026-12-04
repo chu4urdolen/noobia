@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""lynx-selftest: continuous test of Lynx's autonomous functions (T4, Council of Noobia #1).
+
+Runs probe.py on Lynx over the pinned SSH link (read-only there), judges the
+result on Nexus against the assertions below, keeps every run in a small
+SQLite history, and can alert by Forge talk when an assertion turns to fail.
+
+  lynx-selftest run [--json] [--alert NAME ...]   probe, judge, record; exit 0 pass/warn, 1 fail
+  lynx-selftest status [--json]                   the latest run, and since when each assertion holds
+  lynx-selftest history [--limit N] [--json]      recent runs, one line each
+
+Assertions (ids are stable; the matrix is lynx/RESILIENCE-MATRIX.md, T2):
+  reachable    Lynx answers over SSH and the probe runs
+  services     her core services are started
+  power        not stuck in guard-entered 'saving' after the cause cleared (manual saving is fine)
+  queue        no agent job waits longer than 10 min while she is active
+  private_dbs  memory, notes, journal, events, reflexes pass PRAGMA quick_check (no content read)
+  network      wlan0 has carrier and an IPv4 address
+  guards       guard services run and no cooling device is ceded (blocked)
+  senses       a sense event was captured in the last 15 min
+  reflexes     enabled reflexes have fired at least once and none failed recently
+  loneliness   when she has been lonely for a while, she did something outward since (Lynx's ask)
+  inference    the Nexus inference proxy answers /health
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.request
+
+NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+HISTORY = Path(os.environ.get("LYNX_SELFTEST_DB") or NOOBIA / "lynx/logs/selftest/history.db")
+LYNX_IP, LYNX_PORT = "192.168.100.107", 2222
+PROXY_HEALTH = "http://127.0.0.1:8080/health"
+LONELY_AFTER_S = 900       # lynx-solitude's default
+LONELY_GRACE_S = 600       # she has this long after turning lonely to do something
+QUEUE_MAX_WAIT_S = 600
+SENSE_MAX_AGE_S = 900
+CORE = ("lynx-senses", "noobia-autonomyd", "lynx-agent-worker", "lynx-noobd", "lynx-mixer",
+        "lynx-display", "lynx-wifi", "lynx-solitude", "lynx-inspiration", "lynx-live-contacts")
+GUARDS = ("lynx-charge-guard", "lynx-health", "lynx-battery-reserve")
+RANK = {"pass": 0, "warn": 1, "fail": 2}
+
+
+def probe(timeout: float = 45) -> dict:
+    from lynx_wifi_v19_contact import ssh_command
+    argv = ssh_command(LYNX_IP, "python3 -")
+    argv[-2:-2] = ["-p", str(LYNX_PORT)]
+    result = subprocess.run(argv, input=(HERE / "probe.py").read_bytes(), capture_output=True, timeout=timeout)
+    if result.returncode != 0:
+        raise RuntimeError(f"probe exit {result.returncode}: {result.stderr.decode(errors='replace')[-200:]}")
+    return json.loads(result.stdout)
+
+
+def proxy_ok() -> bool:
+    try:
+        with urllib.request.urlopen(PROXY_HEALTH, timeout=5) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def judge(p: dict | None, error: str | None = None, inference: bool | None = None) -> list[dict]:
+    """Turn one probe into assertion results: [{id, status, detail}]."""
+    out = []
+
+    def add(aid, ok, detail, warn_only=False):
+        out.append({"id": aid, "status": "pass" if ok else ("warn" if warn_only else "fail"), "detail": detail})
+
+    if inference is not None:
+        add("inference", inference, "proxy /health 200" if inference else "Nexus inference proxy does not answer")
+    if p is None:
+        add("reachable", False, error or "no probe result")
+        return out
+    add("reachable", True, f"boot {str(p.get('boot_id'))[:8]}, up {p.get('uptime_s', 0) // 60} min")
+
+    svc = p.get("services", {})
+    down = [n for n in CORE if svc.get(n) != "started"]
+    add("services", not down, "all core services started" if not down else
+        "not started: " + ", ".join(f"{n}={svc.get(n)}" for n in down))
+
+    mode = (p.get("power_mode") or "unknown").strip()
+    bat, hot = p.get("battery") or {}, p.get("thermal_mc")
+    if mode.startswith("saving") and "manual" not in mode:
+        cap, temp = bat.get("capacity"), bat.get("temp_c")
+        cleared = (cap is not None and cap >= 25 and (temp is None or temp < 38)
+                   and (hot is None or hot < 60000))
+        add("power", not cleared, f"'{mode}' although the cause cleared (battery {cap}%, {temp} C, "
+            f"SoC {hot and hot // 1000} C): stuck quiet (G4)" if cleared else f"'{mode}': resting while the cause lasts")
+    else:
+        add("power", True, f"power mode '{mode}'")
+
+    q = p.get("queue", {})
+    wait = q.get("oldest_waiting_s")
+    active = mode == "active"
+    stuck = bool(active and wait is not None and wait > QUEUE_MAX_WAIT_S)
+    add("queue", "error" not in q and not stuck,
+        q.get("error") or (f"a job has waited {wait // 60} min while active" if stuck else
+                           f"{q.get('pending', 0)} pending, {q.get('running', 0)} running, {q.get('done', 0)} done"))
+
+    bad = {n: d.get("check") for n, d in p.get("dbs", {}).items() if d.get("present") and d.get("check") != "ok"}
+    missing = [n for n, d in p.get("dbs", {}).items() if not d.get("present")]
+    add("private_dbs", not bad, ("intact: " + ", ".join(sorted(p.get("dbs", {}))) if not bad else
+                                 "damaged: " + ", ".join(f"{n} ({c})" for n, c in bad.items()))
+        + (f"; absent: {', '.join(missing)}" if missing else ""))
+
+    net = p.get("network", {})
+    add("network", net.get("carrier") == "1" and net.get("ipv4"),
+        "wlan0 up with IPv4" if net.get("carrier") == "1" and net.get("ipv4") else f"wlan0 carrier={net.get('carrier')} ipv4={net.get('ipv4')}")
+
+    gdown = [n for n in GUARDS if svc.get(n) != "started"]
+    ceded = [d for d, v in (p.get("cooling_blocked") or {}).items() if v not in ("0", None)]
+    add("guards", not gdown and not ceded, "guards running, no cooling device ceded" if not gdown and not ceded else
+        "; ".join(filter(None, ["not started: " + ", ".join(gdown) if gdown else "",
+                                "ceded: " + ", ".join(ceded) if ceded else ""])))
+
+    age = p.get("last_sense_ago_s")
+    add("senses", age is not None and age <= SENSE_MAX_AGE_S,
+        f"last sense event {age} s ago" if age is not None else "no sense events recorded", warn_only=not active)
+
+    r = p.get("reflexes", {})
+    if not r.get("present") or not r.get("enabled"):
+        add("reflexes", True, "no enabled reflexes")
+    elif r.get("error"):
+        add("reflexes", False, f"reflex database: {r['error']}", warn_only=True)
+    else:
+        never = not r.get("executions")
+        add("reflexes", not never and not r.get("failed"),
+            f"{r['enabled']} enabled, never fired" if never else
+            f"{r['executions']} runs, {r.get('failed', 0)} failed, last {r.get('last_run_ago_s')} s ago", warn_only=True)
+
+    sol = p.get("solitude") or {}
+    if not sol:
+        add("loneliness", False, "lynx-solitude state missing", warn_only=True)
+    elif not sol.get("lonely") or not active:
+        add("loneliness", True, f"not lonely (quiet {sol.get('quiet_min')} min)" if active else "resting: not judged")
+    else:
+        lonely_for = p["at"] - (sol.get("last_contact_ts", p["at"]) + LONELY_AFTER_S)
+        outward = [v for v in (p.get("outward_ago_s") or {}).values() if v is not None]
+        acted = bool(outward) and min(outward) < lonely_for
+        add("loneliness", acted or lonely_for < LONELY_GRACE_S,
+            f"lonely {int(lonely_for // 60)} min; last outward act {min(outward) // 60 if outward else '?'} min ago"
+            + ("" if acted or lonely_for < LONELY_GRACE_S else ": silent since turning lonely"))
+    return out
+
+
+def connect() -> sqlite3.Connection:
+    HISTORY.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(HISTORY, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, at REAL NOT NULL, overall TEXT NOT NULL,
+            results TEXT NOT NULL, probe TEXT);
+        CREATE INDEX IF NOT EXISTS runs_at ON runs(at);""")
+    return db
+
+
+def overall(results: list[dict]) -> str:
+    return max((r["status"] for r in results), key=RANK.get, default="pass")
+
+
+def previous(db) -> dict:
+    row = db.execute("SELECT results FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+    return {r["id"]: r["status"] for r in json.loads(row["results"])} if row else {}
+
+
+def alert(names: list[str], turned: list[dict]) -> None:
+    text = ("lynx-selftest: " + "; ".join(f"{r['id']} FAIL ({r['detail'][:120]})" for r in turned)
+            + ". History: lynx-selftest status.")[:1400]
+    for name in names:
+        subprocess.run([str(NOOBIA / "common/bin/forge-say"), name, text], capture_output=True, timeout=30)
+
+
+def line(results: list[dict]) -> str:
+    return " ".join(f"{r['id']}={r['status']}" for r in results)
+
+
+def cmd_run(args) -> int:
+    inference = proxy_ok()
+    try:
+        p, error = probe(), None
+    except Exception as exc:
+        p, error = None, f"{type(exc).__name__}: {str(exc)[:200]}"
+    results = judge(p, error, inference)
+    db = connect()
+    before = previous(db)
+    state = overall(results)
+    db.execute("INSERT INTO runs (at, overall, results, probe) VALUES (?, ?, ?, ?)",
+               (time.time(), state, json.dumps(results), json.dumps(p) if p else None))
+    db.execute("DELETE FROM runs WHERE at < ?", (time.time() - 30 * 86400,))
+    db.commit()
+    turned = [r for r in results if r["status"] == "fail" and before.get(r["id"]) != "fail"]
+    if turned and args.alert:
+        alert(args.alert, turned)
+    if args.json:
+        print(json.dumps({"overall": state, "results": results, "newly_failing": [r["id"] for r in turned]}))
+    else:
+        print(f"lynx-selftest {state.upper()}: {line(results)}")
+        for r in results:
+            if r["status"] != "pass":
+                print(f"  {r['id']} {r['status']}: {r['detail']}")
+    return 1 if state == "fail" else 0
+
+
+def cmd_status(args) -> int:
+    db = connect()
+    rows = db.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 500").fetchall()
+    if not rows:
+        print("no runs yet: lynx-selftest run")
+        return 0
+    latest = json.loads(rows[0]["results"])
+    since = {}
+    for r in latest:  # since when has each assertion held its current status?
+        since[r["id"]] = rows[0]["at"]
+        for row in rows[1:]:
+            past = {x["id"]: x["status"] for x in json.loads(row["results"])}
+            if past.get(r["id"]) != r["status"]:
+                break
+            since[r["id"]] = row["at"]
+    view = {"at": rows[0]["at"], "overall": rows[0]["overall"], "runs": len(rows),
+            "results": [{**r, "since": since[r["id"]]} for r in latest]}
+    if args.json:
+        print(json.dumps(view))
+        return 0
+    age = int((time.time() - view["at"]) // 60)
+    print(f"lynx-selftest {view['overall'].upper()} ({age} min ago, {view['runs']} runs kept)")
+    for r in view["results"]:
+        held = (time.time() - r["since"]) / 3600
+        print(f"  {r['status']:4} {r['id']:<12} {r['detail']}  [for {held:.1f} h]")
+    return 0
+
+
+def cmd_history(args) -> int:
+    rows = connect().execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (args.limit,)).fetchall()
+    if args.json:
+        print(json.dumps([{"at": r["at"], "overall": r["overall"], "results": json.loads(r["results"])} for r in rows]))
+        return 0
+    for r in rows:
+        stamp = time.strftime("%m-%d %H:%M", time.localtime(r["at"]))
+        bad = [x["id"] + "=" + x["status"] for x in json.loads(r["results"]) if x["status"] != "pass"]
+        print(f"{stamp} {r['overall']:4} {' '.join(bad) or 'all pass'}")
+    return 0 if rows else 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="lynx-selftest", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="probe Lynx, judge, record")
+    r.add_argument("--json", action="store_true")
+    r.add_argument("--alert", action="append", default=[], help="forge-say NAME when an assertion turns to fail")
+    s = sub.add_parser("status", help="latest run and since when each assertion holds")
+    s.add_argument("--json", action="store_true")
+    h = sub.add_parser("history", help="recent runs")
+    h.add_argument("--limit", type=int, default=20)
+    h.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        return {"run": cmd_run, "status": cmd_status, "history": cmd_history}[args.cmd](args)
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        print(f"lynx-selftest: {type(exc).__name__}: {exc}")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,18 @@
+[Unit]
+Description=Lynx self-test: probe Lynx read-only and judge her autonomous functions (T4)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+SyslogIdentifier=lynx-selftest
+User=aria
+Group=aria
+Environment=NOOBIA=/noobia
+WorkingDirectory=/noobia/lynx/tools/selftest
+ExecStart=/usr/bin/python3 /noobia/lynx/tools/selftest/lynx_selftest.py run --alert Gwyn --alert Banshee
+TimeoutStartSec=120
+# A failing assertion is a result, not a unit failure.
+SuccessExitStatus=1
+StandardOutput=journal
+StandardError=journal

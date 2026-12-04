@@ -29,6 +29,7 @@ from datetime import datetime
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -152,6 +153,7 @@ def main() -> int:
     ap.add_argument("--once", action="store_true", help="sample once, print the verdict as JSON, exit")
     ap.add_argument("--dry-run", action="store_true", help="print alerts instead of sending them")
     a = ap.parse_args()
+    signal.signal(signal.SIGCHLD, signal.SIG_IGN)  # fire-and-forget broadcasts never linger as zombies
     started = time.time()
     gpu: list[tuple[float, int]] = []
     told: list[str] = []

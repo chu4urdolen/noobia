@@ -248,6 +248,29 @@ class TestLibHelpers(SensesCase):
         finally:
             lib.run_cmd = real_run_cmd
 
+    def test_lynx_status_accepts_newer_schema(self):
+        # G5b raised lynx-status to schema 3 (guards section, additive).
+        # Consumers must accept >= 2, not pin == 2 (Lynx live regression, #830).
+        real_run_cmd = lib.run_cmd
+        lib.run_cmd = lambda argv, timeout=8.0: (
+            0, json.dumps({"schema": 3, "battery": {"percent": 90},
+                          "guards": {"battery_stop_millideg": 60000}}))
+        try:
+            data = lib.lynx_status()
+            self.assertEqual(data["schema"], 3)
+            self.assertEqual(data["guards"]["battery_stop_millideg"], 60000)
+        finally:
+            lib.run_cmd = real_run_cmd
+
+    def test_lynx_status_rejects_non_dict(self):
+        real_run_cmd = lib.run_cmd
+        lib.run_cmd = lambda argv, timeout=8.0: (0, json.dumps([1, 2, 3]))
+        try:
+            with self.assertRaises(LookupError):
+                lib.lynx_status()
+        finally:
+            lib.run_cmd = real_run_cmd
+
 
 def _touch_sample(down, queued=2, dropped=1):
     return {"panel_open": 1, "finger_down": down,

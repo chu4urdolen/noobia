@@ -258,8 +258,10 @@ def run_cmd(argv: list[str], timeout: float = 8.0) -> tuple[int | None, str]:
 
 def lynx_status(status_bin: str | None = None,
                 timeout: float = 8.0) -> dict:
-    """Run /usr/local/bin/lynx-status (schema 2) and parse its JSON.
-    Raises LookupError when the snapshot cannot be trusted."""
+    """Run /usr/local/bin/lynx-status (schema >= 2) and parse its JSON.
+    Raises LookupError when the snapshot cannot be trusted or the
+    schema is below 2. Additive schema bumps (2 -> 3, guards section) must
+    not break the consumers; only a downgrade or a non-dict is rejected."""
     binary = status_bin or os.environ.get("LYNX_STATUS_BIN", DEFAULT_STATUS_BIN)
     rc, out = run_cmd([binary], timeout=timeout)
     if rc != 0:
@@ -268,8 +270,11 @@ def lynx_status(status_bin: str | None = None,
         data = json.loads(out)
     except ValueError as exc:
         raise LookupError(f"lynx-status did not return JSON: {exc}") from exc
-    if not isinstance(data, dict) or data.get("schema") != 2:
-        raise LookupError(f"lynx-status schema is {data.get('schema') if isinstance(data, dict) else '?'}, expected 2")
+    if not isinstance(data, dict):
+        raise LookupError("lynx-status did not return a JSON object")
+    schema = data.get("schema")
+    if not isinstance(schema, int) or isinstance(schema, bool) or schema < 2:
+        raise LookupError(f"lynx-status schema is {schema!r}, expected >= 2")
     return data
 
 

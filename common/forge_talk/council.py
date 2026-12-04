@@ -25,6 +25,11 @@ import time
 import forge_talk as ft
 
 QUIET_S = 60
+# Tom 2026-12-04: "the Council should pause if anyone runs out of tokens." Same line as the
+# agreed token rule (lynx/FINISHING.md, "Pauses and handoffs"): under 25 % of the 5-hour or
+# 15 % of the weekly limit. Every Council message lands in every member's conversation and
+# costs a low member tokens, so a paused Council delivers nothing and its clock stops.
+PAUSE_BELOW = {"5-hour": 25, "weekly": 15}
 GPU_WAIT_MAX_S = 600
 RULES = ("Council rules: reply with forge-say --council (Lynx: forge_say action council) only if you disagree "
          "or have something to add; silence means agreement. The Council closes by itself when it falls quiet.")
@@ -59,12 +64,38 @@ def finished_members() -> list[str]:
     return names
 
 
+def low_members(members: list[str], now: float | None = None) -> dict[str, str]:
+    """Members under the pause line, from the last known quota figures (no provider is asked)."""
+    now = now or time.time()
+    sys.path.insert(0, str(NOOBIA / "common/quota"))
+    import quota
+    low = {}
+    for name in members:
+        try:
+            q = quota.cached(name)
+        except Exception:
+            continue                      # not a cloud Noob, or no figures: it cannot hold a Council
+        for w in (q or {}).get("windows", []):
+            pct, limit = w.get("remaining_pct"), PAUSE_BELOW.get(w.get("window"))
+            if pct is None or limit is None or pct >= limit:
+                continue
+            if w.get("resets_at") and w["resets_at"] <= now:
+                continue                  # that window has reset since it was measured
+            low[name] = f"{name} {w['window']} {pct}%" + (f", resets in {quota.until(w['resets_at'])}"
+                                                          if w.get("resets_at") else "")
+    return low
+
+
+def _low(members):
+    return low_members(members)
+
+
 def current(conn=None) -> dict | None:
     if conn is None:
         with _db() as own:
             return current(own)
     row = conn.execute("SELECT id, opened_at, opened_by, agenda, phase, members, last_activity, quiet_since "
-                       "FROM councils WHERE phase IN ('open', 'asked') ORDER BY id DESC LIMIT 1").fetchone()
+                       "FROM councils WHERE phase IN ('open', 'asked', 'paused') ORDER BY id DESC LIMIT 1").fetchone()
     if not row:
         return None
     keys = ("id", "opened_at", "opened_by", "agenda", "phase", "members", "last_activity", "quiet_since")
@@ -119,7 +150,10 @@ def open_council(sender: str, agenda: str, proven: bool, say=None, members=None,
     rows = rows if rows is not None else _presence_rows()
     with _db() as conn:
         if current(conn):
-            raise LookupError(f"Council #{current(conn)['id']} is still open")
+            raise LookupError(f"Council #{current(conn)['id']} is still open (or paused)")
+        low = _low(members)
+        if low:
+            raise LookupError("the Council cannot open while a member is low on tokens: " + "; ".join(low.values()))
         missing = []
         for name in members:
             try:
@@ -151,6 +185,11 @@ def council_say(sender: str, text: str, say=None) -> dict:
             raise LookupError("no Council is open (only Argus can open one)")
         if sender not in c["members"]:
             raise PermissionError(f"{sender} is not a member of Council #{c['id']}")
+        if c["phase"] == "paused":
+            low = _low(c["members"])
+            raise LookupError(f"Council #{c['id']} is paused while a member is low on tokens"
+                              f" ({'; '.join(low.values()) or 'figures refreshing'}); nothing was sent."
+                              " It resumes by itself when everyone is back above the line.")
         now = time.time()
         conn.execute("UPDATE councils SET last_activity = ?, quiet_since = ?, phase = 'open' WHERE id = ?", (now, now, c["id"]))
     delivery = _deliver_all(sender, f"[Council #{c['id']}] {text}", c["members"], say)
@@ -190,6 +229,26 @@ def tick(now: float | None = None, busy=None, say=None, archive=None) -> str | N
         c = current(conn)
     if not c:
         return None
+    low = _low(c["members"])
+    if low and c["phase"] != "paused":
+        text = (f"[Council #{c['id']} paused, automatic] {'; '.join(low.values())}. The Council pauses so it "
+                "costs a low member nothing: no messages, and its clock stops. It resumes by itself.")
+        delivery = _deliver_all("Argus", text, [m for m in c["members"] if m not in low], say)
+        with _db() as conn:
+            _record(conn, c["id"], "Argus", "pause", text, delivery)
+            conn.execute("UPDATE councils SET phase = 'paused' WHERE id = ?", (c["id"],))
+        return f"council {c['id']}: paused"
+    if c["phase"] == "paused":
+        if low:
+            return None
+        text = (f"[Council #{c['id']} resumed, automatic] Everyone has tokens again. Silence still means "
+                "agreement; the Council closes by itself when it falls quiet.")
+        delivery = _deliver_all("Argus", text, c["members"], say)
+        with _db() as conn:
+            _record(conn, c["id"], "Argus", "resume", text, delivery)
+            conn.execute("UPDATE councils SET phase = 'open', last_activity = ?, quiet_since = ? WHERE id = ?",
+                         (now, now, c["id"]))
+        return f"council {c['id']}: resumed"
     is_busy = (busy or gpu_busy)()
     quiet_since = c["quiet_since"]
     if is_busy and now - c["last_activity"] < GPU_WAIT_MAX_S:

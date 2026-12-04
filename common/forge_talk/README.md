@@ -35,6 +35,15 @@ conversation** (nothing is sent), 2 on bad input, 1 when delivery failed.
   after 60 s more, the Council closes. A GPU busy for over 10 min counts as
   quiet, so a busy helper mirror cannot hold a Council open. Any member's
   message reopens the discussion.
+- **Pause on low tokens** (Tom, 2026-12-04: "the Council should pause if
+  anyone runs out of tokens"). While any member is under the agreed token line
+  (under 25 % of the 5-hour or 15 % of the weekly limit, from `noobia-quota`'s
+  last figures), the Council is `paused`. It delivers nothing (`--council` is
+  refused, nothing is sent), its clock stops, and autonomous Noobs are not held
+  quiet. The other members get one pause notice; the low one gets none. It
+  resumes by itself, with a notice to everyone, once all members are back above
+  the line (a window whose reset time has passed counts as full). A Council
+  cannot open while a member is low.
 - **Minutes**: `forge-say --minutes N` on Nexus (tables `councils`,
   `council_messages` in `forge-talk.db`); on close they are copied to Argus's Pi
   as `~/.local/state/noobia/forge-talk/council/council-NNNN.json`.

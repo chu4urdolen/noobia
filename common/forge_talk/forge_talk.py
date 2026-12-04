@@ -745,7 +745,9 @@ def open_council_brief() -> dict | None:
         c = council.current()
     except Exception:  # noqa: BLE001
         return None
-    return {"id": c["id"], "phase": c["phase"], "opened_at": c["opened_at"]} if c else None
+    if not c or c["phase"] == "paused":
+        return None                       # a paused Council may last hours: she lives normally meanwhile
+    return {"id": c["id"], "phase": c["phase"], "opened_at": c["opened_at"]}
 
 
 def presence_snapshot(noob: Noob, rows: dict, contacts: dict | None = None) -> dict:

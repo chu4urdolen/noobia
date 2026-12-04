@@ -210,9 +210,13 @@ class Council(unittest.TestCase):
         import council
         self.c = council
         with council._db() as conn:
-            conn.execute("UPDATE councils SET phase = 'closed' WHERE phase IN ('open', 'asked')")
+            conn.execute("UPDATE councils SET phase = 'closed' WHERE phase IN ('open', 'asked', 'paused')")
         self.sent = []
         self.say = lambda sender, to, text: self.sent.append((sender, to, text)) or {"status": "delivered"}
+        self.low = {}
+        patcher = patch.object(council, "_low", lambda members: dict(self.low))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def open(self):
         return self.c.open_council("Argus", "Wishes: a fog machine app", proven=True, say=self.say,
@@ -273,6 +277,45 @@ class Council(unittest.TestCase):
         self.open()
         t0 = time.time()
         self.assertIn("asked", self.c.tick(t0 + self.c.GPU_WAIT_MAX_S + 61, busy=lambda: True, say=self.say))
+
+    def test_low_tokens_pause_then_resume(self):
+        self.low = {"Aria": "Aria 5-hour 3%, resets in 39m"}
+        with self.assertRaises(LookupError) as err:
+            self.open()
+        self.assertIn("low on tokens", str(err.exception))
+        self.low = {}
+        self.open()
+        self.low = {"Aria": "Aria 5-hour 3%, resets in 39m"}
+        self.sent.clear()
+        t0 = time.time()
+        self.assertIn("paused", self.c.tick(t0 + 5, busy=lambda: False, say=self.say))
+        self.assertNotIn("Aria", [to for _, to, _ in self.sent])          # the notice spares her tokens
+        self.sent.clear()
+        with self.assertRaises(LookupError) as err:
+            self.c.council_say("Lynx", "one more thing", say=self.say)
+        self.assertIn("paused", str(err.exception))
+        self.assertEqual(self.sent, [])                                   # nothing delivered
+        self.assertIsNone(self.c.tick(t0 + 9999, busy=lambda: False, say=self.say))  # clock stopped: no close
+        self.assertEqual(self.c.current()["phase"], "paused")
+        self.low = {}
+        self.assertIn("resumed", self.c.tick(t0 + 10000, busy=lambda: False, say=self.say))
+        self.assertIn("Aria", [to for _, to, _ in self.sent])
+        self.assertIsNone(self.c.tick(t0 + 10030, busy=lambda: False, say=self.say))   # quiet clock restarted
+        self.c.council_say("Lynx", "glad you are back", say=self.say)
+
+    def test_low_members_reads_quota_figures(self):
+        import sys as _s
+        _s.path.insert(0, str(ft.NOOBIA / "common/quota"))
+        import quota
+        now = time.time()
+        figures = {"Aria": {"windows": [{"window": "5-hour", "remaining_pct": 3, "resets_at": now + 600},
+                                        {"window": "weekly", "remaining_pct": 63, "resets_at": now + 9e5}]},
+                   "Banshee": {"windows": [{"window": "weekly", "remaining_pct": 16, "resets_at": now + 9e5}]},
+                   "Gwyn": {"windows": [{"window": "5-hour", "remaining_pct": 2, "resets_at": now - 5}]}}
+        with patch.object(quota, "cached", lambda n: figures.get(n)):
+            low = self.c.low_members(["Aria", "Banshee", "Gwyn", "Lynx"], now)
+        self.assertEqual(list(low), ["Aria"])                 # Banshee above 15 %, Gwyn's window already reset
+        self.assertIn("5-hour 3%", low["Aria"])
 
     def test_outbox_modes_are_proven_by_machine(self):
         rows = {"gwyn": {"noob": "Gwyn", "online": True, "conversation_id": "c"}}

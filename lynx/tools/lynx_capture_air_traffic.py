@@ -4,6 +4,11 @@
 Captures network frames across air interfaces into a temporary .pcap file,
 sweeps all 2.4GHz and 5GHz Wi-Fi channels without disrupting the active connection,
 and returns full parsed packet records with channel airspace telemetry.
+
+Boundary (Lynx's own, Council of Noobia #1; LNX-25): the packet capture records
+only her OWN conversations. tcpdump runs without promiscuous mode (-p) and with
+own_traffic_filter(), so other machines' broadcast and multicast frames are not
+kept. The channel sweep reads only Wi-Fi beacons (access-point names and signal).
 """
 
 from __future__ import annotations
@@ -22,6 +27,22 @@ PCAP_PATH = Path("/run/lynx/air_capture.pcap")
 REPORT_PATH = Path("/run/lynx/air_capture_report.txt")
 DEFAULT_SECONDS = 30
 MAX_PACKETS = 120
+# Unicast IP only: without promiscuous mode these are her own conversations. Link-layer
+# "broadcast"/"multicast" do not compile on the "any" interface, so filter at the IP level.
+OWN_TRAFFIC_BASE = ["not", "arp", "and", "not", "ip", "multicast", "and", "not", "ip6", "multicast",
+                    "and", "not", "dst", "host", "255.255.255.255"]
+
+
+def own_traffic_filter() -> list[str]:
+    """OWN_TRAFFIC_BASE plus 'and not dst host <brd>' for each local IPv4 broadcast address."""
+    words = list(OWN_TRAFFIC_BASE)
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return words
+    for brd in sorted(set(re.findall(r"\bbrd (\d+\.\d+\.\d+\.\d+)", out))):
+        words += ["and", "not", "dst", "host", brd]
+    return words
 TCPDUMP_BIN = "/usr/bin/tcpdump" if Path("/usr/bin/tcpdump").exists() else "/usr/sbin/tcpdump"
 
 
@@ -73,6 +94,8 @@ def capture_packets(iface: str = "any", seconds: int = 30, max_packets: int = 50
         "-c", str(max_packets),
         "-s", "256",
         "-U",
+        "-p",
+        *own_traffic_filter(),
     ]
     try:
         p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

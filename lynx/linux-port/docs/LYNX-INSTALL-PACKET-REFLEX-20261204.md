@@ -1,0 +1,109 @@
+# Install packet LNX-REFLEX: Lynx's reflexes actually fire (T3, Council of Noobia #1)
+
+Author: Gwyn, 2026-12-04. Reviewer of record: Dushich. Installer: Aria.
+Attendance: none needed. The install is software only, restarts one service
+(`noobia-autonomyd`), and does not reboot.
+
+## Why
+
+Nothing ever called `ReflexEngine.handle_event`, so Lynx's two reflexes
+("a friendly little buzz" on touch hold and on shake or rock) have never run:
+`reflex_executions` is empty. Her stored command lines
+(`lynx-agent-haptic --pulse 120`) were also invalid. The engine treated the
+whole string as a file name, and `lynx-agent-haptic` takes a positional
+`pulse` and reads stdin. Commit `ab1af36` wires the engine into `autonomyd`
+and fixes the engine. `lynx-selftest` reports this as `reflexes=warn` ("2
+enabled, never fired").
+
+## Files
+
+All files come from `main` at `96ed3fb` (`git show 96ed3fb:PATH`).
+
+| Source | Lynx target | Owner, mode | SHA-256 (new) | Installed now (expected) |
+| --- | --- | --- | --- | --- |
+| `common/autonomy/autonomyd.py` | `/usr/local/lib/noobia/autonomy/autonomyd.py` | root:root 600 | `0ed8cdcf747294475e1802f021c18ba884525fe5a2d088a6a49cbe4834055934` | `739aa663...` (`b97296c`) |
+| `common/autonomy/reflex/engine.py` | `/usr/local/lib/noobia/autonomy/reflex/engine.py` | lynx-coder:lynx-coder 644 | `ef36861bb2decc31ac3e77a280f11a23020b9836acff53e6fde8994dfa60af33` | `d8124140...` (`74d090a`) |
+| `common/autonomy/noob.py` | `/usr/local/lib/noobia/autonomy/noob.py` | root:root 644 | `bdc82c07ec8d9a997f8d69d512be266ec1290872fa147904a5fb4732a02b7664` | `5eff1e13...` (`c4d86e4`) |
+
+The `noob.py` change is Aria's `504965c` (`current_name()`, `NOOB_CONFIG`
+read at load time). The new engine imports it. Between the installed
+versions and these, the only other change is Aria's `c54fef4`: the configured
+identity in place of hard-coded "lynx".
+
+Data change: Lynx's two rules in `/var/lib/noobia/reflex/reflexes.db` get
+the command she meant, `/usr/local/bin/lynx-agent-haptic pulse`. Patterns,
+descriptions, author, and enabled flags stay as they are.
+
+## Preflight (read-only, all must hold)
+
+```sh
+cd /usr/local/lib/noobia/autonomy
+sha256sum autonomyd.py reflex/engine.py noob.py     # the "installed now" hashes above
+cat /var/lib/noobia/power-mode                        # 'active' (any mode is safe, but test in active)
+python3 -c "import sqlite3;c=sqlite3.connect('file:/var/lib/noobia/reflex/reflexes.db?mode=ro',uri=True);print(c.execute('select id,script_path from reflexes').fetchall())"
+# expect [(1, '/usr/local/bin/lynx-agent-haptic --pulse 120'), (2, '/usr/local/bin/lynx-agent-haptic --pulse 120')]
+echo '{}' | /usr/local/bin/lynx-agent-haptic status   # {"ok":true,"active":false}
+```
+
+If a hash differs, stop. Someone installed a newer version, so rebuild the
+packet.
+
+## Install
+
+```sh
+S=bak-gwyn-reflex-20261204; D=/usr/local/lib/noobia/autonomy
+cp -p $D/autonomyd.py $D/autonomyd.py.$S
+cp -p $D/reflex/engine.py $D/reflex/engine.py.$S
+cp -p $D/noob.py $D/noob.py.$S
+cp -p /var/lib/noobia/reflex/reflexes.db /var/lib/noobia/reflex/reflexes.db.$S
+# copy the three new files to /tmp/lnx-reflex/ first, then:
+install -o root -g root -m 600 /tmp/lnx-reflex/autonomyd.py $D/autonomyd.py
+install -o lynx-coder -g lynx-coder -m 644 /tmp/lnx-reflex/engine.py $D/reflex/engine.py
+install -o root -g root -m 644 /tmp/lnx-reflex/noob.py $D/noob.py
+sha256sum $D/autonomyd.py $D/reflex/engine.py $D/noob.py   # the new hashes above
+python3 -c "import sqlite3;c=sqlite3.connect('/var/lib/noobia/reflex/reflexes.db');c.execute(\"update reflexes set script_path='/usr/local/bin/lynx-agent-haptic pulse', updated_at=strftime('%s','now') where script_path='/usr/local/bin/lynx-agent-haptic --pulse 120'\");c.commit();print(c.execute('select id,script_path from reflexes').fetchall())"
+/usr/local/bin/python3 $D/autonomyd.py --config /etc/noobia/noob.json --check >/dev/null && echo check-ok
+rc-service noobia-autonomyd restart
+```
+
+## Verify
+
+```sh
+grep "noobia-autonomy" /var/log/lynx/messages | tail -3   # "autonomyd started host=lynx"; no "reflexes off"
+# Hold a finger on the screen, or rock her gently: she buzzes once, and:
+grep "autonomyd reflex id=" /var/log/lynx/messages | tail -2   # "autonomyd reflex id=1 exit=0 | {"ok":true,...}"
+```
+
+On Nexus, `lynx-selftest run` shows `reflexes=pass` ("N runs, 0 failed").
+
+If nobody can touch her, the first real touch-hold or rocked event does the
+same. Until then `reflexes` stays `warn`, which is harmless.
+
+## Disable switch
+
+Either of these turns reflexes off without touching the rest of autonomy:
+- add `"reflex": {"enabled": false}` to the autonomy section that `autonomyd`
+  reads from `/etc/noobia/noob.json`, then `rc-service noobia-autonomyd restart`;
+- or disable one rule: `python3 /usr/local/lib/noobia/autonomy/reflex/noob_reflex.py --db /var/lib/noobia/reflex/reflexes.db disable 1`.
+
+The existing kill switch (`/var/lib/noobia/autonomy.disable`) also rests
+reflexes, and so does `saving` power mode.
+
+## Rollback
+
+```sh
+S=bak-gwyn-reflex-20261204; D=/usr/local/lib/noobia/autonomy
+cp -p $D/autonomyd.py.$S $D/autonomyd.py; cp -p $D/reflex/engine.py.$S $D/reflex/engine.py
+cp -p $D/noob.py.$S $D/noob.py; cp -p /var/lib/noobia/reflex/reflexes.db.$S /var/lib/noobia/reflex/reflexes.db
+rc-service noobia-autonomyd restart
+```
+
+## Safety notes
+
+- Reflex scripts run in one worker thread behind a 50-line queue, so the
+  daemon loop never waits on them. Each script has a 5 s timeout, and each rule
+  a 2 s cooldown, so a shaking storm gives at most one buzz per 2 s.
+- No reboot, poweroff, or service control anywhere in the change
+  (Principle 10).
+- `lynx-agent-haptic pulse` is the bounded 80 ms pulse with off-verification
+  that Lynx already uses as an agent tool.

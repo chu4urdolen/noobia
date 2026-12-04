@@ -234,5 +234,69 @@ class WorkerTest(unittest.TestCase):
 
 
 
+    def test_lynx_worker_retry_policy_is_explicit(self):
+        self.assertEqual(LYNX["max_job_retries"], 2)
+        self.assertEqual(LYNX["retry_delay_s"], 30)
+
+    def test_timeout_retries_bounded_then_hard_fails(self):
+        # G3: a timeout is requeued, not a verdict; only after the cap is it a hard failure.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            agent = root / 'slow_agent.py'
+            agent.write_text('import time\ntime.sleep(30)\n')
+            queue = JobQueue(root / 'jobs')
+            job_id = queue.create_job('the GPU is busy, my turn is slow')
+            worker.use(with_agent(agent, timeout_s=0.5, retry_delay_s=0, max_job_retries=2))
+            for attempt in (1, 2):
+                worker.run_job(queue, *queue.claim_next())
+                self.assertEqual(queue.status(job_id), {'status': 'pending'})
+                self.assertEqual(queue.attempts(job_id), attempt)
+            worker.run_job(queue, *queue.claim_next())
+            self.assertEqual(queue.status(job_id), {'status': 'finished', 'ok': False})
+            self.assertIn('timed out after 2 retries',
+                          (queue.root / (job_id + '.done')).read_text())
+
+    def test_timeout_retry_recovers_when_inference_frees_up(self):
+        # the live case (b3f05947): first turn times out on a busy GPU, the retry succeeds.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / 'gpu_free'
+            agent = root / 'flaky_agent.py'
+            agent.write_text('import pathlib, sys, time\n'
+                             f'if not pathlib.Path({str(marker)!r}).exists():\n'
+                             f'    pathlib.Path({str(marker)!r}).touch()\n'
+                             f'    time.sleep(30)\n'
+                             f'sys.stdout.write("made it")\n')
+            queue = JobQueue(root / 'jobs')
+            job_id = queue.create_job('council message')
+            worker.use(with_agent(agent, timeout_s=0.5, retry_delay_s=0))
+            worker.run_job(queue, *queue.claim_next())
+            self.assertEqual(queue.status(job_id), {'status': 'pending'})
+            worker.run_job(queue, *queue.claim_next())
+            self.assertEqual(queue.status(job_id), {'status': 'finished', 'ok': True})
+            self.assertIn('made it', (queue.root / (job_id + '.done')).read_text())
+
+    def test_retry_delay_doubles_per_attempt(self):
+        # Backoff: delay doubles per attempt, and the job is genuinely unclaimable until it passes.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            agent = root / 'slow_agent.py'
+            agent.write_text('import time\ntime.sleep(30)\n')
+            queue = JobQueue(root / 'jobs')
+            job_id = queue.create_job('slow turn')
+            worker.use(with_agent(agent, timeout_s=0.5, retry_delay_s=0.1, max_job_retries=2))
+            delays = []
+            real_retry = queue.retry
+            with patch.object(queue, 'retry',
+                              side_effect=lambda jid, d: delays.append(d) or real_retry(jid, d)):
+                worker.run_job(queue, *queue.claim_next())
+                self.assertIsNone(queue.claim_next(), 'job must be unclaimable during its backoff')
+                time.sleep(0.15)
+                worker.run_job(queue, *queue.claim_next())
+                time.sleep(0.25)
+                worker.run_job(queue, *queue.claim_next())
+            self.assertEqual(delays, [0.1, 0.2])
+            self.assertEqual(queue.status(job_id), {'status': 'finished', 'ok': False})
+
 if __name__ == '__main__':
     unittest.main()

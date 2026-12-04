@@ -12,6 +12,7 @@ Everything Noob-specific comes from her noob.json:
     paths.jobs, paths.events_db, paths.power_mode, services.aigel, keys.aigel,
     services.brain / cloud_brain + keys (as the agent uses them), and
     agent.worker: {command, stop_file, thought_file, user_env, timeout_s,
+                   max_job_retries, retry_delay_s,
                    ready: {command, skip_if, min_battery_percent, max_battery_temp_mC,
                            max_thermal_mC, charging_mA, enough_battery_percent}}
 
@@ -55,6 +56,8 @@ class WorkerSettings:
     command: list = field(default_factory=lambda: ["/usr/bin/python3", str(HERE / "agent.py"), "--stdin"])
     user_env: str = "NOOBIA_AGENT_USER"
     timeout_s: float = 360.0
+    max_job_retries: int = 2      # bounded requeues after a timeout kill (G3)
+    retry_delay_s: float = 30.0   # base requeue delay; doubles per attempt, capped at 3600 s
     power_mode: Path = Path("/var/lib/noobia/power-mode")
     events_db: Path | None = None
     reply_url: str | None = None          # Aigel's agent_response endpoint
@@ -73,7 +76,7 @@ class WorkerSettings:
         for attr in ("stop_file", "thought_file"):
             if w.get(attr):
                 setattr(s, attr, Path(w[attr]))
-        for attr in ("command", "user_env", "timeout_s", "ready"):
+        for attr in ("command", "user_env", "timeout_s", "max_job_retries", "retry_delay_s", "ready"):
             if attr in w:
                 setattr(s, attr, w[attr])
         if paths.get("power_mode"):
@@ -282,8 +285,25 @@ def run_job(queue, job_id, prompt):
         except subprocess.TimeoutExpired:
             os.killpg(current.pid, signal.SIGKILL)
             current.communicate()
-            queue.finish(job_id, False, "Agent job timed out")
-            print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": False, "reason": "timeout"}), flush=True)
+            # G3 (Council #2): a timeout against a busy inference is transient, not a verdict.
+            # Requeue with bounded exponential backoff; only after the cap is it a hard
+            # failure. The event_ids stay attached through the requeue, so her answer
+            # still acks the events that woke her.
+            s = settings()
+            try:
+                attempts = queue.attempts(job_id)
+            except QueueError:
+                attempts = s.max_job_retries
+            if attempts < s.max_job_retries:
+                delay = min(s.retry_delay_s * (2 ** attempts), 3600.0)
+                queue.retry(job_id, delay)
+                print(json.dumps({"event": "job_requeued", "job_id": job_id,
+                                  "reason": "timeout", "attempt": attempts + 1,
+                                  "retry_in_s": delay}), flush=True)
+            else:
+                queue.finish(job_id, False, f"Agent job timed out after {attempts} retries")
+                print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": False,
+                                  "reason": "timeout", "retries": attempts}), flush=True)
             return
         after = _mark(settings().thought_file)
         written_by_tool = after[0] > before[0] or after[1] > before[1]

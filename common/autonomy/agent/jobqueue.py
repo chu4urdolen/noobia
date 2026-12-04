@@ -164,6 +164,16 @@ class JobQueue:
                     pass
         return []
 
+    def attempts(self, job_id: str) -> int:
+        """Timeout retries already recorded for this job (G3 bounded retry)."""
+        with self._locked():
+            for suffix in ("running", "pending"):
+                path = self._path(job_id, suffix)
+                if self._regular(path):
+                    with path.open("r", encoding="utf-8") as stream:
+                        return int(json.load(stream).get("attempts", 0))
+            raise QueueError("job is not queued or running")
+
     def claim_next(self, max_pending_age_s: Optional[float] = None,
                    max_sense_age_s: Optional[float] = None,
                    coalesce_sense: bool = True) -> Optional[Tuple[str, str]]:

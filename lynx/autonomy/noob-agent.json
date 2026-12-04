@@ -157,6 +157,8 @@
       "thought_file": "/var/lib/noobia/lynx_thought.txt",
       "user_env": "LYNX_AGENT_USER",
       "timeout_s": 360,
+      "max_job_retries": 2,
+      "retry_delay_s": 30,
       "ready": {
         "command": [
           "/usr/local/bin/lynx-status",

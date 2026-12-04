@@ -214,7 +214,7 @@ def until(at: float) -> str:
 def advice(q: dict) -> str:
     """What a low window means: wait for a reset that is near, or hand off."""
     # Tom 2026-12-04: the weekly budget is for using; warn only near its very end.
-    limit = {"weekly": 3}
+    limit = {"weekly": 3, "5-hour": 25}       # the documented hand-off lines (lynx/FINISHING.md)
     low = [w for w in q.get("windows", []) if w["remaining_pct"] is not None
            and w["remaining_pct"] <= limit.get(w.get("window"), 15)]
     if not low:

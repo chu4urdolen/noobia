@@ -68,7 +68,8 @@ def finished_members() -> list[str]:
 def low_members(members: list[str], now: float | None = None) -> dict[str, str]:
     """Members under the pause line, from the last known quota figures (no provider is asked)."""
     now = now or time.time()
-    sys.path.insert(0, str(NOOBIA / "common/quota"))
+    if str(NOOBIA / "common/quota") not in sys.path:
+        sys.path.insert(0, str(NOOBIA / "common/quota"))
     import quota
     low = {}
     for name in members:

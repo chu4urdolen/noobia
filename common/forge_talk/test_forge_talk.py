@@ -314,7 +314,7 @@ class Council(unittest.TestCase):
                    "Gwyn": {"windows": [{"window": "5-hour", "remaining_pct": 2, "resets_at": now - 5}]}}
         with patch.object(quota, "cached", lambda n: figures.get(n)):
             low = self.c.low_members(["Aria", "Banshee", "Gwyn", "Lynx"], now)
-        self.assertEqual(list(low), ["Aria"])                 # Banshee above 15 %, Gwyn's window already reset
+        self.assertEqual(list(low), ["Aria"])                 # Banshee above the 3 % weekly line, Gwyn's window already reset
         self.assertIn("5-hour 3%", low["Aria"])
 
     def test_outbox_modes_are_proven_by_machine(self):

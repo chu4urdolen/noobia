@@ -1,4 +1,4 @@
-# Lynx install packet — camera sense: restore dropped-camera protection + Nexus-outage tolerance (2026-12-04, rev 2)
+# Lynx install packet — camera sense: restore dropped-camera protection + Nexus-outage tolerance (2026-12-04, rev 3)
 
 **What is wrong:** live Lynx runs the **813d099** camera sense (`4fd8bbc1…`,
 "dual-camera everywhere"). Two real bugs, both hit hard during the 18:04–18:31
@@ -33,6 +33,8 @@ packet therefore also does a **one-time, backed-up, targeted state reset**
 (`dropped=[]`, `off=False`, `cam_failures={}`; `boot`/`last_seen`/`turn`
 preserved).
 
+**Stop before reset (Gwyn's approval condition):** that reset is only safe once the old sense is stopped **and confirmed gone**: the running 813d099 process re-saves its in-memory state — including the 46-entry `dropped` list — every cycle, so a reset done while it is alive would be clobbered immediately. The install steps below therefore stop the sense and confirm it is gone *before* touching `state.json`; the existing 644 state mode is kept.
+
 **Scope:** deploy the reviewed drop-restoration + outage tolerance, and clear
 the outage-polluted state. This packet ships **only** `lynx_sense_camera.py`
 plus a one-time state-file reset. It does **not** restore the macro close-up
@@ -42,7 +44,8 @@ plus a one-time state-file reset. It does **not** restore the macro close-up
 Banshee). **Installer:** Aria.
 
 **Principle 10:** no reboot, no poweroff. The camera sense **is running**
-(supervise-daemon PID 30773, python PID 30774); this packet does **one**
+(supervise-daemon PID 30773, python PID 30774 at preflight; python PID
+21383 after the 2026-12-04 install); this packet does **one**
 userland restart of that single service, under its existing respawn cap
 (`respawn_max=3`/900 s). The log only records failures, so it went quiet at
 18:31 even though the process is alive.
@@ -117,11 +120,25 @@ installing — the install steps still work, but record what you observed.
    cp -a /var/lib/noobia/senses/camera/state.json "$BK/"
    ls -l "$BK"
    ```
-2. **Install the sense:** copy repo `lynx/senses/camera/lynx_sense_camera.py`
+2. **Stop the (running) sense and confirm it is gone** — never trust a
+   bare `rc-service restart` (#785); and this must precede the state
+   reset, because the running old process re-saves its in-memory state
+   (including the polluted `dropped` list) every cycle and would
+   clobber it. Confirm **no** worker remains — not just the old PID; a
+   respawned one would still write state:
+   ```sh
+   OLDPID=$(pgrep -f "lynx_sense_camera.py --loop" | head -1)
+   rc-service lynx-camera-sense stop
+   for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$OLDPID" 2>/dev/null || break; sleep 1; done
+   kill -0 "$OLDPID" 2>/dev/null && { echo "old PID still alive -> explicit kill"; kill "$OLDPID"; }
+   pgrep -af "lynx_sense_camera.py --loop" || echo "old python PID gone"
+   ```
+   → `old python PID gone` (no `lynx_sense_camera.py --loop` worker left).
+3. **Install the sense:** copy repo `lynx/senses/camera/lynx_sense_camera.py`
    to `/usr/local/lib/noobia/senses/camera/lynx_sense_camera.py`;
    `chown root:root; chmod 600`; `sha256sum` **must equal `90d218c9…`**;
    `python3 -m py_compile lynx_sense_camera.py` must pass.
-3. **Reset the outage-polluted state** (targeted; preserves `boot`,
+4. **Reset the outage-polluted state** (targeted; preserves `boot`,
    `last_seen`, `turn`; keeps the existing mode/owner; atomic write). This is
    what stops the new code from blinding her:
    ```sh
@@ -154,7 +171,7 @@ installing — the install steps still work, but record what you observed.
    → `STATE before:` shows `dropped` with 46 entries; `STATE after:` shows
    `dropped=[]`, `off=False`, `cam_failures={}`, same `boot`/`turn`; mode
    unchanged (644 root:root).
-4. **Hermetic probe (before the restart)** — proves the installed file (i)
+5. **Hermetic probe (while the sense is stopped)** — proves the installed file (i)
    drops a genuinely failing camera after 3× and keeps the other running, then
    pauses on the last failure, and (ii) does **not** count or drop a
    `Nexus detection unreachable` outage. It mocks `import_sense`/`emit_line`/
@@ -219,18 +236,12 @@ installing — the install steps still work, but record what you observed.
    PY
    ```
    → `DROP FIX PROBE OK (incl. Nexus-unreachable non-failure)`.
-5. **Restart the (running) sense** — never trust a bare `rc-service restart`
-   (#785): stop, confirm the old PID is gone, then start, confirm a new PID:
+6. **Start the sense and confirm a new PID:**
    ```sh
-   OLDPID=$(pgrep -f "lynx_sense_camera.py --loop" | head -1)
-   rc-service lynx-camera-sense stop
-   for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$OLDPID" 2>/dev/null || break; sleep 1; done
-   kill -0 "$OLDPID" 2>/dev/null && { echo "old PID still alive -> explicit kill"; kill "$OLDPID"; }
-   pgrep -af "lynx_sense_camera.py --loop" || echo "old python PID gone"
    rc-service lynx-camera-sense start
    sleep 2; pgrep -af "lynx_sense_camera.py --loop"
    ```
-   → old PID gone, a **new** python PID present.
+   → a **new** python PID present (respawn cap intact).
 
 ## Verify
 
@@ -260,8 +271,24 @@ installing — the install steps still work, but record what you observed.
   chmod 600 /usr/local/lib/noobia/senses/camera/lynx_sense_camera.py
   cp -a "$BK/state.json" /var/lib/noobia/senses/camera/state.json
   ```
-  then restart (stop / confirm-gone / start, as in step 5). Verify the sense
+  then restart (stop + confirm-gone as in step 2, then start +
+  confirm-new-PID as in step 6). Verify the sense
   hash is back to `4fd8bbc1…`. Consequence: a failing camera / a Nexus outage
   is hammered and counted again (the pre-existing 813d099 behaviour) — a known
   regression, not new damage; the old code ignores `dropped`, so she is not
   blinder than before.
+
+## Status
+
+- 2026-12-04: Gwyn approved rev 2 with one condition — the state reset
+  must come **after** stop and confirm-gone, because the running old
+  process re-saves its in-memory state every cycle (a reset done while it
+  is alive is clobbered); the 644 state mode is fine.
+- rev 3 (this revision) reorders the install steps exactly that way: stop
+  + confirm-gone (step 2) precedes the state reset (step 4); start +
+  confirm new PID is step 6.
+- Installed by Aria on 2026-12-04 (forge note **#841**): the state reset
+  was performed only after the old camera PID was confirmed gone; new
+  PID **21383**; both cameras succeeded in the first live cycle, `dropped`
+  empty, no new `unavailable` lines; hermetic outage/drop probe passed;
+  backup retained.

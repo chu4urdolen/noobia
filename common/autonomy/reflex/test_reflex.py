@@ -61,6 +61,12 @@ class TestReflexEngine(unittest.TestCase):
         quiet["on"] = False
         self.assertEqual(engine.handle_event("e3", "motion shake")[0]["exit_code"], 0)
 
+    def test_rate_cap_stops_a_loop(self):
+        engine = ReflexEngine(self.db_path, noob_name="testlynx", cooldown_s=0, max_per_minute=3)
+        engine.add_rule(r"echo", str(self.script_path))
+        codes = [engine.handle_event(f"e{i}", "sense echo")[0]["exit_code"] for i in range(5)]
+        self.assertEqual(codes, [0, 0, 0, None, None])
+
     def test_self_trigger_guard(self):
         self.engine.add_rule(r"buzz", str(self.script_path))
         # Event caused by reflex itself must be ignored

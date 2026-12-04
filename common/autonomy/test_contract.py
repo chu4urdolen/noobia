@@ -61,6 +61,15 @@ class SenseLineContract(unittest.TestCase):
     def setUp(self):
         self.s = need("sense")
 
+    def test_lines_from_reflex_scripts_carry_cause_reflex(self):
+        from unittest import mock
+        with mock.patch.dict("os.environ", {"NOOBIA_CAUSE": "reflex"}), \
+                mock.patch.object(self.s.viewlog, "write"):
+            self.assertEqual(self.s.emit(5, "haptic", "pulse", {"ms": 80}, "buzz"),
+                             "NOOBIA P5 haptic pulse ms=80 cause=reflex | buzz")
+        with mock.patch.dict("os.environ", {}, clear=True), mock.patch.object(self.s.viewlog, "write"):
+            self.assertEqual(self.s.emit(5, "haptic", "pulse", None, "buzz"), "NOOBIA P5 haptic pulse | buzz")
+
     def test_two_digit_priorities(self):
         line = self.s.format_line(15, "sms", "received", None, "You're a Noob")
         self.assertEqual(line, "NOOBIA P15 sms received | You're a Noob")

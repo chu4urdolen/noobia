@@ -186,7 +186,13 @@ def emit(
     text: str = "",
     ident: str = DEFAULT_IDENT,
 ) -> str:
-    """Format a sense line and emit it to syslog / journald at level LOG_NOTICE."""
+    """Format a sense line and emit it to syslog / journald at level LOG_NOTICE.
+
+    A line emitted by a reflex script (NOOBIA_CAUSE=reflex in its environment)
+    carries cause=reflex, so the reflex engine never fires on its own echo.
+    """
+    if os.environ.get("NOOBIA_CAUSE") == "reflex":
+        fields = {**(fields or {}), "cause": "reflex"}
     line = format_line(p, sense, event, fields=fields, text=text)
     try:
         viewlog.write(ident, line)

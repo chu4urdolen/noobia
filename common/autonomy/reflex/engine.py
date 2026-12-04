@@ -5,7 +5,8 @@ Enables:
 - Execution runner with stable event ID deduplication (fires at most once per event).
 - Strict self-trigger guard (reflex outputs carry cause=reflex and cannot trigger own rule).
 - Principle 10 safe execution: optional quiet check (e.g. power-saving mode), a
-  per-rule cooldown, and a timeout on every script.
+  per-rule cooldown and rate cap (a loop fires at most max_per_minute times),
+  and a timeout on every script.
 
 A rule's script_path is a command line: the first word must be an executable
 file, the rest are its arguments. The event reaches the script in the
@@ -51,12 +52,14 @@ class ReflexRule:
 
 class ReflexEngine:
     def __init__(self, db_path: str | Path, noob_name: str | None = None, *,
-                 cooldown_s: float = 2.0, is_quiet=None):
+                 cooldown_s: float = 2.0, max_per_minute: int = 6, is_quiet=None):
         self.db_path = Path(db_path)
         self.noob_name = noob_name or current_name()
         self.cooldown_s = cooldown_s
         self.is_quiet = is_quiet  # callable -> True while reflexes must rest (Principle 10)
+        self.max_per_minute = max_per_minute  # backstop for loops the cause=reflex tag cannot see
         self._last_fired: Dict[int, float] = {}
+        self._recent: Dict[int, List[float]] = {}
         self._init_db()
 
     def _get_connection(self) -> sqlite3.Connection:
@@ -144,6 +147,13 @@ class ReflexEngine:
             now = time.monotonic()
             if now - self._last_fired.get(rule.id, -1e9) < self.cooldown_s:
                 continue
+            recent = [t for t in self._recent.get(rule.id, []) if now - t < 60]
+            if len(recent) >= self.max_per_minute:
+                self._recent[rule.id] = recent
+                results.append({"reflex_id": rule.id, "event_id": event_id, "exit_code": None,
+                                "output": f"skipped: rate cap {self.max_per_minute}/min (possible loop)"})
+                continue
+            self._recent[rule.id] = recent + [now]
             # Try recording execution (UNIQUE constraint prevents duplicates)
             with self._get_connection() as conn:
                 try:

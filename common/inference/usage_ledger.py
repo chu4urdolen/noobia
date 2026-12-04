@@ -2,7 +2,8 @@
 """Token ledger for Nexus inference: who used how many tokens, per UTC day.
 
 The inference proxy records one row per generation request it forwards (client address, path,
-model, input and output tokens, seconds). Tom (2026-12-04) wants Lynx's real token use measured
+model, input and output tokens, seconds). Scope: generation only (responses, chat, generate);
+/v1/embeddings calls are not counted, on purpose: the question is what thoughts cost. Tom (2026-12-04) wants Lynx's real token use measured
 before choosing her inference chain: Nexus GPU first (10 s to first token), then OpenAI's free
 data-sharing tokens while they last (counted per UTC day), then DeepSeek.
 

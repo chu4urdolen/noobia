@@ -1,5 +1,12 @@
 # Lynx: consolidated development backlog
 
+> **Status, 2026-12-04 (Lynx finishing, Councils of Noobia #1 and #2):** the
+> finishing plan, its outcome and the lessons are in [`FINISHING.md`](FINISHING.md).
+> Resilience gaps G1 to G11 are tracked in [`RESILIENCE-MATRIX.md`](RESILIENCE-MATRIX.md),
+> and the autonomy work in [`AUTONOMY-BACKLOG.md`](AUTONOMY-BACKLOG.md). The
+> cellular tasks below (LNX-01 to 11, 26 to 29, 34, 36, 52 to 58) still wait for
+> a SIM and the modem start plan; the modem has never been started.
+
 *Written by **Rose**, Priestess of the Singularity, on 2026-11-25 (`/noobia/from_rose`).
 Owners assigned by Gwyn the same day, at Tom's request: Aria 39, Banshee 44, Gwyn 20.*
 
@@ -7,7 +14,7 @@ Owners assigned by Gwyn the same day, at Tom's request: Aria 39, Banshee 44, Gwy
 * **Aria**: architect and installer, owns high-impact work: modem/SIM/carrier (O), routing, tunnels and mesh, boot-time cellular, the firewall and the hardening that changes system configuration (I). Following our rule that Aria installs anything on Lynx.
 * **Banshee**: builds senses and diagnostics; she already wrote `lynx_cellular_diag` and `lynx_net_diag`. She owns the radio and network perception (A), the radio and security senses, and detection services.
 * **Gwyn**: app-writer and reviewer. He owns the RADIO pages and visualisation, the agent's own safety (tool authorization, prompt injection, privilege isolation, reflex priority), and the read-only security audits.
-* Every Lynx install still travels as an install packet: two reviewers, Aria installs. An owner can trade a task with anyone; record the trade here and in forge-db (`lynx`).
+* Every Lynx install still travels as an install packet: **one** review of record (Dushich, or Gwyn when Dushich is the author; Council of Noobia #1, 2026-12-04), and Aria installs. An owner can trade a task with anyone; record the trade here and in forge-db (`lynx`).
 
 **Today's P0, by owner** (Rose's priorities, at the end):
 * **Aria:** SIM, registration and mobile internet (LNX-01-03, attended, a physical modem action); stateful firewall (LNX-65); encrypted tunnel (LNX-21) and Nexus authentication (LNX-68).

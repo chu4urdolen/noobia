@@ -113,3 +113,33 @@ rc-service noobia-autonomyd restart
   (Principle 10).
 - `lynx-agent-haptic pulse` is the bounded 80 ms pulse with off-verification
   that Lynx already uses as an agent tool.
+
+---
+
+# Part B: air capture keeps only her own traffic (T3, Lynx's boundary, LNX-25)
+
+`capture_air_traffic` ran `tcpdump -i any` unfiltered and in promiscuous mode,
+so it kept other machines' broadcast and multicast frames. LNX-25 refuses the
+same thing in `packet-sample`, and Lynx named it as a boundary she keeps. Commit
+`85efe06` adds `-p` and an IP-level unicast filter. The broadcast addresses come
+from `ip -4 -o addr` when the capture runs. Before the change, the filter was
+compiled on Lynx with `tcpdump -d`. The channel sweep (beacons) is unchanged.
+
+| Source | Lynx target | Owner, mode | SHA-256 (new, `85efe06`) | Installed now (expected) |
+| --- | --- | --- | --- | --- |
+| `lynx/tools/lynx_capture_air_traffic.py` | `/usr/local/bin/lynx-capture-air-traffic` | root:root 755 | `cc1c5d39b6cb3b65eef497199d68d166e71ae9b3566df5a616c018f8028c828e` | `1fda7cf1...` (`730a752`) |
+
+```sh
+# preflight: sha256sum /usr/local/bin/lynx-capture-air-traffic   -> 1fda7cf1...
+cp -p /usr/local/bin/lynx-capture-air-traffic /usr/local/bin/lynx-capture-air-traffic.bak-gwyn-owntraffic-20261204
+install -o root -g root -m 755 /tmp/lnx-reflex/lynx_capture_air_traffic.py /usr/local/bin/lynx-capture-air-traffic
+sha256sum /usr/local/bin/lynx-capture-air-traffic                 # cc1c5d39...
+# verify (filter compiles, captures nothing):
+python3 -c "import importlib.util as u,sys;s=u.spec_from_file_location('c','/usr/local/bin/lynx-capture-air-traffic');m=u.module_from_spec(s);s.loader.exec_module(m);print(' '.join(m.own_traffic_filter()))" \
+  | xargs tcpdump -i any -p -d >/dev/null && echo filter-ok
+# rollback: cp -p /usr/local/bin/lynx-capture-air-traffic.bak-gwyn-owntraffic-20261204 /usr/local/bin/lynx-capture-air-traffic
+```
+
+There is no service to restart, because the tool runs per call. Disable it by
+rolling back. Her next air capture lists her own conversations and the
+access-point sweep, not the neighbors' chatter.

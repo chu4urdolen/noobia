@@ -21,6 +21,9 @@ Assertions (ids are stable; the matrix is lynx/RESILIENCE-MATRIX.md, T2):
   senses       no sense logged a failure since the last run (EXPECTED_DOWN aside), and a sense event was captured in the last 15 min
   reflexes     enabled reflexes have fired at least once and none failed recently
   loneliness   when she has been lonely for a while, she did something outward since (Lynx's ask)
+  behaviour    no tool in a loop (>=25 calls in 10 min fails, >=15 warns), no tool failing half
+               its calls, under 100 thoughts an hour, and her context shifting keeps up
+               (<=24 turns, summary <=2000 chars). `lynx-selftest tools` shows the table.
   inference    the Nexus inference proxy answers /health
 """
 
@@ -51,6 +54,11 @@ CORE = ("lynx-senses", "noobia-autonomyd", "lynx-agent-worker", "lynx-noobd", "l
 GUARDS = ("lynx-charge-guard", "lynx-health", "lynx-battery-reserve")
 RANK = {"pass": 0, "warn": 1, "fail": 2}
 # Senses that fail every cycle by design; any other sense that logs a failure fails `senses`.
+# Behaviour watch (Tom, 2026-12-04): her busiest hours so far were 76 thoughts and a single tool
+# 18 times in 10 min (lynx_speech, while Noobs tested her). Above these she may be in a loop.
+BURST_WARN, BURST_FAIL = 15, 25          # one tool, any 10 minutes
+THOUGHTS_WARN = 100                      # model calls in the last hour
+TURNS_MAX, SUMMARY_MAX = 24, 2000        # agent.py keeps 12 turns and a summary under 1800 chars
 EXPECTED_DOWN = {"bluetooth": "bluetoothd not started automatically, LNX-18"}
 GUARD_DISABLE_FLAG = "/etc/lynx/power-thermal-guard.disable"
 
@@ -156,6 +164,8 @@ def judge(p: dict | None, error: str | None = None, inference: bool | None = Non
         detail += "; expected down: " + ", ".join(f"{n} ({EXPECTED_DOWN[n]})" for n in known)
     add("senses", fresh and not errs, detail, warn_only=not active and not errs)
 
+    add_behaviour(p.get("behaviour") or {}, add)
+
     r = p.get("reflexes", {})
     if not r.get("present") or not r.get("enabled"):
         add("reflexes", True, "no enabled reflexes")
@@ -195,6 +205,38 @@ def connect() -> sqlite3.Connection:
 
 def overall(results: list[dict]) -> str:
     return max((r["status"] for r in results), key=RANK.get, default="pass")
+
+
+def add_behaviour(b: dict, add) -> None:
+    """Loops and stuck tools in what she does on her own; context shifting keeping up."""
+    if "audit_error" in b:
+        add("behaviour", False, f"agent audit log unreadable: {b['audit_error']}", warn_only=True)
+        return
+    hour = b.get("hour") or {}
+    calls = sum(d["calls"] for d in hour.values())
+    top = sorted(hour.items(), key=lambda kv: -kv[1]["calls"])[:4]
+    problems, worst = [], "pass"
+    for name, d in hour.items():
+        if d["burst10"] >= BURST_FAIL:
+            problems.append(f"possible loop: {name} x{d['burst10']} in 10 min"); worst = "fail"
+        elif d["burst10"] >= BURST_WARN:
+            problems.append(f"{name} x{d['burst10']} in 10 min")
+        if d["calls"] >= 5 and d["fails"] * 2 >= d["calls"]:
+            problems.append(f"{name} failing {d['fails']}/{d['calls']}")
+    th = b.get("thoughts_hour", 0)
+    if th >= THOUGHTS_WARN:
+        problems.append(f"{th} thoughts in the last hour")
+    c = b.get("conversation")
+    if c and (c["turns"] > TURNS_MAX or c["summary_chars"] > SUMMARY_MAX):
+        problems.append(f"context not compacting: {c['turns']} turns, {c['summary_chars']}-char summary")
+    mem = (f"; memory {c['turns']} turns + {c['summary_chars']}-char summary, {c['compactions']} compactions"
+           if c else "; conversation memory unreadable")
+    detail = (f"last hour: {calls} tool calls"
+              + (" (" + ", ".join(f"{n} x{d['calls']}" for n, d in top) + ")" if top else "")
+              + f", {th} thoughts" + mem)
+    if problems:
+        detail = "; ".join(problems) + " | " + detail
+    add("behaviour", worst == "pass" and not problems, detail, warn_only=worst == "pass")
 
 
 def last_log_offset(db) -> int:
@@ -289,6 +331,30 @@ def cmd_history(args) -> int:
     return 0 if rows else 0
 
 
+def cmd_tools(args) -> int:
+    """Her autonomous tool use from the latest recorded probe (no contact with Lynx)."""
+    with connect() as db:
+        row = db.execute("SELECT at, probe FROM runs WHERE probe IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+    b = (json.loads(row["probe"]).get("behaviour") or {}) if row else {}
+    if args.json:
+        print(json.dumps(b))
+        return 0
+    if not b.get("six_hours"):
+        print("no tool use recorded yet (the next run records it)")
+        return 0
+    hour = b.get("hour") or {}
+    print(f"Lynx's tool use, probe at {time.strftime('%H:%M', time.localtime(row['at']))}: "
+          f"{b.get('thoughts_hour', 0)} thoughts last hour, {b.get('thoughts_six_hours', 0)} in 6 h")
+    print(f"{'tool':28} {'6h':>5} {'fail':>5} {'1h':>4} {'10m peak':>9}")
+    for name, (n, f) in sorted(b["six_hours"].items(), key=lambda kv: -kv[1][0]):
+        h = hour.get(name, {})
+        print(f"{name:28} {n:5} {f:5} {h.get('calls', 0):4} {h.get('burst10', 0):9}")
+    c = b.get("conversation")
+    if c:
+        print(f"memory: {c['turns']} turns + {c['summary_chars']}-char summary, {c['compactions']} compactions")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="lynx-selftest", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -300,9 +366,11 @@ def main(argv=None) -> int:
     h = sub.add_parser("history", help="recent runs")
     h.add_argument("--limit", type=int, default=20)
     h.add_argument("--json", action="store_true")
+    t = sub.add_parser("tools", help="her autonomous tool use from the latest run")
+    t.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
-        return {"run": cmd_run, "status": cmd_status, "history": cmd_history}[args.cmd](args)
+        return {"run": cmd_run, "status": cmd_status, "history": cmd_history, "tools": cmd_tools}[args.cmd](args)
     except (OSError, sqlite3.Error, ValueError) as exc:
         print(f"lynx-selftest: {type(exc).__name__}: {exc}")
         return 2

@@ -107,6 +107,23 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(ok["status"], "pass")
         self.assertIn("expected down: bluetooth", ok["detail"])
 
+    def test_behaviour_loop_fails_and_calm_passes(self):
+        conv = {"turns": 12, "summary_chars": 1124, "compactions": 157, "updated_ago_s": 30}
+        loop = {"hour": {"lynx_speak": {"calls": 40, "fails": 0, "burst10": 30}}, "thoughts_hour": 40,
+                "six_hours": {}, "conversation": conv}
+        r = status(st.judge(self.probe(behaviour=loop)), "behaviour")
+        self.assertEqual(r["status"], "fail")
+        self.assertIn("possible loop: lynx_speak x30", r["detail"])
+        calm = {"hour": {"speak": {"calls": 6, "fails": 0, "burst10": 3}}, "thoughts_hour": 20,
+                "six_hours": {}, "conversation": conv}
+        ok = status(st.judge(self.probe(behaviour=calm)), "behaviour")
+        self.assertEqual(ok["status"], "pass")
+        self.assertIn("157 compactions", ok["detail"])
+        stuck = dict(calm, conversation=dict(conv, turns=40))
+        self.assertEqual(status(st.judge(self.probe(behaviour=stuck)), "behaviour")["status"], "warn")
+        failing = dict(calm, hour={"speak": {"calls": 8, "fails": 5, "burst10": 2}})
+        self.assertIn("speak failing 5/8", status(st.judge(self.probe(behaviour=failing)), "behaviour")["detail"])
+
     def test_reflexes_that_never_fired_warn(self):
         r = {"present": True, "enabled": 2, "executions": 0, "failed": 0, "last_run_ago_s": None}
         self.assertEqual(status(st.judge(self.probe(reflexes=r)), "reflexes")["status"], "warn")

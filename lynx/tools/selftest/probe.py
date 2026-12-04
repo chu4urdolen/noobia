@@ -169,6 +169,64 @@ def sense_errors(offset: int) -> dict:
     return {"size": size, "from": start, "errors": errors}
 
 
+AGENT_AUDIT = "/var/log/lynx-agent.jsonl"
+MEMORY_DB = "/var/lib/noobia/memory/memory.db"
+
+
+def behaviour() -> dict:
+    """What she did on her own: tool names and success flags from her agent audit log, plus the shape
+    (never the content) of her conversation memory. The audit log holds no prompts or arguments."""
+    out = {}
+    try:
+        size = os.path.getsize(AGENT_AUDIT)
+        with open(AGENT_AUDIT, "rb") as f:
+            f.seek(max(0, size - 1_500_000))
+            lines = f.read().decode("utf-8", "replace").splitlines()[1:]
+        events = []
+        for raw in lines:
+            try:
+                e = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(e, dict) and isinstance(e.get("time"), (int, float)) and e["time"] >= NOW - 6 * 3600:
+                events.append(e)
+        tools = [e for e in events if e.get("event") == "tool"]
+        hour = [e for e in tools if e["time"] >= NOW - 3600]
+        per = {}
+        for e in hour:
+            d = per.setdefault(str(e.get("name")), {"calls": 0, "fails": 0, "burst10": 0})
+            d["calls"] += 1
+            d["fails"] += 0 if e.get("ok") else 1
+        for name, d in per.items():
+            times = [e["time"] for e in hour if str(e.get("name")) == name]
+            j = 0
+            for i, t in enumerate(times):
+                while times[j] < t - 600:
+                    j += 1
+                d["burst10"] = max(d["burst10"], i - j + 1)
+        six = {}
+        for e in tools:
+            d = six.setdefault(str(e.get("name")), [0, 0])
+            d[0] += 1
+            d[1] += 0 if e.get("ok") else 1
+        out.update(hour=per, six_hours=six,
+                   thoughts_hour=sum(1 for e in events if e.get("event") == "backend" and e["time"] >= NOW - 3600),
+                   thoughts_six_hours=sum(1 for e in events if e.get("event") == "backend"))
+    except OSError as exc:
+        out["audit_error"] = type(exc).__name__
+    try:
+        db = sqlite3.connect(f"file:{MEMORY_DB}?mode=ro", uri=True, timeout=5)
+        row = db.execute("SELECT value, updated_at FROM conversation WHERE key = 'agent'").fetchone()
+        db.close()
+        if row:
+            c = json.loads(row[0])
+            out["conversation"] = {"turns": len(c.get("turns") or []), "summary_chars": len(c.get("summary") or ""),
+                                   "compactions": c.get("compactions"), "updated_ago_s": round(NOW - row[1])}
+    except (sqlite3.Error, ValueError, TypeError) as exc:
+        out["conversation_error"] = type(exc).__name__
+    return out
+
+
 def network():
     addrs = subprocess.run(["ip", "-4", "-o", "addr", "show", "wlan0"], capture_output=True, text=True, timeout=5).stdout
     return {"carrier": read("/sys/class/net/wlan0/carrier"), "ipv4": "inet " in addrs}
@@ -190,6 +248,7 @@ def main():
         "dbs": {name: db_health(path) for name, path in PRIVATE_DBS.items()},
         "reflexes": reflexes(),
         "network": network(),
+        "behaviour": behaviour(),
         "sense_errors": sense_errors(int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].lstrip("-").isdigit() else -1),
         "guard_disable_flag_present": os.path.exists(GUARD_DISABLE_FLAG),
         "cooling_blocked": {os.path.basename(p)[:-8]: read(p) for p in sorted(glob.glob(cooling + "/*.blocked"))},

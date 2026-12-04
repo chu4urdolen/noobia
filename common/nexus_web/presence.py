@@ -64,8 +64,14 @@ def probe_host(entry: dict) -> dict:
     ip, ports = entry.get("ip"), [int(p) for p in entry.get("ports") or []]
     if not ip:
         return {"state": "unknown", "detail": "no address on record"}
+    # SSH ports only when nothing else answers: a bare TCP open on SSH is logged by the Noob
+    # as a pre-auth visit, and Lynx's security sense counts those as probes.
+    first = [p for p in ports if p not in (22, 2222)] or ports
     with ThreadPoolExecutor(max_workers=max(1, len(ports))) as pool:
-        open_ports = [p for p, ok in zip(ports, pool.map(lambda p: tcp_open(ip, p), ports)) if ok]
+        open_ports = [p for p, ok in zip(first, pool.map(lambda p: tcp_open(ip, p), first)) if ok]
+        rest = [p for p in ports if p not in first]
+        if not open_ports and rest:
+            open_ports = [p for p, ok in zip(rest, pool.map(lambda p: tcp_open(ip, p), rest)) if ok]
     if open_ports:
         return {"state": "online", "detail": f"{ip} · ports {', '.join(map(str, open_ports))} answer",
                 "ip": ip, "open": open_ports, "probed": ports}

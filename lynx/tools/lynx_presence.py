@@ -53,12 +53,19 @@ def usb_probe(sysfs=Path("/sys/bus/usb/devices")):
     return {"usb_present": present, "fastboot_usb": fastboot}
 
 
+NRP_PORT = 4243
+
+
 def wifi_probe(timeout=0.6):
-    try:
-        with socket.create_connection((WIFI_ADDRESS, SSH_PORT), timeout=timeout):
-            return True
-    except OSError:
-        return False
+    # NRP first: a bare TCP open on SSH is a pre-auth visit in Lynx's dropbear log, and her
+    # security sense counts those as probes. SSH only if NRP is down (early boot).
+    for port in (NRP_PORT, SSH_PORT):
+        try:
+            with socket.create_connection((WIFI_ADDRESS, port), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def bluetooth_probe():

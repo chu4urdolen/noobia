@@ -37,6 +37,7 @@ from lynx_senses_lib import (  # noqa: E402
     emit_line,
     failure,
     finish,
+    host_name,
     import_sense,
     load_state,
     now_ts,
@@ -345,13 +346,17 @@ def run(
         for ip, items in by_ip.items():
             user = items[0]["user"]
             attempts = len(items)
+            who = host_name(ip)
+            fields = {"service": "ssh", "source_ip": ip, "attempts": attempts, "user": user}
+            if who != ip:
+                fields["name"] = who
             line = emit_line(
                 sense,
                 20,
                 "security",
                 "authentication.failed",
-                fields={"service": "ssh", "source_ip": ip, "attempts": attempts, "user": user},
-                text=f"SSH authentication failure from {ip} ({attempts} attempts, user={user})",
+                fields=fields,
+                text=f"SSH authentication failure from {who} ({attempts} attempts, user={user})",
                 dry_run=dry_run,
             )
             emitted.append(line)
@@ -359,8 +364,8 @@ def run(
                 record_incident_journal(
                     journal_file,
                     "security.authentication.failed",
-                    {"service": "ssh", "source_ip": ip, "attempts": attempts, "user": user},
-                    f"Authentication failure on SSH service from {ip} ({attempts} attempts)",
+                    fields,
+                    f"Authentication failure on SSH service from {who} ({attempts} attempts)",
                 )
 
     # 4. Check Traffic Rates / Flood Surge (LNX-61 / LNX-97)

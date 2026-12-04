@@ -136,6 +136,26 @@ class SecuritySenseTest(unittest.TestCase):
         self.assertEqual(self.recorder.emits[0][1]["fields"]["source_ip"], "192.168.100.55")
         self.assertEqual(int(self.recorder.emits[0][1]["fields"]["attempts"]), 2)
 
+    def test_auth_failure_names_nexus(self):
+        """A known neighbour is named, not only addressed (Council #2 item 8)."""
+        auth_fails = [
+            {"service": "ssh", "ip": "192.168.100.106", "port": 49120, "user": "root", "line": "fail 1"},
+        ]
+        res, code = security.run(
+            now=1003,
+            journal_file=self.journal_file,
+            dropbear_logs=[self.log_file],
+            socket_reader=lambda: [],
+            rate_reader=lambda: {},
+            auth_reader=lambda l, o: (auth_fails, o),
+            hash_reader=lambda: {},
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(self.recorder.emits[0][0][2], "authentication.failed")
+        self.assertEqual(self.recorder.emits[0][1]["fields"]["source_ip"], "192.168.100.106")
+        self.assertEqual(self.recorder.emits[0][1]["fields"]["name"], "Nexus")
+        self.assertIn("from Nexus", self.recorder.emits[0][1]["text"])
+
     def test_network_flood_detected(self):
         """Detects packet surge exceeding threshold (LNX-97: flood.detected)."""
         # Sample 1: Baseline

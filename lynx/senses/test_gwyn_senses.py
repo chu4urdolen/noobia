@@ -113,6 +113,22 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(ev[0].fields["peer"], "192.168.100.50")
         self.assertEqual(ev[0].cooldown_s, 600)
 
+    def test_named_neighbour_says_nexus(self):
+        """When a known address is not on the trusted list, say who it is (Council #2 item 8)."""
+        nets = ["127.0.0.0/8", "::1"]
+        _, st = guard.detect({}, gobs(trusted=nets), 100)
+        conn = {"listen": [2222], "inbound": [{"port": 2222, "peer": "192.168.100.106"}]}
+        ev, _ = guard.detect(st, gobs(trusted=nets, conn=conn), 130)
+        self.assertEqual(names(ev), ["endpoint.untrusted"])
+        self.assertEqual(ev[0].fields["peer"], "192.168.100.106")
+        self.assertEqual(ev[0].fields["name"], "Nexus")
+        self.assertTrue(ev[0].text.startswith("Nexus is connected"))
+        _, st = guard.detect(st, gobs(trusted=nets), 160)
+        ev, _ = guard.detect(st, gobs(trusted=nets, preauth={"192.168.100.106": 9}), 190)
+        probe = [e for e in ev if e.event == "probe.detected"][0]
+        self.assertEqual(probe.fields["name"], "Nexus")
+        self.assertTrue(probe.text.startswith("Nexus opened my SSH"))
+
     def test_probe_by_preauth_exits_and_by_reset_burst(self):
         _, st = guard.detect({}, gobs(), 100)
         ev, st = guard.detect(st, gobs(preauth={"192.168.100.66": 9, "192.168.100.106": 50},

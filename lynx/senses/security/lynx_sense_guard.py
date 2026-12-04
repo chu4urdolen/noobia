@@ -35,7 +35,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "common"))
 from lynx_sense_kit import Event, band, run_sense  # noqa: E402
-from lynx_senses_lib import finish  # noqa: E402
+from lynx_senses_lib import finish, host_name  # noqa: E402
 
 PROC = Path(os.environ.get("LYNX_GUARD_PROC", "/proc"))
 ROOT = Path(os.environ.get("LYNX_GUARD_ROOT", "/"))
@@ -310,16 +310,24 @@ def detect(prev: dict, obs: dict, now: float):
     for c in obs["conn"]["inbound"]:
         if not is_trusted(c["peer"], nets):
             svc = PORT_NAMES.get(c["port"], f"port {c['port']}")
-            events.append(Event("endpoint.untrusted", {"peer": c["peer"], "port": c["port"]},
-                                f"{c['peer']} is connected to my {svc}, and it is not on my "
+            who = host_name(c["peer"])
+            fields = {"peer": c["peer"], "port": c["port"]}
+            if who != c["peer"]:
+                fields["name"] = who
+            events.append(Event("endpoint.untrusted", fields,
+                                f"{who} is connected to my {svc}, and it is not on my "
                                 f"trusted list.", cooldown_s=600, key=f"endpoint:{c['peer']}:{c['port']}",
                                 priority=3, journal=True))
 
     # LNX-60 probing / fingerprinting.
     for ip, n in obs["preauth"].items():
         if n >= PROBE_BEFORE_AUTH and not is_trusted(ip, nets):
-            events.append(Event("probe.detected", {"peer": ip, "kind": "ssh_preauth", "count": n},
-                                f"{ip} opened my SSH {n} times and left before logging in: "
+            who = host_name(ip)
+            fields = {"peer": ip, "kind": "ssh_preauth", "count": n}
+            if who != ip:
+                fields["name"] = who
+            events.append(Event("probe.detected", fields,
+                                f"{who} opened my SSH {n} times and left before logging in: "
                                 f"that looks like someone reading my service banners.",
                                 cooldown_s=600, key=f"probe:{ip}", priority=3, journal=True))
     resets, gap = obs["counters"]["resets"], now - float(prev.get("t", 0) or 0)

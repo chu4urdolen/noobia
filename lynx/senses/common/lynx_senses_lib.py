@@ -74,6 +74,13 @@ NEXUS_DEFAULT_PORT = 8080
 NEXUS_FAIL_BEFORE_UNREACHABLE = 2  # consecutive failures before the P1
 NEXUS_PROBE_TIMEOUT_S = 3.0
 
+# Known neighbours: events should say who is who, not only the address.
+KNOWN_HOST_NAMES = {NEXUS_DEFAULT_HOST: "Nexus"}
+
+def host_name(ip: str) -> str:
+    """A known address becomes its name; anything else stays an address."""
+    return KNOWN_HOST_NAMES.get(ip, ip)
+
 
 class SenseUnavailable(Exception):
     """The canonical sense module (common/autonomy/sense.py) is not

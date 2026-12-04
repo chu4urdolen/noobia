@@ -261,7 +261,7 @@ class Daemon:
         self.event_store = None
         try:
             import events
-            self.event_store = events.EventStore(ev_db, noob_name=config.get("host", "lynx"))
+            self.event_store = events.EventStore(ev_db, noob_name=config["host"])
         except Exception as exc:
             self.log(f"autonomyd events store not initialized: {exc}")
         if self.event_store is not None and hasattr(self.reader, "save_state"):
@@ -382,7 +382,7 @@ class Daemon:
                 if "autonomy heartbeat" in line or "status.sample" in line:
                     continue
                 try:
-                    self.event_store.capture(line, origin=self.config.get("host", "lynx"))
+                    self.event_store.capture(line, origin=self.config["host"])
                 except Exception as exc:
                     failed += 1
                     error = exc

@@ -18,6 +18,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+try:
+    from ..noob import current_name
+except ImportError:  # standalone install
+    from noob import current_name
+
 
 @dataclass
 class ReflexRule:
@@ -31,9 +36,9 @@ class ReflexRule:
 
 
 class ReflexEngine:
-    def __init__(self, db_path: str | Path, noob_name: str = "lynx"):
+    def __init__(self, db_path: str | Path, noob_name: str | None = None):
         self.db_path = Path(db_path)
-        self.noob_name = noob_name
+        self.noob_name = noob_name or current_name()
         self._init_db()
 
     def _get_connection(self) -> sqlite3.Connection:
@@ -69,13 +74,13 @@ class ReflexEngine:
                 );
             """)
 
-    def add_rule(self, pattern: str, script_path: str, author: str = "lynx-coder", description: str = "") -> int:
+    def add_rule(self, pattern: str, script_path: str, author: str | None = None, description: str = "") -> int:
         now = time.time()
         with self._get_connection() as conn:
             cur = conn.execute(
                 """INSERT INTO reflexes (pattern, script_path, enabled, author, version, description, created_at, updated_at)
                    VALUES (?, ?, 1, ?, 1, ?, ?, ?);""",
-                (pattern, str(script_path), author, description, now, now)
+                (pattern, str(script_path), author or self.noob_name, description, now, now)
             )
             return cur.lastrowid
 

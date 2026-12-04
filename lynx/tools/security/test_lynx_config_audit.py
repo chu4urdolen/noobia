@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """lynx-config-audit on a fake root."""
-import hashlib
 import os
 from pathlib import Path
 import sys
@@ -20,12 +19,14 @@ class ConfigAuditTest(unittest.TestCase):
         self.put("root/.ssh/authorized_keys", "ssh-ed25519 AAAA", 0o600)
         self.put("usr/local/bin/lynx-agent", "#!", 0o755)
         self.put("var/lib/noobia/lynx_thought.txt", "hello", 0o600)
-        for rel in a.PINS:
-            self.put(rel, "pinned " + rel, 0o755)
+        for rel in a.BOOT_GATE_EXEC + a.BOOT_GATE_FILES:
+            self.put(rel, "#!/bin/sh\ntrue\n", 0o755)
+        link = self.root / a.BOOT_GATE_LINK
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to("/etc/init.d/lynx-health")
         for key, (good, _, _) in a.SYSCTLS.items():
             self.put("proc/sys/" + key, sorted(good)[0] + "\n", 0o644)
         self.put("proc/sys/kernel/osrelease", "5.10.149-test\n", 0o644)
-        self.pins = {rel: hashlib.sha256(("pinned " + rel).encode()).hexdigest() for rel in a.PINS}
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -37,24 +38,16 @@ class ConfigAuditTest(unittest.TestCase):
         os.chmod(p, mode)
 
     def run_audit(self):
-        with mock.patch.dict(a.PINS, self.pins):
-            return a.audit(self.root)
+        return a.audit(self.root)
 
     def ids(self, r, level=None):
         return {f["id"].split(":")[0] for f in r["findings"] if level is None or f["level"] == level}
 
-    def test_repo_init_script_keeps_its_boot_pin(self):
-        # 2026-12-04: G5b edited openrc-lynx-health; the boot hand-off pins it by hash, so the
-        # installed copy would have refused the next boot. Change it only with a new boot pack.
-        repo = Path(__file__).resolve().parents[2] / "linux-port" / "openrc-lynx-health"
-        self.assertEqual(hashlib.sha256(repo.read_bytes()).hexdigest(), a.PINS["etc/init.d/lynx-health"],
-                         "openrc-lynx-health is pinned by the boot hand-off: regenerate the boot pack first")
-
     def test_clean_lynx_is_ok(self):
         r = self.run_audit()
         self.assertTrue(r["ok"], r["findings"])
-        self.assertEqual(set(r["facts"]["boot_pins"].values()), {"match"})
-        self.assertEqual(self.ids(r), {"pinned-packages"})
+        self.assertEqual(set(r["facts"]["boot_gate"].values()), {"ok"})
+        self.assertEqual(self.ids(r), set())
 
     def test_readable_secret_and_world_writable_program_are_high(self):
         os.chmod(self.root / "etc/lynx/nrp-nexus.key", 0o644)
@@ -75,12 +68,15 @@ class ConfigAuditTest(unittest.TestCase):
         with mock.patch.object(a, "_group_name", lambda gid: "users"):
             self.assertIn("secret-group-readable", self.ids(self.run_audit(), "high"))
 
-    def test_a_changed_pinned_file_warns_of_a_refused_boot(self):
-        (self.root / "etc/init.d/lynx-health").write_text("edited")
+    def test_an_edited_init_script_is_fine_but_a_broken_one_is_high(self):
+        (self.root / "etc/init.d/lynx-health").write_text("#!/bin/sh\n# edited, still fine\ntrue\n")
+        self.assertTrue(self.run_audit()["ok"])          # no hash pins: editing is allowed
+        (self.root / "etc/init.d/lynx-health").write_text("if then fi (\n")
         r = self.run_audit()
         self.assertFalse(r["ok"])
-        self.assertEqual(r["facts"]["boot_pins"]["etc/init.d/lynx-health"], "DIFFERENT")
-        self.assertTrue(any("REFUSED" in f["text"] for f in r["findings"]))
+        self.assertEqual(r["facts"]["boot_gate"]["etc/init.d/lynx-health"], "does not parse")
+        (self.root / a.BOOT_GATE_LINK).unlink()
+        self.assertEqual(self.run_audit()["facts"]["boot_gate"][a.BOOT_GATE_LINK], "missing")
 
     def test_weak_kernel_settings_and_private_logs(self):
         self.put("proc/sys/kernel/kptr_restrict", "0\n", 0o644)

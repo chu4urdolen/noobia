@@ -24,8 +24,9 @@ Assertions (ids are stable; the matrix is lynx/RESILIENCE-MATRIX.md, T2):
   behaviour    no tool in a loop (>=25 calls in 10 min fails, >=15 warns), no tool failing half
                its calls, under 100 thoughts an hour, and her context shifting keeps up
                (<=24 turns, summary <=2000 chars). `lynx-selftest tools` shows the table.
-  boot_pins    the files the boot hand-off checks by hash still match its pins, read from
-               lynx/linux-port/persistent-openrc-handoff.sh (Banshee); a drift means the next boot is refused
+  boot_pins    the boot hand-off will accept her: while lynx/linux-port/persistent-openrc-handoff.sh
+               still pins files by hash (V53), they must match (Banshee); once the pins are gone
+               (V55), the functional gate: init and musl present, lynx-health runs, parses, is linked
   inference    the Nexus inference proxy answers /health
 """
 
@@ -218,7 +219,11 @@ def boot_pins() -> dict:
     """{path on Lynx: pinned sha256} read from the boot hand-off script, so the check follows it."""
     pins, path = {}, None
     try:
-        for line in HANDOFF.read_text().splitlines():
+        # The committed hand-off, not the working copy: a V55 edit in progress must not change
+        # what we check while V53 is still the live boot. Commit it when V55 is installed.
+        text = subprocess.run(["git", "-C", str(NOOBIA), "show", f"HEAD:{HANDOFF.relative_to(NOOBIA)}"],
+                              capture_output=True, text=True, timeout=10).stdout
+        for line in text.splitlines():
             m = re.search(r'sha256sum "\$persistent_root(/[^"]+)"', line)
             if m:
                 path = m.group(1)
@@ -226,15 +231,23 @@ def boot_pins() -> dict:
             m = re.search(r'= ([0-9a-f]{64}) \]', line)
             if m and path:
                 pins[path], path = m.group(1), None
-    except OSError:
+    except (OSError, subprocess.SubprocessError, ValueError):
         pass
     return pins
 
 
 def add_boot_pins(p: dict, add) -> None:
     pins, have = boot_pins(), p.get("boot_hashes") or {}
-    if not pins or not have:
-        add("boot_pins", False, "boot pins not readable" if not pins else "probe did not report boot hashes", warn_only=True)
+    if not pins:   # V55 and later: no hash pins, a functional gate (Tom and Lynx, 2026-12-04)
+        gate = p.get("boot_gate") or {}
+        bad = [f"{k} {v}" for k, v in gate.items() if v != "ok"]
+        add("boot_pins", bool(gate) and not bad,
+            ("next boot would wait in the rescue: " + "; ".join(bad)) if bad else
+            ("functional boot gate ok, no hash pins" if gate else "probe did not report the boot gate"),
+            warn_only=not gate)
+        return
+    if not have:
+        add("boot_pins", False, "probe did not report boot hashes", warn_only=True)
         return
     drift = [f"{path} {have.get(path, '?')[:8]} != pin {want[:8]}" for path, want in pins.items() if have.get(path) != want]
     add("boot_pins", not drift, ("NEXT BOOT WOULD BE REFUSED: " + "; ".join(drift)) if drift

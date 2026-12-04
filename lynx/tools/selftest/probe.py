@@ -243,6 +243,23 @@ def boot_hashes() -> dict:
     return out
 
 
+def boot_gate() -> dict:
+    """The functional boot gate (V55, no hash pins): what the hand-off needs to work."""
+    gate = {}
+    for path, need_x in (("/sbin/openrc-init", True), ("/etc/init.d/lynx-health", True), ("/lib/ld-musl-aarch64.so.1", False)):
+        ok = os.path.isfile(path) and (not need_x or os.access(path, os.X_OK))
+        gate[path] = "ok" if ok else ("missing" if not os.path.exists(path) else "not executable")
+    if gate["/etc/init.d/lynx-health"] == "ok":
+        try:
+            if subprocess.run(["sh", "-n", "/etc/init.d/lynx-health"], capture_output=True, timeout=10).returncode:
+                gate["/etc/init.d/lynx-health"] = "does not parse"
+        except (OSError, subprocess.TimeoutExpired):
+            gate["/etc/init.d/lynx-health"] = "sh -n failed to run"
+    link = "/etc/runlevels/default/lynx-health"
+    gate[link] = "ok" if os.path.lexists(link) else "missing"
+    return gate
+
+
 def network():
     addrs = subprocess.run(["ip", "-4", "-o", "addr", "show", "wlan0"], capture_output=True, text=True, timeout=5).stdout
     return {"carrier": read("/sys/class/net/wlan0/carrier"), "ipv4": "inet " in addrs}
@@ -265,6 +282,7 @@ def main():
         "reflexes": reflexes(),
         "network": network(),
         "boot_hashes": boot_hashes(),
+        "boot_gate": boot_gate(),
         "behaviour": behaviour(),
         "sense_errors": sense_errors(int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].lstrip("-").isdigit() else -1),
         "guard_disable_flag_present": os.path.exists(GUARD_DISABLE_FLAG),

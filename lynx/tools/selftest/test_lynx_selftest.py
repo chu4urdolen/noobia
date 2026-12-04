@@ -26,6 +26,8 @@ HEALTHY = {
     "outward_ago_s": {"thought": 100, "forge_say": None, "music": 5000, "initiative": None},
 }
 HEALTHY["boot_hashes"] = dict(st.boot_pins())
+HEALTHY["boot_gate"] = {"/sbin/openrc-init": "ok", "/etc/init.d/lynx-health": "ok",
+                        "/lib/ld-musl-aarch64.so.1": "ok", "/etc/runlevels/default/lynx-health": "ok"}
 
 
 def status(results, aid):
@@ -134,6 +136,16 @@ class JudgeTest(unittest.TestCase):
         r = status(st.judge(self.probe(boot_hashes=bad)), "boot_pins")
         self.assertEqual(r["status"], "fail")
         self.assertIn("NEXT BOOT WOULD BE REFUSED", r["detail"])
+
+    def test_without_pins_the_functional_gate_decides(self):
+        gate = {"/sbin/openrc-init": "ok", "/etc/init.d/lynx-health": "ok", "/lib/ld-musl-aarch64.so.1": "ok",
+                "/etc/runlevels/default/lynx-health": "ok"}
+        with mock.patch.object(st, "boot_pins", lambda: {}):
+            ok = status(st.judge(self.probe(boot_gate=gate)), "boot_pins")
+            self.assertEqual(ok["status"], "pass")
+            self.assertIn("no hash pins", ok["detail"])
+            broken = dict(gate, **{"/etc/init.d/lynx-health": "does not parse"})
+            self.assertEqual(status(st.judge(self.probe(boot_gate=broken)), "boot_pins")["status"], "fail")
 
     def test_reflexes_that_never_fired_warn(self):
         r = {"present": True, "enabled": 2, "executions": 0, "failed": 0, "last_run_ago_s": None}

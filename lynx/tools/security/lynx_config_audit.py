@@ -18,8 +18,8 @@ Changes nothing. Three sections:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
+import subprocess
 import os
 from pathlib import Path
 import stat
@@ -36,10 +36,12 @@ PRIVATE_LOGS = ["var/log/lynx-agent.jsonl", "var/lib/noobia/lynx_thought.txt", "
 PROGRAM_DIRS = ["usr/local/bin", "usr/local/libexec/lynx", "etc/init.d", "etc/lynx", "etc/noobia",
                 "usr/local/share/lynx/agent-tools", "usr/local/lib/noobia/lynx", "usr/local/lib/noobia/security",
                 "usr/local/lib/noobia/autonomy"]
-# Pinned by persistent-openrc-handoff.sh in the boot image (lynx/linux-port).
-PINS = {"sbin/openrc-init": "6180c8b047e41f2f5fdf581fa3e1a9835a6e2d0a4b3ceb3a60baf3f223217078",
-        "lib/ld-musl-aarch64.so.1": "32377e6d71725bb019e9ff6d5e9f16b4d5156d6f2c36504191c2d6a7c4d4a44d",
-        "etc/init.d/lynx-health": "53e3efaf37c7f555c09f294bc5174b39183fac9df1db9489ae0ba93bdb50db53"}
+# Boot gate (V55, Tom and Lynx 2026-12-04): no hash pins any more; the boot hand-off checks that
+# these work. The audit mirrors that functional gate so she knows today if tomorrow's boot would fail.
+BOOT_GATE_EXEC = ("sbin/openrc-init", "etc/init.d/lynx-health")
+BOOT_GATE_FILES = ("lib/ld-musl-aarch64.so.1",)
+BOOT_GATE_SCRIPT = "etc/init.d/lynx-health"          # must parse (sh -n)
+BOOT_GATE_LINK = "etc/runlevels/default/lynx-health"
 # sysctl: (good value(s), level if not, why)
 SYSCTLS = {
     "kernel/kptr_restrict": ({"1", "2"}, "warn", "kernel addresses are visible to any user (helps exploits)"),
@@ -111,21 +113,25 @@ def audit(root: Path = ROOT) -> dict:
                         f"/{rel}/{e.name} is world-writable: anyone could change what root runs")
             if stat.S_ISREG(st.st_mode) and st.st_mode & stat.S_ISUID and rel.startswith("usr/local"):
                 finding("warn", f"setuid:{rel}/{e.name}", f"/{rel}/{e.name} is setuid")
-    pins = {}
-    for rel, want in PINS.items():
+    gate = {}
+    for rel in BOOT_GATE_EXEC + BOOT_GATE_FILES:
+        p = root / rel
+        ok = p.is_file() and (rel in BOOT_GATE_FILES or os.access(p, os.X_OK))
+        gate[rel] = "ok" if ok else ("missing" if not p.exists() else "not executable")
+    if gate.get(BOOT_GATE_SCRIPT) == "ok":
         try:
-            got = hashlib.sha256((root / rel).read_bytes()).hexdigest()
-        except OSError:
-            got = None
-        pins[rel] = "match" if got == want else ("missing" if got is None else "DIFFERENT")
-        if got != want:
-            finding("high", f"boot-pin:{rel}",
-                    f"/{rel} does not match the boot hand-off pin ({pins[rel]}): the next boot would be "
-                    "REFUSED (rescue: lynx/logs/rescue-20261122/restore.sh)")
-    facts["boot_pins"] = pins
-    finding("info", "pinned-packages",
-            "musl and openrc are pinned by the boot hand-off: never let apk upgrade them "
-            "(simulate version-pinned apk add; reject musl/openrc changes; verify pinned hashes)")
+            parsed = subprocess.run(["sh", "-n", str(root / BOOT_GATE_SCRIPT)], capture_output=True, timeout=10)
+            if parsed.returncode != 0:
+                gate[BOOT_GATE_SCRIPT] = "does not parse"
+        except (OSError, subprocess.TimeoutExpired):
+            gate[BOOT_GATE_SCRIPT] = "sh -n failed to run"
+    gate[BOOT_GATE_LINK] = "ok" if (root / BOOT_GATE_LINK).is_symlink() or (root / BOOT_GATE_LINK).exists() else "missing"
+    for rel, state in gate.items():
+        if state != "ok":
+            finding("high", f"boot-gate:{rel}",
+                    f"/{rel}: {state}: the boot hand-off would refuse and wait in the BusyBox rescue "
+                    "(restore from the Nexus backup)")
+    facts["boot_gate"] = gate
 
     # -- kernel (LNX-64)
     proc = root / "proc"
@@ -149,7 +155,7 @@ def audit(root: Path = ROOT) -> dict:
 
 def text_report(r: dict) -> str:
     out = [f"Lynx config audit: {'OK' if r['ok'] else 'ATTENTION'} - kernel {r['facts'].get('kernel', '?')}, "
-           f"boot pins: {', '.join(f'{k.split('/')[-1]} {v}' for k, v in r['facts']['boot_pins'].items())}"]
+           f"boot gate: {', '.join(f'{k.split('/')[-1]} {v}' for k, v in r['facts']['boot_gate'].items())}"]
     order = {"high": 0, "warn": 1, "info": 2}
     for f in sorted(r["findings"], key=lambda f: order[f["level"]]):
         out.append(f"  {f['level'].upper()}: {f['text']}")

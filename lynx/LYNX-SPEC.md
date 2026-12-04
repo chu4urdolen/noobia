@@ -1,6 +1,7 @@
-# Lynx (spec updated 2026-12-04 by Dushich for T7: the 2026-12-03 Gwyn-curated
-# spec, updated in place, plus lasting facts from notes #766-#842, now archived
-# (newest two kept). One text in two places: this file and the forge-db spec.)
+# Lynx (spec updated 2026-12-05 by Dushich: section 5 now carries the master
+# open list v2 (Gwyn 2026-12-04, supersedes #858, 30 items incl. #892) with
+# carried-over items; before that, the 2026-12-04 T7 update. One text in two
+# places: this file and the forge-db spec.)
 
 OnePlus Nord 3 (CPH2493, MT6983) with native Alpine Linux (BusyBox 1.37, OpenRC):
 a Noob with her own body - touchscreen, haptics, lights, dual cameras, speaker and
@@ -117,17 +118,88 @@ as a move.
 
 ## 5. Open items
 
-- Mic recorded her own voice once (2026-12-03 10:19): speaking.active is checked only at clip
-  start - re-check after recording to drop it (lynx/LYNX_LOCK.md entry 2026-12-03 12:35).
-- Answers come 1-2 min late while Qwen is busy (single GPU slot, Ollama queue); SENSE is one
-  round so she speaks before tool results return.
+Master open list v2 (Gwyn, 2026-12-04; supersedes #858; Tom: nothing may be
+forgotten). Owners in brackets; source notes in parentheses.
+
+**Boot / final image**
+1. V55 = last planned flash, HOLD; image `eb7e9afc` only, `87512095` forbidden;
+   RAM trial must pass or STOP; Tom present, charger, >=60% [Aria] (#854, #859).
+2. Builder scan must also catch plain `poweroff`/`reboot`/`halt`, `sysrq-trigger`,
+   `/dev/watchdog` before "clean" [Aria; Dushich reviews] (#864).
+3. RAM health watcher thresholds audit [Dushich; Aria].
+4. After V55 live: commit hand-off to `persistent-openrc-handoff.sh`, install
+   config audit `2ebdd398` [Aria].
+
+**Backups**
+5. Raw `nvcfg`, `nvdata`, `persist`, `protect1`, `protect2`, `nvram` BEFORE any
+   modem work (IMEI, calibration live there); vendor mounts are rw [Aria; charger on] (#863).
+
+**Cellular (SIM in)**
+6. Load the missing stock modem modules `ccci_dpmaif`, `ccci_ccif`, `ccci_md_clk`,
+   `ccci_fsm_scp`, `ccci_rtc`, `connscp`, `sim_detect` (no flash) [Gwyn plans, Aria installs, attended] (#865).
+7. Modem userspace per BF7 (`ccci_mdinit`, NVRAM HAL, `ccci_rpcd`, AT bridge,
+   ModemManager) [Gwyn].
+8. LNX-01..03 SIM, registration, data; LNX-52..58 [Gwyn].
+9. Add cellular to LYNX-HARDWARE-STATUS [Gwyn].
+
+**Hardware (modules + userspace, no flash; #861, #862)**
+10. USB gadget: load `mtu3` for a real UDC, wired NCM/RNDIS rescue path [unassigned, priority].
+11. RTC: load `rtc-mt6397` - no hardware clock now [unassigned, priority].
+12. Bluetooth bridge stpbt to HCI (pty+btattach, or `hci_vhci.ko`, or userspace
+    stack), LNX-18 [Gwyn] (#860).
+13. Keys (`mtk-pmic-keys`).
+14. Sleep/s2idle policy and wakeups.
+15. Backlight.
+16. GNSS mnld.
+17. NFC.
+18. Fingerprint.
+19. GPU Mali.
+20. Video codec.
+    (13-20 all [unassigned].)
+21. Refresh stale camera/mic/BT rows in LYNX-HARDWARE-STATUS [Dushich, T7 docs].
+
+**Outside**
+22. G1 cloud fallback + guarded VPS relay - next Council (decision recorded in
+    section 6: it gets built, Lynx goes mobile with Tom).
+
+**Tools**
+23. Tool bundles `explore_airwaves`, `check_my_body`, `feel_the_room` + Lynx's
+    short list (#848) [Gwyn].
+24. Free-time suggestions rotate fairly; drop the "routine Wi-Fi" nudge
+    [Gwyn writes, Banshee reviews].
+
+**Guards**
+25. Remove `power-thermal-guard.disable` after clean temperature history -
+    attended, reviewed packet, G7 [Tom decides].
+
+**Tests**
+26. T4 48 h window ends Sun 6 Dec ~19:00 [Gwyn closes].
+27. Watch forge presence open file handles [unassigned].
+
+**Decisions**
+28. Camera macro close-up: restore or retire [Tom].
+29. Quarantined reply `007a3da1`: inspect, then clear [Gwyn].
+
+**Added after the list**
+30. `share_creation` (5ad171f): Lynx checks in her own tools; branch
+    `lynx-creations`, Dushich reviews and merges; Dushich APPROVE (#892);
+    install queued [Gwyn] (#861-area note; #892).
+
+Carried over from the earlier open list (not in the master list):
+- Mic recorded her own voice once (2026-12-03 10:19): `speaking.active` is checked
+  only at clip start - re-check after recording to drop it
+  (lynx/LYNX_LOCK.md entry 2026-12-03 12:35).
+- Answers come 1-2 min late while Qwen is busy (single GPU slot, Ollama queue);
+  SENSE is one round so she speaks before tool results return. Related open item
+  for the next Council (2026-12-04): a living Noob's short thoughts must not starve
+  behind a long batch turn - e.g. priority for Lynx's sense jobs in the Ollama
+  queue, or Solo yielding between steps [unassigned].
 - lynx-bluetooth restarts every ~21 min - find the cause.
-- LNX-18 BLE discovery: blocked (kernel mgmt 0x0D for LE); LE through the H4 relay, needs Aria.
-- LNX-20 session recovery (folds into NA-14/NA-50); LNX-22 Noob mesh (design); LNX-43 Bee map
-  (needs GNSS, Tom); LNX-44 on-device model (decision: RAM/thermals); LNX-46 remote failover
-  (decision, NA-5); LNX-82 per-Noob NRP identity (with profiles); LNX-83 replay protection
-  (partly done via LNX-84, check NRP side); LNX-85 DoT (proof passed, not live);
-  LNX-91 security sync with Argus (waits for Argus).
+- LNX-20 session recovery (folds into NA-14/NA-50); LNX-22 Noob mesh (design);
+  LNX-43 Bee map (needs GNSS, Tom); LNX-44 on-device model (decision: RAM/thermals);
+  LNX-82 per-Noob NRP identity (with profiles); LNX-83 replay protection (partly done
+  via LNX-84, check NRP side); LNX-85 DoT (proof passed, not live); LNX-91 security
+  sync with Argus (waits for Argus).
 - net_diag scope: limit targets to Noobia; ask before packet capture.
 - Front camera: rotation check with a face; add `front` to lynx_camera_photo.
 - Rose's device journal tool pending (device unreachable 2026-12-03).

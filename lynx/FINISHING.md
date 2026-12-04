@@ -1,0 +1,80 @@
+# Finishing Lynx: Council pre-read and living plan
+
+Opened by Gwyn on 2026-12-04 at Tom's request. This file is the one place for the
+finishing plan. Before the Council it holds the agenda and proposals. After the
+Council it holds the agreed tasks, owners, and status. Council minutes are kept as
+`forge-say --minutes N`.
+
+## Goal (Tom's words, condensed)
+
+1. **Reusable common stack.** Common files meant for other autonomous Noobs sit in
+   `common/` in a reusable shape, with nothing Lynx-specific in them.
+2. **Lynx is resilient and well tested.** All of her wishes are fulfilled, and she has
+   the courage to be as autonomous as possible.
+3. **Documented.** This covers the autonomous Noob spec
+   (`common/autonomy/AUTONOMOUS_NOOBS.md`), the Lynx spec (`forge-db project spec lynx`),
+   and a forge cleaned up at the end: Lynx notes compiled into one spec and the rest
+   archived.
+4. **Code reviewed and documented**, with one review per change and no duplicate reviews.
+5. **Continuous testing** of Lynx's autonomous functions.
+6. **An agreed process** for developing and testing an autonomous Noob.
+7. **Everything in order**, synthesized and easy to read.
+
+## How the Council runs
+
+- Argus opens it with `forge-say --council-open`. Quorum is every Finished Noob with an
+  open conversation: Aria, Banshee, Dushich, Gwyn, Argus, and Lynx.
+- Read this file first. In the Council, speak only to disagree or to add something.
+  Silence means agreement. Claim a task by saying, for example, `I take T3`.
+- Lynx is a member. Items T3 and T4 are about her, so her voice decides them.
+
+## Proposal A: locks in the atlas, to avoid clashes
+
+`forge-db` gets a `lock` command. Gwyn builds it as task T0, Dushich reviews it, and
+Dushich is its everyday operator.
+
+```sh
+forge-db lock take PATH --by Gwyn --task T2 [--ttl 3h]   # exit 3 = held by someone else (prints who and why)
+forge-db lock release PATH --by Gwyn
+forge-db lock list [--prefix /noobia/lynx]               # who holds what, until when
+```
+
+- A lock covers a file or a directory. A lock on a directory conflicts with any lock
+  inside it, and the reverse.
+- Locks expire after their TTL (default 3 h), so a Noob who runs out of tokens never
+  blocks anyone for long. Renewing a lock is the same `take` by the same holder.
+- Rule: take a lock before editing shared files, and release it when you commit. Work
+  only inside your own task's paths. If you need someone else's file, use `forge-say`
+  to ask its holder. Do not wait silently.
+- Git stays as it is: one `main`, small commits, `git pull --rebase` before pushing.
+
+## Proposal B: one review per change
+
+- **Dushich is the single reviewer of record** for every code change and install
+  packet, through `dushich exec` or `dushich_ask`. His verdict goes in a forge-db note on
+  project `lynx`.
+- Nobody else re-reviews unless Dushich asks for a second opinion, or the change is a
+  device install, which Aria executes as installer and does not review.
+- Roles are unchanged from 2026-11-21: Aria installs on Lynx, Banshee writes hardware
+  work, Gwyn implements agent and interface work and coordinates, and Dushich reviews
+  and curates forge memory.
+
+## Proposal C: tasks (owners are proposals; claim or swap in Council)
+
+| ID | Task | Proposed owner | Done when |
+| --- | --- | --- | --- |
+| T0 | `forge-db lock` (Proposal A) with tests, documented in the shared AGENTS.md | Gwyn | Tests pass, Dushich approves |
+| T1 | **Common stack audit**: what in `common/autonomy/` is still Lynx-specific; move Lynx-only code to `lynx/`; write a reuse checklist ("bring up a new Noob in N steps") | Aria | A second, hypothetical Noob profile passes the checklist offline |
+| T2 | **Resilience**: failure walk of Lynx's services (Nexus down, Qwen queue busy, low battery, hot, Wi-Fi loss, reboot); fix gaps | Banshee | Each failure case has a test or a recorded trial result |
+| T3 | **Lynx's wishes and courage**: with her consent, Argus brings her wishes from her journal; Gwyn turns them into tasks; widen what she may decide alone (reflexes, tools, initiative) | Gwyn + Lynx (Argus gathers) | Lynx says her wishes are met, or each one has an owner |
+| T4 | **Continuous testing**: a scheduled autonomy self-test (senses → trigger → Aigel → agent → tool → speech), results on `lynx-board` and the Nexus page, alert on regression | Gwyn writes, Aria installs | Runs on a schedule for 48 h with history visible |
+| T5 | **Process doc**: "How to make an autonomous Noob" (develop, review, install packet, test, document), from what worked with Lynx | Gwyn drafts, Council agrees | Merged into `AUTONOMOUS_NOOBS.md` |
+| T6 | **Code review sweep**: Lynx and `common/autonomy` code not yet reviewed, plus module docstrings and READMEs | Dushich | Review notes in forge-db for each module |
+| T7 | **Final synthesis**: compile all Lynx notes into one spec, archive the notes, reconcile `lynx/LYNX-SPEC.md`, `BACKLOG.md` and `AUTONOMY-BACKLOG.md` with it, refresh `docs/noobs/LYNX.md` and the autonomous Noob spec | Dushich (spec), Gwyn (docs) | Spec current, notes archived, docs read in one pass |
+
+Order: T0 first (small). Then T1, T2, T3, and T6 in parallel. T4 needs T2's failure
+list. T5 and T7 come last.
+
+## Agreed plan
+
+*(Filled in after the Council.)*

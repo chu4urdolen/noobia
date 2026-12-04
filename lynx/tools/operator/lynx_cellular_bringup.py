@@ -62,12 +62,22 @@ CCCI_BASE_MODULES = (
     "ccci_ccif",
     "ccci_dpmaif",
 )
+# ccci_dpmaif needs dvfsrc_get_required_opp_peak_bw from mtk_dvfsrc. Stock Android loads mtk-dvfsrc and
+# its regulator in the first-stage vendor ramdisk (modules.load lines 42-43), long before vendor_dlkm's
+# CCCI modules; on Lynx only the display stack loaded it, ~65 s too late, so dpmaif failed with
+# "Unknown symbol" and the modem ran without its downlink (#910). Load them first, at md1:0.
+DVFSRC_DIR = Path("/usr/local/lib/lynx-display/modules")
+CCCI_PREREQ_MODULES = (
+    ("mtk_dvfsrc", "mtk-dvfsrc.ko"),
+    ("mtk_dvfsrc_regulator", "mtk-dvfsrc-regulator.ko"),
+)
 CCCI_BOOT_PATH = Path("/sys/kernel/ccci/boot")
 CCCI_DAEMONS = ("ccci_mdinit", "ccci_rpcd")
 DISABLE_SWITCH = Path("/etc/lynx/cellular.disable")
 CELLULAR_CONF = Path("/etc/lynx/cellular.conf")
 PIN_FAILED_LATCH = Path("/var/lib/noobia/ccci/pin_failed")
 INSMOD_TIMEOUT_S = 15.0
+CEREG_WAIT_S = 120.0
 
 
 def load_cellular_conf(conf_path: Path = CELLULAR_CONF) -> dict[str, str]:
@@ -252,19 +262,21 @@ def ensure_ccci_modules(
     modules_dir: Path = CCCI_MODULES_DIR,
     proc_modules: Path = Path("/proc/modules"),
     run=subprocess.run,
+    prereq_dir: Path = DVFSRC_DIR,
 ) -> dict[str, str]:
-    """Load the five staged MediaTek CCCI baseband modules in verified Nov 27 order.
+    """Load mtk_dvfsrc (+ regulator), then the five CCCI baseband modules, in stock Android order.
 
     Bounded (timeout per insmod), idempotent, Principle-10 safe (never reboots).
     """
     loaded = loaded_modules(proc_modules)
     status: dict[str, str] = {}
-    for mod in CCCI_BASE_MODULES:
+    plan = [(m, prereq_dir / f) for m, f in CCCI_PREREQ_MODULES] + \
+           [(m, modules_dir / f"{m}.ko") for m in CCCI_BASE_MODULES]
+    for mod, ko_path in plan:
         if mod in loaded:
-            log(f"CCCI module {mod} already loaded.")
+            log(f"Module {mod} already loaded.")
             status[mod] = "already_loaded"
             continue
-        ko_path = modules_dir / f"{mod}.ko"
         if not ko_path.is_file():
             log(f"Warning: CCCI module missing: {ko_path}")
             status[mod] = "missing"
@@ -624,9 +636,10 @@ def configure_cellular(
         res = send_at(fd, f'AT+CGDCONT=1,"IP","{apn}"')
         log(f"CGDCONT -> {[redact_secrets(l) for l in res]}")
 
-        # Wait up to 30 s for LTE registration (CEREG stat 1=home or 5=roaming)
-        log("Waiting up to 30s for LTE registration (AT+CEREG?)...")
-        reg_deadline = time.monotonic() + 30.0
+        # Wait up to CEREG_WAIT_S for LTE registration (CEREG stat 1=home or 5=roaming).
+        # 2026-12-05: after a fresh SIM unlock, registration took more than 30 s (#909).
+        log(f"Waiting up to {CEREG_WAIT_S:.0f}s for LTE registration (AT+CEREG?)...")
+        reg_deadline = time.monotonic() + CEREG_WAIT_S
         registered = False
         while time.monotonic() < reg_deadline:
             cereg = send_at(fd, "AT+CEREG?", timeout=3.0)
@@ -636,7 +649,7 @@ def configure_cellular(
                 break
             time.sleep(2.0)
         if not registered:
-            log("Notice: LTE registration not confirmed within 30s; proceeding with attach/PDP attempt.")
+            log(f"Notice: LTE registration not confirmed within {CEREG_WAIT_S:.0f}s; proceeding with attach/PDP attempt.")
 
         log("Attaching to packet domain (AT+CGATT=1)...")
         res = send_at(fd, "AT+CGATT=1", timeout=8.0)
@@ -645,6 +658,11 @@ def configure_cellular(
         log("Activating PDP context (AT+CGACT=1,1)...")
         cgact_res = send_at(fd, "AT+CGACT=1,1", timeout=10.0)
         log(f"CGACT -> {[redact_secrets(l) for l in cgact_res]}")
+        if not any(l.strip() == "OK" for l in cgact_res):
+            log("CGACT did not return OK; one retry in 5 s...")
+            time.sleep(5.0)
+            cgact_res = send_at(fd, "AT+CGACT=1,1", timeout=10.0)
+            log(f"CGACT retry -> {[redact_secrets(l) for l in cgact_res]}")
 
         iface = parse_eif_interface(cgact_res, default="ccmni0")
         log(f"Selected data interface: {iface}")
@@ -708,7 +726,10 @@ def main(
     setup_partitions()
     setup_mounts()
     ensure_remoteproc()
-    ensure_ccci_modules(proc_modules=proc_modules)
+    mods = ensure_ccci_modules(proc_modules=proc_modules)
+    if mods.get("ccci_dpmaif") not in ("loaded", "already_loaded"):
+        emit_fn(3, "data_path.missing", {"ccci_dpmaif": mods.get("ccci_dpmaif", "unknown")},
+                "ccci_dpmaif did not load: the modem can register but mobile data will get no downlink")
     ensure_amms_fix(proc_modules=proc_modules)
     restart_daemons()
     ready = wait_for_modem(timeout=20)

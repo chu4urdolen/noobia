@@ -40,11 +40,34 @@ class CellularBringupTest(unittest.TestCase):
                 calls.append((cmd, kwargs.get("timeout")))
                 return _FakeProc(0)
 
-            res = bringup.ensure_ccci_modules(modules_dir=mdir, proc_modules=pmod, run=fake_run)
-            expected_order = ["ccci_md_clk", "ccci_rtc", "ccci_fsm_scp", "ccci_ccif", "ccci_dpmaif"]
+            pdir = tmp / "display"
+            pdir.mkdir()
+            for _, f in bringup.CCCI_PREREQ_MODULES:
+                (pdir / f).write_bytes(b"ELF")
+            res = bringup.ensure_ccci_modules(modules_dir=mdir, proc_modules=pmod, run=fake_run, prereq_dir=pdir)
+            # mtk_dvfsrc (+ regulator) first: ccci_dpmaif needs its symbol (#910), as in stock first stage.
+            expected_order = ["mtk-dvfsrc", "mtk-dvfsrc-regulator",
+                              "ccci_md_clk", "ccci_rtc", "ccci_fsm_scp", "ccci_ccif", "ccci_dpmaif"]
             self.assertEqual([Path(c[0][1]).stem for c in calls], expected_order)
             self.assertTrue(all(t == bringup.INSMOD_TIMEOUT_S for _, t in calls))
-            self.assertEqual(res, {m: "loaded" for m in expected_order})
+            self.assertEqual(res["ccci_dpmaif"], "loaded")
+            self.assertEqual(res["mtk_dvfsrc"], "loaded")
+
+    def test_dvfsrc_already_loaded_by_display_is_skipped(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            mdir = tmp / "modules"
+            mdir.mkdir()
+            for mod in bringup.CCCI_BASE_MODULES:
+                (mdir / f"{mod}.ko").write_bytes(b"ELF")
+            pmod = tmp / "proc_modules"
+            pmod.write_text("mtk_dvfsrc 1 1 - Live 0x0\nmtk_dvfsrc_regulator 1 0 - Live 0x0\n", encoding="utf-8")
+            calls = []
+            res = bringup.ensure_ccci_modules(modules_dir=mdir, proc_modules=pmod,
+                                              run=lambda c, **k: calls.append(c) or _FakeProc(0),
+                                              prereq_dir=tmp / "nope")
+            self.assertEqual(res["mtk_dvfsrc"], "already_loaded")
+            self.assertFalse(any("dvfsrc" in c[1] for c in calls))
 
     def test_skips_already_loaded_and_handles_missing_or_failed_gracefully(self):
         with tempfile.TemporaryDirectory() as td:
@@ -62,7 +85,9 @@ class CellularBringupTest(unittest.TestCase):
                     return _FakeProc(1, stderr="File exists")
                 return _FakeProc(0)
 
-            res = bringup.ensure_ccci_modules(modules_dir=mdir, proc_modules=pmod, run=fake_run)
+            res = bringup.ensure_ccci_modules(modules_dir=mdir, proc_modules=pmod, run=fake_run,
+                                              prereq_dir=tmp / "nope")
+            self.assertEqual(res["mtk_dvfsrc"], "missing")
             self.assertEqual(res["ccci_fsm_scp"], "already_loaded")
             self.assertEqual(res["ccci_md_clk"], "loaded")
             self.assertEqual(res["ccci_rtc"], "missing")

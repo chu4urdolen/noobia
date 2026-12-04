@@ -1,10 +1,12 @@
 """Offline checks for the exact V53-to-V55 boot transformation."""
 
 import gzip
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -37,7 +39,10 @@ class V55BootTest(unittest.TestCase):
         self.assertEqual(self.report["changed_supplement_members"],
                          ["etc/lynx/autonomous-health-local-handoff.sh",
                           "etc/lynx/persistent-openrc-handoff.sh",
-                          "etc/lynx/wifi-runtime.sh"])
+                          "etc/lynx/wifi-runtime.sh",
+                          "usr/libexec/lynx/autonomous-health-start.sh",
+                          "usr/share/lynx/health-inputs.sha256",
+                          "usr/share/lynx/health-inputs.tar.gz"])
         self.assertEqual(read_boot_v4(self.image)["kernel"],
                          read_boot_v4(self.parent)["kernel"])
 
@@ -53,6 +58,30 @@ class V55BootTest(unittest.TestCase):
                         self.assertNotIn(b"poweroff -f", entry["data"])
                         self.assertNotIn(b"/bin/boot-proof-reboot", entry["data"])
         self.assertIn(b"exit 1", self.primary["bin/boot-proof-reboot"]["data"])
+        health_start = self.supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"]
+        self.assertNotIn(b"STARTUP_TIMEOUT_POWER_OFF", health_start)
+        self.assertNotIn(b"poweroff -f", health_start)
+        archive = self.supplement["usr/share/lynx/health-inputs.tar.gz"]["data"]
+        self.assertEqual(v55.sha(archive).encode() + b"\n",
+                         self.supplement["usr/share/lynx/health-inputs.sha256"]["data"])
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+            manifest = json.load(tar.extractfile("manifest.json"))
+            for name, entry in manifest["files"].items():
+                data = tar.extractfile(name).read()
+                self.assertEqual(entry,
+                                 {"bytes": len(data), "sha256": v55.sha(data)}, name)
+            for name in ("scripts/battery-watch.sh", "scripts/thermal-watch.sh",
+                         "scripts/lynx-health-supervisor.sh"):
+                data = tar.extractfile(name).read()
+                with self.subTest(nested=name):
+                    self.assertNotIn(b"poweroff -f", data)
+                    self.assertEqual(manifest["files"][name],
+                                     {"bytes": len(data), "sha256": v55.sha(data)})
+                    self.assertEqual(subprocess.run(["sh", "-n"], input=data).returncode, 0)
+            self.assertIn(b"check_once || true",
+                          tar.extractfile("scripts/thermal-watch.sh").read())
+            self.assertIn(b"LYNX_HEALTH_QUIESCENT_RESCUE_ACTIVE",
+                          tar.extractfile("scripts/lynx-health-supervisor.sh").read())
 
     def test_functional_handoff_and_shell_syntax(self):
         handoff = self.supplement["etc/lynx/persistent-openrc-handoff.sh"]["data"]
@@ -66,6 +95,7 @@ class V55BootTest(unittest.TestCase):
                    self.primary["bin/boot-proof-reboot"]["data"],
                    self.supplement["etc/lynx/wifi-runtime.sh"]["data"],
                    self.supplement["etc/lynx/autonomous-health-local-handoff.sh"]["data"],
+                   self.supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"],
                    handoff]
         for script in scripts:
             with self.subTest(script=v55.sha(script)[:12]):

@@ -6,12 +6,14 @@ Offline builder: never contacts the phone and never flashes a partition.
 
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
 import struct
 import sys
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = ROOT / "linux-port"
@@ -29,6 +31,9 @@ EXPECTED = {
     ("supplement", "etc/lynx/persistent-openrc-handoff.sh"): "efa8fa664943902301358df80a948f289690d2714995ee94d89be612083ca5b3",
     ("supplement", "etc/lynx/wifi-runtime.sh"): "c54f9e396b0a492bad58ad3f7697756503ad3f30b8e1b9d5382c83e9b7afff22",
     ("supplement", "etc/lynx/autonomous-health-local-handoff.sh"): "5e8453cb9da41f8f5391c82e20305f87f1da858d160fcac89502df976229ca4d",
+    ("supplement", "usr/libexec/lynx/autonomous-health-start.sh"): "caafb8faa93c7ab26f3adf8fa52a657a3b94aefe7159ab13a328e3fbed853cb2",
+    ("supplement", "usr/share/lynx/health-inputs.tar.gz"): "f39206d1d7f1254f9d3ad1dad4daf2d7a1f45f203b378bd3c265c24eb67df045",
+    ("supplement", "usr/share/lynx/health-inputs.sha256"): "ac7fbc085a8869ce0cc707830ecd3f9c950e6ed9f06e9d1bd7e79a566e0acea6",
 }
 
 
@@ -74,6 +79,76 @@ def patch_init(init: bytes) -> bytes:
             "init still has an autonomous power path")
     require(b"v40_outer_timer" not in result, "outer timer still referenced")
     return result
+
+
+def patch_health_start(data: bytes) -> bytes:
+    timer = (b"# An independent timer is deliberately never cancelled on a failed step. If a\n"
+             b"# kernel module probe blocks the child, this timer still requests power-off.\n"
+             b"( \"$BB\" sleep 180; say 'STARTUP_TIMEOUT_POWER_OFF'; \"$BB\" poweroff -f ) \\\n"
+             b"    > \"$RUN/health-bootstrap/timer.log\" 2>&1 < /dev/null &\n"
+             b"timer=$!\n"
+             b"printf '%s\\n' \"$timer\" > \"$RUN/health-bootstrap/timer.pid\"\n")
+    data = replace_once(data, timer,
+                        b"# V55: a failed bootstrap stays in BusyBox rescue; no shutdown timer.\n")
+    data = replace_once(data,
+                        b"kill \"$timer\" || fail 'startup timer cannot be cancelled'\n"
+                        b"wait \"$timer\" 2>/dev/null || true\n", b"")
+    return data
+
+
+def patch_health_inputs(archive: bytes) -> bytes:
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
+        members = [(member, source.extractfile(member).read() if member.isfile() else None)
+                   for member in source.getmembers()]
+    changes = {
+        "scripts/battery-watch.sh": (
+            b'echo "BATTERY_WATCH_TEMPERATURE_STOP cutoff_millidegrees=$STOP_MILLIDEGREES"\n'
+            b'        "$BB" poweroff -f\n        return 2',
+            b'echo "BATTERY_WATCH_HOT_QUIESCENT cutoff_millidegrees=$STOP_MILLIDEGREES"\n'
+            b'        return 1'),
+        "scripts/thermal-watch.sh": (
+            b'echo "THERMAL_WATCH_TEMPERATURE_STOP cutoff_millidegrees=$STOP_MILLIDEGREES"\n'
+            b'        "$BB" poweroff -f\n        return 2',
+            b'echo "THERMAL_WATCH_HOT_QUIESCENT cutoff_millidegrees=$STOP_MILLIDEGREES"\n'
+            b'        return 1'),
+        "scripts/lynx-health-supervisor.sh": (
+            b'if [ "$failures" -ge 3 ]; then\n'
+            b'                    echo LYNX_HEALTH_SAFE_POWEROFF >> "$STATE/events.log"\n'
+            b'                    echo \'<2>LYNX_HEALTH_SAFE_POWEROFF\' > /dev/kmsg\n'
+            b'                    "$BB" poweroff -f\n                    exit 2\n                fi',
+            b'if [ "$failures" -eq 3 ]; then\n'
+            b'                    echo LYNX_HEALTH_QUIESCENT_RESCUE_ACTIVE >> "$STATE/events.log"\n'
+            b'                    echo \'<4>LYNX_HEALTH_QUIESCENT_RESCUE_ACTIVE\' > /dev/kmsg\n'
+            b'                fi'),
+    }
+    patched = []
+    for member, data in members:
+        if member.name in changes:
+            old, new = changes[member.name]
+            require(data is not None, f"missing nested script {member.name}")
+            data = replace_once(data, old, new)
+            if member.name == "scripts/thermal-watch.sh":
+                data = replace_once(data, b"    check_once || exit $?\n",
+                                    b"    check_once || true\n")
+            if member.name == "scripts/battery-watch.sh":
+                data = replace_once(data, b'    [ "$?" -ne 2 ] || exit 2\n', b"")
+        patched.append((member, data))
+    require({member.name for member, _ in patched if member.name in changes} == set(changes),
+            "nested health script set changed")
+    manifest_member = next(m for m, _ in patched if m.name == "manifest.json")
+    manifest = json.loads(next(data for m, data in patched if m.name == "manifest.json"))
+    for member, data in patched:
+        if member.name in changes:
+            manifest["files"][member.name] = {"bytes": len(data), "sha256": sha(data)}
+    patched = [(m, (json.dumps(manifest, indent=2) + "\n").encode()
+                if m is manifest_member else data) for m, data in patched]
+    output = io.BytesIO()
+    with gzip.GzipFile(fileobj=output, mode="wb", filename="", mtime=0) as zipped:
+        with tarfile.open(fileobj=zipped, mode="w|") as target:
+            for member, data in patched:
+                member.size = len(data) if data is not None else 0
+                target.addfile(member, io.BytesIO(data) if data is not None else None)
+    return output.getvalue()
 
 
 def main() -> None:
@@ -122,14 +197,27 @@ def main() -> None:
         b"            log 'LOCAL_HEALTH_BOOT_CHILD_DEADLINE; BUSYBOX_RESCUE_ACTIVE'\n",
     )
     supplement["etc/lynx/autonomous-health-local-handoff.sh"]["data"] = health
+    supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"] = (
+        patch_health_start(supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"]))
+    health_archive = patch_health_inputs(supplement["usr/share/lynx/health-inputs.tar.gz"]["data"])
+    supplement["usr/share/lynx/health-inputs.tar.gz"]["data"] = health_archive
+    supplement["usr/share/lynx/health-inputs.sha256"]["data"] = (sha(health_archive) + "\n").encode()
     require(b"sha256sum" not in supplement["etc/lynx/persistent-openrc-handoff.sh"]["data"],
             "handoff still pins Alpine content")
     for entries in (primary, supplement):
         for name, entry in entries.items():
-            if name in ("init", "bin/boot-proof-reboot") or name.startswith("etc/lynx/"):
-                require(b"poweroff -f" not in entry["data"] and
-                        b"/bin/boot-proof-reboot" not in entry["data"],
+            data = entry["data"]
+            if b"\0" not in data and len(data) < 1_000_000:
+                require(all(term not in data for term in
+                            (b"poweroff -f", b"/bin/boot-proof-reboot",
+                             b"reboot -f", b"/sbin/reboot")),
                         f"automatic power path remains in {name}")
+    with tarfile.open(fileobj=io.BytesIO(health_archive), mode="r:gz") as check:
+        for member in check.getmembers():
+            if member.name.startswith("scripts/") and member.isfile():
+                data = check.extractfile(member).read()
+                require(b"poweroff -f" not in data and b"boot-proof-reboot" not in data,
+                        f"automatic power path remains in nested {member.name}")
 
     payload = gzip.compress(decompress(stage.packed(supplement)), compresslevel=9, mtime=0)
     require(offset + max(old_size, len(payload)) < len(parent) - 4096,
@@ -160,7 +248,10 @@ def main() -> None:
             and changed_primary == {"init", "bin/boot-proof-reboot", "etc/lynx/payload-bytes", "etc/lynx/payload-sha256"}
             and changed_supplement == {"etc/lynx/persistent-openrc-handoff.sh",
                                        "etc/lynx/wifi-runtime.sh",
-                                       "etc/lynx/autonomous-health-local-handoff.sh"}
+                                       "etc/lynx/autonomous-health-local-handoff.sh",
+                                       "usr/libexec/lynx/autonomous-health-start.sh",
+                                       "usr/share/lynx/health-inputs.tar.gz",
+                                       "usr/share/lynx/health-inputs.sha256"}
             and image[offset + max(old_size, len(payload)):] ==
             parent[offset + max(old_size, len(payload)):],
             "V55 roundtrip or change-scope check failed")

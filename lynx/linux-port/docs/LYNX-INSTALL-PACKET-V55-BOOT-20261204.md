@@ -18,7 +18,12 @@ probes; existing final health sample. A failure stays in reachable BusyBox
 rescue, with a RAM-only `restore-hold` switch to suspend handoff during repair.
 It removes the V53 420-second shutdown timer and every automatic poweroff or
 reboot in the active boot path, including the primary init's earlier failure
-branches, Wi-Fi bootstrap, local health handoff and old reboot helper.
+branches, Wi-Fi bootstrap, local health handoff, the health-start script's
+180-second timer, the nested battery/thermal/health watchers, and the old
+reboot helper. On a hot or invalid sample, the RAM watchers continue to
+observe while the health gate refuses Alpine handoff; the existing cooling
+watcher remains installed. The nested health-inputs archive, its manifest
+and outer checksum are rebuilt together.
 
 The **only intended device partition write is `boot_a`**, the currently active
 slot. `userdata` (Lynx's Alpine root, private memory and notes), `boot_b`,
@@ -31,13 +36,13 @@ is no such proof in this packet, so **no slot switch is authorized**.
 | Artifact | SHA-256 / constraint |
 | --- | --- |
 | Live parent V53 `boot_a`, exact 64 MiB | `c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e` |
-| Offline V55 image `lynx/linux-port/artifacts/principle10-v55-offline/nord3-principle10-v55-untested.img` | `875120952167f7f7f03c3ca23ce7db527e8ead8c78eeca6d9e67c71dc014ea97`, 67,108,864 bytes |
+| Offline V55 image `lynx/linux-port/artifacts/principle10-v55-offline/nord3-principle10-v55-untested.img` | `eb7e9afcdadbc95d06ff6deca7932dde755842df5928d172a1405a961783f1eb`, 67,108,864 bytes. The earlier `87512095...` candidate is superseded and forbidden for flash. |
 | Staged handoff source `lynx/linux-port/persistent-openrc-handoff-v55.sh` | `5d9d50175dff876170aa91a6ad332a8e267544a635c849f61792c7129c372020` |
 | V55 tail source `lynx/linux-port/lynx-v55-local-openrc-tail.sh` | `fcd0c2bd5504a7f7f5bab0f60ddc067e7cc330c72d6aef1e4d320898d3834929` |
 | Config audit to install in the same attended session | `lynx/tools/security/lynx_config_audit.py`, `2ebdd3980cde913c5fe6e4116805ff8a5cd621161e4534972d5be6f02d3fe4f2` (commit `1152e70`, Dushich #855) |
 
 `python3 lynx/tools/build_v55_principle10_boot.py` reconstructs V55 from
-the exact V53 source. It checks all five changed parent members by SHA,
+the exact V53 source. It checks all eight changed parent members by SHA,
 preserves the kernel, command line, payload tail, CPIO member set and
 unmodified members, and refuses parent drift. Its build receipt is next to
 the image. The focused offline suite is

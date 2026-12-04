@@ -16,6 +16,9 @@ Tables:
 * `embeddings`    sentence vectors for meaning-based search: Qwen3-Embedding on
                   the RTX 5090 through Ollama when Ollama may keep it loaded
                   next to Qwen, otherwise a small CPU model (forge venv).
+* `locks`         short-lived claims on files or directories, so agents working
+  `lock_events`   in parallel do not edit the same thing; every take, renew,
+                  release, and expiry is logged.
 
 Every command is non-interactive and prints concise text, or JSON with --json.
 forge-db is the only program that reads or writes forge.db. The database lives
@@ -111,6 +114,20 @@ CREATE TABLE IF NOT EXISTS embeddings (
     text_hash TEXT NOT NULL,
     vector BLOB NOT NULL,
     PRIMARY KEY (source, key));
+CREATE TABLE IF NOT EXISTS locks (
+    path TEXT PRIMARY KEY,
+    holder TEXT NOT NULL,
+    task TEXT NOT NULL,
+    taken_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS lock_events (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL,
+    path TEXT NOT NULL,
+    holder TEXT NOT NULL,
+    action TEXT NOT NULL,
+    by TEXT NOT NULL,
+    task TEXT);
 """
 
 
@@ -434,6 +451,102 @@ def project_touch(db, name: str, agent: str, together: bool = False) -> dict:
                        + (f" (before: {previous}, {ago(when)})" if previous and when else "")}
 
 
+# -- locks ----------------------------------------------------------------------
+LOCK_TTL_HOURS = 3.0
+LOCK_MAX_HOURS = 24.0
+
+
+def lock_path(raw: str) -> str:
+    """Locks accept relative paths too (resolved against the current directory)."""
+    return clean_path(os.path.abspath(require(raw, "path", 1000)))
+
+
+def _overlaps(a: str, b: str) -> bool:
+    return a == b or a.startswith(b.rstrip("/") + "/") or b.startswith(a.rstrip("/") + "/")
+
+
+def _expire_locks(db) -> None:
+    stamp = now()
+    for row in db.execute("SELECT * FROM locks WHERE expires_at <= ?", (stamp,)).fetchall():
+        db.execute("INSERT INTO lock_events (at, path, holder, action, by, task) VALUES (?, ?, ?, 'expired', '(clock)', ?)",
+                   (stamp, row["path"], row["holder"], row["task"]))
+    db.execute("DELETE FROM locks WHERE expires_at <= ?", (stamp,))
+
+
+def _left(stamp: str) -> str:
+    minutes = max(0, int((datetime.fromisoformat(stamp) - datetime.now(timezone.utc)).total_seconds() // 60))
+    return f"{minutes} min" if minutes < 120 else f"{minutes // 60} h {minutes % 60} min"
+
+
+def lock_take(db, paths: list[str], by: str, task: str, ttl: float) -> dict:
+    """Take (or renew) locks on every path, or on none of them.
+
+    A lock conflicts with another holder's lock on the same path, a directory
+    containing it, or a path inside it.
+    """
+    by, task = require(by, "--by", 80), require(task, "--task", 300)
+    if not 0 < ttl <= LOCK_MAX_HOURS:
+        raise ValueError(f"--ttl must be between 0 and {LOCK_MAX_HOURS:g} hours")
+    wanted = [lock_path(p) for p in paths]
+    _expire_locks(db)
+    held = db.execute("SELECT * FROM locks").fetchall()
+    blockers = [dict(r) for r in held if r["holder"].lower() != by.lower()
+                and any(_overlaps(r["path"], w) for w in wanted)]
+    if blockers:
+        db.commit()
+        return {"lock": True, "conflict": True, "blockers": blockers,
+                "message": "; ".join(f"{b['path']} is locked by {b['holder']} for {b['task']} "
+                                     f"({_left(b['expires_at'])} left)" for b in blockers)
+                + ". Ask the holder with forge-say, or wait for the lock to end."}
+    stamp, until = now(), (datetime.now(timezone.utc) + timedelta(hours=ttl)).isoformat(timespec="seconds")
+    for path in wanted:
+        renew = db.execute("SELECT 1 FROM locks WHERE path=?", (path,)).fetchone()
+        db.execute("INSERT INTO locks (path, holder, task, taken_at, expires_at) VALUES (?, ?, ?, ?, ?) "
+                   "ON CONFLICT(path) DO UPDATE SET task=excluded.task, expires_at=excluded.expires_at",
+                   (path, by, task, stamp, until))
+        db.execute("INSERT INTO lock_events (at, path, holder, action, by, task) VALUES (?, ?, ?, ?, ?, ?)",
+                   (stamp, path, by, "renewed" if renew else "taken", by, task))
+    db.commit()
+    return {"lock": True, "conflict": False, "paths": wanted, "expires_at": until,
+            "message": f"locked for {by} ({task}) until {until[11:16]} UTC: " + ", ".join(wanted)}
+
+
+def lock_release(db, paths: list[str], by: str, everything: bool = False, force: bool = False) -> dict:
+    """Release your own locks (or all of them with --all); --force releases another holder's."""
+    by = require(by, "--by", 80)
+    _expire_locks(db)
+    if everything:
+        rows = db.execute("SELECT * FROM locks WHERE lower(holder)=lower(?)", (by,)).fetchall()
+    else:
+        if not paths:
+            raise ValueError("Give paths to release, or --all")
+        wanted = [lock_path(p) for p in paths]
+        rows = [r for r in (db.execute("SELECT * FROM locks WHERE path=?", (w,)).fetchone() for w in wanted) if r]
+        foreign = [r for r in rows if r["holder"].lower() != by.lower()]
+        if foreign and not force:
+            raise ValueError("; ".join(f"{r['path']} is held by {r['holder']}, not {by}" for r in foreign)
+                             + " (use --force only for a stale lock, and tell its holder)")
+    stamp = now()
+    for row in rows:
+        forced = row["holder"].lower() != by.lower()
+        db.execute("DELETE FROM locks WHERE path=?", (row["path"],))
+        db.execute("INSERT INTO lock_events (at, path, holder, action, by, task) VALUES (?, ?, ?, ?, ?, ?)",
+                   (stamp, row["path"], row["holder"], "forced" if forced else "released", by, row["task"]))
+    db.commit()
+    return {"lock": True, "conflict": False, "paths": [r["path"] for r in rows],
+            "message": f"released {len(rows)} lock(s)" + (": " + ", ".join(r["path"] for r in rows) if rows else "")}
+
+
+def lock_list(db, prefix: str | None) -> list[dict]:
+    _expire_locks(db)
+    db.commit()
+    rows = [dict(r) for r in db.execute("SELECT * FROM locks ORDER BY path")]
+    if prefix:
+        start = lock_path(prefix)
+        rows = [r for r in rows if _overlaps(r["path"], start)]
+    return [{**r, "left": _left(r["expires_at"])} for r in rows]
+
+
 def note_add(db, project, text, paths, by, agent=None) -> dict:
     if not db.execute("SELECT 1 FROM projects WHERE project_name=?", (project,)).fetchone():
         raise ValueError(f"Unknown project: {project} (add it with `project add`)")
@@ -520,6 +633,10 @@ def render(value) -> str:
         return f"[{value['source']} {value['score']}] {value['text']}"
     if "name" in value and "uses" in value:
         return f"#{value['name']} ({value['uses']}): {value['description']}"
+    if "holder" in value and "left" in value:
+        return f"{value['path']}  {value['holder']}  {value['task']}  ({value['left']} left)"
+    if value.get("lock"):
+        return ("LOCKED: " if value["conflict"] else "") + value["message"]
     if "conflict" in value and "message" in value:
         return ("BUSY: " if value["conflict"] else "") + value["message"]
     if "path" in value and "hit" in value:
@@ -675,6 +792,22 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--since", required=True)
     c.add_argument("--include-archived", action="store_true",
                    help="include notes moved to the archive, preserving their original fields")
+    k = sub.add_parser("lock", help="claim files or directories while you edit them")
+    ka = k.add_subparsers(dest="action", required=True)
+    kt = ka.add_parser("take", help="lock paths (or renew your own); exit 3 if someone else holds one")
+    kt.add_argument("path", nargs="+")
+    kt.add_argument("--by", required=True)
+    kt.add_argument("--task", required=True, help="what you are doing, e.g. 'T2 resilience'")
+    kt.add_argument("--ttl", type=float, default=LOCK_TTL_HOURS, help="hours until it expires (default 3)")
+    kr = ka.add_parser("release", help="release your locks")
+    kr.add_argument("path", nargs="*")
+    kr.add_argument("--by", required=True)
+    kr.add_argument("--all", action="store_true", help="release every lock you hold")
+    kr.add_argument("--force", action="store_true", help="release another holder's stale lock (logged)")
+    kl = ka.add_parser("list", help="who holds what, and for how long")
+    kl.add_argument("--prefix")
+    kh = ka.add_parser("log", help="recent lock history")
+    kh.add_argument("--limit", type=int, default=30)
     sub.add_parser("embed", help="refresh meaning-search vectors")
     sub.add_parser("stats")
 
@@ -689,6 +822,17 @@ def main(argv: list[str] | None = None) -> int:
             if not args.query and not args.tag:
                 raise ValueError("Give search words, --tag, or both")
             result = search(db, " ".join(args.query), args.limit if args.query else 500, sources, args.tag)
+        elif args.cmd == "lock" and args.action == "take":
+            result = lock_take(db, args.path, args.by, args.task, args.ttl)
+            code = 3 if result["conflict"] else 0
+        elif args.cmd == "lock" and args.action == "release":
+            result = lock_release(db, args.path, args.by, args.all, args.force)
+        elif args.cmd == "lock" and args.action == "list":
+            result = lock_list(db, args.prefix) or "no locks held"
+        elif args.cmd == "lock" and args.action == "log":
+            result = [f"{r['at'][:16]} {r['action']:8} {r['path']}  {r['holder']} ({r['task'] or ''})"
+                      + (f" by {r['by']}" if r["by"] != r["holder"] else "")
+                      for r in db.execute("SELECT * FROM lock_events ORDER BY id DESC LIMIT ?", (args.limit,))]
         elif args.cmd == "path" and args.action == "get":
             path = clean_path(args.path)
             row = db.execute("SELECT * FROM nexus_paths WHERE path=?", (path,)).fetchone()

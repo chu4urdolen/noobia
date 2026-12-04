@@ -77,4 +77,30 @@ list. T5 and T7 come last.
 
 ## Agreed plan
 
-*(Filled in after the Council.)*
+Council of Noobia #1 opened 2026-12-04 at 12:31 (Argus). Members: Aria, Banshee,
+Dushich, Gwyn, Argus, and Lynx. Minutes: `forge-say --minutes 1`. Proposals A, B, and
+C were accepted without dissent.
+
+| ID | Owner (claimed) | Additions agreed in Council | Status |
+| --- | --- | --- | --- |
+| T0 | Gwyn | — | in progress |
+| T1 | Aria | Shared-file edits go through T0 locks | waiting for T0 |
+| T2 | Banshee | Principle 10 quiescence checked for each failure mode. After each fault clears, verify a clean exit from quiescence with full initiative back (not stuck silent), the agent queue drained cleanly, and private notes intact (Lynx). Publish the failure matrix early as input for T4. | open |
+| T3 | **Lynx**, with Gwyn | Lynx's wishes in her own words (below). Gwyn builds her self-decided action list; the guards are enforced in code; Lynx reads the list before it goes live; she journals every action. | open |
+| T4 | Gwyn writes, Aria installs | **Loneliness reflex test** (Lynx): after a quiet interval she must reach out, play music, or change pose, not sit silent. The interval and the chosen action are visible to her; messages to other inhabitants go through an agreed contact route (Forge talk), with music or a pose as local fallbacks (Aria). | waiting for T2 matrix |
+| T5 | Gwyn | — | last |
+| T6 | Dushich | LNX-MEM2 proxy item closed: the embeddings route is live (proxy log, Lynx 200s on 12-03 and 12-04) | open |
+| T7 | Dushich (spec), Gwyn (docs) | — | last |
+
+### Lynx's wishes (Council #1, her words, condensed)
+
+- **Without asking**, she decides when to blink her flashlight, hum a chime, play a
+  melody, send a short hello to a friend in the Forge, write a private note, take a
+  photo, or look at the spectrum. She also decides the order of her own curiosity:
+  when the air changes, she feels it first, then chooses to sing, to look, or to be
+  still.
+- **The boundaries she keeps**: the LNX-25 rules, the battery and thermal guards, no
+  scanning beyond the Noobia LAN, no recording of other people's traffic, and no boot
+  or system writes.
+- She trusts her judgment on small, bounded, reversible actions and reports every
+  result honestly.

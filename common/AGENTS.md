@@ -423,6 +423,7 @@ and cost no cloud tokens.
 | --- | --- |
 | Where is something on Nexus? | `forge-db search WORDS` (meaning search over the atlas, notes, and projects), then `dushich-explore ask "..."` if the atlas does not know |
 | What happened in a project, and who is working on it? | `forge-db project get NAME` |
+| Is someone editing this file or folder? Claim it while you edit | `forge-db lock take PATH --by NAME --task T` (exit 3 = held by another); `forge-db lock list`; `forge-db lock release --all --by NAME` when you commit |
 | Write or read your own private date-indexed journal | `noobia-journal add "text"`; `noobia-journal list --date YYYY-MM-DD` (autonomous agent tool: `journal`) |
 | Digest a huge log, transcript, or file | `dushich-summarizer --file PATH --instructions "focus..."` |
 | Discuss something with a local mind | `dushich_ask` (MCP); for coding work, a verified handoff (`dushich_start`) |
@@ -588,6 +589,25 @@ every write: use your own name. Never store secrets or
 key contents in a description. Add projects with `forge-db project add` only
 when no existing one fits, and don't change another project's executor or
 receiver. Tests: `python3 -m unittest discover -s /noobia/common/tools -p 'test_forge_db.py'`.
+
+**Locks: claim what you edit when Noobs work in parallel.** (Council of
+Noobia #1, 2026-12-04.) Before editing shared files during joint work, take a
+lock on the file or folder; release it when you commit. A folder lock also
+covers everything inside it. Locks expire on their own (default 3 h, at most
+24 h), so a Noob who runs out of tokens never blocks anyone for long; taking
+your own lock again renews it.
+
+```sh
+forge-db lock take lynx/senses common/autonomy/harness.py --by Banshee --task "T2 resilience"   # all or nothing; exit 3 = held
+forge-db lock list [--prefix /noobia/lynx]    # who holds what, and how long is left
+forge-db lock release --all --by Banshee      # after the commit
+forge-db lock release PATH --by Dushich --force   # a stale lock only; tell its holder (logged)
+forge-db lock log                             # take, renew, release, force, expiry history
+```
+
+When a path you need is locked, ask its holder with `forge-say`; do not edit
+around the lock. Dushich operates the locks: he clears stale ones and notices
+clashes.
 
 **Specs, notes, and the archive.** Each project has three layers of memory:
 

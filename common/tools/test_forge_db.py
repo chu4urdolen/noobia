@@ -31,6 +31,47 @@ class ForgeDbTest(unittest.TestCase):
     def tearDown(self):
         self.folder.cleanup()
 
+    def test_locks_block_others_on_same_parent_and_child_paths(self):
+        code, out = run("lock", "take", "/noobia/lynx/senses", "--by", "Banshee", "--task", "T2")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(run("lock", "take", "/noobia/lynx/senses/a.py", "--by", "Gwyn", "--task", "T4")[0], 3)
+        code, out = run("lock", "take", "/noobia/lynx", "--by", "Gwyn", "--task", "T4")
+        self.assertEqual(code, 3)
+        self.assertIn("locked by Banshee for T2", out)
+        self.assertEqual(run("lock", "take", "/noobia/lynx/sensesX", "--by", "Gwyn", "--task", "T4")[0], 0)
+        # the same holder may nest and renew
+        self.assertEqual(run("lock", "take", "/noobia/lynx/senses/a.py", "--by", "banshee", "--task", "T2")[0], 0)
+        self.assertEqual(run("lock", "take", "/noobia/lynx/senses", "--by", "Banshee", "--task", "T2b")[0], 0)
+        listed = json.loads(run("--json", "lock", "list", "--prefix", "/noobia/lynx/senses")[1])
+        self.assertEqual([r["path"] for r in listed], ["/noobia/lynx/senses", "/noobia/lynx/senses/a.py"])
+        self.assertEqual(listed[0]["task"], "T2b")
+
+    def test_take_is_all_or_nothing(self):
+        run("lock", "take", "/noobia/a", "--by", "Aria", "--task", "T1")
+        self.assertEqual(run("lock", "take", "/noobia/b", "/noobia/a/x", "--by", "Gwyn", "--task", "T0")[0], 3)
+        self.assertEqual(run("--json", "lock", "list", "--prefix", "/noobia/b")[1].strip(), '"no locks held"')
+
+    def test_release_own_force_foreign_and_all(self):
+        run("lock", "take", "/noobia/a", "/noobia/b", "--by", "Aria", "--task", "T1")
+        self.assertEqual(run("lock", "release", "/noobia/a", "--by", "Gwyn")[0], 2)
+        self.assertEqual(run("lock", "release", "/noobia/a", "--by", "Dushich", "--force")[0], 0)
+        self.assertEqual(run("lock", "release", "--all", "--by", "Aria")[0], 0)
+        self.assertEqual(run("lock", "list")[1].strip(), "no locks held")
+        actions = run("lock", "log")[1]
+        self.assertIn("forced", actions)
+        self.assertIn("by Dushich", actions)
+        self.assertIn("released", actions)
+
+    def test_expired_locks_free_the_path(self):
+        run("lock", "take", "/noobia/a", "--by", "Aria", "--task", "T1", "--ttl", "1")
+        db = sqlite3.connect(forge_db.DB)
+        db.execute("UPDATE locks SET expires_at='2000-01-01T00:00:00+00:00'")
+        db.commit()
+        db.close()
+        self.assertEqual(run("lock", "take", "/noobia/a", "--by", "Gwyn", "--task", "T0")[0], 0)
+        self.assertIn("expired", run("lock", "log")[1])
+        self.assertEqual(run("lock", "take", "/noobia/c", "--by", "Gwyn", "--task", "T0", "--ttl", "48")[0], 2)
+
     def test_note_archive_copies_up_to_an_id_once(self):
         for text in ("first", "second", "third"):
             self.assertEqual(run("note", "add", "Rose", text, "--by", "Gwyn")[0], 0)

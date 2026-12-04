@@ -160,6 +160,32 @@ class CellularBringupTest(unittest.TestCase):
             self.assertEqual(sent, ["AT+CPIN?", 'AT+CPIN="1234"'])
             self.assertFalse(latch.exists())
 
+    def test_pin_never_leaks_in_logs_or_latch_even_with_echo(self):
+        import io
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as td:
+            latch = Path(td) / "pin_failed"
+            secret = "7391"
+
+            def fake_send_with_echo(cmd):
+                if cmd == "AT+CPIN?":
+                    return ["AT+CPIN?", "+CPIN: SIM PIN", "OK"]
+                return [cmd, "+CME ERROR: 16"]
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                ok = bringup.unlock_sim_if_needed(fake_send_with_echo, pin=secret, latch_path=latch)
+            self.assertFalse(ok)
+            logged = buf.getvalue()
+            latched = latch.read_text(encoding="utf-8")
+            self.assertNotIn(secret, logged)
+            self.assertNotIn(secret, latched)
+            self.assertIn("<redacted>", logged)
+            self.assertIn("<redacted>", latched)
+            self.assertNotIn(secret, bringup.redact_secrets(f'AT+CPIN="{secret}"'))
+            self.assertNotIn(secret, bringup.redact_secrets(f"AT+CPIN={secret}"))
+
 
 if __name__ == "__main__":
     unittest.main()

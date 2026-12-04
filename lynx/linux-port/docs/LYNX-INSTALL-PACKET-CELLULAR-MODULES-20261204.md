@@ -22,7 +22,7 @@ Changes in `lynx/tools/operator/lynx_cellular_bringup.py`:
 
 | Repo source | Target on Lynx (port 2222) | Owner & Mode | Baseline SHA-256 (verified 2026-12-04) | New SHA-256 |
 |---|---|---|---|---|
-| `lynx/tools/operator/lynx_cellular_bringup.py` | `/var/lib/noobia/ccci/bringup.py` | `root:root`, `0700` | `c54613fff364bbb7b87b29832b6a66d0bff252a0fd7607ffca81e223caced807` | `29d6db8f82df2d784f2ca348c3071748de2b0e89e34d6b693a111ed6fbbb497c` |
+| `lynx/tools/operator/lynx_cellular_bringup.py` | `/var/lib/noobia/ccci/bringup.py` | `root:root`, `0700` | `c54613fff364bbb7b87b29832b6a66d0bff252a0fd7607ffca81e223caced807` | `d437bb639534811897f0b30961705f6282a0e5a77d1f902a0d2a3bcd543f9c36` |
 
 Zero drift: live `/var/lib/noobia/ccci/bringup.py` matches `HEAD^` (`c54613ff...`) byte for byte.
 
@@ -52,7 +52,7 @@ chmod 0700 /var/lib/noobia/ccci/bringup.py.tmp
 python3 -m py_compile /var/lib/noobia/ccci/bringup.py.tmp
 mv /var/lib/noobia/ccci/bringup.py.tmp /var/lib/noobia/ccci/bringup.py
 sha256sum /var/lib/noobia/ccci/bringup.py
-# Expected: 29d6db8f82df2d784f2ca348c3071748de2b0e89e34d6b693a111ed6fbbb497c
+# Expected: d437bb639534811897f0b30961705f6282a0e5a77d1f902a0d2a3bcd543f9c36
 
 # Optional private carrier/PIN config (0600 root:root, NEVER in Git):
 # install -m 600 -o root -g root /dev/null /etc/lynx/cellular.conf
@@ -83,7 +83,7 @@ lynx-status --json | head -n 20
 Offline tests on Nexus:
 ```sh
 python3 -m unittest discover -s /noobia/lynx/tools/operator -p 'test_*.py' -v
-# Expected: Ran 18 tests ... OK
+# Expected: Ran 19 tests ... OK
 ```
 
 ## Disable Switch (instant, no reboot)

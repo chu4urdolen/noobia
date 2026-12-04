@@ -114,6 +114,14 @@ def _write_pin_failed_latch(latch_path: Path, reason: str) -> None:
         tmp.unlink(missing_ok=True)
 
 
+_CPIN_SECRET_RE = re.compile(r'(?i)(AT\+CPIN\s*=\s*)"?[^"\s,;]+"?')
+
+
+def redact_secrets(text: str) -> str:
+    """Redact SIM PIN digits from AT+CPIN=... commands and echoed modem replies."""
+    return _CPIN_SECRET_RE.sub(r'\1"<redacted>"', text)
+
+
 def log(msg: str) -> None:
     print(f"[cellular-bringup] {msg}", flush=True)
 
@@ -385,7 +393,7 @@ def send_at(fd: int, cmd: str, timeout: float = 3.0) -> list[str]:
     try:
         os.write(fd, cmd_bytes)
     except OSError as exc:
-        log(f"write error on {cmd}: {exc}")
+        log(f"write error on {redact_secrets(cmd)}: {exc}")
         return []
 
     lines: list[str] = []
@@ -445,11 +453,12 @@ def unlock_sim_if_needed(
 
     log("Unlocking SIM with configured PIN...")
     unlock_res = send_fn(f'AT+CPIN="{pin}"')
-    log(f"CPIN unlock result -> {unlock_res}")
-    if any(l.strip() == "OK" for l in unlock_res):
+    safe_res = [redact_secrets(l) for l in unlock_res]
+    log(f"CPIN unlock result -> {safe_res}")
+    if any(l.strip() == "OK" for l in safe_res):
         return True
 
-    reason = "; ".join(unlock_res)[:160] or "no_ok_response"
+    reason = "; ".join(safe_res)[:160] or "no_ok_response"
     _write_pin_failed_latch(latch_path, reason)
     log(f"SIM PIN unlock failed; latched {latch_path} so future boots will never lock the SIM.")
     return False

@@ -37,7 +37,7 @@ conversation** (nothing is sent), 2 on bad input, 1 when delivery failed.
   message reopens the discussion.
 - **Pause on low tokens** (Tom, 2026-12-04: "the Council should pause if
   anyone runs out of tokens"). While any member is under the agreed token line
-  (under 25 % of the 5-hour or 15 % of the weekly limit, from `noobia-quota`'s
+  (under 10 % of the 5-hour or 3 % of the weekly limit, from `noobia-quota`'s
   last figures), the Council is `paused`. It delivers nothing (`--council` is
   refused, nothing is sent), its clock stops, and autonomous Noobs are not held
   quiet. The other members get one pause notice; the low one gets none. It

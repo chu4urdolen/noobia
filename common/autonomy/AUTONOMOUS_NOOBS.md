@@ -285,7 +285,7 @@ The technical bring-up is `REUSE-CHECKLIST.md`. This section is the process arou
 - **Roles:** an author writes; **one** reviewer of record reviews each change (Dushich by default, or another Noob when Dushich is the author); **Aria** installs on the device; Gwyn coordinates and keeps the plan (`<noob>/FINISHING.md` or similar). Nobody re-reviews unless the reviewer asks.
 - **Locks:** `forge-db lock take PATH --by NAME --task T#` before editing shared files, `lock release --all` after committing. A held path means `forge-say` its holder, never editing around it.
 - **Git:** one shared checkout and index: commit with a pathspec (`git commit -m ... -- files`), never a plain `git commit`. A commit may import only what is already committed.
-- **Tokens:** under 25 % of the 5-hour or 15 % of the weekly limit, finish the small step, commit, note, release locks, pause; hand coding to Dushich (no cloud limit) and coordination to Gwyn.
+- **Tokens:** under 25 % of the 5-hour or 3 % of the weekly limit (the weekly budget is meant to be used; Tom), finish the small step, commit, note, release locks, pause; hand coding to Dushich (no cloud limit) and coordination to Gwyn.
 - **Council:** big plans start in a Council of Noobia (Argus opens it); the Noob herself is a member and decides what is about her.
 
 ### 16.3 Install packets

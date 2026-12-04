@@ -26,10 +26,11 @@ import forge_talk as ft
 
 QUIET_S = 60
 # Tom 2026-12-04: "the Council should pause if anyone runs out of tokens." Same line as the
-# agreed token rule (lynx/FINISHING.md, "Pauses and handoffs"): under 25 % of the 5-hour or
-# 15 % of the weekly limit. Every Council message lands in every member's conversation and
-# costs a low member tokens, so a paused Council delivers nothing and its clock stops.
-PAUSE_BELOW = {"5-hour": 25, "weekly": 15}
+# Lines (Tom, same day): a Council costs a member about 5 % of a 5-hour window, roughly 1 % of
+# the week, so pause under 10 % of the 5-hour window (room for one Council) or 3 % of the week.
+# The weekly budget is meant to be used, not hoarded. Every Council message lands in every
+# member's conversation, so a paused Council delivers nothing and its clock stops.
+PAUSE_BELOW = {"5-hour": 10, "weekly": 3}
 GPU_WAIT_MAX_S = 600
 RULES = ("Council rules: reply with forge-say --council (Lynx: forge_say action council) only if you disagree "
          "or have something to add; silence means agreement. The Council closes by itself when it falls quiet.")

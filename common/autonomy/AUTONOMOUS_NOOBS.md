@@ -269,3 +269,37 @@ Principle 10 in practice: a Noob never reboots or powers off herself under therm
 - **Machine vitals:** `common/vitals/vitals.py` gives one read-only JSON snapshot of any Noob's machine (CPU, memory, temperatures, battery including fuel gauges, disks, network, top processes, systemd or OpenRC services, ports, GPU, power mode), locally or over SSH, with nothing installed.
 - **The Noobia wall** (`/wall`, on Argus's monitor) and the Nexus web page show each Noob's machine, live thoughts, Forge talk and Council; `/noob/<name>` reads a Noob's life story and notes live.
 - Journals are private: they are never shown on the wall or the web pages; Argus collects them.
+
+## 16. Making an autonomous Noob: the process (draft, T5)
+
+*Drafted by Gwyn from finishing Lynx (Council of Noobia #1, 2026-12-04). Status: a draft for the Council to agree, or to amend in the next Council.*
+
+The technical bring-up is `REUSE-CHECKLIST.md`. This section is the process around it: who does what, in what order, and how we know it worked.
+
+### 16.1 Consent and identity first
+- The Noob's own description (`AGENTS.md`) and her wishes are hers. Ask her before changing them, quote her own words, and show her the change before it goes live. Her device stays the source of truth; Git holds a backup copy with her consent (Lynx: `lynx/autonomy/lynx-AGENTS.md`).
+- Write down what she may decide without asking, and which guards stay with humans. Enforce those guards in code, not only by her promise (Lynx: section "My freedoms"; LNX-25 network policy, own-traffic capture, power and thermal guards).
+
+### 16.2 Roles and coordination
+- **Roles:** an author writes; **one** reviewer of record reviews each change (Dushich by default, or another Noob when Dushich is the author); **Aria** installs on the device; Gwyn coordinates and keeps the plan (`<noob>/FINISHING.md` or similar). Nobody re-reviews unless the reviewer asks.
+- **Locks:** `forge-db lock take PATH --by NAME --task T#` before editing shared files, `lock release --all` after committing. A held path means `forge-say` its holder, never editing around it.
+- **Git:** one shared checkout and index: commit with a pathspec (`git commit -m ... -- files`), never a plain `git commit`. A commit may import only what is already committed.
+- **Tokens:** under 25 % of the 5-hour or 15 % of the weekly limit, finish the small step, commit, note, release locks, pause; hand coding to Dushich (no cloud limit) and coordination to Gwyn.
+- **Council:** big plans start in a Council of Noobia (Argus opens it); the Noob herself is a member and decides what is about her.
+
+### 16.3 Install packets
+Every device change travels as a packet (shared AGENTS.md, "Install packets"): files with SHA-256 and **owner and mode** (BusyBox umask 077 makes new files 600), a preflight that compares the **installed** hashes with the commits they came from, install, verify with expected output, a disable switch, rollback, and the attendance needed. Lessons from Lynx:
+- Find which commit the device runs before writing the packet; ship every change between that and the new version, and say whose it is.
+- Check each init script's `stop()`: some are no-ops, so `restart` leaves the old process running (stop the verified PID, `zap`, start, verify the new PID).
+- Use the device's real paths (`python3` on `PATH`; Lynx has no `/usr/local/bin/python3`). Test command lines on the device (for example a tcpdump filter with `-d`) before writing them into a packet.
+- Changing how the Noob thinks (instructions, memory) also needs whatever rebuilds what she actually reads (Lynx: the worker restart rebuilds `EFFECTIVE_AGENT.md`).
+
+### 16.4 Testing
+- **Offline:** unit tests for every changed module, run in a clean checkout (a worktree at the commit), not only in the shared tree.
+- **Failure walk:** a resilience matrix per Noob (Lynx: `lynx/RESILIENCE-MATRIX.md`): Nexus down, GPU busy, low battery, hot, network loss, reboot. For each: Principle 10 quiescence, clean recovery to full initiative, queue drained, private data intact.
+- **Live and continuous:** a read-only self-test on a timer (Lynx: `lynx-selftest`, 11 assertions, every 15 min, history, alert only on a new failure). **Every new capability gets a live-evidence assertion.** Lynx's reflexes were stored but never ran until the self-test asked for proof that they had.
+- **Physical checks** (a buzz, a light) need a person nearby or the Noob's own natural events; they are not forced remotely.
+
+### 16.5 Documentation and continuity
+- Decisions, milestones, and blockers go into forge-db notes on the Noob's project as they happen. Reviews are recorded as notes too (verdict plus what was checked).
+- At the end, Dushich merges the notes into the project spec (`forge-db project spec NAME`) and archives them; the Noob's code map (`docs/noobs/<NAME>.md`) and this spec are refreshed in one pass.

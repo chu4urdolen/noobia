@@ -77,9 +77,9 @@ The backup receipt and hashes are private; never publish memory contents.
    [LYNX-V55-RESCUE-RESTORE.md](LYNX-V55-RESCUE-RESTORE.md). Check pinned
    port-22 SSH and the exact `boot_a` rollback image. A prior successful
    `boot_a` restoration alone does not demonstrate that V55 rescue is
-   reachable. Test the V55 rescue/hold path with a RAM boot first if supported.
-   If `fastboot boot` is unsupported, stop for Tom, Gwyn and Dushich to
-   explicitly decide how to establish rollback before any flash.
+   reachable. Test the V55 rescue/hold path with a successful RAM boot.
+   If `fastboot boot` is unsupported, fails, or cannot complete this trial,
+   **STOP. No flash. There is no exception path in this packet.**
 
 Any missing, partial, mismatched, unreadable or stale backup is **NO GO**.
 Record SHA, size, validation output, device identity and reviewer verdicts
@@ -99,12 +99,12 @@ an autonomous reboot command. With the known local platform-tools binary,
 check serial `89BYAY5L4T9HFUOV`, product, unlocked state, `current-slot: a`,
 partition size, and `fastboot getvar` output before doing anything else.
 If the identity or slot differs, STOP. Check whether `fastboot boot IMAGE` is
-supported by this bootloader. If it is, RAM boot the exact V55 image (no
-partition write), observe pinned port-22 BusyBox rescue and `/init` identity,
+supported by this bootloader. RAM boot the exact V55 image (no partition
+write), observe pinned port-22 BusyBox rescue and `/init` identity,
 exercise `restore-hold`, confirm it stays reachable beyond 420 s, release
 hold and observe a healthy Alpine handoff on 2222. The RAM trial must show
 how to get back into rescue and restore V53 `boot_a` if the handoff fails.
-If any part cannot be demonstrated safely, stop and review the gap.
+If any part fails or cannot be demonstrated safely, **STOP. No flash.**
 
 Attended command plan from `/noobia` after all identity and hash checks
 (the RAM boot command itself is **HOLD** until Gate 1 is signed):
@@ -129,8 +129,8 @@ reviewed image to `boot_a` with the pinned serial. No `flashall`, `update`,
 format, `set_active`, or implicit reboot. The operation must produce a flash
 receipt naming only `boot_a`. Keep the original V53 image at hand. A successful
 flash command is not proof of boot: boot only with Tom still present and
-continue to Gate 4. If the RAM trial was impossible, this step remains HOLD
-until the reviewers and Tom revise the rollback gate in writing.
+continue to Gate 4. **A failed, unsupported, or incomplete RAM trial blocks
+the flash absolutely.**
 
 The single write command is the following, **for a later attended session
 only**; do not copy it into a background job or combine it with reboot:

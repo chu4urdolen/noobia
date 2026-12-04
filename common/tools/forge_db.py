@@ -466,6 +466,9 @@ def _overlaps(a: str, b: str) -> bool:
 
 
 def _expire_locks(db) -> None:
+    """Expire old locks. Opens the write transaction first, so check-then-take is atomic."""
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
     stamp = now()
     for row in db.execute("SELECT * FROM locks WHERE expires_at <= ?", (stamp,)).fetchall():
         db.execute("INSERT INTO lock_events (at, path, holder, action, by, task) VALUES (?, ?, ?, 'expired', '(clock)', ?)",
@@ -534,7 +537,8 @@ def lock_release(db, paths: list[str], by: str, everything: bool = False, force:
                    (stamp, row["path"], row["holder"], "forced" if forced else "released", by, row["task"]))
     db.commit()
     return {"lock": True, "conflict": False, "paths": [r["path"] for r in rows],
-            "message": f"released {len(rows)} lock(s)" + (": " + ", ".join(r["path"] for r in rows) if rows else "")}
+            "message": f"released {len(rows)} lock(s)" + (": " + ", ".join(r["path"] for r in rows) if rows
+                                                         else " (none of those paths was locked)")}
 
 
 def lock_list(db, prefix: str | None) -> list[dict]:

@@ -34,7 +34,7 @@ try:  # package import on a Noob (autonomy.noob) or common.autonomy.noob on Nexu
 except ImportError:  # direct import from this folder
     import contacts  # type: ignore
 
-CONFIG_PATH = Path(os.environ.get("NOOB_CONFIG", "/etc/noobia/noob.json"))
+CONFIG_PATH = Path("/etc/noobia/noob.json")
 LEGACY_AUTONOMY = Path("/etc/noobia/autonomy.json")
 LEGACY_BRAIN_DIRS = ("/etc/{name}/brain.json", "/etc/noobia/brain.json")
 PRIVATE_TIERS = ("nexus", "local")
@@ -72,7 +72,7 @@ class Noob:
     # -- loading ---------------------------------------------------------------------
     @classmethod
     def load(cls, path: str | Path | None = None) -> "Noob":
-        path = Path(path or CONFIG_PATH)
+        path = Path(path or os.environ.get("NOOB_CONFIG", str(CONFIG_PATH)))
         data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         if data.get("version") == 2:
             return cls.from_v2(data, source=str(path))
@@ -275,6 +275,11 @@ def _to_service(url: str) -> str | None:
         if path.endswith(suffix):
             path = path[: -len(suffix)]
     return f"{machine}:{parsed.port}{path}"
+
+
+def current_name() -> str:
+    """The active Noob's name from noob.json (or a neutral fallback)."""
+    return Noob.load().name
 
 
 def main() -> int:

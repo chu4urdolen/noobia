@@ -103,3 +103,12 @@ Removing `/etc/lynx/power-thermal-guard.disable` re-enables the worker `ready()`
 ## Attendance
 
 Author Dushich (no self-review); reviewer of record **Gwyn**; installer **Aria**.
+
+## Installed 2026-12-04 by Aria (forge-db #785): deviation from step 5
+
+`lynx-battery-reserve`'s OpenRC `stop()` deliberately does nothing, so
+`rc-service lynx-battery-reserve restart` leaves the old watcher process
+running the old script. Aria stopped the verified old PID, ran `rc-service
+lynx-battery-reserve zap`, started it again, and checked the new PID. Use the
+same steps for any init script whose `stop()` is a no-op. Check `stop()` before
+trusting `restart`.

@@ -10,6 +10,8 @@ Alpine). The judging happens on Nexus in lynx_selftest.py.
 import glob
 import json
 import os
+import sys
+import re
 import sqlite3
 import subprocess
 import time
@@ -140,6 +142,33 @@ def json_file(path):
         return None
 
 
+SENSES_LOG = "/var/log/lynx-senses.log"
+SENSE_LINE = re.compile(r"^(?:optional )?sense ([a-z_]+): (.*)$")
+
+
+def sense_errors(offset: int) -> dict:
+    """Per-sense failure lines in the senses log since `offset` (the size the previous run saw).
+
+    The loop logs only failures, without timestamps, so recency comes from the offset. Read-only;
+    at most the last 512 KB; a shrunk log (rotated) is read from its start."""
+    try:
+        size = os.path.getsize(SENSES_LOG)
+    except OSError as exc:
+        return {"error": f"{type(exc).__name__}"}
+    start = offset if 0 <= offset <= size else (0 if offset > size else max(0, size - 200_000))
+    start = max(start, size - 512_000)
+    errors = {}
+    with open(SENSES_LOG, "rb") as f:
+        f.seek(start)
+        for raw in f.read(size - start).decode("utf-8", "replace").splitlines():
+            m = SENSE_LINE.match(raw)
+            if m:
+                e = errors.setdefault(m.group(1), {"count": 0})
+                e["count"] += 1
+                e["last"] = m.group(2)[:160]
+    return {"size": size, "from": start, "errors": errors}
+
+
 def network():
     addrs = subprocess.run(["ip", "-4", "-o", "addr", "show", "wlan0"], capture_output=True, text=True, timeout=5).stdout
     return {"carrier": read("/sys/class/net/wlan0/carrier"), "ipv4": "inet " in addrs}
@@ -161,6 +190,7 @@ def main():
         "dbs": {name: db_health(path) for name, path in PRIVATE_DBS.items()},
         "reflexes": reflexes(),
         "network": network(),
+        "sense_errors": sense_errors(int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].lstrip("-").isdigit() else -1),
         "guard_disable_flag_present": os.path.exists(GUARD_DISABLE_FLAG),
         "cooling_blocked": {os.path.basename(p)[:-8]: read(p) for p in sorted(glob.glob(cooling + "/*.blocked"))},
         "thermal_mc": max((int(v) for v in (read(p) for p in glob.glob("/sys/class/thermal/thermal_zone*/temp"))

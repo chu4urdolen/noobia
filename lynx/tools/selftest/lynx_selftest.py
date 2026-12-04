@@ -18,7 +18,7 @@ Assertions (ids are stable; the matrix is lynx/RESILIENCE-MATRIX.md, T2):
   network      wlan0 has carrier and an IPv4 address
   guards       guard services run and no cooling device is ceded (blocked); warn while
                the guard-disable flag bypasses them (G7)
-  senses       a sense event was captured in the last 15 min
+  senses       no sense logged a failure since the last run (EXPECTED_DOWN aside), and a sense event was captured in the last 15 min
   reflexes     enabled reflexes have fired at least once and none failed recently
   loneliness   when she has been lonely for a while, she did something outward since (Lynx's ask)
   inference    the Nexus inference proxy answers /health
@@ -50,12 +50,14 @@ CORE = ("lynx-senses", "noobia-autonomyd", "lynx-agent-worker", "lynx-noobd", "l
         "lynx-display", "lynx-wifi", "lynx-solitude", "lynx-inspiration", "lynx-live-contacts")
 GUARDS = ("lynx-charge-guard", "lynx-health", "lynx-battery-reserve")
 RANK = {"pass": 0, "warn": 1, "fail": 2}
+# Senses that fail every cycle by design; any other sense that logs a failure fails `senses`.
+EXPECTED_DOWN = {"bluetooth": "bluetoothd not started automatically, LNX-18"}
 GUARD_DISABLE_FLAG = "/etc/lynx/power-thermal-guard.disable"
 
 
-def probe(timeout: float = 45) -> dict:
+def probe(timeout: float = 45, log_offset: int = -1) -> dict:
     from lynx_wifi_v19_contact import ssh_command
-    argv = ssh_command(LYNX_IP, "python3 -")
+    argv = ssh_command(LYNX_IP, f"python3 - {int(log_offset)}")
     argv[-2:-2] = ["-p", str(LYNX_PORT)]
     result = subprocess.run(argv, input=(HERE / "probe.py").read_bytes(), capture_output=True, timeout=timeout)
     if result.returncode != 0:
@@ -143,8 +145,16 @@ def judge(p: dict | None, error: str | None = None, inference: bool | None = Non
         add("guards", True, "guards running, no cooling device ceded")
 
     age = p.get("last_sense_ago_s")
-    add("senses", age is not None and age <= SENSE_MAX_AGE_S,
-        f"last sense event {age} s ago" if age is not None else "no sense events recorded", warn_only=not active)
+    se = p.get("sense_errors") or {}
+    errs = {n: e for n, e in (se.get("errors") or {}).items() if n not in EXPECTED_DOWN}
+    known = sorted(n for n in (se.get("errors") or {}) if n in EXPECTED_DOWN)
+    fresh = age is not None and age <= SENSE_MAX_AGE_S
+    detail = f"last sense event {age} s ago" if age is not None else "no sense events recorded"
+    if errs:
+        detail = "failing: " + "; ".join(f"{n} x{e['count']} ({e.get('last', '')[:100]})" for n, e in sorted(errs.items()))
+    elif known:
+        detail += "; expected down: " + ", ".join(f"{n} ({EXPECTED_DOWN[n]})" for n in known)
+    add("senses", fresh and not errs, detail, warn_only=not active and not errs)
 
     r = p.get("reflexes", {})
     if not r.get("present") or not r.get("enabled"):
@@ -187,6 +197,15 @@ def overall(results: list[dict]) -> str:
     return max((r["status"] for r in results), key=RANK.get, default="pass")
 
 
+def last_log_offset(db) -> int:
+    """The senses-log size the previous probe saw, so this run reads only what is new."""
+    row = db.execute("SELECT probe FROM runs WHERE probe IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+    try:
+        return int(json.loads(row["probe"])["sense_errors"]["size"])
+    except Exception:
+        return -1
+
+
 def previous(db) -> dict:
     row = db.execute("SELECT results FROM runs ORDER BY id DESC LIMIT 1").fetchone()
     return {r["id"]: r["status"] for r in json.loads(row["results"])} if row else {}
@@ -206,7 +225,7 @@ def line(results: list[dict]) -> str:
 def cmd_run(args) -> int:
     inference = proxy_ok()
     try:
-        p, error = probe(), None
+        p, error = probe(log_offset=last_log_offset(connect())), None
     except Exception as exc:
         p, error = None, f"{type(exc).__name__}: {str(exc)[:200]}"
     results = judge(p, error, inference)

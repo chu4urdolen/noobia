@@ -94,6 +94,19 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(both["status"], "fail")
         self.assertIn("power-thermal-guard.disable", both["detail"])
 
+    def test_a_failing_sense_fails_but_expected_down_does_not(self):
+        broken = {"size": 900, "from": 100, "errors": {
+            "power": {"count": 16, "last": '{"detail": "lynx-status schema is 3, expected 2", "ok": false}'},
+            "bluetooth": {"count": 369, "last": "bluetoothd not answering"}}}
+        result = status(st.judge(self.probe(sense_errors=broken)), "senses")
+        self.assertEqual(result["status"], "fail")
+        self.assertIn("power x16", result["detail"])
+        self.assertNotIn("bluetooth x", result["detail"])
+        only_bt = {"size": 900, "from": 100, "errors": {"bluetooth": {"count": 3, "last": "x"}}}
+        ok = status(st.judge(self.probe(sense_errors=only_bt)), "senses")
+        self.assertEqual(ok["status"], "pass")
+        self.assertIn("expected down: bluetooth", ok["detail"])
+
     def test_reflexes_that_never_fired_warn(self):
         r = {"present": True, "enabled": 2, "executions": 0, "failed": 0, "last_run_ago_s": None}
         self.assertEqual(status(st.judge(self.probe(reflexes=r)), "reflexes")["status"], "warn")
@@ -106,6 +119,25 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(status(acted, "loneliness")["status"], "pass")
         fresh = {"lonely": True, "quiet_min": 16, "last_contact_ts": HEALTHY["at"] - 960}
         self.assertEqual(status(st.judge(self.probe(solitude=fresh, outward_ago_s={})), "loneliness")["status"], "pass")
+
+
+class SenseLogTest(unittest.TestCase):
+    def test_reads_only_what_is_new(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import probe as pr
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "senses.log"
+            log.write_text('sense power: {"ok": false, "detail": "old"}\n')
+            with mock.patch.object(pr, "SENSES_LOG", str(log)):
+                first = pr.sense_errors(-1)
+                self.assertEqual(first["errors"]["power"]["count"], 1)
+                with log.open("a") as f:
+                    f.write('sense wifi: LookupError: lynx-status schema is 3, expected 2\nNOOBIA P1 wifi x | y\n')
+                second = pr.sense_errors(first["size"])
+                self.assertEqual(list(second["errors"]), ["wifi"])          # power was before the offset
+                self.assertIn("schema is 3", second["errors"]["wifi"]["last"])
+                log.write_text("")                                          # rotated: smaller than offset
+                self.assertEqual(pr.sense_errors(second["size"])["errors"], {})
 
 
 class HistoryTest(unittest.TestCase):

@@ -43,6 +43,13 @@ class ConfigAuditTest(unittest.TestCase):
     def ids(self, r, level=None):
         return {f["id"].split(":")[0] for f in r["findings"] if level is None or f["level"] == level}
 
+    def test_repo_init_script_keeps_its_boot_pin(self):
+        # 2026-12-04: G5b edited openrc-lynx-health; the boot hand-off pins it by hash, so the
+        # installed copy would have refused the next boot. Change it only with a new boot pack.
+        repo = Path(__file__).resolve().parents[2] / "linux-port" / "openrc-lynx-health"
+        self.assertEqual(hashlib.sha256(repo.read_bytes()).hexdigest(), a.PINS["etc/init.d/lynx-health"],
+                         "openrc-lynx-health is pinned by the boot hand-off: regenerate the boot pack first")
+
     def test_clean_lynx_is_ok(self):
         r = self.run_audit()
         self.assertTrue(r["ok"], r["findings"])

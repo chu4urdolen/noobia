@@ -1,4 +1,4 @@
-"""Camera sense emitter for Lynx (S1).
+"""Camera sense emitter for Noobs with a frame source (S1).
 
 Reads camera frame, queries Nexus detect service (via E5 route),
 and emits P1 on a NEW label, or P0/silent on repeated labels.
@@ -25,7 +25,7 @@ from sense import format_line, emit
 class CameraSense:
     def __init__(
         self,
-        detect_url: str = "http://192.168.100.106:5050/detect",
+        detect_url: str,
         seen_window_s: float = 300.0,
         timeout_s: float = 5.0,
         emit_fn=None,

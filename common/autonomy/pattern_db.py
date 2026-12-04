@@ -25,10 +25,14 @@ def _utc_now_iso() -> str:
 class PatternDB:
     """SQLite pattern database with host and output_message indexes."""
 
-    def __init__(self, db_path: str | Path | None = None, seed_defaults: bool = True):
+    def __init__(self, db_path: str | Path | None = None, seed_defaults: bool = False,
+                 seed_host: str | None = None):
+        if seed_defaults and not seed_host:
+            raise ValueError("seed_host is required when seed_defaults is enabled")
         self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.seed_defaults = seed_defaults
+        self.seed_host = seed_host
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
@@ -74,13 +78,13 @@ class PatternDB:
 
             # Seed default ignore patterns for null perceptions if not present
             if self.seed_defaults:
-                self._seed_default_ignores(conn)
+                self._seed_default_ignores(conn, self.seed_host)
 
-    def _seed_default_ignores(self, conn: sqlite3.Connection) -> None:
+    def _seed_default_ignores(self, conn: sqlite3.Connection, host: str) -> None:
         defaults = [
             {
                 "id": "ignore-camera-empty-frame",
-                "host": "lynx",
+                "host": host,
                 "sense": "camera",
                 "event": "frame.analyzed",
                 "fields": {"objects": "0"},
@@ -91,7 +95,7 @@ class PatternDB:
             },
             {
                 "id": "ignore-hearing-status-sample",
-                "host": "lynx",
+                "host": host,
                 "sense": "hearing",
                 "event": "status.sample",
                 "fields": None,
@@ -102,7 +106,7 @@ class PatternDB:
             },
             {
                 "id": "ignore-camera-status-sample",
-                "host": "lynx",
+                "host": host,
                 "sense": "camera",
                 "event": "status.sample",
                 "fields": None,
@@ -114,6 +118,12 @@ class PatternDB:
         ]
         now = _utc_now_iso()
         for d in defaults:
+            # Older Lynx databases have unprefixed IDs. Keep those rows and
+            # give fresh seeds globally unique IDs so hosts cannot collide.
+            legacy = conn.execute("SELECT host FROM patterns WHERE pattern_id = ?", (d["id"],)).fetchone()
+            if legacy and legacy[0] == host:
+                continue
+            pattern_id = f"{host}-{d['id']}"
             fields_json = json.dumps(d["fields"]) if d["fields"] else None
             must_ex = json.dumps(d["must"])
             must_not_ex = json.dumps(d["must_not"])
@@ -124,11 +134,11 @@ class PatternDB:
                     must_not_examples, origin, created_at, last_hit_at, is_ignore
                 ) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, 0, 0, 0, 1, ?, ?, 'default', ?, NULL, 1)
             """, (
-                d["id"], d["host"], d["sense"], d["event"], fields_json,
+                pattern_id, d["host"], d["sense"], d["event"], fields_json,
                 d["message"], must_ex, must_not_ex, now
             ))
 
-    def upsert_pattern(self, pattern: dict[str, Any], host: str = "lynx", initial_count: int = 1) -> bool:
+    def upsert_pattern(self, pattern: dict[str, Any], host: str, initial_count: int = 1) -> bool:
         """Insert or update a structured pattern from Aigel or operator."""
         pattern_id = pattern.get("id")
         if not pattern_id or not isinstance(pattern_id, str):
@@ -308,7 +318,7 @@ class PatternDB:
             cur = conn.execute("DELETE FROM patterns WHERE pattern_id = ?", (pattern_id,))
             return cur.rowcount > 0
 
-    def is_ignored(self, parsed_line: dict, host: str = "lynx") -> bool:
+    def is_ignored(self, parsed_line: dict, host: str) -> bool:
         """Check if parsed_line matches any active ignore pattern for host."""
         if not parsed_line or not isinstance(parsed_line, dict):
             return False

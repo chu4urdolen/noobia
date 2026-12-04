@@ -143,7 +143,9 @@ class Prioritizer:
         self.repeat_window_s = float(repeat_window_s)
 
         allowed = sources if sources is not None else allowlist
-        self.sources = set(allowed) if allowed is not None else {"wpa_supplicant", "kernel", "lynx-bluetoothd"}
+        # A caller that omits sources has no permission to read host log tags.
+        # Each Noob supplies its own allowlist through noob.json.
+        self.sources = set(allowed) if allowed is not None else set()
 
         # Validate incoming rules; reject invalid on load
         self._rules: list[dict] = []

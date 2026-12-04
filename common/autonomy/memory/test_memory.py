@@ -54,7 +54,7 @@ class TestMemorySubsystem(unittest.TestCase):
         agents_md = self.root / "AGENTS.md"
         agents_md.write_text("# Lynx Role\nBase personality.", encoding="utf-8")
         db = NotesDB(self.root / "notes.db")
-        mgr = LifeStoryManager(self.root / "lifestory.json", db, agents_md)
+        mgr = LifeStoryManager(self.root / "lifestory.json", db, agents_md, seed="I am Lynx.")
 
         # Initial prompt
         prompt = mgr.build_effective_description()

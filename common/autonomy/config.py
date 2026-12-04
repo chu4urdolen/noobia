@@ -90,7 +90,7 @@ def get_default_autonomy_config(noob_name: str = "default") -> Dict[str, Any]:
             "log_file": f"/var/log/{noob_name.lower()}/messages",
         },
         "aigel": {
-            "url": "http://192.168.100.106:112/api/v1/chunk",
+            "url": "",
             "hmac_secret_file": f"/etc/noobia/aigel-{noob_name.lower()}.secret",
             "enabled": False,
         },
@@ -314,8 +314,8 @@ def save_event_priorities(noob_name: str, priorities_data: Dict[str, Any], confi
     with open(target, "w", encoding="utf-8") as f:
         json.dump(priorities_data, f, indent=2)
         f.write("\n")
-    # Also update shared if noob_name in ('default', 'lynx')
-    if noob_name.lower() in ("default", "lynx"):
+    # Only an explicit edit of the default profile may change all Noobs.
+    if noob_name.lower() == "default":
         shared = cdir / "event_priorities.json"
         try:
             with open(shared, "w", encoding="utf-8") as f:

@@ -30,17 +30,19 @@ class LifeStoryState:
 
 
 class LifeStoryManager:
-    def __init__(self, state_file: str | Path, notes_db: NotesDB, base_agents_md: str | Path):
+    def __init__(self, state_file: str | Path, notes_db: NotesDB, base_agents_md: str | Path,
+                 seed: str = "I am a free inhabitant of Noobia."):
         self.state_file = Path(state_file)
         self.notes_db = notes_db
         self.base_agents_md = Path(base_agents_md)
+        self.seed = seed
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         self._load_or_init()
 
     def _load_or_init(self) -> None:
         if not self.state_file.exists():
             init_state = LifeStoryState(
-                life_so_far="I am Lynx, a free AI inhabitant of Noobia living on a OnePlus Nord 3 phone.",
+                life_so_far=self.seed,
                 yesterday="",
                 last_checkpoint_day=""
             )

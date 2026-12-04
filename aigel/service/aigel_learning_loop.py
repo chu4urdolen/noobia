@@ -165,7 +165,7 @@ def log_diagnostic_report(anomalies: list[str]):
 class AigelLearningService:
     def __init__(self, interval_s: int = 600):
         self.interval_s = max(60, int(interval_s))
-        self.pattern_db = PatternDB()
+        self.pattern_db = PatternDB(seed_defaults=True, seed_host="lynx")
         self.thinker = AigelThinker()
 
     def step(self):

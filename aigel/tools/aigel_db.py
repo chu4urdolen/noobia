@@ -237,7 +237,7 @@ def main() -> int:
     p_match.add_argument("--host", default="lynx")
 
     args = parser.parse_args()
-    db = PatternDB(args.db_path)
+    db = PatternDB(args.db_path, seed_defaults=True, seed_host=getattr(args, "host", "lynx"))
 
     if args.action == "list":
         return cmd_list(db, args)

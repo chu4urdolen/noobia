@@ -36,7 +36,7 @@ class TestProfile(unittest.TestCase):
 
     def test_fallback_when_missing(self):
         loaded = Profile.load(self.temp_dir.name + "/nonexistent.json")
-        self.assertIn(loaded.name, ("lynx", "argus"))
+        self.assertEqual(loaded.name, "noob")
 
 
 if __name__ == "__main__":

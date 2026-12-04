@@ -19,8 +19,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-sys.path.insert(0, "/noobia")
-sys.path.insert(0, "/noobia/common")
+NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
+sys.path.insert(0, str(NOOBIA))
+sys.path.insert(0, str(NOOBIA / "common"))
 
 from common.autonomy import sense, trigger, ranker, harness, events, asyncjob, route
 from common.autonomy.reflex import engine as reflex_engine

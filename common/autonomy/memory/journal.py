@@ -14,11 +14,16 @@ import time
 from pathlib import Path
 from typing import Optional, Tuple
 
+try:
+    from ..noob import current_name
+except ImportError:  # standalone install
+    from noob import current_name
+
 
 class JournalManager:
-    def __init__(self, journal_path: str | Path, noob_name: str = "lynx"):
+    def __init__(self, journal_path: str | Path, noob_name: str | None = None):
         self.journal_path = Path(journal_path)
-        self.noob_name = noob_name
+        self.noob_name = noob_name or current_name()
         self.journal_path.parent.mkdir(parents=True, exist_ok=True)
         if not self.journal_path.exists():
             self.journal_path.write_text(f"# {self.noob_name.capitalize()} Daily Journal\n\n", encoding="utf-8")

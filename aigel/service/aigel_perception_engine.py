@@ -148,7 +148,7 @@ class AigelPerceptionEngine:
     ):
         self.source = source
         self.host = host
-        self.db = db or PatternDB()
+        self.db = db or PatternDB(seed_defaults=True, seed_host=host)
         self.review_interval_s = review_interval_s
         self.use_llm = use_llm
         self.start_time = utc_now_iso()
@@ -446,7 +446,7 @@ def main():
     args = parser.parse_args()
 
     src = LogSource(args.source)
-    db = PatternDB(args.db_path)
+    db = PatternDB(args.db_path, seed_defaults=True, seed_host=args.host)
     engine = AigelPerceptionEngine(
         source=src,
         host=args.host,

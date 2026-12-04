@@ -51,7 +51,9 @@ notes stay pending and the description is built from the last checkpoint.
    `/noob/<name>` shows it while they are online.
 
 Lynx is the first: `lynx/tools/memory/` holds her install packet (LNX-LS1)
-as the worked example. From Nexus, `consolidate.py status|run --noob NAME`
-works on a Noob's memory over SSH.
+as the worked example. For a remote Noob, pass the memory directory and SSH
+connection explicitly: `consolidate.py status --dir PATH --name NAME
+--ssh-target USER@HOST --ssh-port PORT --identity-file KEY`. No shared module
+contains a device address, key path, or identity seed.
 
 Tests: `python3 -m unittest discover -s common/autonomy/memory -p 'test_*.py'`.

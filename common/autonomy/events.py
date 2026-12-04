@@ -17,6 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+try:
+    from .noob import current_name
+except ImportError:  # standalone install
+    from noob import current_name
+
 
 @dataclass
 class EventRecord:
@@ -31,9 +36,9 @@ class EventRecord:
 
 
 class EventStore:
-    def __init__(self, db_path: str | Path, noob_name: str = "lynx", boot_id: Optional[str] = None):
+    def __init__(self, db_path: str | Path, noob_name: str | None = None, boot_id: Optional[str] = None):
         self.db_path = Path(db_path)
-        self.noob_name = noob_name
+        self.noob_name = noob_name or current_name()
         self.boot_id = boot_id or hex(int(time.time()))[2:]
         self._seq = 0
         self._init_db()

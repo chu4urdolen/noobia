@@ -9,6 +9,11 @@ from route import Router, Backend, RoutingError
 
 
 class TestRoute(unittest.TestCase):
+    def test_missing_config_has_no_other_noobs_backends(self):
+        r = Router(config_path="/nonexistent/noobia-moth-route.json")
+        with self.assertRaisesRegex(RoutingError, "no backends configured"):
+            r.route("inference")
+
     def test_nexus_first_priority(self):
         b_nexus = Backend(name="nexus-1", tier="nexus", endpoint="http://192.168.100.106:11434", health_check=lambda: True)
         b_local = Backend(name="local-1", tier="local", endpoint="http://127.0.0.1:11434", health_check=lambda: True)

@@ -49,6 +49,16 @@
 | B10 | `bench/runner.py` | target `lynx` and her tool names | parameterize by `noob.json`; stays in common, because the benchmark is for every Noob |
 | B11 | `common/autonomy/test_config_snapshot.py` | tested a Lynx tool | **done 2026-12-03**: now `lynx/tools/test_lynx_config_snapshot.py` |
 
+**T1 source audit, 2026-12-04:** B1, B2, B4, B5 and B10 were neutralized or
+moved in the repository. Shared identity and paths now come from the Noob
+profile or explicit parameters. `bench/runner.py` moved to
+`lynx/tools/bench/runner.py`: its B01-B21 evidence is Lynx-specific. The
+unused early camera sense (B9) now requires an explicit detector URL; it is
+generic test support. Legacy `profile.py` and `route.py` remain for callers,
+but their implicit defaults are neutral. A second offline profile probe and
+the exact setup steps are in `REUSE-CHECKLIST.md`. Device-side replacement is
+still governed by H6 packets below.
+
 `services/hear` lists Noobia's names (Lynx, Tom, the Noobs) as a Whisper prompt.
 That's shared vocabulary, not a Lynx function, so it stays.
 

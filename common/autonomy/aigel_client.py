@@ -17,6 +17,11 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+try:
+    from .noob import Noob, aigel_chunk_url
+except ImportError:  # standalone install
+    from noob import Noob, aigel_chunk_url
+
 MAX_RESPONSE_BYTES = 65536  # C2: 64 KiB cap
 MAX_CHUNKS_PER_HOUR = 30
 MIN_INTERVAL_S = 1.0
@@ -41,18 +46,20 @@ class RateLimitError(AigelClientError):
 class AigelClient:
     def __init__(
         self,
-        endpoint_url: str = "http://192.168.100.106:112/api/v1/chunk",
+        endpoint_url: str | None = None,
         auth_token: str | None = None,
         hmac_secret: str | None = None,
-        host_id: str = "lynx",
+        host_id: str | None = None,
         timeout_s: float = 15.0,
         max_retries: int = 3,
         backoff_base_s: float = 0.5,
     ):
-        self.endpoint_url = endpoint_url
+        active = Noob.load() if endpoint_url is None or host_id is None else None
+        aigel_url = active.url("aigel") if active and endpoint_url is None else None
+        self.endpoint_url = endpoint_url or aigel_chunk_url(aigel_url)
         self.auth_token = auth_token
         self.hmac_secret = hmac_secret
-        self.host_id = host_id
+        self.host_id = host_id or (active.name if active else "noob")
         self.timeout_s = float(timeout_s)
         self.max_retries = int(max_retries)
         self.backoff_base_s = float(backoff_base_s)

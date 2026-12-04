@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""CLI for Managing Deterministic Reflexes on Lynx (NA-41)."""
+"""CLI for managing deterministic reflexes for the configured Noob (NA-41)."""
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/noobia")
+sys.path.insert(0, os.environ.get("NOOBIA", "/noobia"))
 from common.autonomy.reflex.engine import ReflexEngine
 
 DEFAULT_DB = "/var/lib/noobia/reflex/reflexes.db"
@@ -24,7 +25,7 @@ def main():
     p_add = sub.add_parser("add", help="Add new reflex")
     p_add.add_argument("pattern", help="Regex pattern matching sense event")
     p_add.add_argument("script", help="Path to executable script")
-    p_add.add_argument("--author", default="lynx-coder")
+    p_add.add_argument("--author", default=None)
     p_add.add_argument("--desc", default="")
 
     # enable/disable

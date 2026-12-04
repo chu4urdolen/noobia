@@ -24,7 +24,7 @@ compatibility link.
 
 ## 1. Measured Capability Conformance: B01-B21 (NA-00)
 
-*Measured on live Lynx hardware (OnePlus Nord 3, Alpine Linux, Nexus RTX 5090 inference) by Banshee on 2026-11-27 via `common/autonomy/bench/runner.py`.*
+*Measured on live Lynx hardware (OnePlus Nord 3, Alpine Linux, Nexus RTX 5090 inference) by Banshee on 2026-11-27 via `lynx/tools/bench/runner.py` (moved from common in T1).*
 
 | ID | Capability | Measured | Evidence / Verification |
 |---|---|---|---|

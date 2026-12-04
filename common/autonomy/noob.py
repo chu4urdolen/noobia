@@ -40,6 +40,14 @@ LEGACY_BRAIN_DIRS = ("/etc/{name}/brain.json", "/etc/noobia/brain.json")
 PRIVATE_TIERS = ("nexus", "local")
 SERVICE = re.compile(r"^(?P<machine>[A-Za-z][\w-]*):(?P<port>\d{1,5})(?P<path>/\S*)?$")
 
+
+def aigel_chunk_url(base: str | None) -> str:
+    """Accept both a service root and the full legacy Aigel endpoint."""
+    if not base:
+        return ""
+    base = base.rstrip("/")
+    return base if base.endswith("/api/v1/chunk") else f"{base}/api/v1/chunk"
+
 DEFAULTS: dict[str, Any] = {
     "version": 2,
     "timezone": "Europe/Sofia",
@@ -190,7 +198,7 @@ class Noob:
         a = json.loads(json.dumps(self.config.get("autonomy") or {}))  # a copy: callers edit it
         aigel_url = self.url("aigel")
         out = {"host": self.name, "view": {"backend": "file", "log_file": self.config["logs"]["view"]},
-               "aigel": {"url": f"{aigel_url}/api/v1/chunk" if aigel_url else "",
+               "aigel": {"url": aigel_chunk_url(aigel_url),
                          "hmac_secret_file": self.config.get("keys", {}).get("aigel", ""),
                          "enabled": bool(a.pop("aigel_enabled", bool(aigel_url)))}}
         out.update(a)

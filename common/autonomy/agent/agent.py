@@ -337,7 +337,10 @@ def audit(event):
 
 def _log_stream_agent(prompt, model, calls, answer, duration_s, input_kind):
     try:
-        import stream_logger
+        try:
+            from .. import stream_logger
+        except ImportError:  # standalone install
+            import stream_logger
         log_event = stream_logger.log_event
     except Exception:
         return
@@ -585,10 +588,9 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         recent_tools = [t for item in conv['turns'][-6:] for t in (item.get('tools') or []) if t not in speech]
         last_two = [t for item in conv['turns'][-2:] for t in (item.get('tools') or []) if t not in speech]
         cool_pool = [
-            'music_box', 'journal', 'forge_say', 'lynx_display_pose',
-            'lynx_media_play', 'lynx_flashlight_pulse', 'take_photo',
+            'music_box', 'journal', 'forge_say', 'take_photo',
             'scan_network', 'scan_cellular', 'ask_dushich',
-        ]
+        ] + [name for name in entries if name.endswith(('_display_pose', '_media_play', '_flashlight_pulse'))]
         avail_cool = [t for t in cool_pool if t in entries and t not in exclude]
         fresh = [t for t in avail_cool if t not in recent_tools] or [t for t in avail_cool if t not in last_two] or avail_cool
         avoid = f" (you just used {', '.join(dict.fromkeys(last_two))})" if last_two else ""

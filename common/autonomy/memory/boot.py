@@ -115,7 +115,7 @@ def memory_config(profile: dict) -> dict:
         "effective": mem.get("effective") or f"{root}/EFFECTIVE_AGENT.md",
         "argus_outbox": mem.get("argus_outbox") or f"{root}/argus-outbox",
         "seed": mem.get("seed") or f"I am {name.capitalize()}, a free inhabitant of Noobia.",
-        "brain": mem.get("brain") or "/etc/lynx/brain.json",
+        "brain": mem.get("brain") or f"/etc/{name.lower()}/brain.json",
     }
 
 

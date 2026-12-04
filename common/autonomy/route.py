@@ -155,74 +155,9 @@ class Router:
         return parsed
 
     def _default_config(self) -> dict[str, list[Backend]]:
-        # Rt3: Default inference endpoint is authenticated Nexus proxy on :8080/v1
-        return {
-            "inference": [
-                Backend(
-                    name="nexus-qwen",
-                    tier="nexus",
-                    endpoint="http://192.168.100.106:8080/v1",
-                    key_file="/etc/lynx/nexus-inference.key",
-                    timeout_s=30.0,
-                ),
-                Backend(
-                    name="local-qwen",
-                    tier="local",
-                    endpoint="http://127.0.0.1:11434/v1",
-                    key_file="/etc/lynx/local-inference.key",
-                    timeout_s=30.0,
-                ),
-                Backend(
-                    name="cloud-openai",
-                    tier="cloud",
-                    endpoint="https://api.openai.com/v1",
-                    key_file="/etc/lynx/openai.key",
-                    timeout_s=30.0,
-                ),
-            ],
-            "detect": [
-                Backend(
-                    name="nexus-coral",
-                    tier="nexus",
-                    endpoint="http://192.168.100.106:5050/detect",
-                    timeout_s=5.0,
-                ),
-                Backend(
-                    name="local-cpu",
-                    tier="local",
-                    endpoint="http://127.0.0.1:5050/detect",
-                    timeout_s=10.0,
-                ),
-            ],
-            "stt": [
-                Backend(
-                    name="nexus-whisper",
-                    tier="nexus",
-                    endpoint="http://192.168.100.106:5051/transcribe",
-                    timeout_s=10.0,
-                ),
-                Backend(
-                    name="local-whisper",
-                    tier="local",
-                    endpoint="http://127.0.0.1:5051/transcribe",
-                    timeout_s=20.0,
-                ),
-            ],
-            "tts": [
-                Backend(
-                    name="nexus-piper",
-                    tier="nexus",
-                    endpoint="http://192.168.100.106:5052/tts",
-                    timeout_s=5.0,
-                ),
-                Backend(
-                    name="local-alsa",
-                    tier="local",
-                    endpoint="alsa://default",
-                    timeout_s=5.0,
-                ),
-            ],
-        }
+        # A missing route file must not silently route another Noob through
+        # Lynx's credentials or services. Provision backends explicitly.
+        return {task: [] for task in TASKS}
 
     def route(self, task: str) -> Backend:
         """Select healthy backend for task following Nexus -> local -> cloud priority."""

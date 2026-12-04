@@ -33,7 +33,6 @@ Bounds:
 from __future__ import annotations
 
 from collections import deque
-import sys
 import time
 
 try:
@@ -217,11 +216,11 @@ class Harness:
         self.log(f"harness chunk reason={reason} lines={len(lines)} combined={len(texts)} "
                  f"explained={len(result['explained'])} unexplained={len(result['unexplained'])}")
         # Observability pipeline stream log
-        for p in ("/usr/local/lib/noobia/autonomy", "/usr/local/lib/noobia/lynx", "/noobia/lynx/tools"):
-            if p not in sys.path:
-                sys.path.insert(0, p)
         try:
-            import stream_logger
+            try:
+                from . import stream_logger
+            except ImportError:  # standalone install
+                import stream_logger
             stream_logger.log_event("chunk_closed", {
                 "reason": reason,
                 "lines_count": len(lines),

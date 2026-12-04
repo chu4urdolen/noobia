@@ -34,7 +34,7 @@ class Profile:
     timezone: str = "Europe/Sofia"
     paths: Dict[str, str] = field(default_factory=dict)
     senses: List[str] = field(default_factory=list)
-    tool_dir: str = "/usr/local/share/lynx/agent-tools"
+    tool_dir: str = "/var/lib/noobia/tools"
     window: WindowConfig = field(default_factory=WindowConfig)
     brain: Dict[str, Any] = field(default_factory=dict)
 
@@ -43,7 +43,7 @@ class Profile:
         p = Path(path) if path else DEFAULT_PROFILE_PATH
         if not p.is_file():
             # Fallback to sensible defaults
-            host = os.environ.get("NOOB_NAME") or "lynx"
+            host = os.environ.get("NOOB_NAME") or "noob"
             return cls(name=host)
 
         data = json.loads(p.read_text(encoding="utf-8"))
@@ -59,11 +59,11 @@ class Profile:
         )
 
         return cls(
-            name=str(data.get("name", "lynx")),
+            name=str(data.get("name", os.environ.get("NOOB_NAME") or "noob")),
             timezone=str(data.get("timezone", "Europe/Sofia")),
             paths=dict(data.get("paths", {})),
             senses=list(data.get("senses", [])),
-            tool_dir=str(data.get("tool_dir", "/usr/local/share/lynx/agent-tools")),
+            tool_dir=str(data.get("tool_dir", "/var/lib/noobia/tools")),
             window=window,
             brain=dict(data.get("brain", {}))
         )

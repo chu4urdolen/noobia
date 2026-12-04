@@ -17,13 +17,12 @@ Today's notes stay pending. Notes that arrive late for an already
 consolidated day are reported, and are merged only with --reconcile-late.
 Original notes are never changed or deleted, only marked processed.
 
-The Noob's memory lives on their own machine: --noob NAME reads and writes it
-there over SSH (address from common/CONTACT-BOOK.md); --dir PATH works on a
-local folder. Summaries run on Nexus's Qwen through dushich_summarizer.
+The Noob's memory lives on their own machine. --dir PATH works locally;
+--ssh-target sends the same bounded store operation over SSH. Callers supply
+the connection and memory path explicitly. Summaries run through Qwen.
 
-    consolidate.py status --noob lynx           # read-only: what is pending
-    consolidate.py run --noob lynx --dry-run    # summaries printed, nothing written
-    consolidate.py run --noob lynx              # consolidate every completed day
+    consolidate.py status --dir /var/lib/noobia/memory --name Moth
+    consolidate.py run --dir /var/lib/noobia/memory --name Moth --dry-run
 """
 
 from __future__ import annotations
@@ -45,10 +44,6 @@ LIFE_LIMIT = 6000          # characters of "Life so far" before it is compressed
 YESTERDAY_SIZE = 1200
 HIGHLIGHT_SIZE = 320
 QUIET = "(a quiet day)"
-
-# Where each Noob keeps their memory on their own machine.
-MEMORY_DIRS = {"lynx": "/var/lib/noobia/memory"}
-SEEDS = {"lynx": "I am Lynx, a free AI inhabitant of Noobia living on a OnePlus Nord 3 phone."}
 
 # Runs where the memory lives (the Noob's machine, or locally for tests).
 STORE_SCRIPT = r'''
@@ -154,22 +149,6 @@ class DbStore:
                                timezone=state.get("timezone", ""), late=bool(last.get("late")),
                                history_day=last.get("day") or checkpoint)
         return {"ok": True, "marked": len(mark)}
-
-
-def ssh_store(noob: str) -> Store:
-    """The memory folder on a Noob's own machine, over the pinned SSH link."""
-    sys.path.insert(0, str(NOOBIA / "common/tools"))
-    import contact_book
-    person = next((p for p in contact_book.read()["inhabitants"] if p["name"].lower().split()[0] == noob), None)
-    if not person or not person["ip"] or person["machine"]:
-        raise ValueError(f"{noob} has no machine of their own in the contact book")
-    if noob not in MEMORY_DIRS:
-        raise ValueError(f"where {noob} keeps their memory is not known (MEMORY_DIRS)")
-    sys.path.insert(0, str(NOOBIA / "lynx/tools"))
-    from lynx_wifi_v19_contact import ssh_command
-    argv = ssh_command(person["ip"], "{command}")
-    argv[-2:-2] = ["-p", "2222"]
-    return Store.for_dir(MEMORY_DIRS[noob], ssh_argv=argv)
 
 
 # -- the day arithmetic (pure) --------------------------------------------------------------
@@ -327,18 +306,26 @@ def consolidate(store: "Store | DbStore", name: str, seed: str, today: str | Non
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="consolidate", description=__doc__.split("\n")[0])
     ap.add_argument("action", choices=("status", "run"))
-    where = ap.add_mutually_exclusive_group(required=True)
-    where.add_argument("--noob", help="a Noob with their own machine (memory read over SSH)")
-    where.add_argument("--dir", help="a local memory folder (notes.db, lifestory.json)")
-    ap.add_argument("--name", help="the Noob's name in the summaries (default from --noob)")
+    ap.add_argument("--dir", required=True, help="memory folder (notes.db, lifestory.json)")
+    ap.add_argument("--ssh-target", help="optional SSH user@host for remote memory")
+    ap.add_argument("--ssh-port", type=int, default=22)
+    ap.add_argument("--identity-file", help="SSH private key path for remote memory")
+    ap.add_argument("--name", default="Noob", help="the Noob's name in summaries")
+    ap.add_argument("--seed", help="first-person identity seed for a new life story")
     ap.add_argument("--dry-run", action="store_true", help="print the summaries, write nothing")
     ap.add_argument("--reconcile-late", action="store_true", help="merge late notes into Life so far")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     try:
-        store = ssh_store(args.noob.lower()) if args.noob else Store.for_dir(args.dir)
-        name = args.name or (args.noob or "the Noob").capitalize()
-        seed = SEEDS.get((args.noob or "").lower(), f"I am {name}, a free inhabitant of Noobia.")
+        ssh_argv = None
+        if args.ssh_target:
+            ssh_argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-p", str(args.ssh_port)]
+            if args.identity_file:
+                ssh_argv += ["-i", args.identity_file, "-o", "IdentitiesOnly=yes"]
+            ssh_argv.append(args.ssh_target)
+        store = Store.for_dir(args.dir, ssh_argv=ssh_argv)
+        name = args.name
+        seed = args.seed or f"I am {name}, a free inhabitant of Noobia."
         if args.action == "status":
             data = store.read()
             p = plan(data["notes"], data["state"], datetime.now(TZ).strftime("%Y-%m-%d"))

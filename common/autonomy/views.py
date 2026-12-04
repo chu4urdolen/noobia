@@ -26,7 +26,7 @@ import time
 from typing import Generator
 
 KNOWN_VIEWS = ("noobia-sense", "noobia-autonomy", "noobia-aigel", "noobia-agent")
-BUSYBOX_SYSLOG_PATH = Path("/var/log/lynx/messages")
+DEFAULT_SYSLOG_PATH = Path("/var/log/messages")
 
 
 class ViewError(Exception):
@@ -45,7 +45,7 @@ class ViewReader:
         if view not in KNOWN_VIEWS and not re.match(r"^[a-z0-9_-]{1,32}\Z", view):
             raise ViewError(f"invalid view name: {view!r}")
         self.view = view
-        self.log_file = Path(log_file) if log_file else BUSYBOX_SYSLOG_PATH
+        self.log_file = Path(log_file) if log_file else DEFAULT_SYSLOG_PATH
         self.state_file = Path(state_file) if state_file else None
 
         if backend == "auto":

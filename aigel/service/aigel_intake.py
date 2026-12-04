@@ -139,7 +139,7 @@ class AigelIntake:
         self._lock = threading.Lock()
         self._state: dict = self._load_state()
         db_path = pattern_db_path or (Path(DEFAULT_PATTERN_DB) if PatternDB else None)
-        self.pattern_db = PatternDB(db_path) if (PatternDB and db_path) else None
+        self.pattern_db = PatternDB(db_path, seed_defaults=True, seed_host="lynx") if (PatternDB and db_path) else None
 
     # -- liveness state (Aigel's nursing duty) -----------------------------
 

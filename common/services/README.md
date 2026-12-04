@@ -18,7 +18,7 @@ all running on one shared sampling engine:
 | `disk_report`  | `disk_report.sh`  | `units/disk_report.service`| usage of every real mount point                           | `/var/log/noobia/aigel/disk_report.log`   |
 | `mem_report`   | `mem_report.sh`   | `units/mem_report.service`| RAM usage (and VRAM)                                       | `/var/log/noobia/aigel/mem_report.log`    |
 | `gpu_monitor`  | `gpu_monitor.sh`  | `units/gpu_monitor.service`| sets GPU power limit (500 W default), then samples power, utilization, temp, VRAM | `/var/log/noobia_gpu/YYYY-MM-DD_HH.csv`   |
-| `inference_stall_watch` | `inference_stall_watch.py` | `units/noobia-inference-stall-watch.service` | every 30 s: a generation request open ≥ 300 s, no Ollama generation finished for ≥ 300 s, and the GPU idle for 120 s = STALL; forge-says the cloud Noob with the most tokens (≥ 25 % 5-hour, ≥ 3 % weekly) to debug it, the next after 15 min; never restarts anything itself (Tom, 2026-12-04) | journal (`inference-stall-watch`) |
+| `inference_stall_watch` | `inference_stall_watch.py` | `units/noobia-inference-stall-watch.service` | every 30 s: a generation request open ≥ 120 s, no Ollama generation finished for ≥ 120 s, and the GPU idle for 120 s = STALL; broadcasts to all Noobs (without waiting) at start and at recovery; forge-says the cloud Noob with the most tokens (≥ 25 % 5-hour, ≥ 3 % weekly) to debug it, and every 2 min defers to the next Noob, cycling until resolved; never restarts anything itself (Tom, 2026-12-04) | journal (`inference-stall-watch`) |
 
 > `noobia_wifi_guard` (script + unit) is a separate, unrelated watchdog and is
 > not part of these five.

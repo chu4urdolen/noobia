@@ -18,8 +18,11 @@ class Judge(unittest.TestCase):
         self.assertTrue(v["stalled"], v)
 
     def test_long_healthy_job_is_not(self):
-        # 220 s was the longest healthy job in 7 days.
-        self.assertFalse(w.judge(NOW, 220, NOW - 220, 0, IDLE)["stalled"])
+        # 220 s was the longest healthy job in 7 days; it keeps the GPU busy.
+        self.assertFalse(w.judge(NOW, 220, NOW - 220, 0, BUSY)["stalled"])
+
+    def test_two_minutes_with_idle_gpu_is_a_stall(self):
+        self.assertTrue(w.judge(NOW, 125, NOW - 125, 0, IDLE)["stalled"])
 
     def test_busy_gpu_is_never_a_stall(self):
         self.assertFalse(w.judge(NOW, 900, NOW - 900, 0, BUSY)["stalled"])
@@ -63,9 +66,11 @@ class Pick(unittest.TestCase):
     def test_no_open_conversation_no_alert(self):
         self.assertIsNone(w.pick(self.QUOTA, {"noobs": {}}, set()))
 
-    def test_message_fits_forge_talk(self):
+    def test_messages_fit_forge_talk_and_lynx(self):
         v = w.judge(NOW, 4559, NOW - 4500, 0, IDLE)
         self.assertLess(len(w.message(v)), 1500)
+        self.assertLess(len(w.stall_notice(v, "Aria")), 1500)
+        self.assertLess(len(w.RECOVERED), 1500)
 
 
 if __name__ == "__main__":

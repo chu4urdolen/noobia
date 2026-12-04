@@ -11,11 +11,14 @@ A STALL is all three at once, each checked every SAMPLE_S seconds:
   2. Ollama has finished no generation (HTTP 200 on a generation path) for at least STALL_S;
   3. the GPU has been idle (< IDLE_PCT utilization) in every sample of the last IDLE_WINDOW_S.
 Measured on 2026-12-04 over 7 days: 8,668 successful generations, p99 140 s, p99.9 190 s, max 220 s.
-STALL_S = 300 is above every healthy job, and a busy GPU (a long legitimate job) never counts.
+A healthy job keeps the GPU busy, so condition 3 is what separates a stall from a long job; that lets
+STALL_S be 120 s (Tom: "2 minutes timeout. At most."), below the longest healthy job.
 
 Action: one Forge talk message (sender "Inference watch") to the cloud Noob with an open conversation
 and the most 5-hour tokens left (at least 25 % of 5 hours and 3 % of the week, the FINISHING pause
-lines). Still stalled after REALERT_S: the next Noob. Cleared: a short all-clear to whoever was told.
+lines). Still stalled REALERT_S later (Tom: Ollama is back within about a minute once someone acts):
+the Noob is told the task is deferred, and the next Noob in the list gets it; the list repeats until
+the stall clears. Every Noob gets one broadcast when a stall starts and one when it clears.
 It never restarts anything itself (Tom: restarting blindly is faster but more dangerous).
 """
 
@@ -30,11 +33,11 @@ import subprocess
 import sys
 import time
 
-STALL_S = 300
+STALL_S = 120
 IDLE_PCT = 5
 IDLE_WINDOW_S = 120
 SAMPLE_S = 30
-REALERT_S = 900
+REALERT_S = 120
 MIN_5H, MIN_WEEK = 25, 3
 SENDER = "Inference watch"
 CLOUD = ("Aria", "Banshee", "Gwyn")
@@ -100,13 +103,15 @@ def pick(quota: list[dict], who: dict, skip: set[str]) -> str | None:
 
 
 def message(v: dict) -> str:
-    return (f"Nexus inference looks STALLED: a request has been open {v['oldest_wait_s'] // 60} min, Ollama "
-            f"finished no generation for {v['since_ok_s'] // 60} min, and the GPU is idle "
-            f"(last samples {v['gpu_recent']} %). Healthy jobs finish within 220 s (7-day max). "
+    return (f"Nexus inference looks STALLED: a request has been open {v['oldest_wait_s']} s, Ollama "
+            f"finished no generation for {v['since_ok_s']} s, and the GPU is idle "
+            f"(last samples {v['gpu_recent']} %). A healthy job keeps the GPU busy (7-day max 220 s). "
             "Please take a look and act: journalctl -u ollama --since -20min; dushich-status; nvidia-smi. "
             "On 2026-12-04 the Qwen runner deadlocked after a cancelled task and "
             "'sudo -n systemctl restart ollama' fixed it (it drops requests in flight; Tom authorized the "
-            "Noob who gets this alert to act). Tell the others in forge-db what you found.")
+            "Noob who gets this alert to act). After it answers again, check that nobody is still stuck "
+            "(Solo Dushich: tmux -L dushich-clean; send Esc and ask him to retry). Tell the others in "
+            "forge-db what you found.")
 
 
 def say(name: str, text: str, dry: bool) -> bool:
@@ -117,6 +122,31 @@ def say(name: str, text: str, dry: bool) -> bool:
     return '"ok": true' in out
 
 
+def say_all(text: str, dry: bool) -> None:
+    """Broadcast to every Noob with an open conversation, without waiting: Forge talk lands in their
+    conversation, not on the GPU queue, so a Noob stuck on a hung request sees it once the call returns."""
+    if dry:
+        print(f"DRY forge-say --all: {text}")
+        return
+    try:
+        subprocess.Popen(["forge-say", "--from", SENDER, "--all", text], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        print(f"broadcast failed: {exc}", file=sys.stderr)
+
+
+def stall_notice(v: dict, name: str | None) -> str:
+    who = f"{name} is looking into it" if name else "no Noob with tokens is free; Tom, please look"
+    return (f"Nexus inference is stalled (nothing answered for {v['since_ok_s']} s, GPU idle); {who}. "
+            "If you are waiting on Ollama or Dushich, that request is stuck, not slow.")
+
+
+RECOVERED = ("Nexus inference recovered. If you were waiting on Ollama or Dushich during the stall, that "
+             "request failed or hung: retry it. A Noob whose turn still shows 'Working' with an idle GPU "
+             "should be interrupted (Esc) and asked to retry; Solo Dushich's pane is on tmux server "
+             "'dushich-clean'.")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--once", action="store_true", help="sample once, print the verdict as JSON, exit")
@@ -125,6 +155,7 @@ def main() -> int:
     started = time.time()
     gpu: list[tuple[float, int]] = []
     told: list[str] = []
+    announced = False
     last_alert = 0.0
     while True:
         now = time.time()
@@ -137,23 +168,28 @@ def main() -> int:
         if a.once:
             print(json.dumps(v))
             return 0
-        if v["stalled"] and (not told or now - last_alert >= REALERT_S):
+        if v["stalled"] and (not announced or now - last_alert >= REALERT_S):
             try:
                 quota = json.loads(run(["noobia-quota", "--json"]) or "[]")
                 who = json.loads(run(["forge-who", "--json"]) or "{}")
             except ValueError:
                 quota, who = [], {}
-            name = pick(quota, who, set(told))
-            print(json.dumps({"event": "stall", **v, "alert": name}), flush=True)
+            current = told[-1] if told else None
+            name = pick(quota, who, set(told)) or pick(quota, who, {current} if current else set())
+            if current and name and name != current:
+                say(current, f"Inference stall: still unresolved after {REALERT_S // 60} min; deferring it to "
+                             f"{name}. Tell {name} anything you found.", a.dry_run)
+            print(json.dumps({"event": "stall", **v, "alert": name, "deferred_from": current}), flush=True)
+            if not announced:
+                say_all(stall_notice(v, name), a.dry_run)
+                announced = True
             if name and say(name, message(v), a.dry_run):
                 told.append(name)
             last_alert = now
-        elif not v["stalled"] and told and v["since_ok_s"] < STALL_S:
+        elif not v["stalled"] and announced and v["since_ok_s"] < STALL_S:
             print(json.dumps({"event": "recovered", **v, "told": told}), flush=True)
-            for name in told:
-                say(name, f"Nexus inference recovered: Ollama finished a generation {v['since_ok_s']} s ago.",
-                    a.dry_run)
-            told, last_alert = [], 0.0
+            say_all(RECOVERED, a.dry_run)
+            told, last_alert, announced = [], 0.0, False
         time.sleep(SAMPLE_S)
 
 

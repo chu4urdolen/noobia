@@ -14,6 +14,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+import usage_ledger
+
 
 MODEL_ALIAS = "qwen3.8-27b"
 OLLAMA_MODEL = "qwen3.8:27b"
@@ -97,6 +99,13 @@ class GpuArbiter:
 
 
 ARBITER = GpuArbiter()
+
+
+def _model_of(body: bytes) -> str:
+    try:
+        return str(json.loads(body).get("model") or "")
+    except (ValueError, AttributeError):
+        return ""
 
 
 def resolve_model(path: str, requested) -> str | None:
@@ -196,16 +205,19 @@ class Handler(BaseHTTPRequestHandler):
     def _forward_post(self, path: str, body: bytes) -> None:
         connection = HTTPConnection("127.0.0.1", 11434, timeout=300)
         headers_sent = False
+        started, tail, status = time.monotonic(), b"", 0
         try:
             connection.request("POST", path, body=body,
                                headers={"Content-Type": "application/json"})
             response = connection.getresponse()
+            status = response.status
             self.send_response(response.status)
             self.send_header("Content-Type", response.getheader("Content-Type", "application/json"))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             headers_sent = True
             while chunk := response.read1(65536):
+                tail = (tail + chunk)[-usage_ledger.TAIL:]
                 self.wfile.write(chunk)
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
@@ -218,6 +230,9 @@ class Handler(BaseHTTPRequestHandler):
                     pass
         finally:
             connection.close()
+            if path in GPU_INFERENCE_PATHS:
+                usage_ledger.record(self.client_address[0], path, _model_of(body), status, tail,
+                                    time.monotonic() - started)
 
 
 class DushichOllamaHandler(BaseHTTPRequestHandler):

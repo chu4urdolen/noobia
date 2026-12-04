@@ -122,6 +122,103 @@ shortcut.** The V53 backup is a last-resort rollback because its old tail
 has autonomous poweroffs; the safer target after V55 is validated is a
 verified copy of V55 itself.
 
+If Tom and Aria choose the V53 rollback while the pinned port-22 rescue is
+reachable, run this from Nexus Bash with `LYNX_RESCUE_SSH` set as above. It
+transfers the image into RAM first; it never streams an unverified image
+directly to the partition. Stop on any failed check. The `EXIT` trap attempts
+to restore the partition's read-only state even if the write or read-back
+fails; inspect that state before further action.
+
+```sh
+set -euo pipefail
+V53_IMAGE=/noobia/lynx/backups/alpine-files-20261204-pre-v55/boot-a-v53-known-good.img
+V53_SHA=c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e
+test "$(stat -c %s "$V53_IMAGE")" -eq 67108864
+test "$(sha256sum "$V53_IMAGE" | cut -d ' ' -f 1)" = "$V53_SHA"
+cat "$V53_IMAGE" | "${LYNX_RESCUE_SSH[@]}" \
+  'umask 077; cat > /run/lynx/boot-a-v53-rollback.img'
+"${LYNX_RESCUE_SSH[@]}" 'set -eu
+  image=/run/lynx/boot-a-v53-rollback.img
+  expected=c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e
+  test -e /run/lynx/restore-hold
+  grep -qx "PARTNAME=boot_a" /sys/class/block/sdc39/uevent
+  test "$(blockdev --getsize64 /dev/sdc39)" -eq 67108864
+  test "$(wc -c < "$image")" -eq 67108864
+  test "$(sha256sum "$image" | cut -d " " -f 1)" = "$expected"
+  trap "blockdev --setro /dev/sdc39" EXIT
+  blockdev --setrw /dev/sdc39
+  dd if="$image" of=/dev/sdc39 bs=1048576 count=64
+  sync
+  test "$(sha256sum /dev/sdc39 | cut -d " " -f 1)" = "$expected"
+  blockdev --setro /dev/sdc39
+  trap - EXIT
+  echo "boot_a full read-back SHA-256 verified; partition read-only"'
+```
+
+If V55 rescue cannot boot but the phone is in Fastboot, the attended
+`boot_a`-only route is documented by the [V53 restoration incident](CAMERA-CTRL-CRASH-20261104.md)
+and its [successful flash receipt](../../logs/v53-boot-a-trial-1793797077448410236/result.json).
+That receipt used this pinned serial and partition. The command below uses
+the **Nexus backup of the same V53 bytes**, verified against the live
+partition at backup time. It does not reboot or switch slots. Tom must be
+present; inspect the full `getvar` output and stop unless the serial is
+`89BYAY5L4T9HFUOV`, product is `k6983v1_64`, unlocked is `yes`, current
+slot is `a`, and `partition-size:boot_a` is `4000000` (hex, 64 MiB), as in
+the [proven preflight receipt](../../logs/fastboot-preflight-1793797077487713739.json).
+A flash `OKAY` alone does not prove the bytes persisted.
+
+```sh
+set -euo pipefail
+FASTBOOT=/noobia/lynx/tools/platform-tools/fastboot
+V53_IMAGE=/noobia/lynx/backups/alpine-files-20261204-pre-v55/boot-a-v53-known-good.img
+V53_SHA=c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e
+test "$(stat -c %s "$V53_IMAGE")" -eq 67108864
+test "$(sha256sum "$V53_IMAGE" | cut -d ' ' -f 1)" = "$V53_SHA"
+sudo -n "$FASTBOOT" -s 89BYAY5L4T9HFUOV devices
+sudo -n "$FASTBOOT" -s 89BYAY5L4T9HFUOV getvar product
+sudo -n "$FASTBOOT" -s 89BYAY5L4T9HFUOV getvar unlocked
+sudo -n "$FASTBOOT" -s 89BYAY5L4T9HFUOV getvar current-slot
+sudo -n "$FASTBOOT" -s 89BYAY5L4T9HFUOV getvar partition-size:boot_a
+# Stop here for Tom and Aria to inspect identity, slot, and size.
+sudo -n "$FASTBOOT" -s 89BYAY5L4T9HFUOV flash boot_a "$V53_IMAGE"
+```
+
+After Tom chooses a separate physical boot procedure, verify the entire
+partition through pinned SSH in whichever known environment becomes
+reachable (port 22 rescue or port 2222 Alpine). Set the route explicitly,
+then run the full read-back. If neither endpoint answers, stop; do not treat
+the Fastboot `OKAY` as a read-back.
+
+For BusyBox rescue, use:
+
+```sh
+LYNX_BOOT_SSH=("${LYNX_RESCUE_SSH[@]}")
+```
+
+For Alpine, use this route instead:
+
+```sh
+LYNX_BOOT_SSH=(ssh -p 2222 -T -o BatchMode=yes -o IdentitiesOnly=yes
+  -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null
+  -o HostKeyAlias=lynx
+  -o UserKnownHostsFile=/noobia/lynx/secrets/lynx_known_hosts
+  -o ConnectTimeout=5 -i /noobia/lynx/secrets/nexus_lynx_ed25519
+  root@192.168.100.107)
+```
+
+Then verify the full partition:
+
+```sh
+"${LYNX_BOOT_SSH[@]}" 'set -eu
+  grep -qx "PARTNAME=boot_a" /sys/class/block/sdc39/uevent
+  test "$(blockdev --getsize64 /dev/sdc39)" -eq 67108864
+  test "$(sha256sum /dev/sdc39 | cut -d " " -f 1)" = c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e
+  echo "boot_a full read-back SHA-256 verified"'
+```
+
+If neither SSH endpoint is reachable, the flash remains **unverified**;
+stop, preserve the receipts, and diagnose with Tom. Do not retry a boot
+automatically.
+
 If the BusyBox image itself cannot boot, this procedure cannot run; use the
-known-good Nexus image through the already documented, attended fastboot
-recovery route instead.
+attended Fastboot route above instead.

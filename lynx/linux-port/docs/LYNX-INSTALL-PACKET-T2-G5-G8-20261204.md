@@ -59,7 +59,7 @@ Expected: the three baseline hashes above (if they differ, someone changed the d
 3. Sanity on device: `grep -c 'echo 1 > .*/cur_state' <targets>` → `0` per file; `grep -n 'rc-service lynx-agent-worker stop' /usr/libexec/lynx-battery-reserve.sh` → 1 hit.
 4. G8 merge (only if step-1 value is 50000):
    `python3 -c 'import json,os,stat; p="/etc/noobia/noob.json"; d=json.load(open(p)); r=d["agent"]["worker"]["ready"]; assert r.get("max_thermal_mC")==50000, r; r["max_thermal_mC"]=62000; t=p+".tmp"; f=open(t,"w"); json.dump(d,f,indent=2); f.flush(); os.fsync(f.fileno()); f.close(); os.chmod(t,stat.S_IMODE(os.stat(p).st_mode)); os.replace(t,p)'` — then `python3 -m json.tool /etc/noobia/noob.json >/dev/null` (must pass) and `stat -c '%a' /etc/noobia/noob.json` must report `600` (mode preserved by construction, not just asserted).
-5. Services: `rc-service lynx-battery-reserve restart`. For the quiet watchers: if `/etc/lynx/power-thermal-guard.disable` is present the `lynx-quiet-watchers` start path stops the RAM watchers (nothing running to update; the storage copies are already new); if absent, `rc-service lynx-quiet-watchers restart` (re-copies `SRC` to `/run/lynx/`).
+5. Services: the reserve guard is sticky — `stop()` is a deliberate no-op (it warns and returns 0) and `start()` is idempotent (it returns 0 while a live PID exists), so a plain `rc-service lynx-battery-reserve restart` leaves the running (old, pre-T2) guard alive. Replace it explicitly: `[ -r /run/lynx/battery-reserve/pid ] && kill "$(cat /run/lynx/battery-reserve/pid)"`, then `rm -rf /run/lynx/battery-reserve` (clear the sticky state; the guard has no trap-based cleanup), then `rc-service lynx-battery-reserve start` (this now runs the new T2 script). For the quiet watchers: if `/etc/lynx/power-thermal-guard.disable` is present the `lynx-quiet-watchers` start path stops the RAM watchers (nothing running to update; the storage copies are already new); if absent, `rc-service lynx-quiet-watchers restart` (re-copies `SRC` to `/run/lynx/`).
 6. Worker pickup of the new `max_thermal_mC`: if no agent job is running, `rc-service lynx-agent-worker restart` once (LNX-H4b pattern); otherwise note it and let the next worker start pick it up.
 
 ## Verify
@@ -71,7 +71,7 @@ Expected: the three baseline hashes above (if they differ, someone changed the d
 
 ## Disable (switch back the new behaviour)
 
-The guard switch `/etc/lynx/power-thermal-guard.disable` already gates `thermal-watch.sh`/`lynx-health-supervisor.sh` (and, per `lynx-quiet-watchers`, stops them while present). `lynx-battery-reserve.sh` never consulted the switch, before or after — its action path is now only `lynx-power-mode saving` + stopping two services; to neutralise a misbehaving reserve guard: `rc-service lynx-battery-reserve stop`. No file state to remove.
+The guard switch `/etc/lynx/power-thermal-guard.disable` already gates `thermal-watch.sh`/`lynx-health-supervisor.sh` (and, per `lynx-quiet-watchers`, stops them while present). `lynx-battery-reserve.sh` never consulted the switch, before or after — its action path is now only `lynx-power-mode saving` + stopping two services; to neutralise a misbehaving reserve guard, note `rc-service lynx-battery-reserve stop` is a **deliberate no-op** (sticky safety by design; it just warns). Actually stop the running watcher: `[ -r /run/lynx/battery-reserve/pid ] && kill "$(cat /run/lynx/battery-reserve/pid)"`, then `rm -rf /run/lynx/battery-reserve` to clear the sticky state so a later start is clean. No config file to remove.
 
 ## Rollback
 
@@ -83,7 +83,11 @@ cp -a lynx-health-supervisor.sh /usr/libexec/lynx/quiet-watchers/lynx-health-sup
 cp -a noob.json /etc/noobia/noob.json
 chown root:root /usr/libexec/lynx-battery-reserve.sh /usr/libexec/lynx/quiet-watchers/*.sh
 chmod 755 /usr/libexec/lynx-battery-reserve.sh /usr/libexec/lynx/quiet-watchers/thermal-watch.sh /usr/libexec/lynx/quiet-watchers/lynx-health-supervisor.sh
-rc-service lynx-battery-reserve restart
+# the reserve guard is sticky: stop() is a deliberate no-op and start() is idempotent,
+# so a plain restart would leave the running (new) guard alive. Replace it explicitly:
+[ -r /run/lynx/battery-reserve/pid ] && kill "$(cat /run/lynx/battery-reserve/pid)"
+rm -rf /run/lynx/battery-reserve   # clear sticky state so the next start is clean
+rc-service lynx-battery-reserve start   # now runs the restored (old) script
 rc-service lynx-quiet-watchers restart   # re-copies SRC to /run/lynx when the guard switch is absent
 # once, with no agent job running: rc-service lynx-agent-worker restart
 ```

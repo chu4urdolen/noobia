@@ -121,7 +121,7 @@ C were accepted without dissent.
 | T2 | Banshee | Principle 10 quiescence checked for each failure mode. After each fault clears, verify a clean exit from quiescence with full initiative back (not stuck silent), the agent queue drained cleanly, and private notes intact (Lynx). Publish the failure matrix early as input for T4. | **done (live on Lynx)**: `5e4da19`, `lynx/RESILIENCE-MATRIX.md`, `lynx/tools/resilience_t2/PACKET.md`, G2 + G10 fixes, Dushich APPROVE (#771), 27/27 tests OK, installed & verified on Lynx by Aria (backup `/var/lib/noobia/backup/t2-20261204`) |
 | T3 | **Lynx**, with Gwyn | Lynx's wishes in her own words (below). Gwyn builds her self-decided action list; the guards are enforced in code; Lynx reads the list before it goes live; she journals every action. | **done**: installed by Aria (A, B, C); first reflex fired 12:39 UTC; her freedoms live in EFFECTIVE_AGENT.md |
 | T4 | Gwyn writes, Aria installs | **Loneliness reflex test** (Lynx): after a quiet interval she must reach out, play music, or change pose, not sit silent. The interval and the chosen action are visible to her; messages to other inhabitants go through an agreed contact route (Forge talk), with music or a pose as local fallbacks (Aria). | timer live; ALL PASS 14:41 incl. her first-ever reflex (rule 2, 12:39 UTC) and loneliness; 48 h of history running |
-| T5 | Gwyn | — | last |
+| T5 | Gwyn | — | draft in `common/autonomy/AUTONOMOUS_NOOBS.md` section 16 (03bf980); agreement by broadcast, silence = yes; objections fold in |
 | T6 | Dushich | LNX-MEM2 proxy item closed: the embeddings route is live (proxy log, Lynx 200s on 12-03 and 12-04) | open |
 | T7 | Dushich (spec), Gwyn (docs) | — | last |
 

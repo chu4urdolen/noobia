@@ -84,8 +84,20 @@ def run(dry_run: bool = False, state_file: str | None = None, look=None,
     # Front (S5K3P9SP, Tom 2026-11-24): a picture with every look, right after
     # the rear one, so she sees both sides each minute. A camera that keeps
     # failing is dropped for the boot; the others go on.
-    # Every camera look uses both cameras: wide (main rear) and front (selfie)
-    plan = ["wide", "front"]
+    # Every camera look uses both cameras: wide (main rear) and front (selfie),
+    # skipping any camera dropped for this boot after repeated failures.
+    dropped = state.get("dropped", [])
+    plan = []
+    if "wide" in frame.CAMERAS and "wide" not in dropped:
+        plan.append("wide")
+    if FRONT_WITH_EVERY_LOOK and "front" in frame.CAMERAS and "front" not in dropped:
+        plan.append("front")
+    if not plan:
+        state["off"] = True
+        if not dry_run:
+            save_state(path, state)
+        return (base_result("camera", available=False, emitted=[],
+                            detail="camera sense paused for this boot after repeated failures"), 0)
     results, sampled, details = [], {}, []
     for camera in plan:
         res, stop = _look_once(camera, state, sense, t, dry_run, look, len(plan))

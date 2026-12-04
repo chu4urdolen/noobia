@@ -309,12 +309,15 @@ class SenseTest(unittest.TestCase):
         self.assertTrue(self.step(self.seen(("laptop", 0.74), ("cat", 0.6)), 1120)[0].startswith("NOOBIA P1"))
         self.assertTrue(self.step(self.seen(("laptop", 0.74)), 1120 + 301)[0].startswith("NOOBIA P1"))
 
-    def test_caption_only_scene_spoken_at_most_every_5_minutes(self):
-        r = {"ok": True, "camera": "wide", "objects": [{"label": "person", "confidence": 0.5}],
-             "items": "", "labels": ["person"], "caption": "A person at a desk in a dark room."}
-        self.assertEqual(self.step(r, 1000), ["NOOBIA P1 camera scene.seen cam=wide | A person at a desk in a dark room."])
-        self.assertTrue(self.step(r, 1060)[0].startswith("NOOBIA P0 camera scene.seen"))
-        self.assertTrue(self.step(r, 1301)[0].startswith("NOOBIA P1 camera scene.seen"))
+    def test_caption_only_scene_spoken_on_transition(self):
+        r1 = {"ok": True, "camera": "wide", "objects": [{"label": "person", "confidence": 0.5}],
+              "items": "", "labels": ["person"], "caption": "A person at a desk in a dark room."}
+        r2 = {"ok": True, "camera": "wide", "objects": [{"label": "person", "confidence": 0.5}],
+              "items": "", "labels": ["person"], "caption": "An empty desk in a bright room."}
+        self.assertEqual(self.step(r1, 1000), ["NOOBIA P1 camera scene.seen cam=wide | A person at a desk in a dark room."])
+        self.assertTrue(self.step(r1, 1060)[0].startswith("NOOBIA P0 camera scene.seen"))
+        self.assertTrue(self.step(r1, 1301)[0].startswith("NOOBIA P0 camera scene.seen"))
+        self.assertTrue(self.step(r2, 1360)[0].startswith("NOOBIA P1 camera scene.seen"))
 
     def test_empty_frame(self):
         lines = self.step(self.seen(), 1000)
@@ -323,42 +326,39 @@ class SenseTest(unittest.TestCase):
     def test_busy_skips_quietly(self):
         self.assertEqual(self.step({"ok": False, "busy": True, "error": "camera is in use"}, 1000), [])
 
-    def test_alternates_back_and_wide(self):
+    def test_uses_wide_rear_camera(self):
         used = []
         for t in range(4):
             cam.run(state_file=self.state, now=1000 + 60 * t, boot="b1",
-                    look=lambda wait_s, camera="back": used.append(camera) or self.seen(("cat", 0.9)))
+                    look=lambda wait_s, camera="wide": used.append(camera) or self.seen(("cat", 0.9)))
         self.assertEqual(used, ["wide", "wide", "wide", "wide"])
-        for t in range(4, 10):
-            cam.run(state_file=self.state, now=1000 + 60 * t, boot="b1",
-                    look=lambda wait_s, camera="back": used.append(camera) or self.seen(("cat", 0.9)))
-        self.assertEqual(used[4], "back", "every fifth look is the macro")
-        self.assertEqual(used.count("back"), 2)
 
     def test_a_failing_camera_is_dropped_the_other_goes_on_then_pause(self):
         bad = {"ok": False, "busy": False, "error": "capture failed: no frame within 9 seconds"}
         used, lines = [], []
-        def look(wait_s, camera="back"):
+        def look(wait_s, camera="wide"):
             used.append(camera)
             return bad if camera == "wide" else self.seen(("cat", 0.9))
-        for t in range(8):
-            r, _ = cam.run(state_file=self.state, look=look, now=1000 + 60 * t, boot="b1")
-            lines += r["emitted"]
-        self.assertEqual(used[:3], ["wide", "wide", "wide"])
-        self.assertEqual(used[3:], ["back"] * 5, "wide dropped after 3 failures, the macro goes on")
-        self.assertEqual(len([l for l in lines if "unavailable cam=wide" in l]), 1)
-        # Both failing: back too is paused after 3, then nothing is touched this boot.
-        def all_bad(wait_s, camera="back"):
-            used.append(camera)
-            return bad
-        for t in range(8, 12):
-            r, _ = cam.run(state_file=self.state, look=all_bad, now=1000 + 60 * t, boot="b1")
-            lines += r["emitted"]
-        self.assertTrue(any(l.startswith("NOOBIA P3 camera unavailable") for l in lines))
-        n = len(used)
-        cam.run(state_file=self.state, look=all_bad, now=2000, boot="b1")
-        self.assertEqual(len(used), n, "a fully paused camera is not touched again this boot")
-        self.assertTrue(self.step(self.seen(("cat", 0.9)), 3000, boot="b2")[0].startswith("NOOBIA P1"))
+        with mock.patch.object(cam, "FRONT_WITH_EVERY_LOOK", True):
+            for t in range(6):
+                r, _ = cam.run(state_file=self.state, look=look, now=1000 + 60 * t, boot="b1")
+                lines += r["emitted"]
+            # First 3 runs try wide (fails) + front (ok); after 3rd wide failure, wide is dropped and front goes on
+            self.assertEqual(used.count("wide"), 3, "wide dropped after 3 failures")
+            self.assertEqual(used.count("front"), 6, "front keeps running after wide drops")
+            self.assertEqual(len([l for l in lines if "unavailable cam=wide" in l]), 1)
+            # Now front also fails 3 times -> paused for this boot.
+            def all_bad(wait_s, camera="wide"):
+                used.append(camera)
+                return bad
+            for t in range(6, 10):
+                r, _ = cam.run(state_file=self.state, look=all_bad, now=1000 + 60 * t, boot="b1")
+                lines += r["emitted"]
+            self.assertTrue(any(l.startswith("NOOBIA P3 camera unavailable") for l in lines))
+            n = len(used)
+            cam.run(state_file=self.state, look=all_bad, now=2000, boot="b1")
+            self.assertEqual(len(used), n, "a fully paused camera is not touched again this boot")
+            self.assertTrue(self.step(self.seen(("cat", 0.9)), 3000, boot="b2")[0].startswith("NOOBIA P1"))
 
     def test_not_prepared_is_not_a_failure(self):
         absent = {"ok": False, "busy": False, "error": "/dev/video145 absent: camera stack not prepared for this boot"}

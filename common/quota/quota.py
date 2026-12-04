@@ -28,6 +28,7 @@ import glob
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -111,7 +112,8 @@ def codex(codex_home: Path) -> dict:
 
 
 def antigravity() -> dict:
-    run = subprocess.run(["agy", "-p", "/usage"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    agy = shutil.which("agy") or str(HOME / ".local/bin/agy")   # services' PATH lacks ~/.local/bin
+    run = subprocess.run([agy, "-p", "/usage"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                          timeout=20, cwd=str(STATE))
     groups: dict[str, list] = {}
     from datetime import datetime
@@ -170,6 +172,10 @@ def get(agent: str, max_age: float = CACHE_S) -> dict:
             result = {"agent": CLOUD[key], "local": False, **SOURCES[key](), "checked": time.time()}
         except Exception as exc:  # keep the last good figures (and when they were measured), marked stale
             prev = cached or {"agent": CLOUD[key], "local": False, "windows": []}
+            # A window whose reset time has passed is full again, even if we could not ask.
+            prev = {**prev, "windows": [window(w["window"], 100.0, None)
+                                        if w.get("resets_at") and w["resets_at"] < time.time() else w
+                                        for w in prev.get("windows", [])]}
             result = {**prev, "error": f"{type(exc).__name__}: {exc}"[:200], "checked": time.time(),
                       "measured": prev.get("measured", prev.get("checked"))}
             if "429" in str(exc):

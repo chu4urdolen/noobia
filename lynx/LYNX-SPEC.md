@@ -99,7 +99,7 @@ display (C), boot and power-mode scripts, her preamble and personality.
 - NA-2 async tools as senses: landed in practice (parallel multi-tool, air-capture jobs, async camera).
 - NA-3 Aigel (unresolved queue; Aigel only for new event kinds at low GPU priority): needs Tom's OK.
 - NA-4 reflexes (common reflex/ engine, noob-reflex CLI): open; removes most of LNX-47's need.
-- NA-5 inference routing (route.py merge; cloud fallback): routing works; cloud needs Tom's decision.
+- NA-5 inference routing (route.py merge; cloud fallback): routing works; cloud fallback decided to build (Tom, 2026-12-04, Lynx's mobile life); design for the next Council.
 - NA-6 memory and continuity: done (memory.db store/notes/consolidation, EFFECTIVE_AGENT.md
   = AGENTS.md + life so far + yesterday built at agent start, journals on journal_db).
 - NA-7 recoverability (config snapshots + restore drill; boot-persist the runtime-only
@@ -134,9 +134,9 @@ as a move.
 
 ## 6. Decisions for Tom (2026-11-27, still open)
 
-1. Cloud fallback: provider, budget, where the key lives (LNX-46 / NA-5).
+1. Cloud fallback: decided 2026-12-04 - it gets built (Lynx goes mobile with Tom); provider, budget and key become next-Council questions (section 8 open list; FINISHING.md G1 line; LNX-46 / NA-5).
 2. Aigel's return: only for new event kinds, at low GPU priority (NA-31)?
-Resolved since: per-sense priorities (in use, e.g. touch P2, radio P1, coding results P20); day boundary timezone Europe/Sofia (Tom, 2026-12-03); battery-cell stop 60 C (Tom, 2026-12-04, installed #826); cloud fallback audited dormant - default-off gate + budget cap + a loud cloud_fallback_fired event agreed in shape, enabling stays Tom's call (c2831ea, #815/#816). The shared base lives in common/autonomy (not a top-level /noobia/autonomy) -
+Resolved since: per-sense priorities (in use, e.g. touch P2, radio P1, coding results P20); day boundary timezone Europe/Sofia (Tom, 2026-12-03); battery-cell stop 60 C (Tom, 2026-12-04, installed #826); cloud fallback audited dormant - default-off gate + budget cap + a loud cloud_fallback_fired event agreed in shape (c2831ea, #815/#816) - and Tom then decided (2026-12-04) it gets built for Lynx's mobile life; the design goes to the next Council (section 8 open list). The shared base lives in common/autonomy (not a top-level /noobia/autonomy) -
 used by the H2-H4b installs.
 
 ## 7. Key paths
@@ -232,6 +232,7 @@ Incidents and lessons (2026-12-04):
   before resetting its state file (#840-#842).
 
 Open from the finishing (owners and gates):
+- Cloud fallback (G1 / LNX-46 / NA-5): Tom decided (2026-12-04) it gets built - Lynx goes mobile and walks outside with him, where Nexus is unreachable. Next Council designs it: a heavily guarded VPS that Nexus dials out to (no inbound port at home for now); cloud tokens when Nexus is unreachable, Lynx first, then Bee and Dushich's Xiaoxi watch; one shared path built once; planned together with the cellular (SIM and modem, LNX-01 to 03 and 52 to 58 in lynx/BACKLOG.md; the modem has never been started). The guards stay: allow_cloud_fallback gate default-off, a budget cap, a loud cloud_fallback_fired sense, private paths never reach the cloud (audit lynx/G1-CLOUD-FALLBACK.md c2831ea #815; full outline in FINISHING.md G1 line).
 - G5b boot-pack regeneration: autonomous-health-start.sh still ships the old
   supervisor copy into /run/lynx after every reboot until regenerated (Dushich,
   #827); re-run the G5b packet step after any reboot before that.

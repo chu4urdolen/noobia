@@ -133,7 +133,7 @@ Decide in the Council; nothing here is agreed yet.
 
 - **T5:** section 16 agreed, with Lynx's 16.1 line (every act stays inside her stop and recovery path) and Dushich's 16.3 addition (a deliberately sticky `stop()`: kill the verified PID, clear the sticky state, start; worked example `a00a5d3`).
 - **T6 and T7:** go ahead as planned (Dushich; T7 with Gwyn).
-- **T4:** keep the 48 h observation. The first window broke twice on Fri 4 Dec: the Noobia AP outage (18:04-18:31, environment, not Lynx) and the G5b schema-3 regression in the power and Wi-Fi senses (fixed in `c3cbd60`, #835). Gwyn's proposal, pending Tom: count 48 h from the fix, Fri 4 Dec about 19:00, to **Sun 6 Dec about 19:00**. The self-test now also fails on any failing sense (`7735f64`, #832).
+- **T4:** keep the 48 h observation. The first window broke twice on Fri 4 Dec: the Noobia AP outage (18:04-18:31, environment, not Lynx) and the G5b schema-3 regression in the power and Wi-Fi senses (fixed in `c3cbd60`, #835). Tom approved (Fri 4 Dec 19:00): 48 h from the fix, Fri 4 Dec about 19:00, to **Sun 6 Dec about 19:00**. The self-test now also fails on any failing sense (`7735f64`, #832).
 - **G7 self-test:** done. `0803a74`, `2097efa` and `df94663` (Dushich #796): guards=warn while the disable flag exists, with a note on the power check.
 - **Dushich codes, Banshee reviews:**
   - **G1:** no silent cloud fallback; trace plus negative test.

@@ -25,7 +25,7 @@ class _FakeProc:
 
 
 class CellularBringupTest(unittest.TestCase):
-    def test_loads_five_ccci_modules_in_exact_nov27_order(self):
+    def test_loads_five_ccci_modules_in_exact_stock_vendor_dlkm_order(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             mdir = tmp / "modules"
@@ -41,7 +41,7 @@ class CellularBringupTest(unittest.TestCase):
                 return _FakeProc(0)
 
             res = bringup.ensure_ccci_modules(modules_dir=mdir, proc_modules=pmod, run=fake_run)
-            expected_order = ["ccci_fsm_scp", "ccci_md_clk", "ccci_rtc", "ccci_ccif", "ccci_dpmaif"]
+            expected_order = ["ccci_md_clk", "ccci_rtc", "ccci_fsm_scp", "ccci_ccif", "ccci_dpmaif"]
             self.assertEqual([Path(c[0][1]).stem for c in calls], expected_order)
             self.assertTrue(all(t == bringup.INSMOD_TIMEOUT_S for _, t in calls))
             self.assertEqual(res, {m: "loaded" for m in expected_order})
@@ -185,6 +185,98 @@ class CellularBringupTest(unittest.TestCase):
             self.assertIn("<redacted>", latched)
             self.assertNotIn(secret, bringup.redact_secrets(f'AT+CPIN="{secret}"'))
             self.assertNotIn(secret, bringup.redact_secrets(f"AT+CPIN={secret}"))
+
+    def _make_fake_proc(self, root: Path, comms: list[str]) -> Path:
+        proc = root / "proc"
+        proc.mkdir(exist_ok=True)
+        for idx, name in enumerate(comms, start=100):
+            p = proc / str(idx)
+            p.mkdir(exist_ok=True)
+            (p / "comm").write_text(name + "\n", encoding="utf-8")
+        return proc
+
+    def test_gate_refuses_when_ccci_mdinit_running_and_exits_quietly(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            pmod = tmp / "proc_modules"
+            pmod.write_text("ccci_md_all 100 0 - Live 0x0\n", encoding="utf-8")
+            proc = self._make_fake_proc(tmp, ["init", "ccci_mdinit"])
+            boot = tmp / "boot"
+            boot.write_text("md1:0\n", encoding="utf-8")
+            emitted = []
+            rc = bringup.main(
+                disable_switch=tmp / "none.disable",
+                proc_modules=pmod,
+                proc_root=proc,
+                boot_path=boot,
+                emit_fn=lambda p, ev, f, txt: emitted.append((p, ev, f, txt)),
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(emitted), 1)
+            self.assertEqual(emitted[0][1], "insmod.refused")
+            self.assertEqual(emitted[0][2]["reason"], "daemon_running")
+            self.assertIn("ccci_mdinit", emitted[0][2]["daemons"])
+
+    def test_gate_refuses_when_ccci_rpcd_running_and_exits_quietly(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            pmod = tmp / "proc_modules"
+            pmod.write_text("ccci_md_all 100 0 - Live 0x0\n", encoding="utf-8")
+            proc = self._make_fake_proc(tmp, ["ccci_rpcd"])
+            boot = tmp / "boot"
+            boot.write_text("md1:0\n", encoding="utf-8")
+            emitted = []
+            allowed, reason = bringup.check_ccci_insmod_gate(
+                proc_modules=pmod, proc_root=proc, boot_path=boot,
+                emit_fn=lambda p, ev, f, txt: emitted.append((p, ev, f, txt)),
+            )
+            self.assertFalse(allowed)
+            self.assertEqual(reason, "daemon_running")
+            self.assertIn("ccci_rpcd", emitted[0][2]["daemons"])
+
+    def test_gate_refuses_when_md1_is_not_zero(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            pmod = tmp / "proc_modules"
+            pmod.write_text("ccci_md_all 100 0 - Live 0x0\n", encoding="utf-8")
+            proc = self._make_fake_proc(tmp, ["init"])
+            for state in ("md1:1", "md1:2", "md1:4"):
+                boot = tmp / f"boot_{state[-1]}"
+                boot.write_text(state + "\n", encoding="utf-8")
+                emitted = []
+                allowed, reason = bringup.check_ccci_insmod_gate(
+                    proc_modules=pmod, proc_root=proc, boot_path=boot,
+                    emit_fn=lambda p, ev, f, txt: emitted.append((p, ev, f, txt)),
+                )
+                self.assertFalse(allowed, state)
+                self.assertEqual(reason, "md1_not_idle")
+                self.assertEqual(emitted[0][2]["md1"], state[-1])
+
+    def test_gate_allows_clean_md1_zero_or_all_loaded(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            pmod = tmp / "proc_modules"
+            pmod.write_text("ccci_md_all 100 0 - Live 0x0\n", encoding="utf-8")
+            proc = self._make_fake_proc(tmp, ["init"])
+            boot = tmp / "boot"
+            boot.write_text("md1:0\n", encoding="utf-8")
+            allowed, reason = bringup.check_ccci_insmod_gate(
+                proc_modules=pmod, proc_root=proc, boot_path=boot,
+                emit_fn=lambda *a: self.fail("should not emit"),
+            )
+            self.assertTrue(allowed)
+            self.assertEqual(reason, "ok")
+
+            # Also passes when all 5 modules are already loaded even if md1:4 + daemons running
+            pmod.write_text("\n".join(f"{m} 100 0 - Live 0x0" for m in bringup.CCCI_BASE_MODULES) + "\n", encoding="utf-8")
+            proc_busy = self._make_fake_proc(tmp, ["ccci_mdinit", "ccci_rpcd"])
+            boot.write_text("md1:4\n", encoding="utf-8")
+            allowed2, reason2 = bringup.check_ccci_insmod_gate(
+                proc_modules=pmod, proc_root=proc_busy, boot_path=boot,
+                emit_fn=lambda *a: self.fail("should not emit"),
+            )
+            self.assertTrue(allowed2)
+            self.assertEqual(reason2, "already_loaded")
 
 
 if __name__ == "__main__":

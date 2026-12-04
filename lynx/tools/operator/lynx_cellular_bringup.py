@@ -14,6 +14,7 @@ import select
 import stat
 import subprocess
 import sys
+import syslog
 import time
 from pathlib import Path
 
@@ -53,13 +54,16 @@ VENDOR_SYMLINKS = [
 
 
 CCCI_MODULES_DIR = Path("/var/lib/noobia/ccci/modules")
+# Exact stock Android vendor_dlkm.img lib/modules/modules.load order (lines 15-20):
 CCCI_BASE_MODULES = (
-    "ccci_fsm_scp",
     "ccci_md_clk",
     "ccci_rtc",
+    "ccci_fsm_scp",
     "ccci_ccif",
     "ccci_dpmaif",
 )
+CCCI_BOOT_PATH = Path("/sys/kernel/ccci/boot")
+CCCI_DAEMONS = ("ccci_mdinit", "ccci_rpcd")
 DISABLE_SWITCH = Path("/etc/lynx/cellular.disable")
 CELLULAR_CONF = Path("/etc/lynx/cellular.conf")
 PIN_FAILED_LATCH = Path("/var/lib/noobia/ccci/pin_failed")
@@ -124,6 +128,88 @@ def redact_secrets(text: str) -> str:
 
 def log(msg: str) -> None:
     print(f"[cellular-bringup] {msg}", flush=True)
+
+
+def emit_sense_line(priority: int, event: str, fields: dict[str, str], text: str) -> str:
+    """Emit a canonical noobia-sense line to LOG_USER/LOG_NOTICE."""
+    ftokens = " ".join(f"{k}={v}" for k, v in fields.items())
+    line = f"NOOBIA P{int(priority)} cellular {event} {ftokens} | {text}".strip()
+    try:
+        syslog.openlog("noobia-sense", 0, syslog.LOG_USER)
+        try:
+            syslog.syslog(syslog.LOG_NOTICE, line)
+        finally:
+            syslog.closelog()
+    except OSError:
+        pass
+    log(line)
+    return line
+
+
+def running_ccci_daemons(proc_root: Path = Path("/proc")) -> list[str]:
+    """Return any currently running CCCI daemon names (ccci_mdinit, ccci_rpcd)."""
+    found: set[str] = set()
+    try:
+        for entry in proc_root.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                comm = (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip()
+            except OSError:
+                continue
+            if comm in CCCI_DAEMONS:
+                found.add(comm)
+    except OSError:
+        pass
+    return sorted(found)
+
+
+def read_md1_state(boot_path: Path = CCCI_BOOT_PATH) -> str:
+    """Read md1 state integer string from /sys/kernel/ccci/boot ('0' if absent, 'unknown' if unreadable)."""
+    if not boot_path.exists():
+        return "0"
+    try:
+        text = boot_path.read_text(encoding="utf-8", errors="ignore").strip()
+    except OSError:
+        return "unknown"
+    m = re.search(r"\bmd1:(\d+)\b", text)
+    return m.group(1) if m else "unknown"
+
+
+def check_ccci_insmod_gate(
+    *,
+    proc_modules: Path = Path("/proc/modules"),
+    proc_root: Path = Path("/proc"),
+    boot_path: Path = CCCI_BOOT_PATH,
+    emit_fn=emit_sense_line,
+) -> tuple[bool, str]:
+    """Hard pre-insmod safety gate (post-#900/#901 RCU stall fix).
+
+    If all five CCCI base modules are already loaded, returns (True, "already_loaded").
+    Otherwise, refuses any CCCI insmod unless BOTH:
+      1. neither ccci_mdinit nor ccci_rpcd is running, AND
+      2. /sys/kernel/ccci/boot is absent or reports md1:0.
+    On refusal, emits a noobia-sense line and returns (False, reason) so caller exits quietly.
+    """
+    loaded = loaded_modules(proc_modules)
+    if all(m in loaded for m in CCCI_BASE_MODULES):
+        return True, "already_loaded"
+
+    daemons = running_ccci_daemons(proc_root)
+    md1 = read_md1_state(boot_path)
+    if daemons:
+        reason = "daemon_running"
+        detail = f"{','.join(daemons)} already running with missing CCCI modules (md1={md1})"
+        emit_fn(3, "insmod.refused", {"reason": reason, "daemons": ",".join(daemons), "md1": md1},
+                f"Refused CCCI module load: {detail}; needs a clean boot")
+        return False, reason
+    if md1 != "0":
+        reason = "md1_not_idle"
+        detail = f"modem state is md1:{md1} (expected md1:0) with missing CCCI modules"
+        emit_fn(3, "insmod.refused", {"reason": reason, "md1": md1},
+                f"Refused CCCI module load: {detail}; needs a clean boot")
+        return False, reason
+    return True, "ok"
 
 
 def loaded_modules(proc_modules: Path = Path("/proc/modules")) -> set[str]:
@@ -549,15 +635,31 @@ def configure_cellular(
         os.close(fd)
 
 
-def main(disable_switch: Path = DISABLE_SWITCH) -> int:
+def main(
+    disable_switch: Path = DISABLE_SWITCH,
+    *,
+    proc_modules: Path = Path("/proc/modules"),
+    proc_root: Path = Path("/proc"),
+    boot_path: Path = CCCI_BOOT_PATH,
+    emit_fn=emit_sense_line,
+) -> int:
     if disable_switch.exists():
         log(f"Cellular bringup disabled by {disable_switch}; exiting quietly.")
+        return 0
+    allowed, reason = check_ccci_insmod_gate(
+        proc_modules=proc_modules,
+        proc_root=proc_root,
+        boot_path=boot_path,
+        emit_fn=emit_fn,
+    )
+    if not allowed:
+        log(f"Safety gate refused CCCI insmod ({reason}); exiting quietly with no kill or retry.")
         return 0
     setup_partitions()
     setup_mounts()
     ensure_remoteproc()
-    ensure_ccci_modules()
-    ensure_amms_fix()
+    ensure_ccci_modules(proc_modules=proc_modules)
+    ensure_amms_fix(proc_modules=proc_modules)
     restart_daemons()
     ready = wait_for_modem(timeout=20)
     if not ready:

@@ -135,7 +135,7 @@ cp -p /usr/local/bin/lynx-capture-air-traffic /usr/local/bin/lynx-capture-air-tr
 install -o root -g root -m 755 /tmp/lnx-reflex/lynx_capture_air_traffic.py /usr/local/bin/lynx-capture-air-traffic
 sha256sum /usr/local/bin/lynx-capture-air-traffic                 # cc1c5d39...
 # verify (filter compiles, captures nothing):
-python3 -c "import importlib.util as u,sys;s=u.spec_from_file_location('c','/usr/local/bin/lynx-capture-air-traffic');m=u.module_from_spec(s);s.loader.exec_module(m);print(' '.join(m.own_traffic_filter()))" \
+python3 -c "import importlib.machinery as m,importlib.util as u;l=m.SourceFileLoader('c','/usr/local/bin/lynx-capture-air-traffic');mod=u.module_from_spec(u.spec_from_loader('c',l));l.exec_module(mod);print(' '.join(mod.own_traffic_filter()))" \
   | xargs tcpdump -i any -p -d >/dev/null && echo filter-ok
 # rollback: cp -p /usr/local/bin/lynx-capture-air-traffic.bak-gwyn-owntraffic-20261204 /usr/local/bin/lynx-capture-air-traffic
 ```

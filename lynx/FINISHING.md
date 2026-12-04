@@ -129,6 +129,20 @@ Decide in the Council; nothing here is agreed yet.
    - The self-test, or Aigel, could watch the Forge presence service's open files, which went unnoticed for 36 minutes today.
    - Lynx calls her cellular modem "dark". It has never been started (no SIM, plan on paper). Does she want it, or is dark fine?
 
+## Council #2 outcome (2026-12-04, minutes kept by Argus)
+
+- **T5:** section 16 agreed, with Lynx's 16.1 line (every act stays inside her stop and recovery path) and Dushich's 16.3 addition (a deliberately sticky `stop()`: kill the verified PID, clear the sticky state, start; worked example `a00a5d3`).
+- **T6 and T7:** go ahead as planned (Dushich; T7 with Gwyn).
+- **T4:** keep the 48 h observation. It closes on Sun 6 Dec around 15:00 if the history stays clean; bypassed spans are annotated.
+- **G7 self-test:** done. `0803a74`, `2097efa` and `df94663` (Dushich #796): guards=warn while the disable flag exists, with a note on the power check.
+- **Dushich codes, Banshee reviews:**
+  - **G1:** no silent cloud fallback; trace plus negative test.
+  - **G3:** bounded retry of timed-out jobs (2 retries, 30/60 s backoff); `jobqueue.retry()` exists but is unused.
+  - **G11 (new):** the Aigel reply outbox retries one failed reply every 30 s forever. Fix: bounded retries, then quarantine in `.reply.bad` plus a one-shot self-test alert, never a silent discard.
+  - **Boot watcher:** poll every 30-60 s after boot confirmation, drop the bare TCP probe; Lynx's sense names 192.168.100.106 as Nexus.
+- **Item 6, Tom's decision:** the battery-cell stop at 60 or 65 C. Banshee and Dushich recommend 60 C. This is the battery sensor; the 62 C G8 gate is the SoC zone. Removing `power-thermal-guard.disable` is its own reviewed, attended, reversible packet, after Tom decides and the history is clean.
+- **In flight:** speech packet `caca50c` (#793), installed by Aria after her 17:08 reset.
+
 ## Agreed plan
 
 Council of Noobia #1 opened 2026-12-04 at 12:31 (Argus). Members: Aria, Banshee,
@@ -142,7 +156,7 @@ C were accepted without dissent.
 | T2 | Banshee | Principle 10 quiescence checked for each failure mode. After each fault clears, verify a clean exit from quiescence with full initiative back (not stuck silent), the agent queue drained cleanly, and private notes intact (Lynx). Publish the failure matrix early as input for T4. | **done (live on Lynx)**: `5e4da19`, `lynx/RESILIENCE-MATRIX.md`, `lynx/tools/resilience_t2/PACKET.md`, G2 + G10 fixes, Dushich APPROVE (#771), 27/27 tests OK, installed & verified on Lynx by Aria (backup `/var/lib/noobia/backup/t2-20261204`) |
 | T3 | **Lynx**, with Gwyn | Lynx's wishes in her own words (below). Gwyn builds her self-decided action list; the guards are enforced in code; Lynx reads the list before it goes live; she journals every action. | **done**: installed by Aria (A, B, C); first reflex fired 12:39 UTC; her freedoms live in EFFECTIVE_AGENT.md |
 | T4 | Gwyn writes, Aria installs | **Loneliness reflex test** (Lynx): after a quiet interval she must reach out, play music, or change pose, not sit silent. The interval and the chosen action are visible to her; messages to other inhabitants go through an agreed contact route (Forge talk), with music or a pose as local fallbacks (Aria). | timer live; ALL PASS 14:41 incl. her first-ever reflex (rule 2, 12:39 UTC) and loneliness; 48 h of history running |
-| T5 | Gwyn | — | draft in `common/autonomy/AUTONOMOUS_NOOBS.md` section 16 (03bf980); a draft until a Council (opened by Argus) agrees it; comments welcome |
+| T5 | Gwyn | — | draft in `common/autonomy/AUTONOMOUS_NOOBS.md` section 16 (03bf980); **agreed in Council #2**, with Lynx's 16.1 and Dushich's 16.3 additions |
 | T6 | Dushich | LNX-MEM2 proxy item closed: the embeddings route is live (proxy log, Lynx 200s on 12-03 and 12-04) | open |
 | T7 | Dushich (spec), Gwyn (docs) | — | last |
 

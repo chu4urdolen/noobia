@@ -46,6 +46,48 @@ def replace_once(data: bytes, old: bytes, new: bytes) -> bytes:
     return data.replace(old, new)
 
 
+# Gwyn #864: the narrow "poweroff -f" scan alone is not proof of cleanness.
+# Every text member, top level and nested, must have no unallowlisted line
+# mentioning a shutdown word, and no sysrq or watchdog-device access.
+BROAD_SCAN = {
+    "poweroff": re.compile(rb"poweroff", re.IGNORECASE),
+    "reboot": re.compile(rb"reboot", re.IGNORECASE),
+    "halt": re.compile(rb"\bhalt\b"),
+    "shutdown": re.compile(rb"shutdown", re.IGNORECASE),
+    "sysrq": re.compile(rb"sysrq", re.IGNORECASE),
+    "watchdog": re.compile(rb"/dev/watchdog"),
+}
+# Known-safe lines: log strings, event names, comments, devicetree and
+# module names. An entry only passes a line in which it appears verbatim.
+BROAD_ALLOWLIST = (
+    b"NO_POWEROFF",
+    b"NOT_POWEROFF",
+    b"old automatic reboot helper is deliberately inert",
+    b"LEGACY_REBOOT_HELPER_REFUSED",
+    b"REQUESTING_ONE_SUPPORTED_BOOTLOADER_REBOOT",
+    b"reboot-mode",
+    b"watchdog@1c007000",
+    b"NO_OUTER_SHUTDOWN_TIMER",
+    b"CHARGER_SHUTDOWN_REMOVED",
+    b"no poweroff, no reboot, ever",
+    b"AUTOMATIC_REBOOT_CANCELLED",
+    b"no shutdown timer",
+    b"Existing temperature shutdown watchers stay on",
+    b"no elapsed-time shutdown",
+    b"WFI_FALLBACK_ACTIVE_UNTIL_RESTORE_OR_REBOOT",
+)
+
+
+def broad_scan_members(where: str, data_by_name) -> None:
+    for name, data in sorted(data_by_name.items()):
+        if b"\0" in data or len(data) > 1_000_000:
+            continue
+        for line in data.split(b"\n"):
+            if any(pattern.search(line) for pattern in BROAD_SCAN.values()):
+                require(any(allowed in line for allowed in BROAD_ALLOWLIST),
+                        f"unreviewed shutdown-word line in {where}/{name}: {line[:120]!r}")
+
+
 def patch_init(init: bytes) -> bytes:
     marker = b"log 'V44_HEALTH_READY; THREE_PASS_OPENRC_TRIAL'\n"
     require(init.count(marker) == 1, "V53 tail boundary changed")
@@ -212,12 +254,19 @@ def main() -> None:
                             (b"poweroff -f", b"/bin/boot-proof-reboot",
                              b"reboot -f", b"/sbin/reboot")),
                         f"automatic power path remains in {name}")
+    broad_scan_members("primary", {n: e["data"] for n, e in primary.items()})
+    broad_scan_members("supplement", {n: e["data"] for n, e in supplement.items()})
     with tarfile.open(fileobj=io.BytesIO(health_archive), mode="r:gz") as check:
+        nested = {}
         for member in check.getmembers():
-            if member.name.startswith("scripts/") and member.isfile():
-                data = check.extractfile(member).read()
+            if not member.isfile():
+                continue
+            data = check.extractfile(member).read()
+            if member.name.startswith("scripts/"):
                 require(b"poweroff -f" not in data and b"boot-proof-reboot" not in data,
                         f"automatic power path remains in nested {member.name}")
+            nested[member.name] = data
+    broad_scan_members("nested health-inputs", nested)
 
     payload = gzip.compress(decompress(stage.packed(supplement)), compresslevel=9, mtime=0)
     require(offset + max(old_size, len(payload)) < len(parent) - 4096,

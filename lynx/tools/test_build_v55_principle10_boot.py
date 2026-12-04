@@ -83,6 +83,18 @@ class V55BootTest(unittest.TestCase):
             self.assertIn(b"LYNX_HEALTH_QUIESCENT_RESCUE_ACTIVE",
                           tar.extractfile("scripts/lynx-health-supervisor.sh").read())
 
+    def test_broad_shutdown_scan(self):
+        allowed = b"log 'V55_NO_OUTER_SHUTDOWN_TIMER; RESCUE_REMAINS_ACTIVE'\n"
+        v55.broad_scan_members("test", {"ok.sh": allowed})
+        for bad in (b'    "$BB" poweroff\n',
+                    b'    "$BB" reboot\n',
+                    b'    "$BB" halt\n',
+                    b'    echo b > /proc/sysrq-trigger\n',
+                    b'    fd=$(exec 3< /dev/watchdog)\n'):
+            with self.subTest(bad=bad[:40]):
+                with self.assertRaises(ValueError):
+                    v55.broad_scan_members("test", {"bad.sh": bad})
+
     def test_functional_handoff_and_shell_syntax(self):
         handoff = self.supplement["etc/lynx/persistent-openrc-handoff.sh"]["data"]
         self.assertEqual(handoff, (v55.PORT / "persistent-openrc-handoff-v55.sh").read_bytes())

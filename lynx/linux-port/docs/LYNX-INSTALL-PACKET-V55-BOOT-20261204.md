@@ -44,10 +44,13 @@ is no such proof in this packet, so **no slot switch is authorized**.
 `python3 lynx/tools/build_v55_principle10_boot.py` reconstructs V55 from
 the exact V53 source. It checks all eight changed parent members by SHA,
 preserves the kernel, command line, payload tail, CPIO member set and
-unmodified members, and refuses parent drift. Its build receipt is next to
-the image. The focused offline suite is
+unmodified members, and refuses parent drift. Its final scan (Gwyn #864)
+fails the build on any unallowlisted line mentioning poweroff, reboot,
+halt, shutdown, sysrq or /dev/watchdog in every text member, top level
+and nested; known-safe log strings and names sit in BROAD_ALLOWLIST.
+Its build receipt is next to the image. The focused offline suite is
 `python3 -m unittest lynx/tools/test_build_v55_principle10_boot.py -v`
-(4/4 pass, including the no-poweroff/no-reboot scan and shell syntax).
+(5/5 pass, including the widened shutdown-word scan and shell syntax).
 
 ## Gate 1: verified recoverability, before bootloader entry
 

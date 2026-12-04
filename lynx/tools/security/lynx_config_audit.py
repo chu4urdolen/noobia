@@ -9,8 +9,10 @@ Changes nothing. Three sections:
   group-readable by `lynx-agent` after LNX-73); private logs (what she said,
   what her agent did) must not be world-readable.
 * **integrity** (LNX-87): no world-writable files in her program and service
-  folders (one level, no recursive search); the three files pinned by the boot
-  hand-off must match their pins - if they drift, every boot is refused.
+  folders (one level, no recursive search); the boot gate (V55, no hash pins):
+  openrc-init and lynx-health executable, musl present, lynx-health parses and
+  is linked in the default runlevel. A lighter mirror of the hand-off's own
+  checks (no chroot probe), so the hand-off stays the final gate.
 * **kernel** (LNX-64): version and the hardening sysctls that matter.
 
     lynx-config-audit [--text]      exit 0 = nothing "high", 1 = a high finding, 2 = failed

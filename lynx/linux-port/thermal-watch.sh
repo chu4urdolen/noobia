@@ -6,22 +6,21 @@ BB=/bin/busybox
 # Tom 2026-11-22: never act on one glitchy reading; 10 in a row (50 s at 5 s).
 READS_TO_ACT=10
 over=0
-GUARD_SWITCH=/etc/lynx/power-thermal-guard.disable
 THERMAL_ROOT=/sys/class/thermal
 READY=/run/lynx/thermal-watch.ready
-STOP_MILLIDEGREES=75000
+[ -r /etc/lynx/guards.conf ] && . /etc/lynx/guards.conf
+STOP_MILLIDEGREES=${THERMAL_STOP_MILLIDEG:-65000}
+READS_TO_ACT=${READS_TO_ACT:-10}
 
 # Tom 2026-11-23: a guard never shuts Lynx down - it sends her to power
 # saving (the START screen) with the reason, once per 10-reading run.
 rest_lynx() {
     case "$(cat /var/lib/noobia/power-mode 2>/dev/null)" in saving*) return 0;; esac
     echo "GUARD_POWER_SAVING $1"
+    # G5 (2026-12-04): request power saving through lynx-power-mode; direct
+    # cur_state=1 writes made thermal-cooling-watch.sh cede for good. CPU
+    # cooling stays with thermal-cooling-watch.
     [ -x /usr/local/bin/lynx-power-mode ] && /usr/local/bin/lynx-power-mode saving "$1" >/dev/null 2>&1 &
-    if [ ! -e "$GUARD_SWITCH" ]; then
-        for dev in /sys/class/thermal/cooling_device*; do
-            [ -f "$dev/cur_state" ] && echo 1 > "$dev/cur_state" 2>/dev/null || true
-        done
-    fi
     return 0
 }
 

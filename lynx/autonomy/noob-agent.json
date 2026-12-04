@@ -165,7 +165,8 @@
         "skip_if": "/etc/lynx/power-thermal-guard.disable",
         "min_battery_percent": 25,
         "max_battery_temp_mC": 35000,
-        "max_thermal_mC": 50000,
+        "max_thermal_mC": 62000,
+        "_max_thermal_mC_note": "G8 (2026-12-04): raised 50000 -> 62000 mC; Lynx idle SoC is ~56.8 C (56778 mC), so 50000 forced power-thermal-guard.disable to stay on. 62000 stays below the 65000 mC guard ceiling.",
         "charging_mA": 100,
         "enough_battery_percent": 40
       }

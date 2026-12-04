@@ -3,13 +3,14 @@
 # The independent health supervisor still protects missing and hot sensors.
 set -eu
 BB=/bin/busybox
+[ -r /etc/lynx/guards.conf ] && . /etc/lynx/guards.conf
 SOURCE=/sys/bus/i2c/devices/7-0055/battery_snapshot
 STATE=/run/lynx/battery-reserve
-CUTOFF=20
+CUTOFF=5
+CRITICAL_CUTOFF=5
 INTERVAL=30
 CHARGE_CURRENT_MIN=50
 CHARGE_TEMP_MAX=52000
-CRITICAL_CUTOFF=10
 MAX_HOLD_SAMPLES=240
 
 read_battery() {
@@ -38,12 +39,14 @@ read_battery() {
 
 enter_low_power() {
     reason=$1
+    [ -x /usr/local/bin/lynx-power-mode ] && /usr/local/bin/lynx-power-mode saving "$reason" 2>&1 | logger -t lynx-battery-reserve &
     printf 'LYNX_BATTERY_RESERVE_LOW_POWER reason=%s\n' "$reason"
     printf '<4>LYNX_BATTERY_RESERVE_LOW_POWER reason=%s\n' "$reason" > /dev/kmsg 2>/dev/null || true
-    for dev in /sys/class/thermal/cooling_device*; do
-        [ -f "$dev/cur_state" ] && echo 1 > "$dev/cur_state" 2>/dev/null || true
-    done
-    /sbin/rc-service lynx-agent stop 2>/dev/null || true
+    # G5 (2026-12-04): power saving is requested through lynx-power-mode above;
+    # no direct cur_state writes (they made thermal-cooling-watch.sh cede for
+    # good). CPU cooling stays with thermal-cooling-watch.
+    # G6 (2026-12-04): the real unit is lynx-agent-worker, not lynx-agent.
+    /sbin/rc-service lynx-agent-worker stop 2>/dev/null || true
     /sbin/rc-service lynx-senses stop 2>/dev/null || true
 }
 

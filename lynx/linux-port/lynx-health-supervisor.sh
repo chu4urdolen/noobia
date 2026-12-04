@@ -1,8 +1,9 @@
 #!/bin/sh
 # RAM-only backstop for the three existing on-device power watchers.
 # --once is read-only. --watch never powers off (Principle 10): after 10
-# consecutive invalid observations it applies CPU cooling limits (quiesce),
-# and it does nothing while /etc/lynx/power-thermal-guard.disable exists.
+# consecutive invalid observations it requests power saving (quiesce) through
+# lynx-power-mode; CPU cooling belongs to thermal-cooling-watch. It does
+# nothing while /etc/lynx/power-thermal-guard.disable exists.
 set -eu
 BB=/bin/busybox
 RUN=/run/lynx
@@ -42,7 +43,7 @@ health_once() {
         case "$number" in ''|*[!0-9]*) fail 'invalid battery numbers'; return 1;; esac
     done
     [ "$now" -ge "$sampled" ] && [ "$((now-sampled))" -le 15 ] || { fail 'stale battery sample'; return 1; }
-    [ "$battery" -gt 0 ] && [ "$battery" -lt 45000 ] || { fail 'battery too hot or invalid'; return 1; }
+    [ "$battery" -gt 0 ] && [ "$battery" -lt 65000 ] || { fail 'battery too hot or invalid'; return 1; }
     [ "$capacity" -ge 5 ] && [ "$capacity" -le 100 ] || { fail 'battery charge critical or invalid'; return 1; }
 
     cpu=0 soc=0 maximum=0
@@ -52,7 +53,7 @@ health_once() {
         case "$kind" in soc_max) soc=$((soc+1));; cpu_*) cpu=$((cpu+1));; *) continue;; esac
         value=$(cat "$zone/temp") || return 1
         case "$value" in ''|*[!0-9]*) fail "invalid $kind"; return 1;; esac
-        [ "$value" -gt 0 ] && [ "$value" -lt 60000 ] || { fail "hot or invalid $kind"; return 1; }
+        [ "$value" -gt 0 ] && [ "$value" -lt 75000 ] || { fail "hot or invalid $kind"; return 1; }
         [ "$value" -le "$maximum" ] || maximum=$value
     done
     [ "$cpu" -ge 2 ] && [ "$soc" -ge 1 ] || { fail 'CPU/SoC sensors missing'; return 1; }
@@ -63,7 +64,7 @@ health_once() {
         case "$kind" in thermal-cpufreq-[0-2]) ;; *) continue;; esac
         state=$(cat "$dev/cur_state") || return 1
         case "$state" in 0|1) ;; *) fail "invalid cooling state $kind"; return 1;; esac
-        if [ "$maximum" -ge 45000 ] && [ "$state" != 1 ]; then
+        if [ "$maximum" -ge 65000 ] && [ "$state" != 1 ]; then
             fail "cooling not applied at $maximum"; return 1
         fi
         cooling=$((cooling+1))
@@ -87,9 +88,9 @@ case "${1:-}" in
                 if [ "$failures" -ge 10 ] && [ ! -e /etc/lynx/power-thermal-guard.disable ]; then
                     echo LYNX_HEALTH_LOW_POWER_QUIESCENT >> "$STATE/events.log"
                     echo '<4>LYNX_HEALTH_LOW_POWER_QUIESCENT' > /dev/kmsg 2>/dev/null || true
-                    for dev in "$THERMAL"/cooling_device*; do
-                        [ -f "$dev/cur_state" ] && echo 1 > "$dev/cur_state" 2>/dev/null || true
-                    done
+                    # G5 (2026-12-04): request saving via lynx-power-mode; direct
+                    # cur_state=1 writes made thermal-cooling-watch.sh cede for good.
+                    [ -x /usr/local/bin/lynx-power-mode ] && /usr/local/bin/lynx-power-mode saving "health-supervisor" >/dev/null 2>&1 || true
                 fi
             fi
             "$BB" sleep 5

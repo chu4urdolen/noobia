@@ -17,7 +17,7 @@ enabled, never fired").
 
 ## Files
 
-All files come from `main` at `55b2d47` (`git show 96ed3fb:PATH`).
+Part A files come from `main` at `55b2d47` (`git show 55b2d47:PATH`). Parts B and C name their own commits.
 
 | Source | Lynx target | Owner, mode | SHA-256 (new) | Installed now (expected) |
 | --- | --- | --- | --- | --- |

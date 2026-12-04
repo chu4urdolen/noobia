@@ -67,7 +67,7 @@ install -o root -g root -m 644 /tmp/lnx-reflex/noob.py $D/noob.py
 install -o root -g root -m 644 /tmp/lnx-reflex/sense.py $D/sense.py
 sha256sum $D/autonomyd.py $D/reflex/engine.py $D/noob.py $D/sense.py   # the new hashes above
 python3 -c "import sqlite3;c=sqlite3.connect('/var/lib/noobia/reflex/reflexes.db');c.execute(\"update reflexes set script_path='/usr/local/bin/lynx-agent-haptic pulse', updated_at=strftime('%s','now') where script_path='/usr/local/bin/lynx-agent-haptic --pulse 120'\");c.commit();print(c.execute('select id,script_path from reflexes').fetchall())"
-/usr/local/bin/python3 $D/autonomyd.py --config /etc/noobia/noob.json --check >/dev/null && echo check-ok
+python3 $D/autonomyd.py --config /etc/noobia/noob.json --check >/dev/null && echo check-ok
 rc-service noobia-autonomyd restart
 ```
 

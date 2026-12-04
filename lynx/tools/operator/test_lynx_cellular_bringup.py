@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Offline unit tests for lynx_cellular_bringup.py (CCCI module load order & Principle 10)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import lynx_cellular_bringup as bringup  # noqa: E402
+
+
+class _FakeProc:
+    def __init__(self, rc: int = 0, stderr: str = ""):
+        self.returncode = rc
+        self.stdout = ""
+        self.stderr = stderr
+
+
+class CellularBringupTest(unittest.TestCase):
+    def test_loads_five_ccci_modules_in_exact_nov27_order(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            mdir = tmp / "modules"
+            mdir.mkdir()
+            for mod in bringup.CCCI_BASE_MODULES:
+                (mdir / f"{mod}.ko").write_bytes(b"ELF")
+            pmod = tmp / "proc_modules"
+            pmod.write_text("ccci_util_lib 12345 0 - Live 0x0\n", encoding="utf-8")
+
+            calls = []
+            def fake_run(cmd, **kwargs):
+                calls.append((cmd, kwargs.get("timeout")))
+                return _FakeProc(0)
+
+            res = bringup.ensure_ccci_modules(modules_dir=mdir, proc_modules=pmod, run=fake_run)
+            expected_order = ["ccci_fsm_scp", "ccci_md_clk", "ccci_rtc", "ccci_ccif", "ccci_dpmaif"]
+            self.assertEqual([Path(c[0][1]).stem for c in calls], expected_order)
+            self.assertTrue(all(t == bringup.INSMOD_TIMEOUT_S for _, t in calls))
+            self.assertEqual(res, {m: "loaded" for m in expected_order})
+
+    def test_skips_already_loaded_and_handles_missing_or_failed_gracefully(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            mdir = tmp / "modules"
+            mdir.mkdir()
+            for mod in ("ccci_fsm_scp", "ccci_md_clk", "ccci_ccif", "ccci_dpmaif"):
+                (mdir / f"{mod}.ko").write_bytes(b"ELF")
+            # ccci_rtc intentionally missing; ccci_fsm_scp already loaded
+            pmod = tmp / "proc_modules"
+            pmod.write_text("ccci_fsm_scp 100 0 - Live 0x0\n", encoding="utf-8")
+
+            def fake_run(cmd, **kwargs):
+                if "ccci_ccif.ko" in cmd[1]:
+                    return _FakeProc(1, stderr="File exists")
+                return _FakeProc(0)
+
+            res = bringup.ensure_ccci_modules(modules_dir=mdir, proc_modules=pmod, run=fake_run)
+            self.assertEqual(res["ccci_fsm_scp"], "already_loaded")
+            self.assertEqual(res["ccci_md_clk"], "loaded")
+            self.assertEqual(res["ccci_rtc"], "missing")
+            self.assertEqual(res["ccci_ccif"], "failed:1")
+            self.assertEqual(res["ccci_dpmaif"], "loaded")
+
+    def test_amms_fix_prefers_ccci_modules_dir(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            mdir = tmp / "modules"
+            mdir.mkdir()
+            ko = mdir / "lynx_amms_fix.ko"
+            ko.write_bytes(b"ELF")
+            pmod = tmp / "proc_modules"
+            pmod.write_text("ccci_util_lib 100 0 - Live 0x0\n", encoding="utf-8")
+            ksym = tmp / "kallsyms"
+            ksym.write_text(
+                "ffffffc001000000 D sib_info\t[ccci_util_lib]\n"
+                "ffffffc001000010 D smem_amms_pos_size\t[ccci_util_lib]\n",
+                encoding="utf-8",
+            )
+            seen = []
+            def fake_run(cmd, **kwargs):
+                seen.append(cmd)
+                return _FakeProc(0)
+
+            ok = bringup.ensure_amms_fix(modules_dir=mdir, proc_modules=pmod, kallsyms=ksym, run=fake_run)
+            self.assertTrue(ok)
+            self.assertEqual(seen[0][0], "insmod")
+            self.assertEqual(seen[0][1], str(ko))
+            self.assertIn("sib_info_addr=0xffffffc001000000", seen[0])
+            self.assertIn("smem_amms_pos_size_addr=0xffffffc001000010", seen[0])
+
+    def test_disable_switch_exits_quietly(self):
+        with tempfile.TemporaryDirectory() as td:
+            sw = Path(td) / "cellular.disable"
+            sw.write_text("", encoding="utf-8")
+            self.assertEqual(bringup.main(disable_switch=sw), 0)
+
+    def test_principle_10_no_reboot_or_poweroff(self):
+        src = (HERE / "lynx_cellular_bringup.py").read_text(encoding="utf-8")
+        forbidden = re.compile(r"(?m)^\s*[\"']?(?:/sbin/)?(?:reboot|poweroff|openrc-shutdown|halt|shutdown)\b")
+        self.assertIsNone(forbidden.search(src))
+
+
+if __name__ == "__main__":
+    unittest.main()

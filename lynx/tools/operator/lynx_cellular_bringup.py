@@ -51,8 +51,75 @@ VENDOR_SYMLINKS = [
 ]
 
 
+CCCI_MODULES_DIR = Path("/var/lib/noobia/ccci/modules")
+CCCI_BASE_MODULES = (
+    "ccci_fsm_scp",
+    "ccci_md_clk",
+    "ccci_rtc",
+    "ccci_ccif",
+    "ccci_dpmaif",
+)
+DISABLE_SWITCH = Path("/etc/lynx/cellular.disable")
+INSMOD_TIMEOUT_S = 15.0
+
+
 def log(msg: str) -> None:
     print(f"[cellular-bringup] {msg}", flush=True)
+
+
+def loaded_modules(proc_modules: Path = Path("/proc/modules")) -> set[str]:
+    names: set[str] = set()
+    try:
+        for line in proc_modules.read_text(encoding="utf-8", errors="ignore").splitlines():
+            parts = line.split()
+            if parts:
+                names.add(parts[0])
+    except OSError:
+        pass
+    return names
+
+
+def ensure_ccci_modules(
+    modules_dir: Path = CCCI_MODULES_DIR,
+    proc_modules: Path = Path("/proc/modules"),
+    run=subprocess.run,
+) -> dict[str, str]:
+    """Load the five staged MediaTek CCCI baseband modules in verified Nov 27 order.
+
+    Bounded (timeout per insmod), idempotent, Principle-10 safe (never reboots).
+    """
+    loaded = loaded_modules(proc_modules)
+    status: dict[str, str] = {}
+    for mod in CCCI_BASE_MODULES:
+        if mod in loaded:
+            log(f"CCCI module {mod} already loaded.")
+            status[mod] = "already_loaded"
+            continue
+        ko_path = modules_dir / f"{mod}.ko"
+        if not ko_path.is_file():
+            log(f"Warning: CCCI module missing: {ko_path}")
+            status[mod] = "missing"
+            continue
+        log(f"Inserting {ko_path}...")
+        try:
+            res = run(
+                ["insmod", str(ko_path)],
+                capture_output=True,
+                text=True,
+                timeout=INSMOD_TIMEOUT_S,
+                check=False,
+            )
+            if res.returncode == 0:
+                loaded.add(mod)
+                status[mod] = "loaded"
+            else:
+                err = (res.stderr or res.stdout or "").strip()[:160]
+                log(f"Warning: insmod {mod} returned {res.returncode}: {err}")
+                status[mod] = f"failed:{res.returncode}"
+        except (OSError, subprocess.SubprocessError) as exc:
+            log(f"Warning: insmod {mod} error: {type(exc).__name__}: {exc}")
+            status[mod] = f"error:{type(exc).__name__}"
+    return status
 
 
 def setup_partitions() -> None:
@@ -112,21 +179,21 @@ def setup_mounts() -> None:
             pass
 
 
-def ensure_amms_fix() -> None:
-    # Check if lynx_amms_fix is already loaded
-    try:
-        with open("/proc/modules") as f:
-            if "lynx_amms_fix" in f.read():
-                log("lynx_amms_fix already loaded.")
-                return
-    except OSError:
-        pass
+def ensure_amms_fix(
+    modules_dir: Path = CCCI_MODULES_DIR,
+    proc_modules: Path = Path("/proc/modules"),
+    kallsyms: Path = Path("/proc/kallsyms"),
+    run=subprocess.run,
+) -> bool:
+    if "lynx_amms_fix" in loaded_modules(proc_modules):
+        log("lynx_amms_fix already loaded.")
+        return True
 
     log("Resolving kallsyms addresses for AMMS v2 patch...")
     sib_addr = None
     smem_addr = None
     try:
-        with open("/proc/kallsyms") as f:
+        with open(kallsyms, encoding="utf-8", errors="ignore") as f:
             for line in f:
                 parts = line.split()
                 if len(parts) >= 3:
@@ -135,24 +202,40 @@ def ensure_amms_fix() -> None:
                     elif parts[2] == "smem_amms_pos_size" and "[ccci_util_lib]" in line:
                         smem_addr = f"0x{parts[0]}"
     except OSError as exc:
-        log(f"Failed reading /proc/kallsyms: {exc}")
-        return
+        log(f"Failed reading {kallsyms}: {exc}")
+        return False
 
     if sib_addr and smem_addr:
-        mod_path = Path("/var/lib/noobia/modules/lynx_amms_fix.ko")
-        if not mod_path.exists():
-            mod_path = Path("/tmp/lynx_amms_fix.ko")
-        if mod_path.exists():
+        candidates = (
+            modules_dir / "lynx_amms_fix.ko",
+            Path("/var/lib/noobia/modules/lynx_amms_fix.ko"),
+            Path("/tmp/lynx_amms_fix.ko"),
+        )
+        mod_path = next((p for p in candidates if p.is_file()), None)
+        if mod_path is not None:
             log(f"Inserting {mod_path} with sib_info_addr={sib_addr} smem_amms_pos_size_addr={smem_addr}...")
-            subprocess.run([
-                "insmod", str(mod_path),
-                f"sib_info_addr={sib_addr}",
-                f"smem_amms_pos_size_addr={smem_addr}",
-            ], check=False)
+            try:
+                res = run(
+                    [
+                        "insmod", str(mod_path),
+                        f"sib_info_addr={sib_addr}",
+                        f"smem_amms_pos_size_addr={smem_addr}",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=INSMOD_TIMEOUT_S,
+                    check=False,
+                )
+                return res.returncode == 0
+            except (OSError, subprocess.SubprocessError) as exc:
+                log(f"Warning: insmod lynx_amms_fix error: {type(exc).__name__}: {exc}")
+                return False
         else:
             log("Warning: lynx_amms_fix.ko not found!")
+            return False
     else:
         log(f"Warning: could not resolve both addresses (sib={sib_addr}, smem={smem_addr})")
+        return False
 
 
 def ensure_remoteproc() -> None:
@@ -354,10 +437,14 @@ def configure_cellular(pin: str = "0000", apn: str = "internet.vivacom.bg") -> b
         os.close(fd)
 
 
-def main() -> int:
+def main(disable_switch: Path = DISABLE_SWITCH) -> int:
+    if disable_switch.exists():
+        log(f"Cellular bringup disabled by {disable_switch}; exiting quietly.")
+        return 0
     setup_partitions()
     setup_mounts()
     ensure_remoteproc()
+    ensure_ccci_modules()
     ensure_amms_fix()
     restart_daemons()
     ready = wait_for_modem(timeout=20)

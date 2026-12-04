@@ -6,15 +6,22 @@ Continuously monitors Lynx's boot state:
    Detects 'SSH_READY_WAITING_FOR_PINNED_HOST' and writes /run/lynx/host-confirmed
    using the pinned session token so she transitions into Alpine userspace automatically.
 2. When Lynx enters Alpine userspace (port 2222):
-   Tracks boot ID changes and auto-prepares the camera stack in RAM if not already prepared.
+   Tracks boot ID changes (camera preparation belongs to noobia-lynx-camera-keeper).
+
+Polling contract (Banshee + Gwyn, 2026-12-04; Council #2 item 8):
+- No bare TCP probes: the SSH attempt itself is the check, every time.
+- While Alpine is up: poll :2222 every 45 s (quiet, one SSH per cycle).
+- Only after 3 consecutive :2222 failures is the BusyBox stage (:22) touched,
+  so a Wi-Fi jitter cannot look like a boot.
+- While Lynx is in the bootstrap stage: poll every 5 s (the PIN window is short).
+- The early-boot guard patch is applied only while the host is NOT confirmed:
+  a live Alpine Lynx is never re-patched.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
-import socket
 import subprocess
 import sys
 import time
@@ -27,23 +34,22 @@ if str(TOOLS) not in sys.path:
 HOST = "192.168.100.107"
 LOG_FILE = ROOT / "logs" / "lynx_boot_watcher.log"
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[
-        logging.StreamHandler(sys.stdout),
-        logging.FileHandler(str(LOG_FILE), encoding="utf-8"),
-    ],
-)
+ALPINE_INTERVAL_S = 45.0      # Alpine up: one SSH per 45 s (no bare TCP probes)
+BUSYBOX_INTERVAL_S = 5.0      # bootstrap stage: the PIN window is short, stay quick
+MISSING_BEFORE_BUSYBOX = 3    # consecutive :2222 failures before touching :22 (Wi-Fi jitter)
+
 logger = logging.getLogger("lynx_boot_watcher")
 
 
-def is_port_open(host: str, port: int, timeout: float = 1.0) -> bool:
-    try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True
-    except (OSError, socket.timeout):
-        return False
+def setup_logging() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        handlers=[
+            logging.StreamHandler(sys.stdout),
+            logging.FileHandler(str(LOG_FILE), encoding="utf-8"),
+        ],
+    )
 
 
 def run_ssh(port: int, command: str, timeout: int = 15) -> tuple[int, str]:
@@ -95,10 +101,13 @@ def handle_busybox_stage():
     code, out = run_ssh(22, "cat /run/lynx/phase 2>/dev/null", timeout=8)
     if "SSH_READY_WAITING_FOR_PINNED_HOST" in out:
         check_code, _ = run_ssh(22, "test -f /run/lynx/host-confirmed", timeout=5)
-        patch_early_thermal_guards()
         if check_code == 0:
+            # A live Lynx is already confirmed: the early stage is over. Never
+            # re-patch her guards (Banshee, 2026-12-04: repeated sed storms on
+            # live Alpine, seen in journald 14:57-16:48).
             logger.debug("Host already confirmed, waiting for OpenRC transition...")
             return
+        patch_early_thermal_guards()
         logger.info("Lynx detected in bootstrap stage waiting for pinned host confirmation...")
         code, token = run_ssh(22, "cat /etc/lynx/session-token 2>/dev/null || cat /run/lynx/session-token 2>/dev/null", timeout=8)
         token = token.strip()
@@ -112,11 +121,8 @@ def handle_busybox_stage():
                 logger.warning(f"Host confirmation failed: {ack_out}")
 
 
-def check_and_prepare_camera(last_boot_id: str | None) -> str | None:
-    code, boot_id = run_ssh(2222, "cat /proc/sys/kernel/random/boot_id", timeout=8)
-    if code != 0 or not boot_id or len(boot_id) != 36:
-        return last_boot_id
-
+def track_boot(last_boot_id: str | None, boot_id: str) -> str | None:
+    """Record a new Alpine boot; the camera stays noobia-lynx-camera-keeper's job."""
     if boot_id != last_boot_id:
         logger.info(f"Alpine userspace active on new boot: {boot_id}")
         # Tom 2026-11-23: preparing the camera the instant Alpine starts heats a
@@ -139,21 +145,48 @@ def check_and_prepare_camera(last_boot_id: str | None) -> str | None:
                 logger.warning(f"Camera auto-prepare finished with returncode {prep_res.returncode}: {prep_res.stderr.strip()[:200]}")
         return boot_id
 
-    return last_boot_id
+    return last_boot_id  # unchanged boot: nothing to record
+
+
+def probe_alpine() -> str | None:
+    """The SSH attempt itself is the check: boot_id if Alpine answers, else None."""
+    code, boot_id = run_ssh(2222, "cat /proc/sys/kernel/random/boot_id 2>/dev/null", timeout=8)
+    boot_id = boot_id.strip()
+    if code == 0 and len(boot_id) == 36:
+        return boot_id
+    return None
+
+
+def poll_once(last_boot_id: str | None, missing: int) -> tuple[str | None, int]:
+    """One watch cycle. Returns (new last_boot_id, consecutive :2222 failures)."""
+    boot_id = probe_alpine()
+    if boot_id is not None:
+        if missing:
+            logger.info(f"Alpine is back (was unreachable {missing} times); resuming the 45 s cadence")
+        return track_boot(last_boot_id, boot_id), 0
+    missing += 1
+    if missing >= MISSING_BEFORE_BUSYBOX:
+        handle_busybox_stage()
+    else:
+        logger.debug(":2222 unreachable (%d consecutive); holding before the BusyBox stage", missing)
+    return last_boot_id, missing
 
 
 def main():
+    setup_logging()
     logger.info("Starting Lynx Boot & Persistence Watcher daemon...")
     last_boot_id = None
+    missing = 0
     while True:
+        interval = ALPINE_INTERVAL_S
         try:
-            if is_port_open(HOST, 2222):
-                last_boot_id = check_and_prepare_camera(last_boot_id)
-            elif is_port_open(HOST, 22):
-                handle_busybox_stage()
+            last_boot_id, missing = poll_once(last_boot_id, missing)
         except Exception as e:
-            logger.debug(f"Loop iteration exception: {e}")
-        time.sleep(2.0)
+            missing += 1
+            logger.debug(f"Loop iteration exception ({missing} consecutive): {e}")
+        if missing:
+            interval = BUSYBOX_INTERVAL_S
+        time.sleep(interval)
 
 
 if __name__ == "__main__":

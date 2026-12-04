@@ -1,0 +1,84 @@
+"""Offline checks for the exact V53-to-V55 boot transformation."""
+
+import gzip
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import build_v55_principle10_boot as v55
+from image_formats import read_boot_v4, read_newc
+from ramdisk_codec import decompress
+
+
+class V55BootTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        candidate = v55.OUT / "nord3-principle10-v55-untested.img"
+        cls.image = candidate.read_bytes()
+        cls.parent = v55.PARENT.read_bytes()
+        cls.report = json.loads((v55.OUT / "build-result.json").read_text())
+        recipe = json.loads((v55.PORT / "known-good-v19/recipe.json").read_text())
+        cls.offset = recipe["payload_offset"]
+        cls.primary = read_newc(decompress(read_boot_v4(cls.image)["ramdisk"]))
+        n = int(cls.primary["etc/lynx/payload-bytes"]["data"].strip())
+        cls.supplement = read_newc(gzip.decompress(cls.image[cls.offset:cls.offset+n]))
+
+    def test_receipt_and_scope(self):
+        self.assertEqual(len(self.image), 67_108_864)
+        self.assertEqual(v55.sha(self.image), self.report["image_sha256"])
+        self.assertEqual(v55.sha(self.parent), v55.PARENT_SHA)
+        self.assertEqual(self.report["changed_primary_members"],
+                         ["bin/boot-proof-reboot", "etc/lynx/payload-bytes",
+                          "etc/lynx/payload-sha256", "init"])
+        self.assertEqual(self.report["changed_supplement_members"],
+                         ["etc/lynx/autonomous-health-local-handoff.sh",
+                          "etc/lynx/persistent-openrc-handoff.sh",
+                          "etc/lynx/wifi-runtime.sh"])
+        self.assertEqual(read_boot_v4(self.image)["kernel"],
+                         read_boot_v4(self.parent)["kernel"])
+
+    def test_all_active_failure_paths_keep_rescue(self):
+        init = self.primary["init"]["data"]
+        self.assertIn(b"V55_HEALTH_READY", init)
+        self.assertIn(b"/run/lynx/restore-hold", init)
+        self.assertNotIn(b"v40_outer_timer", init)
+        for entries in (self.primary, self.supplement):
+            for name, entry in entries.items():
+                if name in ("init", "bin/boot-proof-reboot") or name.startswith("etc/lynx/"):
+                    with self.subTest(name=name):
+                        self.assertNotIn(b"poweroff -f", entry["data"])
+                        self.assertNotIn(b"/bin/boot-proof-reboot", entry["data"])
+        self.assertIn(b"exit 1", self.primary["bin/boot-proof-reboot"]["data"])
+
+    def test_functional_handoff_and_shell_syntax(self):
+        handoff = self.supplement["etc/lynx/persistent-openrc-handoff.sh"]["data"]
+        self.assertEqual(handoff, (v55.PORT / "persistent-openrc-handoff-v55.sh").read_bytes())
+        for term in (b"/sbin/openrc-init", b"/lib/ld-musl-aarch64.so.1",
+                     b"/etc/init.d/lynx-health", b"sh -n", b"/sbin/openrc --version",
+                     b"/usr/bin/python3 --version", b"default/lynx-health"):
+            self.assertIn(term, handoff)
+        self.assertNotIn(b"sha256sum", handoff)
+        scripts = [self.primary["init"]["data"],
+                   self.primary["bin/boot-proof-reboot"]["data"],
+                   self.supplement["etc/lynx/wifi-runtime.sh"]["data"],
+                   self.supplement["etc/lynx/autonomous-health-local-handoff.sh"]["data"],
+                   handoff]
+        for script in scripts:
+            with self.subTest(script=v55.sha(script)[:12]):
+                result = subprocess.run(["sh", "-n"], input=script, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+    def test_builder_refuses_unexpected_parent(self):
+        original = self.parent
+        primary = read_newc(decompress(read_boot_v4(original)["ramdisk"]))
+        with self.assertRaises((ValueError, AssertionError)):
+            v55.patch_init(primary["init"]["data"].replace(
+                b"V41_OUTER_DEADLINE_POWER_OFF", b"SOMETHING_CHANGED"))
+
+
+if __name__ == "__main__":
+    unittest.main()

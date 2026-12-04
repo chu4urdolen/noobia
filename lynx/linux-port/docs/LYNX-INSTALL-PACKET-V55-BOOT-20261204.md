@@ -58,8 +58,14 @@ The backup receipt and hashes are private; never publish memory contents.
 2. Verify `alpine-files.tar.gz` against `alpine-files.json` using
    `python3 lynx/tools/validate_alpine_backup.py ARCHIVE RECEIPT` and a
    complete decompression/listing. Its roots are `bin etc home lib opt root
-   sbin usr var`; it is a **live file backup, not an atomic root snapshot**.
-   It is a recovery copy; the original `userdata` stays untouched by V55.
+   sbin usr var`. Verify the companion `root-extras.tar.gz` against
+   `root-extras.json` SHA and member list; it covers the remaining persistent
+   root entries: `data system vendor media srv lost+found fstab.mt6983
+   mnt/md_ota tmp`. The pair covers `/dev/sdc85`'s files except the
+   directories where other filesystems are mounted (`dev proc run sys` and
+   `mnt/vendor`); those must never be treated as part of this root restore.
+   These are **live file backups, not an atomic root snapshot**. They are
+   recovery copies; the original `userdata` stays untouched by V55.
 3. Verify `private-data.tar.gz` against `private-data.json` SHA and member
    list. It separately contains `etc/lynx`, `etc/noobia`, `var/lib/noobia`,
    `var/lib/lynx-agent` and consistent SQLite snapshots of every `.db` and

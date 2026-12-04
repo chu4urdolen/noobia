@@ -21,15 +21,28 @@ Private directory: `/noobia/lynx/backups/alpine-files-20261204-pre-v55/`
   identity, root device, member count, and SHA-256. It includes private data.
   It is a live filesystem backup, **not an atomic snapshot**; preserve the
   original filesystem until the restore has been verified.
+- `root-extras.tar.gz` and `root-extras.json`: the remaining persistent root
+  entries (`data system vendor media srv lost+found fstab.mt6983 mnt/md_ota
+  tmp`), with hash and member-count receipt. The two archives together cover
+  the root's files, excluding only live mountpoints for other filesystems.
+- `private-data.tar.gz` and `private-data.json`: a separate private copy of
+  `etc/lynx`, `etc/noobia`, `var/lib/noobia`, `var/lib/lynx-agent`, plus
+  consistent SQLite snapshots and a table-count manifest. Validate its
+  archive SHA and each snapshot's `PRAGMA quick_check` before relying on it.
+- `boot-b-pre-v55.img`: exact 64 MiB image of `boot_b` before V55, SHA-256
+  `a57ae8c94756da5f72f2e9a5a5bb4365838d0be1fdee648ff4c62515b9aa7378`.
 
 Before use, on Nexus:
 
 ```sh
 cd /noobia
 sha256sum lynx/backups/alpine-files-20261204-pre-v55/boot-a-v53-known-good.img
+sha256sum lynx/backups/alpine-files-20261204-pre-v55/boot-b-pre-v55.img
 python3 lynx/tools/validate_alpine_backup.py \
   lynx/backups/alpine-files-20261204-pre-v55/alpine-files.tar.gz \
   lynx/backups/alpine-files-20261204-pre-v55/alpine-files.json
+# Also verify root-extras.tar.gz and private-data.tar.gz against their
+# JSON receipts and list their members completely before any restoration.
 ```
 
 ## Rescue identity and hold
@@ -77,6 +90,8 @@ the verified archive through the pinned SSH route:
 set -o pipefail
 gzip -dc /noobia/lynx/backups/alpine-files-20261204-pre-v55/alpine-files.tar.gz |
   "${LYNX_RESCUE_SSH[@]}" 'cd /run/lynx/restore-root && /bin/busybox tar -xf -'
+# Only if the extra root entries need recovery, restore root-extras.tar.gz
+# with the same pinned SSH command while the root is mounted here.
 ```
 
 BusyBox `tar` restores ownership and modes by default when run as root;

@@ -122,8 +122,8 @@ def judge(p: dict | None, error: str | None = None, inference: bool | None = Non
     gdown = [n for n in GUARDS if svc.get(n) != "started"]
     ceded = [d for d, v in (p.get("cooling_blocked") or {}).items() if v not in ("0", None)]
     bypassed = bool(p.get("guard_disable_flag_present"))
-    flag_note = (f"thermal guards bypassed by {GUARD_DISABLE_FLAG} (worker ready() and the guards "
-                 "cannot enter saving while it exists; G7, removal is Tom's decision)")
+    flag_note = (f"thermal guards bypassed by {GUARD_DISABLE_FLAG} (worker ready() and the thermal and health "
+                 "watchers are skipped while it exists; the battery-reserve guard still works; G7, removal is Tom's decision)")
     if gdown or ceded:
         add("guards", False, "; ".join(filter(None, ["not started: " + ", ".join(gdown) if gdown else "",
                                                      "ceded: " + ", ".join(ceded) if ceded else "",

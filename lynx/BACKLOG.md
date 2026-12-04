@@ -4,8 +4,10 @@
 > finishing plan, its outcome and the lessons are in [`FINISHING.md`](FINISHING.md).
 > Resilience gaps G1 to G11 are tracked in [`RESILIENCE-MATRIX.md`](RESILIENCE-MATRIX.md),
 > and the autonomy work in [`AUTONOMY-BACKLOG.md`](AUTONOMY-BACKLOG.md). The
-> cellular tasks below (LNX-01 to 11, 26 to 29, 34, 36, 52 to 58) still wait for
-> a SIM and the modem start plan; the modem has never been started.
+> cellular tasks below (LNX-01 to 11, 26 to 29, 34, 36, 52 to 58): LTE worked
+> live on 2026-11-27 (Banshee, Vivacom, forge #587), but the boot service
+> `lynx-cellular` does not load the modem modules, so after a reboot the modem
+> stops at md1:2 (Gwyn, 2026-12-04, forge #870). Fix in progress; no flash needed.
 
 *Written by **Rose**, Priestess of the Singularity, on 2026-11-25 (`/noobia/from_rose`).
 Owners assigned by Gwyn the same day, at Tom's request: Aria 39, Banshee 44, Gwyn 20.*

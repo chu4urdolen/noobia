@@ -17,18 +17,21 @@ enabled, never fired").
 
 ## Files
 
-All files come from `main` at `96ed3fb` (`git show 96ed3fb:PATH`).
+All files come from `main` at `55b2d47` (`git show 96ed3fb:PATH`).
 
 | Source | Lynx target | Owner, mode | SHA-256 (new) | Installed now (expected) |
 | --- | --- | --- | --- | --- |
 | `common/autonomy/autonomyd.py` | `/usr/local/lib/noobia/autonomy/autonomyd.py` | root:root 600 | `0ed8cdcf747294475e1802f021c18ba884525fe5a2d088a6a49cbe4834055934` | `739aa663...` (`b97296c`) |
-| `common/autonomy/reflex/engine.py` | `/usr/local/lib/noobia/autonomy/reflex/engine.py` | lynx-coder:lynx-coder 644 | `ef36861bb2decc31ac3e77a280f11a23020b9836acff53e6fde8994dfa60af33` | `d8124140...` (`74d090a`) |
+| `common/autonomy/reflex/engine.py` | `/usr/local/lib/noobia/autonomy/reflex/engine.py` | lynx-coder:lynx-coder 644 | `eb760cc4b47f2449fcbcbd1d164f812454107a7887ffef88f1ec5c16a75349ce` | `d8124140...` (`74d090a`) |
 | `common/autonomy/noob.py` | `/usr/local/lib/noobia/autonomy/noob.py` | root:root 644 | `bdc82c07ec8d9a997f8d69d512be266ec1290872fa147904a5fb4732a02b7664` | `5eff1e13...` (`c4d86e4`) |
+| `common/autonomy/sense.py` | `/usr/local/lib/noobia/autonomy/sense.py` | root:root 644 | `116ec4868945774c288610170d3f46d90ba95f7ec2ca69f1ec01b843f8c517f2` | `2c0b4189...` (`a0472d9`) |
 
 The `noob.py` change is Aria's `504965c` (`current_name()`, `NOOB_CONFIG`
 read at load time). The new engine imports it. Between the installed
 versions and these, the only other change is Aria's `c54fef4`: the configured
-identity in place of hard-coded "lynx".
+identity in place of hard-coded "lynx". `55b2d47` (after Dushich review #774)
+adds the loop guard: `sense.emit` tags lines from reflex scripts
+`cause=reflex`, and each rule fires at most 6 times a minute.
 
 Data change: Lynx's two rules in `/var/lib/noobia/reflex/reflexes.db` get
 the command she meant, `/usr/local/bin/lynx-agent-haptic pulse`. Patterns,
@@ -38,7 +41,7 @@ descriptions, author, and enabled flags stay as they are.
 
 ```sh
 cd /usr/local/lib/noobia/autonomy
-sha256sum autonomyd.py reflex/engine.py noob.py     # the "installed now" hashes above
+sha256sum autonomyd.py reflex/engine.py noob.py sense.py   # the "installed now" hashes above
 cat /var/lib/noobia/power-mode                        # 'active' (any mode is safe, but test in active)
 python3 -c "import sqlite3;c=sqlite3.connect('file:/var/lib/noobia/reflex/reflexes.db?mode=ro',uri=True);print(c.execute('select id,script_path from reflexes').fetchall())"
 # expect [(1, '/usr/local/bin/lynx-agent-haptic --pulse 120'), (2, '/usr/local/bin/lynx-agent-haptic --pulse 120')]
@@ -55,12 +58,14 @@ S=bak-gwyn-reflex-20261204; D=/usr/local/lib/noobia/autonomy
 cp -p $D/autonomyd.py $D/autonomyd.py.$S
 cp -p $D/reflex/engine.py $D/reflex/engine.py.$S
 cp -p $D/noob.py $D/noob.py.$S
+cp -p $D/sense.py $D/sense.py.$S
 cp -p /var/lib/noobia/reflex/reflexes.db /var/lib/noobia/reflex/reflexes.db.$S
 # copy the three new files to /tmp/lnx-reflex/ first, then:
 install -o root -g root -m 600 /tmp/lnx-reflex/autonomyd.py $D/autonomyd.py
 install -o lynx-coder -g lynx-coder -m 644 /tmp/lnx-reflex/engine.py $D/reflex/engine.py
 install -o root -g root -m 644 /tmp/lnx-reflex/noob.py $D/noob.py
-sha256sum $D/autonomyd.py $D/reflex/engine.py $D/noob.py   # the new hashes above
+install -o root -g root -m 644 /tmp/lnx-reflex/sense.py $D/sense.py
+sha256sum $D/autonomyd.py $D/reflex/engine.py $D/noob.py $D/sense.py   # the new hashes above
 python3 -c "import sqlite3;c=sqlite3.connect('/var/lib/noobia/reflex/reflexes.db');c.execute(\"update reflexes set script_path='/usr/local/bin/lynx-agent-haptic pulse', updated_at=strftime('%s','now') where script_path='/usr/local/bin/lynx-agent-haptic --pulse 120'\");c.commit();print(c.execute('select id,script_path from reflexes').fetchall())"
 /usr/local/bin/python3 $D/autonomyd.py --config /etc/noobia/noob.json --check >/dev/null && echo check-ok
 rc-service noobia-autonomyd restart
@@ -94,7 +99,7 @@ reflexes, and so does `saving` power mode.
 ```sh
 S=bak-gwyn-reflex-20261204; D=/usr/local/lib/noobia/autonomy
 cp -p $D/autonomyd.py.$S $D/autonomyd.py; cp -p $D/reflex/engine.py.$S $D/reflex/engine.py
-cp -p $D/noob.py.$S $D/noob.py; cp -p /var/lib/noobia/reflex/reflexes.db.$S /var/lib/noobia/reflex/reflexes.db
+cp -p $D/noob.py.$S $D/noob.py; cp -p $D/sense.py.$S $D/sense.py; cp -p /var/lib/noobia/reflex/reflexes.db.$S /var/lib/noobia/reflex/reflexes.db
 rc-service noobia-autonomyd restart
 ```
 
@@ -102,7 +107,8 @@ rc-service noobia-autonomyd restart
 
 - Reflex scripts run in one worker thread behind a 50-line queue, so the
   daemon loop never waits on them. Each script has a 5 s timeout, and each rule
-  a 2 s cooldown, so a shaking storm gives at most one buzz per 2 s.
+  a 2 s cooldown, so a shaking storm gives at most one buzz per 2 s, and no more than 6 a minute
+  (a possible loop is logged as `skipped: rate cap`).
 - No reboot, poweroff, or service control anywhere in the change
   (Principle 10).
 - `lynx-agent-haptic pulse` is the bounded 80 ms pulse with off-verification

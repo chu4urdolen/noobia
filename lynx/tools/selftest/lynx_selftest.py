@@ -188,7 +188,8 @@ def judge(p: dict | None, error: str | None = None, inference: bool | None = Non
         never = not r.get("executions")
         add("reflexes", not never and not r.get("failed"),
             f"{r['enabled']} enabled, never fired" if never else
-            f"{r['executions']} runs, {r.get('failed', 0)} failed, last {r.get('last_run_ago_s')} s ago", warn_only=True)
+            f"{r['executions']} runs, {r.get('failed', 0)} failed in the last {r.get('window_h', 24)} h"
+            f" ({r.get('recent_runs', '?')} runs), last {r.get('last_run_ago_s')} s ago", warn_only=True)
 
     sol = p.get("solitude") or {}
     if not sol:

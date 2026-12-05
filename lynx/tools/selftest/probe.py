@@ -119,6 +119,9 @@ def queue():
     return out
 
 
+REFLEX_WINDOW_S = 24 * 3600   # judge recent runs, not all-time totals (Gwyn 2026-12-05)
+
+
 def reflexes():
     path = PRIVATE_DBS["reflexes"]
     if not os.path.exists(path):
@@ -126,10 +129,13 @@ def reflexes():
     try:
         db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         rules = db.execute("SELECT count(*), sum(enabled) FROM reflexes").fetchone()
-        runs = db.execute("SELECT count(*), max(executed_at), sum(exit_code != 0) FROM reflex_executions").fetchone()
+        runs = db.execute("SELECT count(*), max(executed_at) FROM reflex_executions").fetchone()
+        recent = db.execute("SELECT count(*), sum(exit_code != 0) FROM reflex_executions WHERE executed_at >= ?",
+                            (NOW - REFLEX_WINDOW_S,)).fetchone()
         db.close()
         return {"present": True, "rules": rules[0], "enabled": rules[1] or 0, "executions": runs[0],
-                "last_run_ago_s": round(NOW - runs[1]) if runs[1] else None, "failed": runs[2] or 0}
+                "last_run_ago_s": round(NOW - runs[1]) if runs[1] else None,
+                "recent_runs": recent[0], "failed": recent[1] or 0, "window_h": REFLEX_WINDOW_S // 3600}
     except sqlite3.Error as exc:
         return {"present": True, "error": str(exc)[:200]}
 

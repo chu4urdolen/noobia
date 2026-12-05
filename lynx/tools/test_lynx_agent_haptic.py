@@ -2,7 +2,7 @@
 
 import unittest
 
-from lynx_agent_haptic import COMMANDS, pulse
+from lynx_agent_haptic import COMMANDS, pulse, ready_status
 
 
 class HapticAgentTest(unittest.TestCase):
@@ -30,6 +30,38 @@ class HapticAgentTest(unittest.TestCase):
             pulse(call, lambda: {"boot_id": "boot"},
                   lambda _: (_ for _ in ()).throw(RuntimeError("interrupted")))
         self.assertEqual(calls[-1], COMMANDS["stop"])
+
+    def test_waits_for_noobd_then_pulses_once(self):
+        calls, sleeps = [], []
+        state = {"misses": 3}
+
+        def call(cmd):
+            if state["misses"]:
+                state["misses"] -= 1
+                raise FileNotFoundError("no socket yet")
+            calls.append(cmd)
+            return 1 if cmd == COMMANDS["pulse"] else 0
+
+        out = pulse(call, lambda: {"boot_id": "b"}, sleeps.append)
+        self.assertTrue(out["ok"])
+        self.assertEqual(calls.count(COMMANDS["pulse"]), 1)
+        self.assertEqual(sleeps.count(0.25), 3)
+
+    def test_gives_up_after_wait_and_never_pulses(self):
+        sent = []
+        now = [0.0]
+
+        def call(cmd):
+            sent.append(cmd)
+            raise RuntimeError("haptic NRP call failed")
+
+        def sleep(s):
+            now[0] += s
+
+        with self.assertRaises(RuntimeError):
+            ready_status(call, sleep, clock=lambda: now[0], wait=5.0)
+        self.assertNotIn(COMMANDS["pulse"], sent)
+        self.assertLessEqual(now[0], 5.25)
 
 
 if __name__ == "__main__":

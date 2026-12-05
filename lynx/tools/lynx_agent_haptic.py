@@ -49,9 +49,29 @@ def health():
     return value
 
 
+READY_WAIT_S = 5.0
+
+
+def ready_status(call=nrp, sleep=time.sleep, clock=time.monotonic, wait=READY_WAIT_S):
+    """Read haptic status, waiting up to `wait` s for noobd (Gwyn 2026-12-05).
+
+    Reflexes fire while Lynx is handled around a boot or shutdown, when noobd's socket is
+    missing or the haptic driver is not ready yet; four of seven reflex runs failed that way.
+    Only the idempotent status read is retried, never the pulse itself, so she can't buzz twice.
+    """
+    deadline = clock() + wait
+    while True:
+        try:
+            return call(COMMANDS["status"])
+        except (OSError, RuntimeError):
+            if clock() >= deadline:
+                raise
+            sleep(0.25)
+
+
 def pulse(call=nrp, check=health, sleep=time.sleep):
     before = check()
-    if call(COMMANDS["status"]) != 0:
+    if ready_status(call, sleep) != 0:
         raise RuntimeError("haptic already active")
     try:
         if call(COMMANDS["pulse"]) != 1:

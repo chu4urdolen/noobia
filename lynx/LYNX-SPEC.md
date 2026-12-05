@@ -122,13 +122,19 @@ Master open list v2 (Gwyn, 2026-12-04; supersedes #858; Tom: nothing may be
 forgotten). Owners in brackets; source notes in parentheses.
 
 **Boot / final image**
-1. V55 = last planned flash, HOLD; image `daa00772` pending review;
-   `acb9f2a7`, `a45c77e1`, `d00fd3ac`, `a9c6daf4`, `eb7e9afc` and `87512095` superseded and forbidden;
-   RAM trial must pass or STOP; Tom present, charger, >=60% [Aria] (#854, #859).
+1. V55 = last planned flash — **STOPPED at Gate 2 / DEFERRED to the next Council.**
+   Verified cause: this MT6983 bootloader never supported `fastboot boot` (RAM-only trial) —
+   `unknown command` since the 2026-10-10 first trial, re-observed 2026-12-05 (#934); the only
+   working path is `fastboot flash boot_a` (a real slot write), riskier than the status quo and
+   not RAM pre-testable, so Gate 3 (flash) is **not authorized**. Image `daa00772` is reviewed
+   (Gwyn #929, Dushich #930) but not installable under this packet. `acb9f2a7`, `a45c77e1`,
+   `d00fd3ac`, `a9c6daf4`, `eb7e9afc`, `87512095` superseded and forbidden. Revisit only via a
+   separately reviewed, vendor-supported boot-image route [Aria] (#854, #859, #934,
+   LYNX-FASTBOOT-CAPABILITIES.md).
 2. Builder scan must also catch plain `poweroff`/`reboot`/`halt`, `sysrq-trigger`,
    `/dev/watchdog` before "clean" [Aria; Dushich reviews] (#864).
 3. RAM health watcher thresholds audit [Dushich; Aria].
-4. After V55 live: commit hand-off to `persistent-openrc-handoff.sh`, install
+4. After V55 live (**blocked** until V55 resumes — see item 1): commit hand-off to `persistent-openrc-handoff.sh`, install
    config audit `2ebdd398` [Aria].
 
 **Backups**

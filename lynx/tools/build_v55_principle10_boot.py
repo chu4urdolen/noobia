@@ -300,6 +300,15 @@ def patch_health_inputs(archive: bytes) -> bytes:
                                     b'    elif [ "$value" -le 60000 ]; then')
                 data = replace_once(data, b'[ "$initial" -lt 40000 ]',
                                     b'[ "$initial" -lt 65000 ]')
+                data = replace_once(
+                    data,
+                    b'# Modest RAM-only soft throttling. Existing temperature shutdown watchers stay on.',
+                    b'# RAM-only soft throttling; thermal watchers remain quiescent and do not shut down.')
+            if member.name == "review/cpu-temperature-guard.sh":
+                data = replace_once(
+                    data,
+                    b'# 50C is a conservative test cutoff, not a validated battery safety threshold.',
+                    b'# 65C CPU/SoC handoff guard; separate from the 60C battery-cell stop.')
             if member.name == "scripts/battery-watch.sh":
                 # The V53 RAM watcher used 45 C. V55's battery-cell stop is
                 # Tom's 60 C decision, matching the RAM health supervisor.

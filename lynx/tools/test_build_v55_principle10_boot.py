@@ -92,6 +92,9 @@ class V55BootTest(unittest.TestCase):
                 self.assertIn(term, cooling)
             self.assertIn(b'[ "$value" -lt 65000 ]',
                           tar.extractfile("review/cpu-temperature-guard.sh").read())
+            self.assertNotIn(b'50C is a conservative test cutoff',
+                             tar.extractfile("review/cpu-temperature-guard.sh").read())
+            self.assertNotIn(b'Existing temperature shutdown watchers', cooling)
             supervisor = tar.extractfile("scripts/lynx-health-supervisor.sh").read()
             self.assertIn(b'[ "$battery" -lt 60000 ]', supervisor)
             self.assertNotIn(b'[ "$battery" -lt 45000 ]', supervisor)

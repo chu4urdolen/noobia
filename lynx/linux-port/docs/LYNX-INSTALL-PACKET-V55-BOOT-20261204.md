@@ -36,7 +36,7 @@ is no such proof in this packet, so **no slot switch is authorized**.
 | Artifact | SHA-256 / constraint |
 | --- | --- |
 | Live parent V53 `boot_a`, exact 64 MiB | `c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e` |
-| Offline V55 image `lynx/linux-port/artifacts/principle10-v55-offline/nord3-principle10-v55-untested.img` | `a45c77e1087751ce0344382efbc8d63f06081171ecb694014e8e1b1b6b4a2347`, 67,108,864 bytes. The earlier `d00fd3ac...`, `a9c6daf4...`, `eb7e9afc...` and `87512095...` candidates are superseded and forbidden for flash. |
+| Offline V55 image `lynx/linux-port/artifacts/principle10-v55-offline/nord3-principle10-v55-untested.img` | `acb9f2a77600c95212c672011fb150ea55fb520bc60599ade5cf1346f0f03beb`, 67,108,864 bytes. The earlier `a45c77e1...`, `d00fd3ac...`, `a9c6daf4...`, `eb7e9afc...` and `87512095...` candidates are superseded and forbidden for flash. |
 | Staged handoff source `lynx/linux-port/persistent-openrc-handoff-v55.sh` | `5d9d50175dff876170aa91a6ad332a8e267544a635c849f61792c7129c372020` |
 | V55 tail source `lynx/linux-port/lynx-v55-local-openrc-tail.sh` | `fcd0c2bd5504a7f7f5bab0f60ddc067e7cc330c72d6aef1e4d320898d3834929` |
 | Config audit to install in the same attended session | `lynx/tools/security/lynx_config_audit.py`, `2ebdd3980cde913c5fe6e4116805ff8a5cd621161e4534972d5be6f02d3fe4f2` (commit `1152e70`, Dushich #855) |

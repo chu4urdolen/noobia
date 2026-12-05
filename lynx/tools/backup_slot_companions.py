@@ -7,7 +7,7 @@ sys.path.insert(0, "/noobia/lynx/tools")
 from lynx_wifi_v19_contact import ssh_command
 IP = "192.168.100.107"
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "/noobia/lynx/backups/slot-companions-" + datetime.now().strftime("%Y%m%d-%H%M"))
-NAMES = """boot vendor_boot init_boot dtbo vbmeta vbmeta_system vbmeta_vendor lk tee gz md1img
+NAMES = """boot vendor_boot init_boot dtbo vbmeta vbmeta_system vbmeta_vendor lk tee gz md1img cdt_engineering logo
 spmfw scp sspm mcupm dpm pi_img vcp gpueb connsys_bt connsys_wifi mcf_ota""".split()
 SINGLE = "misc para seccfg frp proinfo oplus_custom".split()
 def ssh(cmd, **kw):

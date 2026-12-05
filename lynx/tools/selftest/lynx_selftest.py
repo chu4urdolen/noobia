@@ -64,6 +64,11 @@ BURST_WARN, BURST_FAIL = 15, 25          # one tool, any 10 minutes
 THOUGHTS_WARN = 100                      # model calls in the last hour
 TURNS_MAX, SUMMARY_MAX = 24, 2000        # agent.py keeps 12 turns and a summary under 1800 chars
 EXPECTED_DOWN = {"bluetooth": "bluetoothd not started automatically, LNX-18"}
+# lynx-senses starts before the sensor hub, display and noobd socket are ready (it deliberately does not
+# wait for them: a hung display start would otherwise silence her power, Wi-Fi and security senses), so
+# the first minutes of every boot log motion/magnet/light/proximity/touch failures. Within this window
+# (boot minutes plus one 15-min timer cycle) sense failures are a warning, not a failure (2026-12-05).
+SENSE_BOOT_GRACE_S = 25 * 60
 GUARD_DISABLE_FLAG = "/etc/lynx/power-thermal-guard.disable"
 
 
@@ -166,7 +171,10 @@ def judge(p: dict | None, error: str | None = None, inference: bool | None = Non
         detail = "failing: " + "; ".join(f"{n} x{e['count']} ({e.get('last', '')[:100]})" for n, e in sorted(errs.items()))
     elif known:
         detail += "; expected down: " + ", ".join(f"{n} ({EXPECTED_DOWN[n]})" for n in known)
-    add("senses", fresh and not errs, detail, warn_only=not active and not errs)
+    early = errs and (p.get("uptime_s") or 0) < SENSE_BOOT_GRACE_S
+    if early:
+        detail = f"early boot (up {(p.get('uptime_s') or 0) // 60} min, hardware still appearing): " + detail
+    add("senses", fresh and not errs, detail, warn_only=(not active and not errs) or early)
 
     add_behaviour(p.get("behaviour") or {}, add)
     add_boot_pins(p, add)

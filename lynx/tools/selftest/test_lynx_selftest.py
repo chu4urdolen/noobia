@@ -110,6 +110,14 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(ok["status"], "pass")
         self.assertIn("expected down: bluetooth", ok["detail"])
 
+    def test_sense_failures_in_early_boot_only_warn(self):
+        boot = {"size": 900, "from": 100, "errors": {"motion": {"count": 24, "last": "magnetometer sensor unavailable"}}}
+        early = status(st.judge(self.probe(sense_errors=boot, uptime_s=6 * 60)), "senses")
+        self.assertEqual(early["status"], "warn")
+        self.assertIn("early boot", early["detail"])
+        late = status(st.judge(self.probe(sense_errors=boot, uptime_s=40 * 60)), "senses")
+        self.assertEqual(late["status"], "fail")
+
     def test_behaviour_loop_fails_and_calm_passes(self):
         conv = {"turns": 12, "summary_chars": 1124, "compactions": 157, "updated_ago_s": 30}
         loop = {"hour": {"lynx_speak": {"calls": 40, "fails": 0, "burst10": 30}}, "thoughts_hour": 40,

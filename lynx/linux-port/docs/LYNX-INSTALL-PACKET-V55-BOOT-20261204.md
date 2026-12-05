@@ -51,8 +51,9 @@ and nested; known-safe log strings and names sit in BROAD_ALLOWLIST.
 The exact V53 parent embeds 45 C battery-cell limits in both nested RAM
 health scripts; this V55 build changes both limits to Tom's 60 C decision.
 The focused suite verifies the limits in the built image, not just the source
-mirrors. Warm but valid CPU and battery samples now wait inside the single
-health bootstrap while BusyBox rescue remains reachable; a fresh child
+mirrors. CPU guard refusals and valid-but-warm battery or cooling readings now
+wait inside the single health bootstrap while BusyBox rescue remains
+reachable; a fresh child
 heartbeat extends the parent wait, while a hung child still times out into
 rescue. The <35 C battery and <40 C cooling-start thresholds remain intact;
 the later OpenRC guard already retries in the 60-second handoff loop. This

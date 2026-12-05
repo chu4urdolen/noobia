@@ -36,6 +36,9 @@
 !/tools/selftest/
 /tools/selftest/*
 !/tools/selftest/*.py
+!/tools/agent_bundles/
+/tools/agent_bundles/*
+!/tools/agent_bundles/*.py
 !/tools/voice/
 /tools/voice/*
 !/tools/voice/*.py

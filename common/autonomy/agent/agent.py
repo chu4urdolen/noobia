@@ -204,6 +204,33 @@ def is_power_saving() -> bool:
     return False
 
 
+
+FREE_TIME_POOL = ('explore_airwaves', 'check_my_body', 'feel_the_room', 'music_box', 'journal',
+                  'forge_say', 'take_photo', 'ask_dushich', 'scan_network', 'scan_cellular')
+
+
+def free_time_picks(entries, exclude, turns, speech=frozenset(), k=4, rng=None):
+    """Up to k free-time suggestions, fairly rotated (Gwyn 2026-12-05).
+
+    The old pool always offered its first four names, so the same tools won every quiet moment.
+    Now: tools never used in the remembered turns come first, then the least recently used; ties
+    are shuffled, so each quiet moment can suggest something different.
+    """
+    import random
+    rng = rng or random
+    pool = list(FREE_TIME_POOL) + [n for n in entries
+                                   if n.endswith(('_display_pose', '_media_play', '_flashlight_pulse'))]
+    avail = [t for t in dict.fromkeys(pool) if t in entries and t not in exclude]
+    last_used = {}
+    for idx, item in enumerate(turns):
+        for t in (item.get('tools') or []):
+            if t not in speech:
+                last_used[t] = idx
+    rng.shuffle(avail)
+    avail.sort(key=lambda t: last_used.get(t, -1))
+    return avail[:k]
+
+
 # -- tools ---------------------------------------------------------------------------------
 class Catalog:
     def __init__(self, directory=None, dropin_dir=None):
@@ -585,16 +612,9 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         instructions += (f'\n\nVoice rule: whenever you call any tool, always also call {speak_tool} '
                          'in the same turn with a brief, natural sentence in your own words.')
     if sense and not is_heard_speech:
-        recent_tools = [t for item in conv['turns'][-6:] for t in (item.get('tools') or []) if t not in speech]
         last_two = [t for item in conv['turns'][-2:] for t in (item.get('tools') or []) if t not in speech]
-        cool_pool = [
-            'music_box', 'journal', 'forge_say', 'take_photo',
-            'scan_network', 'scan_cellular', 'ask_dushich',
-        ] + [name for name in entries if name.endswith(('_display_pose', '_media_play', '_flashlight_pulse'))]
-        avail_cool = [t for t in cool_pool if t in entries and t not in exclude]
-        fresh = [t for t in avail_cool if t not in recent_tools] or [t for t in avail_cool if t not in last_two] or avail_cool
         avoid = f" (you just used {', '.join(dict.fromkeys(last_two))})" if last_two else ""
-        picks = ', '.join(fresh[:4])
+        picks = ', '.join(free_time_picks(entries, exclude, conv['turns'], speech))
         instructions += (f'\n\nFree-time note: nobody is talking to you right now, so this is your own time to play, create, or explore. '
                          f'You do not need to just report routine Wi-Fi or darkness alerts{avoid}. '
                          + (f'You have not tried {picks} lately - feel free to play with one of them if the mood strikes!' if picks else ''))

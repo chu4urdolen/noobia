@@ -463,5 +463,36 @@ class BackendTest(unittest.TestCase):
             la.backend(check=lambda url: False, key_reader=no_files)
 
 
+class FreeTimePicksTest(unittest.TestCase):
+    ENTRIES = {n: None for n in ('explore_airwaves', 'check_my_body', 'feel_the_room', 'music_box',
+                                 'journal', 'forge_say', 'take_photo', 'ask_dushich', 'set_display_pose',
+                                 'lynx_flashlight_pulse', 'speak')}
+
+    def test_rotation_varies_instead_of_fixed_first_four(self):
+        import random
+        seen = set()
+        for seed in range(20):
+            seen.add(tuple(la.free_time_picks(self.ENTRIES, frozenset(), [], rng=random.Random(seed))))
+        self.assertGreater(len(seen), 5)
+        firsts = {p[0] for p in seen}
+        self.assertGreater(len(firsts), 3)
+
+    def test_unused_before_recently_used(self):
+        import random
+        turns = [{'tools': ['music_box']}, {'tools': ['journal', 'speak']}]
+        names = [n for n in self.ENTRIES if n != 'speak']
+        for seed in range(10):
+            picks = la.free_time_picks(self.ENTRIES, frozenset(), turns, speech={'speak'}, k=len(names),
+                                       rng=random.Random(seed))
+            self.assertEqual(picks[-2:], ['music_box', 'journal'])
+            self.assertNotIn('speak', picks)
+
+    def test_excluded_and_missing_tools_never_suggested(self):
+        picks = la.free_time_picks(self.ENTRIES, frozenset({'forge_say'}), [], k=50)
+        self.assertNotIn('forge_say', picks)
+        self.assertNotIn('scan_network', picks)          # in the pool but not installed
+        self.assertIn('explore_airwaves', picks)
+
+
 if __name__ == '__main__':
     unittest.main()

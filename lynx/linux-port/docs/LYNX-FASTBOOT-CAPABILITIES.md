@@ -36,8 +36,13 @@ Key facts (verified):
   itself** that is rejected. "Image transferred" is *not* evidence the
   bootloader can boot it, and it **writes nothing**.
 - The **only proven way to change the boot image** is `fastboot flash boot_a
-  <image>` (a real partition write). **No kexec** path exists in the boot
-  sources, and **no successful RAM boot** appears in any record.
+  <image>` (a real partition write), and **no successful RAM boot** appears
+  in any record.
+- **No kexec (verified 2026-12-05, read-only on boot 1018507a):** the live
+  kernel has `# CONFIG_KEXEC is not set` and `# CONFIG_KEXEC_FILE is not set`,
+  and no `kexec` tool is installed. Loading a new kernel from the running
+  system is therefore impossible without a different kernel, which itself
+  needs a boot-image write. This is a kernel fact, not only a boot-source one.
 - **A/B:** only slot `a` has ever been booted/written; slot `b` (`a57ae8c9`)
   was never switched or written. **No slot switch has been performed.**
 
@@ -94,7 +99,10 @@ the flash.
   (Principle 10). Prior sessions saw the device drop into fastboot /
   Orange-State recovery loops (2026-10-10; master-list item 31).
 - After recovery, verify read-only: `boot_a` = `c0474552`, boot identity, LAN
-  up, battery/thermal normal, `lynx-selftest` green.
+  up, battery/thermal normal, and `lynx-selftest` with no **fail**. Its known
+  WARN items are expected on V53 today: the thermal guard-disable flag (G7),
+  quarantined replies (G11), and earlier reflex failures; early-boot sense
+  failures in the first 25 min are also WARN by design (d653dd4).
 
 ## 6. Consequence for V55
 

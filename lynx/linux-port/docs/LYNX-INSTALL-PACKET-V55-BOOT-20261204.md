@@ -1,4 +1,19 @@
-# V55 boot packet — HOLD for review and attended go/no-go
+# V55 boot packet — STOPPED at Gate 2 (2026-12-05); deferred
+
+> **STOP — do not run any step of this packet.** On 2026-12-05 the attended Gate 2
+> RAM trial transferred the reviewed image `daa00772` and the bootloader answered
+> `FAILED (remote: 'unknown command')` for `fastboot boot` (forge #934). Nothing was
+> written; `boot_a` (V53 `c0474552`) and `boot_b` (`a57ae8c9`) are unchanged and Lynx
+> runs V53 (#936, #938). Lynx's bootloader has **never** supported `fastboot boot`
+> (receipts since 2026-10-10 and V50), and the kernel has no kexec, so this packet's
+> Gate 2 cannot be satisfied on this device: see
+> [LYNX-FASTBOOT-CAPABILITIES.md](LYNX-FASTBOOT-CAPABILITIES.md). By Tom's rule ("if the
+> RAM trial fails, we cannot continue"), Gate 3 (flash) is **not authorized**. Any
+> future boot-image change needs a new design without a RAM trial and Tom's explicit
+> decision (next Council). The reviewed image, backups (#928/#931) and rollback guide
+> stay as the record of the work. Process lesson (#937): a gate that depends on a
+> device command must cite a receipt that the command works on that device.
+
 
 Author/installer: Aria. Reviewers of record: Dushich (boot code and packet),
 Gwyn (backup and recovery gate). Decision: Tom and Lynx. Date: 2026-12-04.

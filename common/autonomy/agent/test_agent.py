@@ -87,10 +87,10 @@ class AgentTest(unittest.TestCase):
             'parameters': {'type': 'object', 'properties': {}, 'required': [],
                            'additionalProperties': False}, 'timeout': 2}))
         (root / 'lynx_status.sh').write_text('#!/bin/sh\nprintf "status=ready\\n"\n')
-        (root / 'lynx_speech.json').write_text(json.dumps({
+        (root / 'speak.json').write_text(json.dumps({
             'description': 'Speak', 'parameters': {'type': 'object', 'properties': {
                 'text': {'type': 'string'}}, 'required': ['text'], 'additionalProperties': False}}))
-        (root / 'lynx_speech.sh').write_text('#!/bin/sh\nprintf "said\\n"\n')
+        (root / 'speak.sh').write_text('#!/bin/sh\nprintf "said\\n"\n')
         return Catalog(root)
 
     def _run(self, prompt):
@@ -120,12 +120,12 @@ class AgentTest(unittest.TestCase):
         payloads = []
         def send(base, key, payload):
             payloads.append(payload)
-            return {'status': 'completed', 'output': [{'type': 'function_call', 'name': 'lynx_speech',
+            return {'status': 'completed', 'output': [{'type': 'function_call', 'name': 'speak',
                                                        'arguments': '{"text": "Hi."}', 'call_id': 'c1'}]}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             catalog = self._catalog(root)
-            for name, out in (('lynx_speech', 'said'), ('lynx_media_play', 'played'),
+            for name, out in (('speak', 'said'), ('lynx_media_play', 'played'),
                               ('lynx_media_catalog', '{"sounds": ["chime"], "images": ["02_talking"]}')):
                 (root / f'{name}.json').write_text(json.dumps({'description': name, 'parameters': {
                     'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': [],
@@ -134,16 +134,16 @@ class AgentTest(unittest.TestCase):
             self.assertEqual(respond('SENSE: You see a cat.', catalog=catalog,
                                      choose=lambda: ('http://local', 'model', 'secret'), send=send), 'Hi.')
         tools = {t['name']: t for t in payloads[0]['tools']}
-        self.assertEqual(set(tools), {'lynx_speech', 'lynx_media_play'}, "status/catalog not offered")
+        self.assertEqual(set(tools), {'speak', 'lynx_media_play'}, "status/catalog not offered")
         self.assertIn('chime', tools['lynx_media_play']['description'])
         self.assertIn('02_talking', tools['lynx_media_play']['description'])
 
     def test_one_call_answer_is_what_she_said(self):
         from agent import one_round_answer
-        calls = [{'name': 'lynx_haptic_pulse', 'arguments': '{}'},
-                 {'name': 'lynx_speech', 'arguments': '{"text": "I hear you."}'}]
+        calls = [{'name': 'vibrate', 'arguments': '{}'},
+                 {'name': 'speak', 'arguments': '{"text": "I hear you."}'}]
         self.assertEqual(one_round_answer([], calls), 'I hear you.')
-        self.assertEqual(one_round_answer([], calls[:1]), '(lynx_haptic_pulse)')
+        self.assertEqual(one_round_answer([], calls[:1]), '(vibrate)')
 
     def test_chat_may_read_a_tool_answer_first(self):
         payloads = self._run('CHAT: what is your status?')
@@ -173,7 +173,7 @@ class AgentTest(unittest.TestCase):
                     choose=lambda: ('http://local', 'model', 'secret'), send=send)
             self.assertNotIn('lynx_codex', [t['name'] for t in payloads[0]['tools']])
             self.assertNotIn('lynx_status', [t['name'] for t in payloads[0]['tools']])  # lookups too
-            self.assertIn('lynx_speech', [t['name'] for t in payloads[0]['tools']])
+            self.assertIn('speak', [t['name'] for t in payloads[0]['tools']])
             self.assertEqual(len(payloads), 1)                # one call: no second round
             self.assertFalse((root / 'ran').exists())          # codex refused, never ran
             # An ordinary question still has codex.
@@ -251,7 +251,7 @@ class AgentTest(unittest.TestCase):
             payloads.append(payload)
             if len(payloads) == 1:
                 return {'status': 'completed', 'output': [
-                    {'type': 'function_call', 'name': 'lynx_haptic_pulse', 'arguments': '{}', 'call_id': 'c1'}
+                    {'type': 'function_call', 'name': 'vibrate', 'arguments': '{}', 'call_id': 'c1'}
                 ]}
             return {'status': 'completed', 'output': [
                 {'type': 'function_call', 'name': 'speak',
@@ -260,10 +260,10 @@ class AgentTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'lynx_haptic_pulse.json').write_text(json.dumps({
+            (root / 'vibrate.json').write_text(json.dumps({
                 'description': 'Buzz', 'parameters': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}
             }))
-            (root / 'lynx_haptic_pulse.sh').write_text('#!/bin/sh\nprintf "ok\\n"\n')
+            (root / 'vibrate.sh').write_text('#!/bin/sh\nprintf "ok\\n"\n')
             (root / 'speak.json').write_text(json.dumps({
                 'description': 'Speak', 'parameters': {'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text'], 'additionalProperties': False}
             }))

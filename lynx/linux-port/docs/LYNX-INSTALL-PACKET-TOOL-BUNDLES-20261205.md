@@ -113,7 +113,7 @@ rm -f /var/lib/noobia/tools/{_lynx_bundle,explore_airwaves,check_my_body,feel_th
   three bundles not the helper, keys never reach parts, failures reported not fatal,
   parallel, refusal lists choices, defaults/extra parts, drop-in parts, output clip,
   part names valid).
-- `cd common/autonomy/agent && python3 -m unittest test_agent` (22, incl. 3 new
+- `python3 -m unittest common.autonomy.agent.test_agent` from `/noobia` (22, run AFTER the noob-agent.json edit, which these tests read; 4 cases renamed to the new twins speak/vibrate in the fix commit; incl. 3 new
   free-time tests); from `/noobia`: `python3 -m unittest common.autonomy.agent.test_agent_subsystem common.autonomy.agent.test_worker common.autonomy.agent.test_broker` OK.
 
 Principle 10: no reboot, poweroff, systemctl/rc-service, or `/etc` write except the

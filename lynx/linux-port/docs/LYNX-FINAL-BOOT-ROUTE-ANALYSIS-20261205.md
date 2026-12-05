@@ -229,7 +229,7 @@ for z in /sys/class/thermal/thermal_zone*; do [ "$(cat $z/type)" = soc_max ] && 
    charging her in the bootloader is not receipted. Margin proof: capacity at
    unplug and at the first Alpine read both recorded in the forge note; a
    drop of more than 5 points, or any reading under 60 %, means charge first.
-3. Power + Volume Down through restart (proven), USB attached. Then, pinned
+4. Power + Volume Down through restart (proven), USB attached. Then, pinned
    serial, **read-only** (proven commands):
 
 ```sh
@@ -279,6 +279,8 @@ sudo -n $FB -s 89BYAY5L4T9HFUOV flash boot_a "$IMG"    # expect OKAY transfer + 
    `boot_a` read-back over pinned SSH (proven flow from
    `LYNX-V55-RESCUE-RESTORE.md`): `PARTNAME=boot_a` on sdc39, size
    67,108,864, full `sha256sum` = new image hash.
+   **Charger back in as soon as Alpine answers after boot** — the after-boot
+   checks run over Wi-Fi and do not need USB (Gwyn §4, 64dc6f9).
 4. Read-back fails → Power + Volume Down (proven) → C1 → verify V53 hash
    after its boot → stop and report.
 5. Nothing reachable within the bound → Power + Volume Down → C1 at once.

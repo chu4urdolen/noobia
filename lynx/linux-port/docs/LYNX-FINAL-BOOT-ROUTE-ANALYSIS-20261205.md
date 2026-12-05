@@ -134,14 +134,20 @@ attempt, per Gwyn D3.
 
 Tom's goal is the **last** boot flash. Two candidate shapes:
 
-- **A (preferred): R3-compliant build (call it V55r).** RAM watchers read
-  thresholds from `/etc/lynx/guards.conf` **after** root mount, with safe
-  pre-mount defaults compiled in (battery 60 °C, SoC 65 °C, cooling 65/60,
-  supervisor < 75 °C — today's values as the defaults). Cost: small builder
-  change by Aria, **new image hash**, re-run of the focused offline suite
-  (incl. a test where the root config differs from the defaults), and a fresh
-  full review (Dushich + Gwyn) before the packet is signed. This is what
-  makes "never flash again" true for policy.
+- **A (preferred, now built and reviewed): V55r, image
+  `1cdb22ef14b9a2f6953c47372cef3cba0e2967c57394901353f0669c4ff61b98`**
+  (commit `028c6c4`,
+  artifact `lynx/linux-port/artifacts/principle10-v55r-offline/nord3-principle10-v55r-untested.img`).
+  RAM watchers read thresholds from `/etc/lynx/guards.conf` **after** root
+  mount, with safe pre-mount defaults compiled in (battery 60 °C, SoC 65 °C,
+  cooling 65/60, supervisor < 75 °C — today's values as the defaults).
+  Invalid or missing mounted policy loads the reviewed defaults and the
+  watchers continue (no boot strand); the committed parser is checked
+  read-only against the live `guards.conf` by the selftest `guard_policy`
+  canary (Gwyn `da7b748`). 8/8 offline suite green on the exact hash
+  (root-config-differs-from-defaults, trailing-space, and invalid→defaults
+  cases all covered); Dushich APPROVE on record. This is what makes
+  "never flash again" true for policy.
 - **B (fallback): flash the fully reviewed `daa00772`** as-is. It satisfies
   R1, R2, R4–R8; **R3 is not met** (thresholds compiled in), so any future
   threshold change would need another flash — against the stated goal. If R3
@@ -175,8 +181,9 @@ Gate numbers restart; the old packet's Gate 2 (RAM trial) is **removed, not
 waived** — it cannot be satisfied on this device (#934).
 
 ### G0 — Preparation (before the window, no device writes)
-1. Image: V55r built (Route 3-A) — or `daa00772` if Tom picks B — with
-   focused offline suite green on the exact hash; superseded hashes
+1. Image: **V55r** `1cdb22ef14b9a2f6953c47372cef3cba0e2967c57394901353f0669c4ff61b98`
+   (artifact `lynx/linux-port/artifacts/principle10-v55r-offline/nord3-principle10-v55r-untested.img`) — or `daa00772` **only if** Tom picks B — with the focused
+   offline suite green on the exact hash (8/8 verified 2026-12-05); superseded hashes
    (`acb9f2a7…`, `a45c77e1…`, `d00fd3ac…`, `a9c6daf4…`, `eb7e9afc…`,
    `87512095…`) listed **forbidden** in the packet table.
 2. Reviews of record signed: Dushich (builder, image, packet), Gwyn (gates
@@ -260,8 +267,8 @@ From the proven V53-receipt shape (same command, new image):
 
 ```sh
 set -euo pipefail
-IMG=<final image path>          # V55r (or daa00772 if B) — exact hash in packet
-SHA=<final image sha256>        # packet table value
+IMG=lynx/linux-port/artifacts/principle10-v55r-offline/nord3-principle10-v55r-untested.img  # V55r (daa00772 only if Tom picks B)
+SHA=1cdb22ef14b9a2f6953c47372cef3cba0e2967c57394901353f0669c4ff61b98   # packet table value
 test "$(stat -c %s "$IMG")" -eq 67108864
 test "$(sha256sum "$IMG" | cut -d ' ' -f1)" = "$SHA"
 sudo -n $FB -s 89BYAY5L4T9HFUOV flash boot_a "$IMG"    # expect OKAY transfer + write

@@ -100,8 +100,24 @@ runs her agent again.
 
 ## 4. Power, thermal and attendance
 
-- Tom present the whole time, phone on the charger, battery **>= 60 %**, SoC
-  below 45 °C and battery cell below 40 °C at the start. Read them on Lynx,
+- **One USB-C port (Aria, 2026-12-05):** the phone cannot be on the charger
+  and on Nexus's USB at once, and no powered data+PD hub arrangement has been
+  proven on Lynx. Do not introduce one on the flash day. Sequence:
+  1. On the charger until the readings below pass and the battery is
+     **>= 70 %** (10 points above the floor, so a stuck fastboot or rescue
+     hour still leaves margin).
+  2. Take the readings below, then unplug the charger, plug in the Nexus USB
+     cable, record the time, and start the clean shutdown.
+  3. The data session is short: G1 identity reads, one 64 MiB write (~2 s on
+     V50/V53), reboot. **Never claim charging during fastboot or rescue:**
+     whether Nexus's USB port charges her in the bootloader is not receipted.
+  4. Charger back in as soon as Alpine answers after boot, unless the
+     after-boot checks need USB (they do not: they run over Wi-Fi).
+  5. Margin proof: the capacity at unplug and at the first Alpine read are
+     both recorded in the forge note; a drop of more than 5 points, or any
+     reading under 60 %, means charge before anything else.
+- Tom present the whole time, battery **>= 70 %** when the charger comes out,
+  SoC below 45 °C and battery cell below 40 °C at the start. Read them on Lynx,
   read-only, **before** the clean shutdown (fastboot cannot report them):
 
   ```sh
@@ -113,7 +129,8 @@ runs her agent again.
   ```
 
   Pass: `capacity_percent` >= 60; `temperature_millidegrees_celsius` < 40000;
-  `soc_max` < 45000; **charging**: `gauge_current_ma_signed` > 0 and
+  `soc_max` < 45000; capacity >= 70 before the charger comes out; while on
+  the charger, **charging**: `gauge_current_ma_signed` > 0 and
   `POWER_SUPPLY_STATUS=Charging` (or `Full`). `/usr/local/bin/lynx-status`
   (full path; it is not on a non-login PATH) shows the same battery values.
   Live read 2026-12-05 ~18:20, off the charger: capacity 66, cell 31400,

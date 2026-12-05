@@ -13,6 +13,7 @@ import time
 
 from lynx_sensor_retry_policy import ATTEMPT_START, ALREADY_READY, classify_retry_policy
 
+VIBRATOR = Path('/sys/class/leds/vibrator')   # lynx-haptic (needs lynx-display), Gwyn 2026-12-05
 SNAPSHOT = Path('/sys/bus/i2c/devices/7-0055/battery_snapshot')
 SOC = Path('/sys/class/thermal/thermal_zone0')
 INTERVAL_S = 60
@@ -41,6 +42,12 @@ def interfaces():
     return audio, sensor
 
 
+def haptic_ready():
+    """The vibrator LED exists only after lynx-haptic loaded its modules. On 2026-12-05 a slow
+    lynx-display made OpenRC skip lynx-haptic at boot and nothing retried it."""
+    return service_ready('lynx-haptic') and VIBRATOR.is_dir()
+
+
 def snapshot():
     values = {}
     raw = SNAPSHOT.read_text()
@@ -60,18 +67,19 @@ def snapshot():
 def probe():
     try:
         audio, sensor = interfaces()
+        haptic = haptic_ready()
         if SOC.joinpath('type').read_text().strip() != 'soc_max':
             raise ValueError('thermal zone 0 is not soc_max')
         soc_temp = int(SOC.joinpath('temp').read_text().strip())
         state = command('/usr/local/bin/lynx-status', '--assert-ready', timeout=10)
         healthy = state.returncode == 0 and not json.loads(state.stdout).get('issues')
-        decision = classify_retry_policy(snapshot(), soc_temp, healthy, audio, sensor,
+        decision = classify_retry_policy(snapshot(), soc_temp, healthy, audio, sensor and haptic,
                                          guards_off=Path('/etc/lynx/power-thermal-guard.disable').exists())
         return {'action': decision.action, 'reason': decision.reason,
-                'audio_ready': audio, 'sensorhub_ready': sensor}
+                'audio_ready': audio, 'sensorhub_ready': sensor, 'haptic_ready': haptic}
     except (OSError, ValueError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         return {'action': 'wait', 'reason': 'probe failed: ' + str(exc)[:120],
-                'audio_ready': False, 'sensorhub_ready': False}
+                'audio_ready': False, 'sensorhub_ready': False, 'haptic_ready': False}
 
 
 def event(kind, **fields):
@@ -106,10 +114,14 @@ def watch():
                     result = command('/sbin/rc-service', 'lynx-sensorhub', 'start', timeout=45)
                     if result.returncode:
                         raise RuntimeError('sensorhub service refused startup')
+                if not state.get('haptic_ready'):
+                    result = command('/sbin/rc-service', 'lynx-haptic', 'start', timeout=45)
+                    if result.returncode:
+                        raise RuntimeError('haptic service refused startup')
                 audio, sensor = interfaces()
-                if not (audio and sensor):
+                if not (audio and sensor and haptic_ready()):
                     raise RuntimeError('service interfaces absent after startup')
-                event('ready', audio_ready=True, sensorhub_ready=True)
+                event('ready', audio_ready=True, sensorhub_ready=True, haptic_ready=True)
                 idle_until_stopped()
                 return 0
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:

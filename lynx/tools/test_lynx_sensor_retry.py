@@ -9,9 +9,9 @@ from unittest.mock import patch
 import lynx_sensor_retry as retry
 
 
-def state(action, audio=False, sensor=False):
+def state(action, audio=False, sensor=False, haptic=True):
     return {'action': action, 'reason': 'fixture',
-            'audio_ready': audio, 'sensorhub_ready': sensor}
+            'audio_ready': audio, 'sensorhub_ready': sensor, 'haptic_ready': haptic}
 
 
 class RetryTest(unittest.TestCase):
@@ -42,11 +42,46 @@ class RetryTest(unittest.TestCase):
                      state('attempt_start')]), patch.object(retry, 'interfaces',
                      return_value=(True, True)), patch.object(retry, 'command',
                      return_value=Result()) as command, patch.object(retry.time, 'sleep'), \
+                patch.object(retry, 'haptic_ready', return_value=True), \
                 patch.object(retry, 'idle_until_stopped') as idle:
             self.assertEqual(retry.watch(), 0)
             idle.assert_called_once_with()
             self.assertEqual([call.args[1:3] for call in command.call_args_list],
                              [('lynx-audio', 'start'), ('lynx-sensorhub', 'start')])
+
+    def test_haptic_skipped_at_boot_is_started_alone(self):
+        """2026-12-05: slow lynx-display made OpenRC skip lynx-haptic; audio/sensorhub recovered."""
+        class Result:
+            returncode = 0
+        with patch.object(retry, 'probe', return_value=state('attempt_start', True, True, haptic=False)), \
+                patch.object(retry, 'interfaces', return_value=(True, True)), \
+                patch.object(retry, 'haptic_ready', return_value=True), \
+                patch.object(retry, 'command', return_value=Result()) as command, \
+                patch.object(retry, 'idle_until_stopped'):
+            self.assertEqual(retry.watch(), 0)
+            self.assertEqual([call.args[1:3] for call in command.call_args_list], [('lynx-haptic', 'start')])
+
+    def test_probe_counts_missing_haptic_as_not_ready(self):
+        seen = {}
+        real = retry.classify_retry_policy
+        def policy(snap, soc, healthy, audio, sensor, guards_off=False):
+            seen['sensor'] = sensor
+            return real({}, soc, healthy, audio, sensor, guards_off)
+        with tempfile.TemporaryDirectory() as directory:
+            soc = Path(directory)
+            (soc / 'type').write_text('soc_max\n')
+            (soc / 'temp').write_text('30000\n')
+            class Result:
+                returncode = 0
+                stdout = json.dumps({'issues': []})
+            with patch.object(retry, 'SOC', soc), patch.object(retry, 'snapshot', return_value={}), \
+                    patch.object(retry, 'interfaces', return_value=(True, True)), \
+                    patch.object(retry, 'haptic_ready', return_value=False), \
+                    patch.object(retry, 'command', return_value=Result()), \
+                    patch.object(retry, 'classify_retry_policy', side_effect=policy):
+                out = retry.probe()
+        self.assertFalse(seen['sensor'])
+        self.assertFalse(out['haptic_ready'])
 
     def test_failed_start_stops_after_three_attempts(self):
         class Result:

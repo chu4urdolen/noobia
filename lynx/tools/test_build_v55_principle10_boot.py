@@ -20,7 +20,7 @@ from ramdisk_codec import decompress
 class V55BootTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        candidate = v55.OUT / "nord3-principle10-v55-untested.img"
+        candidate = v55.OUT / "nord3-principle10-v55r-untested.img"
         cls.image = candidate.read_bytes()
         cls.parent = v55.PARENT.read_bytes()
         cls.report = json.loads((v55.OUT / "build-result.json").read_text())
@@ -62,6 +62,7 @@ class V55BootTest(unittest.TestCase):
         health_start = self.supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"]
         self.assertNotIn(b"STARTUP_TIMEOUT_POWER_OFF", health_start)
         self.assertNotIn(b"poweroff -f", health_start)
+        self.assertIn(b"install_script guard-policy-v55.sh\ninstall_script thermal-watch.sh", health_start)
         archive = self.supplement["usr/share/lynx/health-inputs.tar.gz"]["data"]
         self.assertEqual(v55.sha(archive).encode() + b"\n",
                          self.supplement["usr/share/lynx/health-inputs.sha256"]["data"])
@@ -74,7 +75,7 @@ class V55BootTest(unittest.TestCase):
             for name in ("scripts/battery-watch.sh", "scripts/thermal-watch.sh",
                          "scripts/thermal-cooling-watch.sh",
                          "scripts/lynx-health-supervisor.sh",
-                         "review/cpu-temperature-guard.sh"):
+                         "review/cpu-temperature-guard.sh", "scripts/guard-policy-v55.sh"):
                 data = tar.extractfile(name).read()
                 with self.subTest(nested=name):
                     self.assertNotIn(b"poweroff -f", data)
@@ -84,12 +85,12 @@ class V55BootTest(unittest.TestCase):
             self.assertIn(b"check_once || true",
                           tar.extractfile("scripts/thermal-watch.sh").read())
             battery_watch = tar.extractfile("scripts/battery-watch.sh").read()
-            self.assertIn(b"STOP_MILLIDEGREES=60000\n", battery_watch)
+            self.assertIn(b"STOP_MILLIDEGREES=$guard_battery_stop\n", battery_watch)
             self.assertNotIn(b"STOP_MILLIDEGREES=45000\n", battery_watch)
-            self.assertIn(b"STOP_MILLIDEGREES=65000\n",
+            self.assertIn(b"STOP_MILLIDEGREES=$guard_thermal_stop\n",
                           tar.extractfile("scripts/thermal-watch.sh").read())
             cooling = tar.extractfile("scripts/thermal-cooling-watch.sh").read()
-            for term in (b'-ge 65000', b'-le 60000', b'"$initial" -lt 65000'):
+            for term in (b'-ge "$guard_thermal_stop"', b'-le "$guard_cooling_release"', b'"$initial" -lt 65000'):
                 self.assertIn(term, cooling)
             self.assertIn(b'[ "$value" -lt 65000 ]',
                           tar.extractfile("review/cpu-temperature-guard.sh").read())
@@ -97,10 +98,10 @@ class V55BootTest(unittest.TestCase):
                              tar.extractfile("review/cpu-temperature-guard.sh").read())
             self.assertNotIn(b'Existing temperature shutdown watchers', cooling)
             supervisor = tar.extractfile("scripts/lynx-health-supervisor.sh").read()
-            self.assertIn(b'[ "$battery" -lt 60000 ]', supervisor)
+            self.assertIn(b'[ "$battery" -lt "$guard_battery_stop" ]', supervisor)
             self.assertNotIn(b'[ "$battery" -lt 45000 ]', supervisor)
-            self.assertIn(b'[ "$value" -lt 75000 ]', supervisor)
-            self.assertIn(b'[ "$maximum" -ge 65000 ]', supervisor)
+            self.assertIn(b'[ "$value" -lt "$guard_thermal_ceiling" ]', supervisor)
+            self.assertIn(b'[ "$maximum" -ge "$guard_thermal_stop" ]', supervisor)
             self.assertIn(b"LYNX_HEALTH_QUIESCENT_RESCUE_ACTIVE",
                           tar.extractfile("scripts/lynx-health-supervisor.sh").read())
 
@@ -154,6 +155,51 @@ class V55BootTest(unittest.TestCase):
             self.assertEqual(result(), 2)
             (Path(root) / "thermal_zone2/temp").unlink()
             self.assertEqual(result(), 2)
+
+    def test_ram_policy_defaults_root_override_and_invalid_config(self):
+        archive = self.supplement["usr/share/lynx/health-inputs.tar.gz"]["data"]
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+            policy = tar.extractfile("scripts/guard-policy-v55.sh").read()
+            cooling = tar.extractfile("scripts/thermal-cooling-watch.sh").read()
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch) / "root"
+            etc = root / "etc/lynx"
+            etc.mkdir(parents=True)
+            policy = policy.replace(b"policy_root=/run/lynx/persistent-alpine",
+                                    ("policy_root=" + str(root)).encode())
+            policy_path = Path(scratch) / "policy.sh"
+            policy_path.write_bytes(policy)
+            def read_policy():
+                script = (f'. {policy_path}\nlynx_guard_policy || exit 1\n'
+                          'printf "%s %s %s %s\\n" "$guard_battery_stop" '
+                          '"$guard_thermal_stop" "$guard_thermal_ceiling" '
+                          '"$guard_cooling_release"\n')
+                return subprocess.run(["sh", "-c", script], capture_output=True, text=True)
+            self.assertEqual(read_policy().stdout.strip(), "60000 65000 75000 60000")
+            (root / "etc/alpine-release").write_text("3.24.2\n")
+            config = etc / "guards.conf"
+            config.write_text("BATTERY_STOP_MILLIDEG=55000\n"
+                              "THERMAL_STOP_MILLIDEG=64000\n"
+                              "THERMAL_HARD_CEILING_MILLIDEG=74000\n"
+                              "COOLING_RELEASE_MILLIDEG=58000\n"
+                              "BATTERY_LOW_PERCENT=5\nREADS_TO_ACT=10\n")
+            self.assertEqual(read_policy().stdout.strip(), "55000 64000 74000 58000")
+            cooling = cooling.replace(b". /run/lynx/guard-policy-v55.sh",
+                                      (". " + str(policy_path)).encode())
+            cooling_path = Path(scratch) / "cooling.sh"
+            cooling_path.write_bytes(cooling)
+            def decide(value):
+                return subprocess.run(["sh", str(cooling_path), "--decide", "0", str(value)],
+                                      capture_output=True, text=True)
+            self.assertEqual(decide(63000).stdout.strip(), "0")
+            self.assertEqual(decide(64000).stdout.strip(), "1")
+            config.write_text(config.read_text().replace("64000", "$(touch /tmp/unsafe)"))
+            self.assertNotEqual(read_policy().returncode, 0)
+            self.assertEqual(decide(40000).stdout.strip(), "1")
+            self.assertEqual(decide("invalid").stdout.strip(), "1")
+            config.write_text("BATTERY_STOP_MILLIDEG=60000\n")
+            self.assertNotEqual(read_policy().returncode, 0)
+            self.assertEqual(decide(40000).stdout.strip(), "1")
 
     def test_functional_handoff_and_shell_syntax(self):
         handoff = self.supplement["etc/lynx/persistent-openrc-handoff.sh"]["data"]

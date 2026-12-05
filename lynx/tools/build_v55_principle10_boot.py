@@ -23,7 +23,7 @@ from image_formats import read_boot_v4, read_newc, require
 from ramdisk_codec import decompress
 
 PARENT = PORT / "artifacts/bt-precal-settle-v53-offline/nord3-bt-precal-settle-v53-untested.img"
-OUT = PORT / "artifacts/principle10-v55-offline"
+OUT = PORT / "artifacts/principle10-v55r-offline"
 PARENT_SHA = "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e"
 EXPECTED = {
     ("primary", "init"): "b560f233f5ecf838b5e948d0cd3685b676a84f3097adb00d2c8bfa6e5446ab1f",
@@ -254,6 +254,8 @@ done
     data = replace_once(data,
                         b"# briefly for passive cooling. Launch only once, after a read-only check.\n",
                         b"# for passive cooling while rescue SSH remains reachable. Launch only once.\n")
+    data = replace_once(data, b"install_script thermal-watch.sh\n",
+                        b"install_script guard-policy-v55.sh\ninstall_script thermal-watch.sh\n")
     return data
 
 
@@ -286,6 +288,7 @@ def patch_health_inputs(archive: bytes) -> bytes:
         "review/cpu-temperature-guard.sh": (b'[ "$value" -lt 50000 ]',
                                             b'[ "$value" -lt 65000 ]'),
     }
+    policy_source = (PORT / "guard-policy-v55.sh").read_bytes()
     patched = []
     for member, data in members:
         if member.name in changes:
@@ -297,11 +300,23 @@ def patch_health_inputs(archive: bytes) -> bytes:
                                     b"    check_once || true\n")
                 data = replace_once(data, b"STOP_MILLIDEGREES=60000\n",
                                     b"STOP_MILLIDEGREES=65000\n")
+                data = replace_once(data, b"STOP_MILLIDEGREES=65000\n",
+                                    b'. /run/lynx/guard-policy-v55.sh\n')
+                data = replace_once(data, b"check_once() {\n",
+                                    b"check_once() {\n    lynx_guard_policy || { echo THERMAL_WATCH_POLICY_INVALID; return 1; }\n    STOP_MILLIDEGREES=$guard_thermal_stop\n")
             if member.name == "scripts/thermal-cooling-watch.sh":
                 data = replace_once(data, b'    elif [ "$value" -le 40000 ]; then',
                                     b'    elif [ "$value" -le 60000 ]; then')
                 data = replace_once(data, b'[ "$initial" -lt 40000 ]',
                                     b'[ "$initial" -lt 65000 ]')
+                data = replace_once(data, b"base=/run/lynx/thermal-cooling-watch\n",
+                                    b"base=/run/lynx/thermal-cooling-watch\n. /run/lynx/guard-policy-v55.sh\n")
+                data = replace_once(data, b"    case \"$value\" in ''|*[!0-9]*) echo \"$previous\"; return;; esac\n",
+                                    b"    lynx_guard_policy || { echo 1; return; }\n    case \"$value\" in ''|*[!0-9]*) echo \"$previous\"; return;; esac\n")
+                data = replace_once(data, b'[ "$value" -ge 65000 ]',
+                                    b'[ "$value" -ge "$guard_thermal_stop" ]')
+                data = replace_once(data, b'[ "$value" -le 60000 ]',
+                                    b'[ "$value" -le "$guard_cooling_release" ]')
                 data = replace_once(
                     data,
                     b'# Modest RAM-only soft throttling. Existing temperature shutdown watchers stay on.',
@@ -330,19 +345,46 @@ def patch_health_inputs(archive: bytes) -> bytes:
                 # Tom's 60 C decision, matching the RAM health supervisor.
                 data = replace_once(data, b"STOP_MILLIDEGREES=45000\n",
                                     b"STOP_MILLIDEGREES=60000\n")
+                data = replace_once(data, b"STOP_MILLIDEGREES=60000\n",
+                                    b'. /run/lynx/guard-policy-v55.sh\n')
+                data = replace_once(data, b"check_once() {\n",
+                                    b"check_once() {\n    lynx_guard_policy || { echo BATTERY_WATCH_POLICY_INVALID; return 1; }\n    STOP_MILLIDEGREES=$guard_battery_stop\n")
                 data = replace_once(data, b'    [ "$?" -ne 2 ] || exit 2\n', b"")
             if member.name == "scripts/lynx-health-supervisor.sh":
+                data = replace_once(data,
+                                    b"# --once is read-only. --watch requests power-off after three consecutive\n"
+                                    b"# invalid observations; the cooling watcher separately applies CPU limits.\n",
+                                    b"# --once checks the handoff; --watch reports repeated failures while\n"
+                                    b"# the cooling watcher holds CPU limits on invalid policy.\n")
+                data = replace_once(data, b"STATE=$RUN/health-supervisor\n",
+                                    b"STATE=$RUN/health-supervisor\n. /run/lynx/guard-policy-v55.sh\n")
+                data = replace_once(data, b"health_once() {\n",
+                                    b"health_once() {\n    lynx_guard_policy || { fail 'guard policy invalid'; return 1; }\n")
                 data = replace_once(data, b'[ "$battery" -lt 45000 ]',
                                     b'[ "$battery" -lt 60000 ]')
+                data = replace_once(data, b'[ "$battery" -lt 60000 ]',
+                                    b'[ "$battery" -lt "$guard_battery_stop" ]')
                 data = replace_once(data, b'[ "$value" -lt 60000 ]',
                                     b'[ "$value" -lt 75000 ]')
+                data = replace_once(data, b'[ "$value" -lt 75000 ]',
+                                    b'[ "$value" -lt "$guard_thermal_ceiling" ]')
                 data = replace_once(data, b'[ "$maximum" -ge 45000 ]',
                                     b'[ "$maximum" -ge 65000 ]')
+                data = replace_once(data, b'[ "$maximum" -ge 65000 ]',
+                                    b'[ "$maximum" -ge "$guard_thermal_stop" ]')
+                data = replace_once(data, b'[ "$capacity" -ge 5 ]',
+                                    b'[ "$capacity" -ge "$guard_battery_low" ]')
         patched.append((member, data))
     require({member.name for member, _ in patched if member.name in changes} == set(changes),
             "nested health script set changed")
     manifest_member = next(m for m, _ in patched if m.name == "manifest.json")
     manifest = json.loads(next(data for m, data in patched if m.name == "manifest.json"))
+    require("scripts/guard-policy-v55.sh" not in manifest["files"], "policy already exists")
+    policy_member = tarfile.TarInfo("scripts/guard-policy-v55.sh")
+    policy_member.mode = 0o700
+    policy_member.uid = policy_member.gid = 0
+    patched.append((policy_member, policy_source))
+    manifest["files"][policy_member.name] = {"bytes": len(policy_source), "sha256": sha(policy_source)}
     for member, data in patched:
         if member.name in changes:
             manifest["files"][member.name] = {"bytes": len(data), "sha256": sha(data)}
@@ -493,7 +535,7 @@ def main() -> None:
             parent[offset + max(old_size, len(payload)):],
             "V55 roundtrip or change-scope check failed")
     OUT.mkdir(mode=0o700)
-    target = OUT / "nord3-principle10-v55-untested.img"
+    target = OUT / "nord3-principle10-v55r-untested.img"
     target.write_bytes(image)
     target.chmod(0o600)
     report = {

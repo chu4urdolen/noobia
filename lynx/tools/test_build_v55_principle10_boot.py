@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tarfile
+import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -120,12 +121,39 @@ class V55BootTest(unittest.TestCase):
         parent = self.supplement["etc/lynx/autonomous-health-local-handoff.sh"]["data"]
         for term in (b"wait_cpu_temperature_guard", b"while [ \"$temp\" -ge 35000 ]",
                      b"while :; do\n    if cooling_temperature_ready",
-                     b"thermal_wait_heartbeat"):
+                     b"thermal_wait_heartbeat", b'"$guard_status" = 1',
+                     b'"$temp" -le 125000'):
             self.assertIn(term, start)
         self.assertNotIn(b"cooling temperature deadline exceeded", start)
         self.assertIn(b"local_started=$local_now", parent)
         self.assertIn(b"local_now-local_wait", parent)
         self.assertIn(b"LOCAL_HEALTH_BOOT_CHILD_DEADLINE; BUSYBOX_RESCUE_ACTIVE", parent)
+
+    def test_cpu_guard_waits_only_for_valid_heat(self):
+        archive = self.supplement["usr/share/lynx/health-inputs.tar.gz"]["data"]
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+            guard = tar.extractfile("review/cpu-temperature-guard.sh").read()
+        with tempfile.TemporaryDirectory() as root:
+            zones = [("soc_max", "38000"), ("cpu_0", "39000"),
+                     ("cpu_1", "40000")]
+            for index, (kind, value) in enumerate(zones):
+                zone = Path(root) / f"thermal_zone{index}"
+                zone.mkdir()
+                (zone / "type").write_text(kind + "\n")
+                (zone / "temp").write_text(value + "\n")
+            script = guard.replace(b"/sys/class/thermal/thermal_zone*",
+                                   str(Path(root) / "thermal_zone*").encode())
+            def result():
+                return subprocess.run(["sh", "-c", script.decode() +
+                                       "\nlynx_cpu_temperature_guard"],
+                                      capture_output=True).returncode
+            self.assertEqual(result(), 0)
+            (Path(root) / "thermal_zone1/temp").write_text("66000\n")
+            self.assertEqual(result(), 1)
+            (Path(root) / "thermal_zone2/temp").write_text("invalid\n")
+            self.assertEqual(result(), 2)
+            (Path(root) / "thermal_zone2/temp").unlink()
+            self.assertEqual(result(), 2)
 
     def test_functional_handoff_and_shell_syntax(self):
         handoff = self.supplement["etc/lynx/persistent-openrc-handoff.sh"]["data"]

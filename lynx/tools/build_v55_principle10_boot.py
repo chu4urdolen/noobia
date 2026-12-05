@@ -147,7 +147,9 @@ thermal_wait_heartbeat() {
     "$BB" mv "$RUN/health-bootstrap/thermal-wait.tmp" "$RUN/health-bootstrap/thermal-wait" || fail 'wait marker move failed'
 }
 wait_cpu_temperature_guard() {
-    while ! lynx_cpu_temperature_guard; do
+    while :; do
+        if lynx_cpu_temperature_guard; then break; else guard_status=$?; fi
+        [ "$guard_status" = 1 ] || fail 'CPU/SoC sensor unavailable or invalid'
         say 'CPU_TEMPERATURE_GUARD_WAIT; BUSYBOX_RESCUE_ACTIVE'
         thermal_wait_heartbeat
         "$BB" sleep 10
@@ -187,7 +189,7 @@ case "$temp:$capacity" in *[!0-9:]*|'':*|*:'') fail 'invalid battery numbers';; 
     temp=$("$BB" sed -n 's/^temperature_millidegrees_celsius=//p' "$RUN/health-bootstrap/first-battery")
     capacity=$("$BB" sed -n 's/^capacity_percent=//p' "$RUN/health-bootstrap/first-battery")
     case "$temp:$capacity" in *[!0-9:]*|'':*|*:'') fail 'invalid battery numbers';; esac
-    [ "$temp" -gt 0 ] || fail 'invalid battery temperature'
+    [ "$temp" -gt 0 ] && [ "$temp" -le 125000 ] || fail 'invalid battery temperature'
     [ "$capacity" -ge 20 ] && [ "$capacity" -le 100 ] || fail 'battery reserve too low'
 }
 read_boot_battery
@@ -309,6 +311,20 @@ def patch_health_inputs(archive: bytes) -> bytes:
                     data,
                     b'# 50C is a conservative test cutoff, not a validated battery safety threshold.',
                     b'# 65C CPU/SoC handoff guard; separate from the 60C battery-cell stop.')
+                data = replace_once(data, b'    cpu_highest=0\n',
+                                    b'    cpu_highest=0\n    cpu_hot=0\n')
+                data = replace_once(data, b'IFS= read -r kind < "$p/type" || continue',
+                                    b'IFS= read -r kind < "$p/type" || return 2')
+                data = replace_once(data, b'IFS= read -r value < "$p/temp" || return 1',
+                                    b'IFS= read -r value < "$p/temp" || return 2')
+                data = replace_once(data, b"case \"$value\" in ''|*[!0-9]*) return 1 ;; esac",
+                                    b"case \"$value\" in ''|*[!0-9]*) return 2 ;; esac")
+                data = replace_once(data, b'[ "$value" -gt 0 ] && [ "$value" -lt 65000 ] || return 1',
+                                    b'[ "$value" -gt 0 ] && [ "$value" -le 125000 ] || return 2\n'
+                                    b'        [ "$value" -lt 65000 ] || cpu_hot=1')
+                data = replace_once(data, b'[ "$soc_samples" = 1 ] && [ "$cpu_samples" -ge 2 ] || return 1',
+                                    b'[ "$soc_samples" = 1 ] && [ "$cpu_samples" -ge 2 ] || return 2\n'
+                                    b'    [ "$cpu_hot" = 0 ] || return 1')
             if member.name == "scripts/battery-watch.sh":
                 # The V53 RAM watcher used 45 C. V55's battery-cell stop is
                 # Tom's 60 C decision, matching the RAM health supervisor.

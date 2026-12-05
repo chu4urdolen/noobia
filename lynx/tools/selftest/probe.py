@@ -266,6 +266,23 @@ def boot_gate() -> dict:
     return gate
 
 
+def guard_policy() -> dict:
+    """Run the boot image's own guards.conf parser (sent by Nexus) on the live file. Read-only."""
+    text = globals().get("GUARD_POLICY_SH")
+    if not text:
+        return {}
+    root = os.environ.get("LYNX_POLICY_ROOT", "")   # tests only; on Lynx the live root is /
+    script = "LYNX_GUARD_POLICY_MARKER=\n" + text.replace("/run/lynx/persistent-alpine", root) + (
+        '\nlynx_guard_policy; rc=$?; echo "rc=$rc battery=$guard_battery_stop thermal=$guard_thermal_stop"\n')
+    try:
+        env = dict(os.environ, LYNX_GUARD_POLICY_MARKER="")   # never write the boot marker
+        out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=10, env=env).stdout
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"error": type(exc).__name__}
+    m = re.search(r"rc=(\d+) battery=(\d*) thermal=(\d*)", out)
+    return {"rc": int(m.group(1)), "battery": m.group(2), "thermal": m.group(3)} if m else {"error": "no result"}
+
+
 def network():
     addrs = subprocess.run(["ip", "-4", "-o", "addr", "show", "wlan0"], capture_output=True, text=True, timeout=5).stdout
     return {"carrier": read("/sys/class/net/wlan0/carrier"), "ipv4": "inet " in addrs}
@@ -289,6 +306,7 @@ def main():
         "network": network(),
         "boot_hashes": boot_hashes(),
         "boot_gate": boot_gate(),
+        "guard_policy": guard_policy(),
         "behaviour": behaviour(),
         "sense_errors": sense_errors(int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].lstrip("-").isdigit() else -1),
         "guard_disable_flag_present": os.path.exists(GUARD_DISABLE_FLAG),

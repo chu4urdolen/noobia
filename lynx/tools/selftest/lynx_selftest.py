@@ -27,6 +27,9 @@ Assertions (ids are stable; the matrix is lynx/RESILIENCE-MATRIX.md, T2):
   boot_pins    the boot hand-off will accept her: while lynx/linux-port/persistent-openrc-handoff.sh
                still pins files by hash (V53), they must match (Banshee); once the pins are gone
                (V55), the functional gate: init and musl present, lynx-health runs, parses, is linked
+  guard_policy /etc/lynx/guards.conf parses with the boot image's own parser
+               (committed lynx/linux-port/guard-policy-v55.sh, run read-only on Lynx): an
+               invalid file fails now, not silently at the next boot (V55r falls back to defaults)
   inference    the Nexus inference proxy answers /health
 """
 
@@ -76,7 +79,9 @@ def probe(timeout: float = 45, log_offset: int = -1) -> dict:
     from lynx_wifi_v19_contact import ssh_command
     argv = ssh_command(LYNX_IP, f"python3 - {int(log_offset)}")
     argv[-2:-2] = ["-p", str(LYNX_PORT)]
-    result = subprocess.run(argv, input=(HERE / "probe.py").read_bytes(), capture_output=True, timeout=timeout)
+    policy = committed(GUARD_POLICY)
+    head = f"GUARD_POLICY_SH = {policy!r}\n".encode() if policy else b""
+    result = subprocess.run(argv, input=head + (HERE / "probe.py").read_bytes(), capture_output=True, timeout=timeout)
     if result.returncode != 0:
         raise RuntimeError(f"probe exit {result.returncode}: {result.stderr.decode(errors='replace')[-200:]}")
     return json.loads(result.stdout)
@@ -178,6 +183,7 @@ def judge(p: dict | None, error: str | None = None, inference: bool | None = Non
 
     add_behaviour(p.get("behaviour") or {}, add)
     add_boot_pins(p, add)
+    add_guard_policy(p, add)
 
     r = p.get("reflexes", {})
     if not r.get("present") or not r.get("enabled"):
@@ -222,6 +228,30 @@ def overall(results: list[dict]) -> str:
 
 
 HANDOFF = NOOBIA / "lynx/linux-port/persistent-openrc-handoff.sh"
+GUARD_POLICY = NOOBIA / "lynx/linux-port/guard-policy-v55.sh"
+
+
+def committed(path: Path) -> str:
+    """A file as committed at HEAD (not the working copy), or '' if absent."""
+    try:
+        return subprocess.run(["git", "-C", str(NOOBIA), "show", f"HEAD:{path.relative_to(NOOBIA)}"],
+                              capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return ""
+
+
+def add_guard_policy(p: dict, add) -> None:
+    """guards.conf must parse with the boot image's own parser (V55r reads it at every boot)."""
+    g = p.get("guard_policy")
+    if not g:
+        return   # parser not committed or probe too old: nothing to judge
+    if "rc" not in g:
+        add("guard_policy", False, f"guards.conf check did not run: {g.get('error')}", warn_only=True)
+    elif g["rc"]:
+        add("guard_policy", False, "/etc/lynx/guards.conf is INVALID for the boot parser: the next boot "
+            "falls back to the image defaults. Fix the file (one KEY=digits per line, no spaces)")
+    else:
+        add("guard_policy", True, f"guards.conf valid: battery stop {g['battery']} mC, SoC stop {g['thermal']} mC")
 
 
 def boot_pins() -> dict:

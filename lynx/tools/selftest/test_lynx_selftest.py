@@ -170,6 +170,45 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(status(st.judge(self.probe(solitude=fresh, outward_ago_s={})), "loneliness")["status"], "pass")
 
 
+class GuardPolicyTest(unittest.TestCase):
+    """The canary runs the boot image's own parser (committed guard-policy-v55.sh) on a guards.conf."""
+    GOOD = ("THERMAL_STOP_MILLIDEG=65000\nTHERMAL_HARD_CEILING_MILLIDEG=75000\nBATTERY_LOW_PERCENT=5\n"
+            "BATTERY_STOP_MILLIDEG=60000\nREADS_TO_ACT=10\n")
+
+    def run_probe(self, conf):
+        import probe as pr
+        text = st.committed(st.GUARD_POLICY)
+        if not text:
+            self.skipTest("guard-policy-v55.sh not committed")
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(f"{root}/etc/lynx")
+            open(f"{root}/etc/alpine-release", "w").close()
+            if conf is not None:
+                with open(f"{root}/etc/lynx/guards.conf", "w") as f:
+                    f.write(conf)
+            with mock.patch.dict(os.environ, {"LYNX_POLICY_ROOT": root}), \
+                    mock.patch.object(pr, "GUARD_POLICY_SH", text, create=True):
+                got = pr.guard_policy()
+            self.assertEqual(sorted(os.listdir(root)), ["etc"])   # read-only: nothing written
+            return got
+
+    def test_live_shape_passes(self):
+        g = self.run_probe(self.GOOD)
+        self.assertEqual(g, {"rc": 0, "battery": "60000", "thermal": "65000"})
+        self.assertEqual(status(st.judge(dict(HEALTHY, guard_policy=g)), "guard_policy")["status"], "pass")
+
+    def test_trailing_space_and_missing_file_fail(self):
+        for conf in (self.GOOD.replace("READS_TO_ACT=10", "READS_TO_ACT=10 "), None):
+            g = self.run_probe(conf)
+            self.assertEqual(g["rc"], 1, conf)
+            r = status(st.judge(dict(HEALTHY, guard_policy=g)), "guard_policy")
+            self.assertEqual(r["status"], "fail")
+            self.assertIn("INVALID", r["detail"])
+
+    def test_no_parser_no_judgement(self):
+        self.assertFalse([r for r in st.judge(dict(HEALTHY, guard_policy={})) if r["id"] == "guard_policy"])
+
+
 class SenseLogTest(unittest.TestCase):
     def test_reads_only_what_is_new(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent))

@@ -279,6 +279,10 @@ def patch_health_inputs(archive: bytes) -> bytes:
             b'                    echo LYNX_HEALTH_QUIESCENT_RESCUE_ACTIVE >> "$STATE/events.log"\n'
             b'                    echo \'<4>LYNX_HEALTH_QUIESCENT_RESCUE_ACTIVE\' > /dev/kmsg\n'
             b'                fi'),
+        "scripts/thermal-cooling-watch.sh": (b'    elif [ "$value" -ge 45000 ]; then',
+                                               b'    elif [ "$value" -ge 65000 ]; then'),
+        "review/cpu-temperature-guard.sh": (b'[ "$value" -lt 50000 ]',
+                                            b'[ "$value" -lt 65000 ]'),
     }
     patched = []
     for member, data in members:
@@ -289,6 +293,13 @@ def patch_health_inputs(archive: bytes) -> bytes:
             if member.name == "scripts/thermal-watch.sh":
                 data = replace_once(data, b"    check_once || exit $?\n",
                                     b"    check_once || true\n")
+                data = replace_once(data, b"STOP_MILLIDEGREES=60000\n",
+                                    b"STOP_MILLIDEGREES=65000\n")
+            if member.name == "scripts/thermal-cooling-watch.sh":
+                data = replace_once(data, b'    elif [ "$value" -le 40000 ]; then',
+                                    b'    elif [ "$value" -le 60000 ]; then')
+                data = replace_once(data, b'[ "$initial" -lt 40000 ]',
+                                    b'[ "$initial" -lt 65000 ]')
             if member.name == "scripts/battery-watch.sh":
                 # The V53 RAM watcher used 45 C. V55's battery-cell stop is
                 # Tom's 60 C decision, matching the RAM health supervisor.
@@ -298,6 +309,10 @@ def patch_health_inputs(archive: bytes) -> bytes:
             if member.name == "scripts/lynx-health-supervisor.sh":
                 data = replace_once(data, b'[ "$battery" -lt 45000 ]',
                                     b'[ "$battery" -lt 60000 ]')
+                data = replace_once(data, b'[ "$value" -lt 60000 ]',
+                                    b'[ "$value" -lt 75000 ]')
+                data = replace_once(data, b'[ "$maximum" -ge 45000 ]',
+                                    b'[ "$maximum" -ge 65000 ]')
         patched.append((member, data))
     require({member.name for member, _ in patched if member.name in changes} == set(changes),
             "nested health script set changed")

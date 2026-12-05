@@ -71,7 +71,9 @@ class V55BootTest(unittest.TestCase):
                 self.assertEqual(entry,
                                  {"bytes": len(data), "sha256": v55.sha(data)}, name)
             for name in ("scripts/battery-watch.sh", "scripts/thermal-watch.sh",
-                         "scripts/lynx-health-supervisor.sh"):
+                         "scripts/thermal-cooling-watch.sh",
+                         "scripts/lynx-health-supervisor.sh",
+                         "review/cpu-temperature-guard.sh"):
                 data = tar.extractfile(name).read()
                 with self.subTest(nested=name):
                     self.assertNotIn(b"poweroff -f", data)
@@ -83,9 +85,18 @@ class V55BootTest(unittest.TestCase):
             battery_watch = tar.extractfile("scripts/battery-watch.sh").read()
             self.assertIn(b"STOP_MILLIDEGREES=60000\n", battery_watch)
             self.assertNotIn(b"STOP_MILLIDEGREES=45000\n", battery_watch)
+            self.assertIn(b"STOP_MILLIDEGREES=65000\n",
+                          tar.extractfile("scripts/thermal-watch.sh").read())
+            cooling = tar.extractfile("scripts/thermal-cooling-watch.sh").read()
+            for term in (b'-ge 65000', b'-le 60000', b'"$initial" -lt 65000'):
+                self.assertIn(term, cooling)
+            self.assertIn(b'[ "$value" -lt 65000 ]',
+                          tar.extractfile("review/cpu-temperature-guard.sh").read())
             supervisor = tar.extractfile("scripts/lynx-health-supervisor.sh").read()
             self.assertIn(b'[ "$battery" -lt 60000 ]', supervisor)
             self.assertNotIn(b'[ "$battery" -lt 45000 ]', supervisor)
+            self.assertIn(b'[ "$value" -lt 75000 ]', supervisor)
+            self.assertIn(b'[ "$maximum" -ge 65000 ]', supervisor)
             self.assertIn(b"LYNX_HEALTH_QUIESCENT_RESCUE_ACTIVE",
                           tar.extractfile("scripts/lynx-health-supervisor.sh").read())
 

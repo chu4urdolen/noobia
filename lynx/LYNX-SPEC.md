@@ -1,7 +1,7 @@
 # Lynx (spec updated 2026-12-05 by Dushich: section 5 now carries the master
-# open list v2 (Gwyn 2026-12-04, supersedes #858, 30 items incl. #892) with
-# carried-over items; before that, the 2026-12-04 T7 update. One text in two
-# places: this file and the forge-db spec.)
+# open list v2 (Gwyn 2026-12-04, supersedes #858) - 31 items, items 6 and 8
+# closed 2026-12-05 (#915/#916), plus carried-over items; before that, the
+# 2026-12-04 T7 update. One text in two places: this file and the forge-db spec.)
 
 OnePlus Nord 3 (CPH2493, MT6983) with native Alpine Linux (BusyBox 1.37, OpenRC):
 a Noob with her own body - touchscreen, haptics, lights, dual cameras, speaker and
@@ -135,11 +135,13 @@ forgotten). Owners in brackets; source notes in parentheses.
    modem work (IMEI, calibration live there); vendor mounts are rw [Aria; charger on] (#863).
 
 **Cellular (SIM in)**
-6. Load the missing stock modem modules `ccci_dpmaif`, `ccci_ccif`, `ccci_md_clk`,
-   `ccci_fsm_scp`, `ccci_rtc`, `connscp`, `sim_detect` (no flash) [Gwyn plans, Aria installs, attended] (#865).
+6. DONE (2026-12-05, #915, #916): stock modem modules load at boot and the data
+   path is live (rev 4, 875d93a; APPROVE #911; reviewer-verified).
 7. Modem userspace per BF7 (`ccci_mdinit`, NVRAM HAL, `ccci_rpcd`, AT bridge,
    ModemManager) [Gwyn].
-8. LNX-01..03 SIM, registration, data; LNX-52..58 [Gwyn].
+8. DONE (2026-12-05, #915, #916): SIM, registration and mobile data live at boot
+   (Vivacom LTE on ccmni0, 5/5 pings). LNX-52..58 epic items (boot connection, health
+   monitor, route protection) continue under LNX-52..58 [Gwyn].
 9. Add cellular to LYNX-HARDWARE-STATUS [Gwyn].
 
 **Hardware (modules + userspace, no flash; #861, #862)**
@@ -184,6 +186,8 @@ forgotten). Owners in brackets; source notes in parentheses.
 30. `share_creation` (5ad171f): Lynx checks in her own tools; branch
     `lynx-creations`, Dushich reviews and merges; Dushich APPROVE (#892);
     install queued [Gwyn] (#861-area note; #892).
+31. Bootloader stopped in fastboot after the 01:47 reboot (slots healthy, retry
+    7/7) - why? Watch the next reboot [Gwyn].
 
 Carried over from the earlier open list (not in the master list):
 - Mic recorded her own voice once (2026-12-03 10:19): `speaking.active` is checked

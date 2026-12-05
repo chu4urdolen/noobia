@@ -15,7 +15,9 @@ Rev 2 (2026-12-05, per Gwyn #959): corrected the vbmeta false-absence error
 (no `fetch` exists); G1 enters fastboot only from an attended clean shutdown
 with battery/SoC/cell readings taken before it (fastboot cannot report them);
 D4 quotes Tom's rule verbatim and records his replacement yes with the exact
-image hash.
+image hash. Rev 3 (2026-12-05): live partition map completed to all 87 block devices;
+`md1img_b` (sdc58, 200 MiB) confirmed present — Gwyn's B2 backup was right all
+along, my earlier enumeration had missed it.
 
 ## 1. Proven facts (receipts cited; nothing assumed)
 
@@ -38,17 +40,29 @@ image hash.
 **Live partition map (read-only, boot 1018507a, over Alpine :2222):**
 
 ```
-vbmeta (AVB): sdc11 vbmeta_a   sdc12 vbmeta_system_a   sdc13 vbmeta_vendor_a
-              sdc14 vbmeta_b   sdc15 vbmeta_system_b   sdc16 vbmeta_vendor_b   (~8 MiB each)
-slot a: sdc38 lk_a    sdc39 boot_a       sdc40 vendor_boot_a   sdc41 init_boot_a
-        sdc42 dtbo_a  sdc43 tee_a        sdc44 cdt_engineering_a
-        sdc55 connsys_bt_a  sdc56 connsys_wifi_a  sdc57 logo_a  (+ firmware _a: sdc23-27, sdc28-37)
-slot b: sdc73 lk_b    sdc74 boot_b       sdc75 vendor_boot_b   sdc76 init_boot_b
-        sdc79 dtbo_b  sdc80 tee_b        sdc81 logo_b          (+ firmware _b: sdc61-72)
-single: sdc1 misc sdc2 para sdc7 expdb sdc8 frp sdc9 nvcfg sdc10 nvdata sdc17 metadata
-        sdc18 persist sdc19 protect1 sdc20 protect2 sdc21 seccfg sdc45 sec1 sdc46 proinfo
-        sdc48 nvram sdc52 param sdc53 boot_para sdc83 splash_odm sdc84 super sdc85 userdata
+vbmeta (AVB, both slots): sdc11 vbmeta_a  sdc12 vbmeta_system_a  sdc13 vbmeta_vendor_a
+                          sdc14 vbmeta_b  sdc15 vbmeta_system_b  sdc16 vbmeta_vendor_b  (8 MiB each)
+slot a: sdc38 lk_a        sdc39 boot_a         sdc40 vendor_boot_a     sdc41 init_boot_a
+        sdc42 dtbo_a      sdc43 tee_a          sdc44 cdt_engineering_a
+        sdc55 connsys_bt_a  sdc56 connsys_wifi_a  sdc57 logo_a
+        firmware _a: sdc23 md1img_a sdc24 spmfw_a sdc25 mcf_ota_a sdc26 audio_dsp_a sdc27 pi_img_a
+                     sdc28 dpm_a sdc29 scp_a sdc30 ccu_a sdc31 vcp_a sdc32 sspm_a sdc33 mcupm_a
+                     sdc34 gpueb_a sdc35 apusys_a sdc36 mvpu_algo_a sdc37 gz_a
+slot b: sdc73 lk_b        sdc74 boot_b         sdc75 vendor_boot_b     sdc76 init_boot_b
+        sdc77 connsys_bt_b  sdc78 connsys_wifi_b  sdc79 dtbo_b   sdc80 tee_b
+        sdc81 logo_b      sdc82 cdt_engineering_b
+        firmware _b: sdc58 md1img_b sdc59 spmfw_b sdc60 mcf_ota_b sdc61 audio_dsp_b sdc62 pi_img_b
+                     sdc63 dpm_b sdc64 scp_b sdc65 ccu_b sdc66 vcp_b sdc67 sspm_b sdc68 mcupm_b
+                     sdc69 gpueb_b sdc70 apusys_b sdc71 mvpu_algo_b sdc72 gz_b
+single: sdc1 misc sdc2 para sdc3 oplusreserve1 sdc4 oplusreserve2 sdc5 oplusreserve3 sdc6 oplus_custom
+        sdc7 expdb sdc8 frp sdc9 nvcfg sdc10 nvdata sdc17 metadata sdc18 persist sdc19 protect1
+        sdc20 protect2 sdc21 seccfg sdc22 otp sdc45 sec1 sdc46 proinfo sdc47 efuse sdc48 nvram
+        sdc49 ocdt sdc50 oplusreserve5 sdc51 oplusreserve6 sdc52 param sdc53 boot_para sdc54 dram_para
+        sdc83 splash_odm sdc84 super sdc85 userdata sdc86 flashinfo
 ```
+(rev 3: full re-read of all 87 block devices; `md1img_b` sdc58, 200 MiB, confirmed present
+and backed up per Gwyn B2 — my earlier enumeration had missed the `_b` firmware group,
+`connsys_*_b`, and `cdt_engineering_b`.)
 
 **Correction (rev 2):** the `vbmeta` partitions **DO exist** — sdc11-16 above,
 ~8 MiB each (Gwyn re-read twice on boot 1018507a; verified live here). My

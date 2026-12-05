@@ -135,6 +135,123 @@ def patch_health_start(data: bytes) -> bytes:
     data = replace_once(data,
                         b"kill \"$timer\" || fail 'startup timer cannot be cancelled'\n"
                         b"wait \"$timer\" 2>/dev/null || true\n", b"")
+    # Keep one bootstrap attempt: modules and state files cannot safely be
+    # installed twice. Only valid-but-warm readings wait for passive cooling.
+    data = replace_once(data, b"fail() { say \"FAILED $*\"; exit 1; }\n",
+                        b"""fail() { say "FAILED $*"; exit 1; }
+thermal_wait_heartbeat() {
+    IFS=' ' read -r wait_uptime wait_rest < /proc/uptime || fail 'uptime unreadable'
+    wait_uptime=${wait_uptime%%.*}
+    case "$wait_uptime" in ''|*[!0-9]*) fail 'invalid uptime';; esac
+    printf '%s\n' "$wait_uptime" > "$RUN/health-bootstrap/thermal-wait.tmp" || fail 'wait marker write failed'
+    "$BB" mv "$RUN/health-bootstrap/thermal-wait.tmp" "$RUN/health-bootstrap/thermal-wait" || fail 'wait marker move failed'
+}
+wait_cpu_temperature_guard() {
+    while ! lynx_cpu_temperature_guard; do
+        say 'CPU_TEMPERATURE_GUARD_WAIT; BUSYBOX_RESCUE_ACTIVE'
+        thermal_wait_heartbeat
+        "$BB" sleep 10
+    done
+    "$BB" rm -f "$RUN/health-bootstrap/thermal-wait"
+}
+""")
+    for reason in (b"sensor temperature guard refused",
+                   b"CPU frequency temperature guard refused",
+                   b"gauge temperature guard refused"):
+        data = replace_once(data,
+                            b"lynx_cpu_temperature_guard || fail '" + reason + b"'",
+                            b"wait_cpu_temperature_guard")
+    battery_old = b""""$BB" cat "$GAUGE/battery_snapshot" > "$RUN/health-bootstrap/first-battery" ||
+    fail 'battery snapshot unavailable'
+for field in temperature_error voltage_error current_error capacity_error; do
+    "$BB" grep -Fxq "$field=0" "$RUN/health-bootstrap/first-battery" ||
+        fail "battery sample error: $field"
+done
+"$BB" grep -Fxq 'gauge_device_type=42495' "$RUN/health-bootstrap/first-battery" ||
+    fail 'battery snapshot identity mismatch'
+temp=$("$BB" sed -n 's/^temperature_millidegrees_celsius=//p' "$RUN/health-bootstrap/first-battery")
+capacity=$("$BB" sed -n 's/^capacity_percent=//p' "$RUN/health-bootstrap/first-battery")
+case "$temp:$capacity" in *[!0-9:]*|'':*|*:'') fail 'invalid battery numbers';; esac
+[ "$temp" -gt 0 ] && [ "$temp" -lt 35000 ] || fail 'battery too warm for startup'
+[ "$capacity" -ge 20 ] && [ "$capacity" -le 100 ] || fail 'battery reserve too low'
+"""
+    battery_new = b"""read_boot_battery() {
+    "$BB" cat "$GAUGE/battery_snapshot" > "$RUN/health-bootstrap/first-battery" ||
+        fail 'battery snapshot unavailable'
+    for field in temperature_error voltage_error current_error capacity_error; do
+        "$BB" grep -Fxq "$field=0" "$RUN/health-bootstrap/first-battery" ||
+            fail "battery sample error: $field"
+    done
+    "$BB" grep -Fxq 'gauge_device_type=42495' "$RUN/health-bootstrap/first-battery" ||
+        fail 'battery snapshot identity mismatch'
+    temp=$("$BB" sed -n 's/^temperature_millidegrees_celsius=//p' "$RUN/health-bootstrap/first-battery")
+    capacity=$("$BB" sed -n 's/^capacity_percent=//p' "$RUN/health-bootstrap/first-battery")
+    case "$temp:$capacity" in *[!0-9:]*|'':*|*:'') fail 'invalid battery numbers';; esac
+    [ "$temp" -gt 0 ] || fail 'invalid battery temperature'
+    [ "$capacity" -ge 20 ] && [ "$capacity" -le 100 ] || fail 'battery reserve too low'
+}
+read_boot_battery
+while [ "$temp" -ge 35000 ]; do
+    say "BATTERY_STARTUP_WAIT temperature_millidegrees=$temp"
+    thermal_wait_heartbeat
+    "$BB" sleep 10
+    read_boot_battery
+done
+"$BB" rm -f "$RUN/health-bootstrap/thermal-wait"
+"""
+    data = replace_once(data, battery_old, battery_new)
+    cooling_old = b"""cooling_temperature_ready() {
+    cpu=0 soc=0
+    for zone in /sys/class/thermal/thermal_zone*; do
+        [ -r "$zone/type" ] && [ -r "$zone/temp" ] || continue
+        kind=$(cat "$zone/type") || return 1
+        case "$kind" in soc_max) soc=$((soc+1));; cpu_*) cpu=$((cpu+1));; *) continue;; esac
+        value=$(cat "$zone/temp") || return 1
+        case "$value" in ''|*[!0-9]*) return 1;; esac
+        [ "$value" -gt 0 ] && [ "$value" -lt 40000 ] || return 1
+    done
+    [ "$soc" -ge 1 ] && [ "$cpu" -ge 2 ]
+}
+cool_ready=0
+for attempt in 1 2 3 4 5 6; do
+    if cooling_temperature_ready; then
+        cool_ready=1
+        break
+    fi
+    say "COOLING_TEMPERATURE_WAIT attempt=$attempt"
+    "$BB" sleep 10
+done
+[ "$cool_ready" = 1 ] || fail 'cooling temperature deadline exceeded'
+"""
+    cooling_new = b"""cooling_temperature_ready() {
+    cpu=0 soc=0 hot=0
+    for zone in /sys/class/thermal/thermal_zone*; do
+        [ -r "$zone/type" ] && [ -r "$zone/temp" ] || continue
+        kind=$(cat "$zone/type") || return 2
+        case "$kind" in soc_max) soc=$((soc+1));; cpu_*) cpu=$((cpu+1));; *) continue;; esac
+        value=$(cat "$zone/temp") || return 2
+        case "$value" in ''|*[!0-9]*) return 2;; esac
+        [ "$value" -gt 0 ] && [ "$value" -le 125000 ] || return 2
+        [ "$value" -lt 40000 ] || hot=1
+    done
+    [ "$soc" -ge 1 ] && [ "$cpu" -ge 2 ] || return 2
+    [ "$hot" = 0 ]
+}
+cool_attempt=0
+while :; do
+    if cooling_temperature_ready; then break; else cool_status=$?; fi
+    [ "$cool_status" = 1 ] || fail 'cooling sensor unavailable or invalid'
+    cool_attempt=$((cool_attempt+1))
+    say "COOLING_TEMPERATURE_WAIT attempt=$cool_attempt"
+    thermal_wait_heartbeat
+    "$BB" sleep 10
+done
+"$BB" rm -f "$RUN/health-bootstrap/thermal-wait"
+"""
+    data = replace_once(data, cooling_old, cooling_new)
+    data = replace_once(data,
+                        b"# briefly for passive cooling. Launch only once, after a read-only check.\n",
+                        b"# for passive cooling while rescue SSH remains reachable. Launch only once.\n")
     return data
 
 
@@ -244,6 +361,30 @@ def main() -> None:
         b"            log 'LOCAL_HEALTH_BOOT_CHILD_DEADLINE; POWER_OFF_REQUESTED'\n"
         b"            $BB poweroff -f\n",
         b"            log 'LOCAL_HEALTH_BOOT_CHILD_DEADLINE; BUSYBOX_RESCUE_ACTIVE'\n",
+    )
+    health = replace_once(
+        health,
+        b"""        [ "$local_now" -lt "$((local_started+190))" ] || {
+            log 'LOCAL_HEALTH_BOOT_CHILD_DEADLINE; BUSYBOX_RESCUE_ACTIVE'
+            return 1
+        }
+""",
+        b"""        if [ "$local_now" -ge "$((local_started+190))" ]; then
+            # The child may wait for valid warm sensors to cool. A fresh
+            # heartbeat extends its budget; a hung child still times out.
+            local_wait=''
+            [ -r /run/lynx/health-bootstrap/thermal-wait ] &&
+                IFS= read -r local_wait < /run/lynx/health-bootstrap/thermal-wait || true
+            case "$local_wait" in ''|*[!0-9]*) local_wait=0;; esac
+            if [ "$local_now" -ge "$local_wait" ] &&
+               [ "$((local_now-local_wait))" -le 20 ]; then
+                local_started=$local_now
+            else
+                log 'LOCAL_HEALTH_BOOT_CHILD_DEADLINE; BUSYBOX_RESCUE_ACTIVE'
+                return 1
+            fi
+        fi
+""",
     )
     supplement["etc/lynx/autonomous-health-local-handoff.sh"]["data"] = health
     supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"] = (

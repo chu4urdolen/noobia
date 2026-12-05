@@ -101,6 +101,18 @@ class V55BootTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     v55.broad_scan_members("test", {"bad.sh": bad})
 
+    def test_warm_start_waits_in_rescue_without_restarting_bootstrap(self):
+        start = self.supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"]
+        parent = self.supplement["etc/lynx/autonomous-health-local-handoff.sh"]["data"]
+        for term in (b"wait_cpu_temperature_guard", b"while [ \"$temp\" -ge 35000 ]",
+                     b"while :; do\n    if cooling_temperature_ready",
+                     b"thermal_wait_heartbeat"):
+            self.assertIn(term, start)
+        self.assertNotIn(b"cooling temperature deadline exceeded", start)
+        self.assertIn(b"local_started=$local_now", parent)
+        self.assertIn(b"local_now-local_wait", parent)
+        self.assertIn(b"LOCAL_HEALTH_BOOT_CHILD_DEADLINE; BUSYBOX_RESCUE_ACTIVE", parent)
+
     def test_functional_handoff_and_shell_syntax(self):
         handoff = self.supplement["etc/lynx/persistent-openrc-handoff.sh"]["data"]
         self.assertEqual(handoff, (v55.PORT / "persistent-openrc-handoff-v55.sh").read_bytes())

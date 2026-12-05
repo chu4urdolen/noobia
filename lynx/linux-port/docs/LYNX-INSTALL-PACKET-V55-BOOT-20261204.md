@@ -36,7 +36,7 @@ is no such proof in this packet, so **no slot switch is authorized**.
 | Artifact | SHA-256 / constraint |
 | --- | --- |
 | Live parent V53 `boot_a`, exact 64 MiB | `c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e` |
-| Offline V55 image `lynx/linux-port/artifacts/principle10-v55-offline/nord3-principle10-v55-untested.img` | `a9c6daf442c71bb9fa7244b98ee004f28ff3c9263ddd0dd02d872c871b0a85d1`, 67,108,864 bytes. The earlier `eb7e9afc...` and `87512095...` candidates are superseded and forbidden for flash. |
+| Offline V55 image `lynx/linux-port/artifacts/principle10-v55-offline/nord3-principle10-v55-untested.img` | `d00fd3ac4c8c48a7ddf23c7b7561e9564157eb45ac0d2c2c850cb295aa1e6c65`, 67,108,864 bytes. The earlier `a9c6daf4...`, `eb7e9afc...` and `87512095...` candidates are superseded and forbidden for flash. |
 | Staged handoff source `lynx/linux-port/persistent-openrc-handoff-v55.sh` | `5d9d50175dff876170aa91a6ad332a8e267544a635c849f61792c7129c372020` |
 | V55 tail source `lynx/linux-port/lynx-v55-local-openrc-tail.sh` | `fcd0c2bd5504a7f7f5bab0f60ddc067e7cc330c72d6aef1e4d320898d3834929` |
 | Config audit to install in the same attended session | `lynx/tools/security/lynx_config_audit.py`, `2ebdd3980cde913c5fe6e4116805ff8a5cd621161e4534972d5be6f02d3fe4f2` (commit `1152e70`, Dushich #855) |
@@ -51,11 +51,17 @@ and nested; known-safe log strings and names sit in BROAD_ALLOWLIST.
 The exact V53 parent embeds 45 C battery-cell limits in both nested RAM
 health scripts; this V55 build changes both limits to Tom's 60 C decision.
 The focused suite verifies the limits in the built image, not just the source
-mirrors. This changes the image hash from the previous reviewed candidate,
-so this candidate requires fresh code and packet review before Gate 2.
+mirrors. Warm but valid CPU and battery samples now wait inside the single
+health bootstrap while BusyBox rescue remains reachable; a fresh child
+heartbeat extends the parent wait, while a hung child still times out into
+rescue. The <35 C battery and <40 C cooling-start thresholds remain intact;
+the later OpenRC guard already retries in the 60-second handoff loop. This
+changes the image hash from the previous reviewed candidate, so this
+candidate requires fresh code and packet review before Gate 2.
 Its build receipt is next to the image. The focused offline suite is
 `python3 -m unittest lynx/tools/test_build_v55_principle10_boot.py -v`
-(5/5 pass, including the widened shutdown-word scan and shell syntax).
+(6/6 pass, including warm-start recovery, the widened shutdown-word scan
+and shell syntax).
 
 ## Gate 1: verified recoverability, before bootloader entry
 

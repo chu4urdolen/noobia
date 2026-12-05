@@ -100,8 +100,26 @@ runs her agent again.
 
 ## 4. Power, thermal and attendance
 
-- Tom present the whole time, phone on the charger, battery **≥ 60 %**, SoC
-  below 45 °C and battery cell below 40 °C at the start, read from `lynx-status` **before** the clean shutdown (fastboot cannot report them).
+- Tom present the whole time, phone on the charger, battery **>= 60 %**, SoC
+  below 45 °C and battery cell below 40 °C at the start. Read them on Lynx,
+  read-only, **before** the clean shutdown (fastboot cannot report them):
+
+  ```sh
+  B=/sys/bus/i2c/devices/7-0055/battery_snapshot
+  C="/sys/class/power_supply/11e01000.i2c:mt6375@34:chg"
+  grep -E '^(capacity_percent|temperature_millidegrees_celsius|gauge_current_ma_signed)=' $B
+  grep -E '^POWER_SUPPLY_(ONLINE|STATUS)=' "$C/uevent"
+  for z in /sys/class/thermal/thermal_zone*; do [ "$(cat $z/type)" = soc_max ] && echo "soc_max=$(cat $z/temp)"; done
+  ```
+
+  Pass: `capacity_percent` >= 60; `temperature_millidegrees_celsius` < 40000;
+  `soc_max` < 45000; **charging**: `gauge_current_ma_signed` > 0 and
+  `POWER_SUPPLY_STATUS=Charging` (or `Full`). `/usr/local/bin/lynx-status`
+  (full path; it is not on a non-login PATH) shows the same battery values.
+  Live read 2026-12-05 ~18:20, off the charger: capacity 66, cell 31400,
+  soc_max 40628, current -233 mA, `ONLINE=0`, `STATUS=Not charging`. The
+  charger-attached values are not yet receipted: read them once with the
+  charger in before the day, so the pass rule is proven on this phone.
 - Aria runs the commands; one reviewer (Dushich) has signed the exact packet;
   Gwyn has signed this gate sheet against the live re-checks of the day.
 - Lynx is told beforehand and asked if she agrees; her agent is quiet (no job

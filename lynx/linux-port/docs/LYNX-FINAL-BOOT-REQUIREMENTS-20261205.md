@@ -101,7 +101,7 @@ runs her agent again.
 ## 4. Power, thermal and attendance
 
 - Tom present the whole time, phone on the charger, battery **≥ 60 %**, SoC
-  below 45 °C and battery cell below 40 °C at the start (read from `lynx-status`).
+  below 45 °C and battery cell below 40 °C at the start, read from `lynx-status` **before** the clean shutdown (fastboot cannot report them).
 - Aria runs the commands; one reviewer (Dushich) has signed the exact packet;
   Gwyn has signed this gate sheet against the live re-checks of the day.
 - Lynx is told beforehand and asked if she agrees; her agent is quiet (no job

@@ -151,3 +151,32 @@ runs her agent again.
 - **D4. The RAM-trial rule.** It cannot be met on this phone. The replacement
   is: offline emulation of every boot branch, the proven boot_a write, and the
   proven rollback, with Tom present. This needs Tom's explicit yes.
+
+## 7. Timing and the T4 observation (answer to Aria, 2026-12-05)
+
+**No safety reason ties the flash to T4.** T4 watches Lynx's autonomy on V53;
+it proves nothing about the new boot image. If anything it argues for flashing
+sooner: a window that ends on V53 certifies an image we are about to replace,
+so the 48 hours that matter are the ones on the final image.
+
+The real reasons to wait are the gates, not the calendar:
+1. The R3 image is built, its offline suite is green on the exact hash, and
+   both reviews are signed.
+2. Tom's D1, D2 and D4 are recorded.
+3. The charger-attached readings (section 4) have one receipt on this phone.
+4. No other install is in flight (B3 is re-taken after the last one).
+5. Daylight, Tom rested, at least 2 hours free after the write. The
+   2026-12-04 night recovery showed how a tired, late physical step goes.
+
+**If we are ready before 2026-12-07 ~14:05:**
+- **Annotate** (no code change: T4 has no pause switch; the forge note is the
+  record):
+  `forge-db note add lynx "T4 ATTENDED START <UTC> final boot flash, image <hash>" --by Aria`
+  at the start of the clean shutdown, and
+  `forge-db note add lynx "T4 ATTENDED END <UTC> after-boot checks passed" --by Aria`
+  when section 5 passes (or C1 is done). Any selftest FAIL or silence
+  between the two notes is attributed to the attended action.
+- **Restart, not resume:** after the END note, a new 48-hour window starts
+  on the final image (or on V53 again if C1 was used). The V53 hours before
+  the flash stay in history as a baseline, and are not added to the new window.
+- The timer keeps running throughout; nothing on Nexus is stopped.

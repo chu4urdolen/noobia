@@ -303,7 +303,7 @@ def patch_health_inputs(archive: bytes) -> bytes:
                 data = replace_once(data, b"STOP_MILLIDEGREES=65000\n",
                                     b'. /run/lynx/guard-policy-v55.sh\n')
                 data = replace_once(data, b"check_once() {\n",
-                                    b"check_once() {\n    lynx_guard_policy || { echo THERMAL_WATCH_POLICY_INVALID; return 1; }\n    STOP_MILLIDEGREES=$guard_thermal_stop\n")
+                                    b"check_once() {\n    lynx_guard_policy || true\n    STOP_MILLIDEGREES=$guard_thermal_stop\n")
             if member.name == "scripts/thermal-cooling-watch.sh":
                 data = replace_once(data, b'    elif [ "$value" -le 40000 ]; then',
                                     b'    elif [ "$value" -le 60000 ]; then')
@@ -312,7 +312,7 @@ def patch_health_inputs(archive: bytes) -> bytes:
                 data = replace_once(data, b"base=/run/lynx/thermal-cooling-watch\n",
                                     b"base=/run/lynx/thermal-cooling-watch\n. /run/lynx/guard-policy-v55.sh\n")
                 data = replace_once(data, b"    case \"$value\" in ''|*[!0-9]*) echo \"$previous\"; return;; esac\n",
-                                    b"    lynx_guard_policy || { echo 1; return; }\n    case \"$value\" in ''|*[!0-9]*) echo \"$previous\"; return;; esac\n")
+                                    b"    lynx_guard_policy || true\n    case \"$value\" in ''|*[!0-9]*) echo \"$previous\"; return;; esac\n")
                 data = replace_once(data, b'[ "$value" -ge 65000 ]',
                                     b'[ "$value" -ge "$guard_thermal_stop" ]')
                 data = replace_once(data, b'[ "$value" -le 60000 ]',
@@ -348,7 +348,7 @@ def patch_health_inputs(archive: bytes) -> bytes:
                 data = replace_once(data, b"STOP_MILLIDEGREES=60000\n",
                                     b'. /run/lynx/guard-policy-v55.sh\n')
                 data = replace_once(data, b"check_once() {\n",
-                                    b"check_once() {\n    lynx_guard_policy || { echo BATTERY_WATCH_POLICY_INVALID; return 1; }\n    STOP_MILLIDEGREES=$guard_battery_stop\n")
+                                    b"check_once() {\n    lynx_guard_policy || true\n    STOP_MILLIDEGREES=$guard_battery_stop\n")
                 data = replace_once(data, b'    [ "$?" -ne 2 ] || exit 2\n', b"")
             if member.name == "scripts/lynx-health-supervisor.sh":
                 data = replace_once(data,
@@ -359,7 +359,7 @@ def patch_health_inputs(archive: bytes) -> bytes:
                 data = replace_once(data, b"STATE=$RUN/health-supervisor\n",
                                     b"STATE=$RUN/health-supervisor\n. /run/lynx/guard-policy-v55.sh\n")
                 data = replace_once(data, b"health_once() {\n",
-                                    b"health_once() {\n    lynx_guard_policy || { fail 'guard policy invalid'; return 1; }\n")
+                                    b"health_once() {\n    lynx_guard_policy || true\n")
                 data = replace_once(data, b'[ "$battery" -lt 45000 ]',
                                     b'[ "$battery" -lt 60000 ]')
                 data = replace_once(data, b'[ "$battery" -lt 60000 ]',

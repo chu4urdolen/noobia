@@ -1,15 +1,16 @@
 #!/bin/sh
 # RAM watcher policy. Never execute guards.conf: it is data, not shell code.
-# Before Alpine is mounted, use the conservative defaults baked into the image.
-lynx_guard_policy() {
+# Invalid mounted policy returns 1 for the self-test, with safe defaults loaded.
+lynx_guard_defaults() {
     guard_battery_stop=60000
     guard_thermal_stop=65000
     guard_thermal_ceiling=75000
     guard_cooling_release=60000
     guard_battery_low=5
     guard_reads_to_act=10
+}
+lynx_guard_policy_read() {
     policy_root=/run/lynx/persistent-alpine
-    [ -e "$policy_root/etc/alpine-release" ] || return 0
     policy_file=$policy_root/etc/lynx/guards.conf
     [ -r "$policy_file" ] || return 1
     policy_seen=':'
@@ -40,4 +41,20 @@ lynx_guard_policy() {
     [ "$guard_cooling_release" -ge 35000 ] && [ "$guard_cooling_release" -lt "$guard_thermal_stop" ] &&
     [ "$guard_battery_low" -ge 1 ] && [ "$guard_battery_low" -le 20 ] &&
     [ "$guard_reads_to_act" -ge 1 ] && [ "$guard_reads_to_act" -le 20 ]
+}
+lynx_guard_policy() {
+    lynx_guard_defaults
+    policy_root=/run/lynx/persistent-alpine
+    policy_marker=${LYNX_GUARD_POLICY_MARKER-/run/lynx/guard-policy-invalid}
+    [ -e "$policy_root/etc/alpine-release" ] || return 0
+    if lynx_guard_policy_read; then
+        [ -z "$policy_marker" ] || rmdir "$policy_marker" 2>/dev/null || true
+        return 0
+    fi
+    lynx_guard_defaults
+    if [ -n "$policy_marker" ] && mkdir "$policy_marker" 2>/dev/null; then
+        echo POLICY_INVALID_USING_IMAGE_DEFAULTS >&2
+        printf '<4>POLICY_INVALID_USING_IMAGE_DEFAULTS\n' > /dev/kmsg 2>/dev/null || true
+    fi
+    return 1
 }

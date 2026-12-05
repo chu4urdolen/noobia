@@ -3,6 +3,7 @@
 import gzip
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -170,12 +171,13 @@ class V55BootTest(unittest.TestCase):
             policy_path = Path(scratch) / "policy.sh"
             policy_path.write_bytes(policy)
             def read_policy():
-                script = (f'. {policy_path}\nlynx_guard_policy || exit 1\n'
-                          'printf "%s %s %s %s\\n" "$guard_battery_stop" '
+                script = (f'. {policy_path}\nlynx_guard_policy; status=$?\n'
+                          'printf "%s %s %s %s %s\\n" "$status" "$guard_battery_stop" '
                           '"$guard_thermal_stop" "$guard_thermal_ceiling" '
                           '"$guard_cooling_release"\n')
-                return subprocess.run(["sh", "-c", script], capture_output=True, text=True)
-            self.assertEqual(read_policy().stdout.strip(), "60000 65000 75000 60000")
+                return subprocess.run(["sh", "-c", script], capture_output=True, text=True,
+                                      env={**os.environ, "LYNX_GUARD_POLICY_MARKER": ""})
+            self.assertEqual(read_policy().stdout.strip(), "0 60000 65000 75000 60000")
             (root / "etc/alpine-release").write_text("3.24.2\n")
             config = etc / "guards.conf"
             config.write_text("BATTERY_STOP_MILLIDEG=55000\n"
@@ -183,23 +185,24 @@ class V55BootTest(unittest.TestCase):
                               "THERMAL_HARD_CEILING_MILLIDEG=74000\n"
                               "COOLING_RELEASE_MILLIDEG=58000\n"
                               "BATTERY_LOW_PERCENT=5\nREADS_TO_ACT=10\n")
-            self.assertEqual(read_policy().stdout.strip(), "55000 64000 74000 58000")
+            self.assertEqual(read_policy().stdout.strip(), "0 55000 64000 74000 58000")
             cooling = cooling.replace(b". /run/lynx/guard-policy-v55.sh",
                                       (". " + str(policy_path)).encode())
             cooling_path = Path(scratch) / "cooling.sh"
             cooling_path.write_bytes(cooling)
             def decide(value):
                 return subprocess.run(["sh", str(cooling_path), "--decide", "0", str(value)],
-                                      capture_output=True, text=True)
+                                      capture_output=True, text=True,
+                                      env={**os.environ, "LYNX_GUARD_POLICY_MARKER": ""})
             self.assertEqual(decide(63000).stdout.strip(), "0")
             self.assertEqual(decide(64000).stdout.strip(), "1")
             config.write_text(config.read_text().replace("64000", "$(touch /tmp/unsafe)"))
-            self.assertNotEqual(read_policy().returncode, 0)
-            self.assertEqual(decide(40000).stdout.strip(), "1")
-            self.assertEqual(decide("invalid").stdout.strip(), "1")
+            self.assertEqual(read_policy().stdout.strip(), "1 60000 65000 75000 60000")
+            self.assertEqual(decide(40000).stdout.strip(), "0")
+            self.assertEqual(decide(66000).stdout.strip(), "1")
             config.write_text("BATTERY_STOP_MILLIDEG=60000\n")
-            self.assertNotEqual(read_policy().returncode, 0)
-            self.assertEqual(decide(40000).stdout.strip(), "1")
+            self.assertEqual(read_policy().stdout.strip(), "1 60000 65000 75000 60000")
+            self.assertEqual(decide(66000).stdout.strip(), "1")
 
     def test_functional_handoff_and_shell_syntax(self):
         handoff = self.supplement["etc/lynx/persistent-openrc-handoff.sh"]["data"]

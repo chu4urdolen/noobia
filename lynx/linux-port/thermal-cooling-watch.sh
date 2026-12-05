@@ -1,5 +1,5 @@
 #!/bin/sh
-# Modest RAM-only soft throttling. Existing temperature shutdown watchers stay on.
+# RAM-only soft throttling; thermal watchers remain quiescent and do not shut down.
 set -eu
 base=/run/lynx/thermal-cooling-watch
 decide() {

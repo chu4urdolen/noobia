@@ -109,7 +109,7 @@ runs her agent again.
   C="/sys/class/power_supply/11e01000.i2c:mt6375@34:chg"
   grep -E '^(capacity_percent|temperature_millidegrees_celsius|gauge_current_ma_signed)=' $B
   grep -E '^POWER_SUPPLY_(ONLINE|STATUS)=' "$C/uevent"
-  for z in /sys/class/thermal/thermal_zone*; do [ "$(cat $z/type)" = soc_max ] && echo "soc_max=$(cat $z/temp)"; done
+  for z in /sys/class/thermal/thermal_zone*; do [ "$(cat $z/type)" = soc_max ] && echo "soc_max=$(cat $z/temp)"; done; true   # exit 0
   ```
 
   Pass: `capacity_percent` >= 60; `temperature_millidegrees_celsius` < 40000;

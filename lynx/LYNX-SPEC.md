@@ -122,7 +122,8 @@ Master open list v2 (Gwyn, 2026-12-04; supersedes #858; Tom: nothing may be
 forgotten). Owners in brackets; source notes in parentheses.
 
 **Boot / final image**
-1. V55 = last planned flash, HOLD; image `eb7e9afc` only, `87512095` forbidden;
+1. V55 = last planned flash, HOLD; image `a9c6daf4` pending review;
+   `eb7e9afc` and `87512095` superseded and forbidden;
    RAM trial must pass or STOP; Tom present, charger, >=60% [Aria] (#854, #859).
 2. Builder scan must also catch plain `poweroff`/`reboot`/`halt`, `sysrq-trigger`,
    `/dev/watchdog` before "clean" [Aria; Dushich reviews] (#864).

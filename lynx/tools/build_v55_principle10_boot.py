@@ -173,7 +173,14 @@ def patch_health_inputs(archive: bytes) -> bytes:
                 data = replace_once(data, b"    check_once || exit $?\n",
                                     b"    check_once || true\n")
             if member.name == "scripts/battery-watch.sh":
+                # The V53 RAM watcher used 45 C. V55's battery-cell stop is
+                # Tom's 60 C decision, matching the RAM health supervisor.
+                data = replace_once(data, b"STOP_MILLIDEGREES=45000\n",
+                                    b"STOP_MILLIDEGREES=60000\n")
                 data = replace_once(data, b'    [ "$?" -ne 2 ] || exit 2\n', b"")
+            if member.name == "scripts/lynx-health-supervisor.sh":
+                data = replace_once(data, b'[ "$battery" -lt 45000 ]',
+                                    b'[ "$battery" -lt 60000 ]')
         patched.append((member, data))
     require({member.name for member, _ in patched if member.name in changes} == set(changes),
             "nested health script set changed")

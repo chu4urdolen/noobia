@@ -80,6 +80,12 @@ class V55BootTest(unittest.TestCase):
                     self.assertEqual(subprocess.run(["sh", "-n"], input=data).returncode, 0)
             self.assertIn(b"check_once || true",
                           tar.extractfile("scripts/thermal-watch.sh").read())
+            battery_watch = tar.extractfile("scripts/battery-watch.sh").read()
+            self.assertIn(b"STOP_MILLIDEGREES=60000\n", battery_watch)
+            self.assertNotIn(b"STOP_MILLIDEGREES=45000\n", battery_watch)
+            supervisor = tar.extractfile("scripts/lynx-health-supervisor.sh").read()
+            self.assertIn(b'[ "$battery" -lt 60000 ]', supervisor)
+            self.assertNotIn(b'[ "$battery" -lt 45000 ]', supervisor)
             self.assertIn(b"LYNX_HEALTH_QUIESCENT_RESCUE_ACTIVE",
                           tar.extractfile("scripts/lynx-health-supervisor.sh").read())
 

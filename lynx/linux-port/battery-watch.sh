@@ -9,7 +9,8 @@ LOW_PERCENT=10
 GUARD_SWITCH=/etc/lynx/power-thermal-guard.disable
 SOURCE=/sys/bus/i2c/devices/7-0055/battery_snapshot
 LAST=/run/lynx/battery-last
-STOP_MILLIDEGREES=50000
+# Tom's battery-cell stop is 60 C; match the RAM health gate.
+STOP_MILLIDEGREES=60000
 
 # Tom 2026-11-23: a guard never shuts Lynx down - it sends her to power
 # saving (the START screen) with the reason, once per 10-reading run.

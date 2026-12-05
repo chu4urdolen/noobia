@@ -90,8 +90,11 @@ feeds the boot image), and the `vbmeta*` AVB metadata group.
   - Rescue-counter / Orange-State loops (2026-10-10; master-list item 31) →
     C4 rule: minimize fastboot entries; one flash, one post-write check, C1 at
     once on failure, no second experiment that day.
-  - Battery/thermal during the window → attendance gate (charger, ≥ 60 %,
-    SoC < 45 °C, cell < 40 °C), per Gwyn §4.
+  - Battery/thermal during the window → attendance gate per Gwyn §4 (64dc6f9):
+    one USB-C port, so charged to >= 70 % and receipted charging, then
+    unplug → Nexus USB; **no charging during fastboot or rescue** (not
+    receipted); capacity at unplug and first boot recorded, > 5-point drop
+    or < 60 % = charge first.
 
 ### Route 2 — slot-`b` A/B story (NOT RECOMMENDED for this attempt)
 
@@ -198,13 +201,34 @@ waived** — it cannot be satisfied on this device (#934).
    partition scope `[boot_a]`, forbidden hash list, exact command blocks
    (below), stop rules.
 
-### G1 — Clean shutdown, pre-readings, then identity gate
-1. Read battery %, SoC and battery-cell temperature from `lynx-status`
-   **now** — fastboot cannot report them (limit, §8); this is the last
-   chance before the entry. Gwyn §4 thresholds apply to these readings.
-2. Attended clean shutdown from Alpine (the proven normal path; no forced
-   power-off unless it stalls), per Gwyn §4; agent already quiet, queue
-   drained.
+### G1 — Charging protocol, pre-readings, clean shutdown, then identity gate
+One USB-C port (Aria, 2026-12-05): Lynx **cannot be on the charger and on
+Nexus USB at once**, and no powered data+PD hub is proven on her — the day's
+sequence (Gwyn §4, 64dc6f9):
+1. On the charger until battery **>= 70 %** and charging is receipted
+   (`gauge_current_ma_signed` > 0, `POWER_SUPPLY_STATUS=Charging` or `Full`).
+2. Read the sensors **now, read-only, before unplug and before shutdown**
+   (fastboot cannot report them — limit, §8; this is the last chance). Exact
+   commands (Gwyn §4; `lynx-status` is not on a non-login PATH — do not
+   rely on it):
+
+```sh
+B=/sys/bus/i2c/devices/7-0055/battery_snapshot
+C="/sys/class/power_supply/11e01000.i2c:mt6375@34:chg"
+grep -E '^(capacity_percent|temperature_millidegrees_celsius|gauge_current_ma_signed)=' $B
+grep -E '^POWER_SUPPLY_(ONLINE|STATUS)=' "$C/uevent"
+for z in /sys/class/thermal/thermal_zone*; do [ "$(cat $z/type)" = soc_max ] && echo "soc_max=$(cat $z/temp)"; done; true
+```
+
+   Pass: capacity >= 70 before the charger comes out; cell < 40 °C;
+   `soc_max` < 45 °C; while plugged in, genuinely charging.
+3. Unplug the charger, plug in the Nexus USB cable, record the time, then the
+   attended clean shutdown from Alpine (the proven normal path; no forced
+   power-off unless it stalls); agent already quiet, queue drained.
+   **Never claim charging during fastboot or rescue** — Nexus's USB port
+   charging her in the bootloader is not receipted. Margin proof: capacity at
+   unplug and at the first Alpine read both recorded in the forge note; a
+   drop of more than 5 points, or any reading under 60 %, means charge first.
 3. Power + Volume Down through restart (proven), USB attached. Then, pinned
    serial, **read-only** (proven commands):
 
@@ -292,7 +316,7 @@ sudo -n $FB -s 89BYAY5L4T9HFUOV flash boot_a "$IMG"    # expect OKAY transfer + 
 - [ ] B5 nvcfg/nvram re-hashed; IMEI/calibration copies present
 - [ ] Battery/SoC/cell readings taken BEFORE the clean shutdown (fastboot cannot report them)
 - [ ] Attended clean Alpine shutdown; Power+VolDown entry; G1 identity checks all match the proven preflight
-- [ ] Charger attached; battery ≥ 60 %; SoC < 45 °C; cell < 40 °C; agent queue drained; Lynx consented
+- [ ] G1 power protocol done in order: >= 70 % + charging receipted while on charger; readings taken before unplug; charger OUT, Nexus USB IN; no charging claimed during fastboot/rescue; agent queue drained; Lynx consented
 - [ ] Tom present; Aria the only one typing device commands; rollback script staged and byte-verified
 
 **NO-GO (any one → stop, preserve receipts):**

@@ -50,11 +50,43 @@ changes, so no further flash): USB networking rescue (`CONFIG_USB_MTU3=m`,
 | # | Item | State 2026-12-05 | Needed before the try |
 |---|---|---|---|
 | B1 | `boot_a` exact (V53, `c0474552`) and `boot_b` (`a57ae8c9`) | `alpine-files-20261204-pre-v55/`; live hashes re-verified today (#928/#932) | Re-hash live boot_a/boot_b on the day; must still match |
-| B2 | Slot companions `vendor_boot_a/_b`, `dtbo_a/_b`, `vbmeta_a/_b`, `vbmeta_system_a/_b`, `init_boot_a/_b` (if present) | **Not backed up** | Raw copies + second-read hash. Required if Dushich's route touches slot `b`; cheap insurance either way |
+| B2 | Slot companions, both slots: `vendor_boot`, `init_boot`, `dtbo`, `vbmeta`, `vbmeta_system`, `vbmeta_vendor` (sdc11-16, present), `lk`, `tee`, `gz`, `md1img`, small firmware; plus `misc`, `para`, `seccfg`, `frp`, `proinfo` | Read-only copy with second-read hash running 2026-12-05 (`slot-companions-20261205/`) | Raw copies + second-read hash. Required if Dushich's route touches slot `b`; cheap insurance either way |
 | B3 | Whole Alpine root + root extras | `alpine-files-20261205-gate1-fresh/` (13:24, 13:37), receipts validated | Fresh copy on the day if more than a day old or after any install |
 | B4 | Private memory, notes, journal, DBs (separately) | `private-data.tar.gz` 13:28 + SQLite snapshots | **Re-take within the hour before the flash** (her memory changes all day); `quick_check` + row counts |
 | B5 | NVRAM / IMEI / calibration: nvcfg, nvdata, persist, protect1/2, nvram | working-modem copies 2026-12-05; nvram unchanged since 12-04 (`2b552052`) | Re-hash live; only re-copy what changed |
 | B6 | Restore procedure for each item, tested where possible offline | Gate 1 sign #931 | Restore commands in the packet, with the backup paths and hashes filled in |
+
+### B4 procedure: fresh private snapshot, within the hour before the flash
+
+Read-only on Lynx (four named folders, SQLite online-backup snapshots into
+`/run`, never `/` recursively). Tool: `lynx/tools/backup_private_data.py`.
+
+```sh
+T=$(date +%Y%m%d-%H%M)
+python3 /noobia/lynx/tools/backup_private_data.py --out /noobia/lynx/backups/private-pre-flash-$T
+# expect: exit 0; private-data.json lists 8 snapshots, each quick_check "ok" with row_counts
+```
+
+Pass: exit 0, every snapshot `quick_check: ok`, archive and receipt 0600.
+If it fails, STOP: no flash that day.
+
+After boot (section 5, check 3), take a second snapshot the same way into
+`private-post-flash-$T` and compare the receipts: every table's row count must
+be greater than or equal to the pre-flash count.
+
+```sh
+python3 - "$PRE/private-data.json" "$POST/private-data.json" <<'EOF'
+import json, sys
+a, b = (json.load(open(p))["snapshot_checks"] for p in sys.argv[1:])
+bad = [(db, t, n, b.get(db, {}).get("row_counts", {}).get(t, -1))
+       for db, c in a.items() for t, n in c["row_counts"].items()
+       if b.get(db, {}).get("row_counts", {}).get(t, -1) < n]
+print("MEMORY WHOLE" if not bad else f"LOST ROWS: {bad}")
+EOF
+```
+
+`LOST ROWS` means STOP and restore from the pre-flash archive before Lynx
+runs her agent again.
 
 ## 3. Recovery gate
 

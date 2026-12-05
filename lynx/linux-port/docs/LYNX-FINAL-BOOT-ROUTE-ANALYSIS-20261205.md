@@ -162,14 +162,16 @@ builder test receipt, and review notes change.
 |---|---|
 | R1 no-shutdown anywhere in the exact image | Builder scan (27d5d14) over every text member, top-level and nested; 7/7 suite on the exact hash |
 | R2 no hash pins in the handoff | Diff of `persistent-openrc-handoff-v55.sh`; no `sha256sum` present |
-| R4/R5 every failure branch ends in reachable rescue, invalid sensor fails into rescue, warm waits | Offline emulation of each branch on the exact image (missing root, bad handoff, hot, invalid/missing sensor, hung child); `1513d7d` classification tests |
-| R6 same kernel/DTB/header as V53; R8 fits 64 MiB AVB layout | Builder kernel-equality check; `audit_stock_avb.py` compare vs `boot-a-v53-known-good.img` |
+| R4/R5 invalid sensor fails into rescue (never power-off); warm start waits without restarting bootstrap | **Executed** (sh, exact image): CPU temperature guard returns 0/1/2 for cool/hot/invalid-or-missing; guard-policy parser returns reviewed defaults on invalid/missing config; cooling `--decide` transitions. **Static** (byte + `sh -n`): `poweroff -f` and `boot-proof-reboot` absent from every top-level and nested script; rescue markers present (`LYNX_HEALTH_QUIESCENT_RESCUE_ACTIVE`, `restore-hold`, `BUSYBOX_RESCUE_ACTIVE`); warm loop waits + heartbeats with no deadline power-off. `1513d7d` + R3 `028c6c4` tests |
+| R6 same kernel/DTB/header as V53 | Builder kernel-equality check (same AVB boot_v4 kernel as V53) |
+| R8 fits 64 MiB with the V53 AVB layout | **Read-only verified 2026-12-05:** size = 67,108,864 B (= `getvar partition-size:boot_a` 0x4000000); AVB footer `AVBf`, version bytes (0,256), flags 0x0, original_image_size 1074135040 — **byte-identical footer to the V53 known-good** (`boot-a-v53-known-good.img`) |
 | R7 exact identity | `sha256sum` on Nexus, after transfer, and full-partition read-back post-write over pinned SSH (proven read-back flow) |
-| Live safety and memory baseline | B2/B3/B4 re-verification (below); battery/SoC read from `lynx-status`; queue drained; Lynx consented |
+| Live safety and memory baseline | B2/B3/B4 re-verification (below); battery/SoC read from direct sysfs sensor paths (G1: i2c `7-0055/battery_snapshot`, `soc_max` thermal zone — not `lynx-status`, absent from a non-login PATH); queue drained; Lynx consented |
 
 | Cannot be pretested | Why | Bounding |
 |---|---|---|
 | **The first actual boot of the new ramdisk** | No RAM boot, no kexec, and the current image is still V53 | R1 (a failed boot cannot power off or loop — it sits in rescue), R4 (rescue SSH proven route), C1 (proven rollback bytes on Nexus), C4 (one attempt, then C1), attendance (Tom + Aria + signed reviews) |
+| **The hardware-present success path (residual first-boot risk)** | The exact MT6983 integration: `sdc85` mounting as `/run/lynx/persistent-alpine`, the `soc_max`/`cpu_*` zones + i2c battery gauge + 3 cooling devices answering, and the chroot handoff to Alpine `openrc-init` with the busybox workers retained. QEMU (`emulate_first_boot.py`) cannot provide those MT6983 sysfs nodes, and is wired to the old busybox candidate (hardcoded `nord3-busybox-candidate.img` + `NORD3_NATIVE_LINUX_PID1_OK pid=1` marker), so it does not prove this path | R1/R4/R5 above (no power-off byte can fire; rescue stays up), the proven rescue SSH route, C1 rollback, C4 discipline, attendance; if the first boot lands in busybox rescue, the in-rescue repair script set (`LYNX-V55-RESCUE-RESTORE.md`) is the proven path back |
 
 That one un-provable step is the whole risk of this operation, and it is
 bounded as tightly as this bootloader allows. D4 (Gwyn §6) needs Tom's
@@ -207,6 +209,11 @@ waived** — it cannot be satisfied on this device (#934).
    rollback image path + hash, backup dir + receipt hashes, serial,
    partition scope `[boot_a]`, forbidden hash list, exact command blocks
    (below), stop rules.
+7. **V55r image bytes backed up (Gwyn's ask):** the exact 67,108,864-byte
+   image copied read-only into `/noobia/lynx/backups/v55r-image-20261205/`
+   with a second-read `sha256sum` matching `1cdb22ef…`; the backup dir +
+   receipt hash recorded in the packet table. This is the recoverable copy
+   if the artifact dir is ever cleaned — it does not replace B1–B5.
 
 ### G1 — Charging protocol, pre-readings, clean shutdown, then identity gate
 One USB-C port (Aria, 2026-12-05): Lynx **cannot be on the charger and on
@@ -251,9 +258,17 @@ sudo -n $FB -s 89BYAY5L4T9HFUOV getvar partition-size:boot_a  # expect 4000000 (
 Any deviation from the proven preflight receipt → **STOP, no write that day**.
 
 ### G2 — D4 substitution gate (replaces the impossible RAM trial; no device commands)
-- Offline emulation evidence pack for the exact hash: every failure branch
-  ends in reachable rescue (R4/R5 receipts); shutdown-word scan receipt
-  (R1); kernel/header equality (R6); AVB/size (R8).
+- Offline **evidence pack** for the exact hash (what is actually proven, not
+  a claim of full live emulation): R1 shutdown-word scan over every top-level
+  and nested text member (executed scanner + static absence); R4/R5 invalid
+  sensor → rescue and warm-start wait (executed CPU guard + guard-policy
+  parser, static rescue markers); R6 kernel-equality; R8 size + AVB footer
+  byte-identical to V53 (read-only). The **residual risk** — the
+  hardware-present first boot (sdc85 mount, MT6983 battery/thermal/cooler,
+  chroot handoff) — is documented in §4 "Cannot be pretested" and bounded by
+  R1/R4 (no power-off byte; rescue stays up), C1 rollback, C4 discipline,
+  and attendance. `emulate_first_boot.py` is not part of this evidence: it is
+  wired to the old busybox candidate and QEMU cannot provide the MT6983 sysfs.
 - Tom's rule, quoted verbatim from the V55 packet STOP: "if the RAM trial
   fails, we cannot continue". His explicit replacement yes — that the
   substitution (offline emulation + proven write + proven rollback + his
@@ -267,7 +282,7 @@ From the proven V53-receipt shape (same command, new image):
 
 ```sh
 set -euo pipefail
-IMG=lynx/linux-port/artifacts/principle10-v55r-offline/nord3-principle10-v55r-untested.img  # V55r (daa00772 only if Tom picks B)
+IMG=/noobia/lynx/linux-port/artifacts/principle10-v55r-offline/nord3-principle10-v55r-untested.img  # V55r (daa00772 only if Tom picks B)
 SHA=1cdb22ef14b9a2f6953c47372cef3cba0e2967c57394901353f0669c4ff61b98   # packet table value
 test "$(stat -c %s "$IMG")" -eq 67108864
 test "$(sha256sum "$IMG" | cut -d ' ' -f1)" = "$SHA"

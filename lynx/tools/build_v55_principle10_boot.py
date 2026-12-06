@@ -23,11 +23,12 @@ from image_formats import read_boot_v4, read_newc, require
 from ramdisk_codec import decompress
 
 PARENT = PORT / "artifacts/bt-precal-settle-v53-offline/nord3-bt-precal-settle-v53-untested.img"
-OUT = PORT / "artifacts/principle10-v55r-offline"
+OUT = PORT / "artifacts/principle10-v55s-offline"
 PARENT_SHA = "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e"
 EXPECTED = {
     ("primary", "init"): "b560f233f5ecf838b5e948d0cd3685b676a84f3097adb00d2c8bfa6e5446ab1f",
     ("primary", "bin/boot-proof-reboot"): "d711b7b7c7fbea49a25bbe4706bf88bf03b90363330366e1502c0c47ad2bd5ad",
+    ("supplement", "etc/lynx/openrc-handoff-guard.sh"): "3b669e0e130474a4c6b4458b54d0a6f1cd372d145c1c0da372b13a1edeb31fb5",
     ("supplement", "etc/lynx/persistent-openrc-handoff.sh"): "efa8fa664943902301358df80a948f289690d2714995ee94d89be612083ca5b3",
     ("supplement", "etc/lynx/wifi-runtime.sh"): "c54f9e396b0a492bad58ad3f7697756503ad3f30b8e1b9d5382c83e9b7afff22",
     ("supplement", "etc/lynx/autonomous-health-local-handoff.sh"): "5e8453cb9da41f8f5391c82e20305f87f1da858d160fcac89502df976229ca4d",
@@ -193,7 +194,7 @@ case "$temp:$capacity" in *[!0-9:]*|'':*|*:'') fail 'invalid battery numbers';; 
     [ "$capacity" -ge 20 ] && [ "$capacity" -le 100 ] || fail 'battery reserve too low'
 }
 read_boot_battery
-while [ "$temp" -ge 35000 ]; do
+while [ "$temp" -ge 45000 ]; do
     say "BATTERY_STARTUP_WAIT temperature_millidegrees=$temp"
     thermal_wait_heartbeat
     "$BB" sleep 10
@@ -234,7 +235,7 @@ done
         value=$(cat "$zone/temp") || return 2
         case "$value" in ''|*[!0-9]*) return 2;; esac
         [ "$value" -gt 0 ] && [ "$value" -le 125000 ] || return 2
-        [ "$value" -lt 40000 ] || hot=1
+        [ "$value" -lt 60000 ] || hot=1
     done
     [ "$soc" -ge 1 ] && [ "$cpu" -ge 2 ] || return 2
     [ "$hot" = 0 ]
@@ -252,11 +253,68 @@ done
 """
     data = replace_once(data, cooling_old, cooling_new)
     data = replace_once(data,
+                        b"# Its tested startup guard requires every CPU/SoC reading below 40\xc2\xb0C. Wait\n"
                         b"# briefly for passive cooling. Launch only once, after a read-only check.\n",
+                        b"# Its startup guard requires every CPU/SoC reading below 60\xc2\xb0C. Wait\n"
                         b"# for passive cooling while rescue SSH remains reachable. Launch only once.\n")
+    data = replace_once(data,
+                        b"# The watcher independently rechecks <40\xc2\xb0C just before acquiring cooling\n",
+                        b"# The watcher independently rechecks <65\xc2\xb0C just before acquiring cooling\n")
     data = replace_once(data, b"install_script thermal-watch.sh\n",
                         b"install_script guard-policy-v55.sh\ninstall_script thermal-watch.sh\n")
     return data
+
+
+def patch_openrc_handoff_guard(data: bytes, watcher_shas: dict[str, str]) -> bytes:
+    """Update V53 watcher SHA pins and startup thermal limits (battery <45C, CPU/SoC <60C)."""
+    pins = (
+        ("scripts/thermal-watch.sh",
+         b"THERMAL_WATCH_SHA=dacb8380a8210db439e6abc30d16477e727bea40fb9f3c2798601850ae4c0c35\n",
+         b"THERMAL_WATCH_SHA="),
+        ("scripts/battery-watch.sh",
+         b"BATTERY_WATCH_SHA=4c575f30a530821cbc3fc9f4aa0cce0bfb5a1d44eebd60f95f7b5cf2cdc8520e\n",
+         b"BATTERY_WATCH_SHA="),
+        ("scripts/thermal-cooling-watch.sh",
+         b"COOLING_WATCH_SHA=5310290b6a8e981e2250910fb5b4b54428a1faa6b1f6177e36f5be2aade1233b\n",
+         b"COOLING_WATCH_SHA="),
+    )
+    for name, old, prefix in pins:
+        digest = watcher_shas[name]
+        require(re.fullmatch(r"[0-9a-f]{64}", digest) is not None, f"invalid digest for {name}")
+        data = replace_once(data, old, prefix + digest.encode() + b"\n")
+    data = replace_once(
+        data,
+        b"    [ \"$battery_temp\" -lt 35000 ] || { fail 'battery temperature is not below 35C'; return 1; }\n",
+        b"    [ \"$battery_temp\" -lt 45000 ] || { fail 'battery temperature is not below 45C'; return 1; }\n",
+    )
+    data = replace_once(
+        data,
+        b"    # Repeat the thermal reading check at the handoff boundary. Keep the stricter\n"
+        b"    # <40C initial condition used by the tested cooling watcher.\n",
+        b"    # Repeat the thermal reading check at the handoff boundary. Keep the\n"
+        b"    # <60C startup condition matching autonomous-health-start.sh.\n",
+    )
+    data = replace_once(
+        data,
+        b"    [ \"$thermal_count\" -ge 3 ] && [ \"$thermal_max\" -lt 40000 ] || { fail 'CPU/SoC temperatures must all be below 40C'; return 1; }\n",
+        b"    [ \"$thermal_count\" -ge 3 ] && [ \"$thermal_max\" -lt 60000 ] || { fail 'CPU/SoC temperatures must all be below 60C'; return 1; }\n",
+    )
+    return data
+
+
+def verify_handoff_guard_pins(guard_data: bytes, health_archive: bytes) -> None:
+    """Self-check: confirm openrc-handoff-guard.sh pins match the image's own watchers."""
+    with tarfile.open(fileobj=io.BytesIO(health_archive), mode="r:gz") as tar:
+        actual = {
+            "THERMAL_WATCH_SHA": sha(tar.extractfile("scripts/thermal-watch.sh").read()),
+            "BATTERY_WATCH_SHA": sha(tar.extractfile("scripts/battery-watch.sh").read()),
+            "COOLING_WATCH_SHA": sha(tar.extractfile("scripts/thermal-cooling-watch.sh").read()),
+        }
+    text = guard_data.decode("utf-8")
+    for var, expected in actual.items():
+        matches = re.findall(rf"^{var}=([0-9a-f]{{64}})$", text, flags=re.MULTILINE)
+        require(matches == [expected],
+                f"openrc-handoff-guard.sh {var} mismatch: {matches!r} != {expected}")
 
 
 def patch_health_inputs(archive: bytes) -> bytes:
@@ -474,6 +532,14 @@ def main() -> None:
     health_archive = patch_health_inputs(supplement["usr/share/lynx/health-inputs.tar.gz"]["data"])
     supplement["usr/share/lynx/health-inputs.tar.gz"]["data"] = health_archive
     supplement["usr/share/lynx/health-inputs.sha256"]["data"] = (sha(health_archive) + "\n").encode()
+    with tarfile.open(fileobj=io.BytesIO(health_archive), mode="r:gz") as check:
+        watcher_shas = {
+            name: sha(check.extractfile(name).read())
+            for name in ("scripts/thermal-watch.sh", "scripts/battery-watch.sh",
+                         "scripts/thermal-cooling-watch.sh")
+        }
+    supplement["etc/lynx/openrc-handoff-guard.sh"]["data"] = patch_openrc_handoff_guard(
+        supplement["etc/lynx/openrc-handoff-guard.sh"]["data"], watcher_shas)
     require(b"sha256sum" not in supplement["etc/lynx/persistent-openrc-handoff.sh"]["data"],
             "handoff still pins Alpine content")
     for entries in (primary, supplement):
@@ -525,7 +591,8 @@ def main() -> None:
             and reread_primary == primary and reread_supplement == supplement
             and set(primary) == set(old_primary) and set(supplement) == set(old_supplement)
             and changed_primary == {"init", "bin/boot-proof-reboot", "etc/lynx/payload-bytes", "etc/lynx/payload-sha256"}
-            and changed_supplement == {"etc/lynx/persistent-openrc-handoff.sh",
+            and changed_supplement == {"etc/lynx/openrc-handoff-guard.sh",
+                                       "etc/lynx/persistent-openrc-handoff.sh",
                                        "etc/lynx/wifi-runtime.sh",
                                        "etc/lynx/autonomous-health-local-handoff.sh",
                                        "usr/libexec/lynx/autonomous-health-start.sh",
@@ -534,12 +601,16 @@ def main() -> None:
             and image[offset + max(old_size, len(payload)):] ==
             parent[offset + max(old_size, len(payload)):],
             "V55 roundtrip or change-scope check failed")
+    verify_handoff_guard_pins(
+        reread_supplement["etc/lynx/openrc-handoff-guard.sh"]["data"],
+        reread_supplement["usr/share/lynx/health-inputs.tar.gz"]["data"],
+    )
     OUT.mkdir(mode=0o700)
-    target = OUT / "nord3-principle10-v55r-untested.img"
+    target = OUT / "nord3-principle10-v55s-untested.img"
     target.write_bytes(image)
     target.chmod(0o600)
     report = {
-        "state": "offline-v55-candidate-built-unflashed",
+        "state": "offline-v55s-candidate-built-unflashed",
         "parent_v53_sha256": PARENT_SHA, "image_sha256": sha(image),
         "kernel_sha256": sha(boot["kernel"]), "image_bytes": len(image),
         "changed_primary_members": sorted(changed_primary),

@@ -21,7 +21,7 @@ from ramdisk_codec import decompress
 class V55BootTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        candidate = v55.OUT / "nord3-principle10-v55r-untested.img"
+        candidate = v55.OUT / "nord3-principle10-v55s-untested.img"
         cls.image = candidate.read_bytes()
         cls.parent = v55.PARENT.read_bytes()
         cls.report = json.loads((v55.OUT / "build-result.json").read_text())
@@ -40,6 +40,7 @@ class V55BootTest(unittest.TestCase):
                           "etc/lynx/payload-sha256", "init"])
         self.assertEqual(self.report["changed_supplement_members"],
                          ["etc/lynx/autonomous-health-local-handoff.sh",
+                          "etc/lynx/openrc-handoff-guard.sh",
                           "etc/lynx/persistent-openrc-handoff.sh",
                           "etc/lynx/wifi-runtime.sh",
                           "usr/libexec/lynx/autonomous-health-start.sh",
@@ -121,11 +122,14 @@ class V55BootTest(unittest.TestCase):
     def test_warm_start_waits_in_rescue_without_restarting_bootstrap(self):
         start = self.supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"]
         parent = self.supplement["etc/lynx/autonomous-health-local-handoff.sh"]["data"]
-        for term in (b"wait_cpu_temperature_guard", b"while [ \"$temp\" -ge 35000 ]",
+        for term in (b"wait_cpu_temperature_guard", b"while [ \"$temp\" -ge 45000 ]",
+                     b"[ \"$value\" -lt 60000 ] || hot=1",
                      b"while :; do\n    if cooling_temperature_ready",
                      b"thermal_wait_heartbeat", b'"$guard_status" = 1',
                      b'"$temp" -le 125000'):
             self.assertIn(term, start)
+        self.assertNotIn(b'while [ "$temp" -ge 35000 ]', start)
+        self.assertNotIn(b'[ "$value" -lt 40000 ] || hot=1', start)
         self.assertNotIn(b"cooling temperature deadline exceeded", start)
         self.assertIn(b"local_started=$local_now", parent)
         self.assertIn(b"local_now-local_wait", parent)
@@ -214,6 +218,7 @@ class V55BootTest(unittest.TestCase):
         self.assertNotIn(b"sha256sum", handoff)
         scripts = [self.primary["init"]["data"],
                    self.primary["bin/boot-proof-reboot"]["data"],
+                   self.supplement["etc/lynx/openrc-handoff-guard.sh"]["data"],
                    self.supplement["etc/lynx/wifi-runtime.sh"]["data"],
                    self.supplement["etc/lynx/autonomous-health-local-handoff.sh"]["data"],
                    self.supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"],
@@ -222,6 +227,152 @@ class V55BootTest(unittest.TestCase):
             with self.subTest(script=v55.sha(script)[:12]):
                 result = subprocess.run(["sh", "-n"], input=script, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+    def _run_extracted_handoff_guard(self, image_bytes: bytes, *,
+                                     battery_temp_mc: int, thermal_max_mc: int,
+                                     battery_capacity: int = 50):
+        primary = read_newc(decompress(read_boot_v4(image_bytes)["ramdisk"]))
+        n = int(primary["etc/lynx/payload-bytes"]["data"].strip())
+        supplement = read_newc(gzip.decompress(image_bytes[self.offset:self.offset + n]))
+        guard = supplement["etc/lynx/openrc-handoff-guard.sh"]["data"]
+        archive = supplement["usr/share/lynx/health-inputs.tar.gz"]["data"]
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            run_dir = root / "run"
+            sys_dir = root / "sys"
+            proc_dir = root / "proc"
+            etc_dir = root / "etc"
+            for d in (run_dir / "health-bootstrap", run_dir / "thermal-cooling-watch",
+                      sys_dir / "module/lynx_battery_monitor",
+                      sys_dir / "bus/i2c/devices/7-0055",
+                      sys_dir / "class/thermal", proc_dir, etc_dir):
+                d.mkdir(parents=True)
+            with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+                for script_name in ("thermal-watch.sh", "battery-watch.sh",
+                                    "thermal-cooling-watch.sh"):
+                    dest = run_dir / script_name
+                    dest.write_bytes(tar.extractfile(f"scripts/{script_name}").read())
+                    dest.chmod(0o700)
+            token = "test-boot-token-v55s\n"
+            (etc_dir / "session-token").write_text(token)
+            (run_dir / "local-boot-ready").write_text(token)
+            (run_dir / "bootstrap-result").write_text("0\n")
+            (run_dir / "health-bootstrap/ready").write_text("ok\n")
+            (run_dir / "ssh-ready").write_text("ok\n")
+            (run_dir / "thermal-watch.ready").write_text("ok\n")
+            (run_dir / "thermal-cooling-watch/ready").write_text("ok\n")
+            (sys_dir / "bus/i2c/devices/7-0055/battery_snapshot").write_text("ok\n")
+            (proc_dir / "uptime").write_text("120.50 100.00\n")
+            (run_dir / "battery-last").write_text(
+                "sample_uptime_seconds=115\n"
+                "gauge_device_type=42495\n"
+                f"temperature_millidegrees_celsius={battery_temp_mc}\n"
+                "temperature_error=0\n"
+                "voltage_error=0\n"
+                "current_error=0\n"
+                "capacity_error=0\n"
+                f"capacity_percent={battery_capacity}\n"
+            )
+            cool_base = min(30000, thermal_max_mc)
+            for idx, (kind, val) in enumerate([
+                ("soc_max", cool_base),
+                ("cpu_0", cool_base),
+                ("cpu_1", thermal_max_mc),
+            ]):
+                zone = sys_dir / f"class/thermal/thermal_zone{idx}"
+                zone.mkdir()
+                (zone / "type").write_text(kind + "\n")
+                (zone / "temp").write_text(f"{val}\n")
+            for idx in range(3):
+                dev = sys_dir / f"class/thermal/cooling_device{idx}"
+                dev.mkdir()
+                (dev / "type").write_text(f"thermal-cpufreq-{idx}\n")
+                (dev / "cur_state").write_text("0\n")
+
+            patched_guard = guard
+            for old, new in (
+                (b"\nRUN=/run/lynx\n", f"\nRUN={run_dir}\n".encode()),
+                (b"\nSYS=/sys\n", f"\nSYS={sys_dir}\n".encode()),
+                (b"\nPROC=/proc\n", f"\nPROC={proc_dir}\n".encode()),
+                (b"\nETC=/etc/lynx\n", f"\nETC={etc_dir}\n".encode()),
+            ):
+                self.assertIn(old, patched_guard)
+                patched_guard = patched_guard.replace(old, new, 1)
+            guard_path = root / "openrc-handoff-guard.sh"
+            guard_path.write_bytes(patched_guard)
+            guard_path.chmod(0o700)
+
+            procs = []
+            try:
+                for pidfile, expected_arg in (
+                    (run_dir / "thermal-watch.pid", "/run/lynx/thermal-watch.sh"),
+                    (run_dir / "battery-watch.pid", "/run/lynx/battery-watch.sh"),
+                    (run_dir / "thermal-cooling-watch/pid", "/run/lynx/thermal-cooling-watch.sh"),
+                ):
+                    p = subprocess.Popen(["sleep", "60"])
+                    procs.append(p)
+                    pidfile.write_text(f"{p.pid}\n")
+                    pdir = proc_dir / str(p.pid)
+                    pdir.mkdir()
+                    (pdir / "cmdline").write_bytes(
+                        b"/bin/busybox\x00sh\x00" + expected_arg.encode() + b"\x00"
+                    )
+                env = {**os.environ, "LYNX_OPENRC_AUTHORITY": "local"}
+                return subprocess.run(
+                    ["sh", str(guard_path), "--check"],
+                    capture_output=True, text=True, env=env,
+                )
+            finally:
+                for p in procs:
+                    p.terminate()
+                for p in procs:
+                    p.wait(timeout=5)
+
+    def test_extracted_handoff_guard_execution_and_boundaries(self):
+        v55.verify_handoff_guard_pins(
+            self.supplement["etc/lynx/openrc-handoff-guard.sh"]["data"],
+            self.supplement["usr/share/lynx/health-inputs.tar.gz"]["data"],
+        )
+        ok = self._run_extracted_handoff_guard(
+            self.image, battery_temp_mc=44900, thermal_max_mc=59900
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn(
+            "OPENRC_HANDOFF_GUARD_PASS battery_millidegrees=44900 "
+            "thermal_max_millidegrees=59900 cooling_controls=3",
+            ok.stdout,
+        )
+        hot_batt = self._run_extracted_handoff_guard(
+            self.image, battery_temp_mc=45000, thermal_max_mc=59900
+        )
+        self.assertNotEqual(hot_batt.returncode, 0)
+        self.assertIn("battery temperature is not below 45C", hot_batt.stderr)
+        hot_cpu = self._run_extracted_handoff_guard(
+            self.image, battery_temp_mc=44900, thermal_max_mc=60000
+        )
+        self.assertNotEqual(hot_cpu.returncode, 0)
+        self.assertIn("CPU/SoC temperatures must all be below 60C", hot_cpu.stderr)
+
+        # Regression test: the defective V55r (1cdb22ef) image must fail both
+        # the pin self-check and live execution of its own extracted guard.
+        v55r_path = v55.PORT / "artifacts/principle10-v55r-offline/nord3-principle10-v55r-untested.img"
+        if not v55r_path.exists():
+            v55r_path = v55.ROOT / "backups/v55r-image-20261205/nord3-principle10-v55r-1cdb22ef.img"
+        v55r_bytes = v55r_path.read_bytes()
+        self.assertTrue(v55.sha(v55r_bytes).startswith("1cdb22ef"))
+        v55r_primary = read_newc(decompress(read_boot_v4(v55r_bytes)["ramdisk"]))
+        v55r_n = int(v55r_primary["etc/lynx/payload-bytes"]["data"].strip())
+        v55r_supp = read_newc(gzip.decompress(v55r_bytes[self.offset:self.offset + v55r_n]))
+        with self.assertRaises(ValueError):
+            v55.verify_handoff_guard_pins(
+                v55r_supp["etc/lynx/openrc-handoff-guard.sh"]["data"],
+                v55r_supp["usr/share/lynx/health-inputs.tar.gz"]["data"],
+            )
+        bad = self._run_extracted_handoff_guard(
+            v55r_bytes, battery_temp_mc=30000, thermal_max_mc=35000
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("watcher source hash differs", bad.stderr)
 
     def test_builder_refuses_unexpected_parent(self):
         original = self.parent

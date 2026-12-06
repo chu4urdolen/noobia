@@ -39,6 +39,9 @@ CONFIRM = {"flash": "FLASH-V55R-1cdb22ef", "rollback": "ROLLBACK-V53-c0474552", 
 EXPECT = {"product": "k6983v1_64", "unlocked": "yes", "current-slot": "a", "partition-size:boot_a": "4000000"}
 INFO = ("slot-successful:a", "slot-unbootable:a", "slot-retry-count:a")
 LOGS = NOOBIA / "lynx/logs"
+# Clear only together with a new, reviewed image pin and Tom's new yes. Never blocks rollback.
+FLASH_BLOCKED = ("V55r 1cdb22ef can never leave rescue: its openrc-handoff-guard.sh still pins the V53 "
+                 "hashes of three watcher scripts that V55r changed (Gwyn, 2026-12-06)")
 
 
 class Stop(Exception):
@@ -138,6 +141,8 @@ def write(mode: str) -> dict:
 
 
 def write_locked(mode: str) -> dict:
+    if mode == "flash" and FLASH_BLOCKED:
+        raise Stop(FLASH_BLOCKED)
     if mode == "flash" and list(LOGS.glob("final-boot-flash-*")):
         raise Stop("a flash attempt is already recorded; Tom's yes covers one attempt. Only rollback is open")
     record = {"mode": mode, "images": check(mode), "identity": identity(allow_other_slot=mode == "rollback"),

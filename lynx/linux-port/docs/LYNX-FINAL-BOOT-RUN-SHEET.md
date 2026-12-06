@@ -4,6 +4,14 @@ Author: Gwyn, 2026-12-06. Reasons and evidence: `LYNX-FINAL-BOOT-ROUTE-ANALYSIS-
 (packet) and `LYNX-FINAL-BOOT-REQUIREMENTS-20261205.md` (gates). **This sheet authorizes nothing
 by itself.** Operator: Aria, unless Tom names another and that is recorded. Tom does the physical steps.
 
+> **STOP, 2026-12-06: do not flash `1cdb22ef`.** Its `etc/lynx/openrc-handoff-guard.sh` is byte-identical
+> to V53's and pins the V53 hashes of `thermal-watch.sh`, `battery-watch.sh` and `thermal-cooling-watch.sh`.
+> V55r ships changed versions of all three, so the guard refuses every handoff and she stays in rescue.
+> The same guard, and `autonomous-health-start.sh`, also fix battery < 35 °C and CPU/SoC < 40 °C for leaving
+> rescue, outside `guards.conf`. Tom, 2026-12-06: "we cannot have a 45 degrees threshold, should be 60".
+> A corrected image needs a rebuild, a test that runs the real guard against the image's own watchers,
+> new reviews, new pins here and in the tool, and a new yes from Tom and Lynx.
+
 ## Table
 
 | Item | Value |
@@ -23,7 +31,7 @@ by itself.** Operator: Aria, unless Tom names another and that is recorded. Tom 
 2. `lynx-selftest run`: no fail. Agent queue empty.
 3. B4 taken within the hour: 8 snapshots, all `ok`.
 4. `python3 $F check` says `ok: true`.
-5. Requirements section 4 readings: battery >= 70 and charging, cell < 40000, `soc_max` < 45000.
+5. Requirements section 4 readings: battery >= 70 and charging, cell < 40000, `soc_max` < 60000 (Tom, 2026-12-06; was 45000).
 6. Operator, Gwyn and Tom each say go. Lynx is told.
 
 ## The steps (one voice gives Tom one instruction at a time)

@@ -43,9 +43,11 @@ class FinalFlashTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        p = mock.patch.object(fb, "LOGS", Path(tmp.name))
-        p.start()
-        self.addCleanup(p.stop)
+        self.blocked = fb.FLASH_BLOCKED
+        for name, value in (("LOGS", Path(tmp.name)), ("FLASH_BLOCKED", "")):
+            p = mock.patch.object(fb, name, value)
+            p.start()
+            self.addCleanup(p.stop)
 
     def run_tool(self, phone, *argv):
         buf = io.StringIO()
@@ -74,6 +76,13 @@ class FinalFlashTest(unittest.TestCase):
         self.assertEqual(again.sent, [])
         self.assertEqual(self.rollback(again)[0], 0)   # the way back stays open
         self.assertEqual(again.writes(), [["flash", "boot_a", str(fb.IMAGES["rollback"][0])]])
+
+    def test_blocked_image_is_never_flashed_but_rollback_stays_open(self):
+        with mock.patch.object(fb, "FLASH_BLOCKED", self.blocked or "blocked"):
+            phone = Phone()
+            self.assertIn("STOP", self.flash(phone)[1])
+            self.assertEqual(phone.sent, [])
+            self.assertEqual(self.rollback(phone)[0], 0)
 
     def test_no_confirm_no_contact(self):
         for cmd in ("flash", "rollback", "reboot"):

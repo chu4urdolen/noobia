@@ -109,7 +109,7 @@ function fmtUp(s) { if (!s) return "?"; const d = Math.floor(s / 86400), h = Mat
 // ---- graphs: newest point at the right edge, so they scroll left as data arrives -------------
 function spark(canvas, series) {
   const r = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
-  if (canvas.width !== w * r) { canvas.width = w * r; canvas.height = h * r; }
+  if (canvas.width !== w * r || canvas.height !== h * r) { canvas.width = w * r; canvas.height = h * r; }
   const g = canvas.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
   g.strokeStyle = "#161c29"; g.lineWidth = 1;
   for (const y of [0.25, 0.5, 0.75]) { g.beginPath(); g.moveTo(0, h * y); g.lineTo(w, h * y); g.stroke(); }

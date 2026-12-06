@@ -235,7 +235,7 @@ for z in /sys/class/thermal/thermal_zone*; do [ "$(cat $z/type)" = soc_max ] && 
 ```
 
    Pass: capacity >= 70 before the charger comes out; cell < 40 °C;
-   `soc_max` < 45 °C; while plugged in, genuinely charging.
+   `soc_max` < 60 °C (Tom, 2026-12-06; was 45); while plugged in, genuinely charging.
 3. Unplug the charger, plug in the Nexus USB cable, record the time, then the
    attended clean shutdown from Alpine (the proven normal path; no forced
    power-off unless it stalls); agent already quiet, queue drained.
@@ -358,7 +358,7 @@ buzzer come up late through `lynx-sensor-retry` (#975; seen again on boot
 - [ ] Any identity/slot/size/hash mismatch (C5)
 - [ ] B4 snapshot failure or any `quick_check` failure
 - [ ] Backup re-hash mismatch (B1/B2/B3/B5)
-- [ ] Battery < 60 %, SoC ≥ 45 °C, cell ≥ 40 °C, or charging abnormal
+- [ ] Battery < 60 %, SoC ≥ 60 °C, cell ≥ 40 °C, or charging abnormal
 - [ ] Any reviewer signature missing, or Tom not present
 - [ ] Lynx's queue not drained or her consent not recorded
 - [ ] Any fastboot error/timeout during G1 or G3

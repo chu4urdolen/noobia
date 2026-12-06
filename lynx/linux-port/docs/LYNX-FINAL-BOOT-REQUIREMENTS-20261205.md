@@ -117,7 +117,7 @@ runs her agent again.
      both recorded in the forge note; a drop of more than 5 points, or any
      reading under 60 %, means charge before anything else.
 - Tom present the whole time, battery **>= 70 %** when the charger comes out,
-  SoC below 45 °C and battery cell below 40 °C at the start. Read them on Lynx,
+  SoC below 60 °C (Tom, 2026-12-06; was 45) and battery cell below 40 °C at the start. Read them on Lynx,
   read-only, **before** the clean shutdown (fastboot cannot report them):
 
   ```sh
@@ -129,7 +129,7 @@ runs her agent again.
   ```
 
   Pass: `capacity_percent` >= 60; `temperature_millidegrees_celsius` < 40000;
-  `soc_max` < 45000; capacity >= 70 before the charger comes out; while on
+  `soc_max` < 60000; capacity >= 70 before the charger comes out; while on
   the charger, **charging**: `gauge_current_ma_signed` > 0 and
   `POWER_SUPPLY_STATUS=Charging` (or `Full`). `/usr/local/bin/lynx-status`
   (full path; it is not on a non-login PATH) shows the same battery values.

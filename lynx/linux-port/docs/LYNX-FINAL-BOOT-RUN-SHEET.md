@@ -5,8 +5,16 @@ Author: Gwyn, 2026-12-06. Reasons and evidence: `LYNX-FINAL-BOOT-ROUTE-ANALYSIS-
 by itself.** Operator: Banshee (Tom, 2026-12-06), Aria on call. Tom does the physical steps.
 
 > **STOP, 2026-12-06 21:26: V55v `7d01b6de` was flashed once and failed.** Its boot diary (b8f9999e) has START at 8 s
-> and nothing after it; no Wi-Fi, no SSH, dark screen for 9.5 min. V53 was put back at 21:38 and runs. No image may
-> be flashed until the Wi-Fi stage is understood and a new image has reviews and new yeses.
+> and nothing after it; no Wi-Fi, no SSH, dark screen for 9.5 min. V53 was put back at 21:38 and runs. Nothing may
+> be flashed until the conditions below are met.
+>
+> **Likely cause (not proven):** Tom thinks he pressed Power during the silent start ("I think yes"). The bootloader
+> log fits: the next start was a plain power-key start, as after a clean shutdown (forge-db lynx #1028).
+>
+> **Before a second attempt (Tom wants 2026-12-07):** Lynx's own new yes after she hears this (she said no on
+> 2026-12-06, #1030); Tom present; fresh gates and a fresh B4 copy; a reviewed unblock that allows one more attempt.
+> **From the reboot in step 7 until Gwyn asks, nobody touches any button.** The screen is dark for minutes in a
+> normal start too. If it fails again: V53 back, and no third try without a proven cause.
 >
 > **Image history.** V55v (Banshee, 772fe03) was the candidate for that attempt. Earlier candidates, all forbidden:
 > V55r `1cdb22ef` could never leave rescue (V53 hashes in its handoff guard); V55s `930d6a27` gave up on one

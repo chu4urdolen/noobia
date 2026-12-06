@@ -61,7 +61,7 @@ by itself.** Operator: Banshee (Tom, 2026-12-06), Aria on call. Tom does the phy
 | 5 | Operator | `python3 $F identity` | `ok: true` |
 | 6 | Operator | `python3 $F flash --confirm FLASH-V55V-7d01b6de` | `written-no-reboot` |
 | 7 | Operator | `python3 $F reboot --confirm REBOOT` | `ok: true` |
-| 8 | Operator | Wait up to 5 min for Alpine `:2222` or rescue `:22` | either answers |
+| 8 | Operator | Wait up to 10 min for Alpine `:2222` or rescue `:22` | either answers |
 | 9 | Operator | Full `boot_a` hash, command below | equals `7d01b6de...` |
 | 10 | Tom | Charger back in, when asked | |
 | 11 | All | Requirements section 5, checks 1 to 7 | all pass |
@@ -82,6 +82,7 @@ commands: say so, and Tom goes to step 4, holding the keys through the restart.
 **Steps 8 and 9, exact commands** (both ports tested read-only on V53, 2026-12-06 20:05; same pinned key,
 `lynx_remote.py` handles it). `:22` is the BusyBox side and normally answers first; it stays up after Alpine
 starts. On the last V53 start the handover came 210 s after power-on, so silence for 3 minutes is normal.
+Tom has seen starts take about 7 minutes (2026-12-06), so we wait 10 before calling a start failed.
 
 ```sh
 L=/noobia/lynx/tools/lynx_remote.py
@@ -120,7 +121,7 @@ before judging. Do not restart her to speed it up.
 - Step 5 fails: nothing was written. Do not flash; `python3 $F reboot --confirm REBOOT` only if the
   identity is right, otherwise stop and decide together.
 - Step 6 fails: do not reboot. `python3 $F rollback --confirm ROLLBACK-V53-c0474552`, then reboot.
-- Step 8 has no answer in 5 min, or step 9 has the wrong hash: Tom holds Power + Volume Down to
+- Step 8 has no answer in 10 min, or step 9 has the wrong hash: Tom holds Power + Volume Down to
   fastboot, then rollback, then reboot, then check the V53 hash `c0474552...`.
 - After a rollback: no second attempt. A new attempt needs a new yes from Tom.
 - If fastboot cannot be reached: stop, touch nothing else, keep her on power, decide together.

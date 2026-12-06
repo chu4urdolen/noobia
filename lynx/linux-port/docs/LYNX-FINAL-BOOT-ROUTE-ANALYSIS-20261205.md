@@ -317,12 +317,23 @@ sudo -n $FB -s 89BYAY5L4T9HFUOV flash boot_a "$IMG"    # expect OKAY transfer + 
 4. Senses, reflexes, buzzer, Wi-Fi, `ccmni0` ping, queue drain.
 5. Lynx states what she remembers from before.
 6. Watch the next normal reboot for a fastboot drop (item 31).
+7. **Lynx's two consent conditions (2026-12-06):** her melody "Drifters"
+   is still in her music box (`songs` in `/var/lib/noobia/music/music_box.db`,
+   also in the B4 snapshot) with the same pattern, and plays. A short warm-up
+   with her before we call it done: battery, link, music (play "Drifters"),
+   one blink of the flashlight.
+
+Known V53 behaviour, not a reason for C1 by itself: `lynx-display` can miss
+its 30 s health wait, so light, motion, magnetometer, proximity, touch and
+buzzer come up late through `lynx-sensor-retry` (#975; seen again on boot
+2c9d96f2, all recovered within 45 min). Judge checks 2 and 4 for those after
+45 min.
 
 ## 6. Rescue, rollback, failure-stop (proven procedures)
 
 | # | Path | Status |
 |---|---|---|
-| C1 | `fastboot flash boot_a boot-a-v53-known-good.img` (`c0474552`, 64 MiB, byte-verified) then boot | **Proven** (V50/V53 install + 2026-11-04 restore used exactly this). Known cost: V53's boot path still carries its old poweroff behavior — last resort, not comfort. |
+| C1 | `fastboot flash boot_a /noobia/lynx/backups/alpine-files-20261204-pre-v55/boot-a-v53-known-good.img` (`c0474552`, 64 MiB, byte-verified) then boot | **Proven** (V50/V53 install + 2026-11-04 restore used exactly this). Known cost: V53's boot path still carries its old poweroff behavior — last resort, not comfort. |
 | C2 | Enter fastboot on a hang: Power + Volume Down through restart, USB attached | **Proven** (`BUTTON-SEQUENCES.md`, host saw `0e8d:201c`) |
 | C3 | Both volume buttons + USB → stock preloader `22d9:0006` | **Proven handshake, read-only only**; no write ever done this way; not a planned step |
 | C4 | Rescue-counter discipline: ≤ 2 fastboot entries per session (G1 + one post-write check); one flash; on failure C1 at once; no second experiment that day | Receipts: 2026-10-10 loops; master-list item 31 |

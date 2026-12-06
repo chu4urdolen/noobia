@@ -9,7 +9,9 @@ Simulated (so NOT proven here): the kernel and its modules, sensors, cpuidle and
 hardware preflight (skipped), the disk, mount and chroot, and nohup. Nexus's busybox runs it, not Lynx's. `[ -b /dev/sdc85 ]` becomes `[ -e ... ]`.
 Everything in init before the health start (Wi-Fi, SSH, bootstrap) is not run.
 
-Usage: rehearse_final_boot.py IMAGE [--battery MC] [--soc MC] [--cool-after S] [--timeout S]
+Usage: rehearse_final_boot.py IMAGE [--battery MC] [--soc MC] [--event S:SENSOR:VALUE ...] [--timeout S]
+An event changes a reading S seconds after the start: SENSOR is battery or soc, VALUE is millidegrees or
+"bad" (an unreadable sample). Example, a 2 s battery glitch: --event 0:battery:bad --event 2:battery:34000
 Prints one JSON line; exit 0 only if the handover was reached.
 """
 import argparse
@@ -59,9 +61,25 @@ def members(image: bytes):
     return primary, v55.read_newc(gzip.decompress(image[offset:offset + size]))
 
 
-def battery(mc: int) -> str:
-    return (f"gauge_device_type=42495\ntemperature_millidegrees_celsius={mc}\ntemperature_error=0\nvoltage_error=0\n"
+def battery(mc) -> str:
+    bad = mc == "bad"
+    return (f"gauge_device_type=42495\ntemperature_millidegrees_celsius={0 if bad else mc}\ntemperature_error={int(bad)}\nvoltage_error=0\n"
             "current_error=0\ncapacity_error=0\ngauge_current_ma_signed=300\ncapacity_percent=85\n")
+
+
+def swap(path: Path, text: str) -> None:
+    """Replace in one step: a half-written file would be a glitch we did not ask for."""
+    tmp = path.with_name(path.name + ".new")
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
+def set_sensor(root: Path, sensor: str, value) -> None:
+    if sensor == "battery":
+        swap(root / "sys/bus/i2c/devices/7-0055/battery_snapshot", battery(value))
+    else:
+        for zone in (root / "sys/class/thermal").glob("thermal_zone*"):
+            swap(zone / "temp", f"{value}\n")
 
 
 def build_root(root: Path, image: bytes, batt: int, soc: int) -> None:
@@ -120,10 +138,13 @@ lynx_autonomous_health_local_handoff || { log REHEARSAL_HEALTH_START_FAILED; exi
         (root / d).mkdir(exist_ok=True)
 
 
-def rehearse(image: bytes, batt=34000, soc=44000, cool_after=0, timeout=150) -> dict:
+def rehearse(image: bytes, batt=34000, soc=44000, events=(), timeout=150) -> dict:
     with tempfile.TemporaryDirectory(prefix="lynx-rehearsal-") as scratch:
         root = Path(scratch)
         build_root(root, image, batt, soc)
+        for _, sensor, value in [e for e in events if e[0] <= 0]:
+            set_sensor(root, sensor, value)
+        events = [e for e in events if e[0] > 0]
         argv = ["bwrap", "--unshare-all", "--die-with-parent", "--bind", str(root), "/", "--proc", "/proc",
                 "--dev", "/dev", "--bind", str(root / "kmsg"), "/dev/kmsg", "--bind", str(root / "sdc85"), "/dev/sdc85",
                 "--setenv", "PATH", "/bin"]
@@ -133,20 +154,22 @@ def rehearse(image: bytes, batt=34000, soc=44000, cool_after=0, timeout=150) -> 
         started = time.time()
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
-        def cool():
-            (root / "sys/bus/i2c/devices/7-0055/battery_snapshot").write_text(battery(34000))
-            for z in (root / "sys/class/thermal").glob("thermal_zone*/temp"):
-                z.write_text("44000\n")
-        timer = threading.Timer(cool_after, cool) if cool_after else None
-        if timer:
-            timer.start()
+        stop = threading.Event()
+
+        def play():
+            for at, sensor, value in sorted(events, key=lambda e: e[0]):
+                if stop.wait(max(0, started + at - time.time())):
+                    return
+                set_sensor(root, sensor, value)
+        player = threading.Thread(target=play)
+        player.start()
         run, done = root / "run/lynx", False
         while time.time() - started < timeout and not done:
             log = (run / "boot.log").read_text() if (run / "boot.log").exists() else ""
             done = (run / "REHEARSAL_HANDOVER").exists() or "V55_LOCAL_OPENRC_REFUSED" in log or proc.poll() is not None
             time.sleep(0.5)
-        if timer:
-            timer.cancel()
+        stop.set()
+        player.join()
         proc.kill()
         out = proc.communicate()[0]
 
@@ -167,10 +190,16 @@ def main() -> int:
     ap.add_argument("image", type=Path)
     ap.add_argument("--battery", type=int, default=34000)
     ap.add_argument("--soc", type=int, default=44000)
-    ap.add_argument("--cool-after", type=float, default=0)
+    ap.add_argument("--event", action="append", default=[], metavar="S:SENSOR:VALUE")
     ap.add_argument("--timeout", type=float, default=150)
     a = ap.parse_args()
-    result = rehearse(a.image.read_bytes(), a.battery, a.soc, a.cool_after, a.timeout)
+    events = []
+    for text in a.event:
+        at, sensor, value = text.split(":")
+        if sensor not in ("battery", "soc"):
+            ap.error("SENSOR is battery or soc")
+        events.append((float(at), sensor, value if value == "bad" else int(value)))
+    result = rehearse(a.image.read_bytes(), a.battery, a.soc, events, a.timeout)
     print(json.dumps(result))
     return 0 if result["handover_reached"] else 1
 

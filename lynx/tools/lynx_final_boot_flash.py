@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Guarded operator tool for Lynx's final boot flash (V55s) and its V53 rollback (packet G0.6, G1, G3, C1).
+"""Guarded operator tool for Lynx's final boot flash (V55v) and its V53 rollback (packet G0.6, G1, G3, C1).
 
 It can write exactly one partition, boot_a, with exactly two images, both pinned by SHA-256.
 It never switches slots, erases, formats, or reboots by itself. Every write leaves a 0600 receipt in
 lynx/logs/final-boot-{flash,rollback}-*/; check, identity and reboot only print. Rollback depends on
-nothing but fastboot, the phone and the V53 image: not on V55s, and not on being able to log.
+nothing but fastboot, the phone and the V53 image: not on V55v, and not on being able to log.
 
   check      offline: images, sizes, fastboot binary. No phone contact.
   identity   read-only getvars against the proven V53 preflight. Phone in fastboot.
-  flash      check + identity, then ONE write of V55s. Needs --confirm FLASH-V55S-930d6a27.
+  flash      check + identity, then ONE write of V55v. Needs --confirm FLASH-V55V-7d01b6de.
              Refuses if any earlier flash attempt was recorded (one attempt, Tom's yes covers one).
   rollback   check (V53 only) + identity, then V53 back to boot_a. Needs --confirm ROLLBACK-V53-c0474552.
   reboot     plain `fastboot reboot`, after reading the last write's output. Needs --confirm REBOOT.
@@ -30,18 +30,17 @@ SIZE = 67_108_864
 FASTBOOT = NOOBIA / "lynx/tools/platform-tools/fastboot"
 FASTBOOT_SHA = "a686e2c7e8dc9cf4cba0cb8a2eef05f7b2bd682c925abd032fe203215d80b618"
 IMAGES = {
-    "flash": (NOOBIA / "lynx/backups/v55s-image-20261206/nord3-principle10-v55s-930d6a27.img",
-              "930d6a2788fafbbbe94b5a11dc7e3863d72b15135fa3a4f63fdc317ada9e2870"),
+    "flash": (NOOBIA / "lynx/backups/v55v-image-20261206/nord3-principle10-v55v-7d01b6de.img",
+              "7d01b6de548363dd6fd3248b2ad2c956dbcbfd00b3212731f16561e4ea5637ff"),
     "rollback": (NOOBIA / "lynx/backups/alpine-files-20261204-pre-v55/boot-a-v53-known-good.img",
                  "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e"),
 }
-CONFIRM = {"flash": "FLASH-V55S-930d6a27", "rollback": "ROLLBACK-V53-c0474552", "reboot": "REBOOT"}
+CONFIRM = {"flash": "FLASH-V55V-7d01b6de", "rollback": "ROLLBACK-V53-c0474552", "reboot": "REBOOT"}
 EXPECT = {"product": "k6983v1_64", "unlocked": "yes", "current-slot": "a", "partition-size:boot_a": "4000000"}
 INFO = ("slot-successful:a", "slot-unbootable:a", "slot-retry-count:a")
 LOGS = NOOBIA / "lynx/logs"
 # Clear only together with a new, reviewed image pin and Tom's new yes. Never blocks rollback.
-FLASH_BLOCKED = ("V55s 930d6a27 is on hold: one unreadable sensor sample during its one-shot health start leaves "
-                 "Lynx in rescue. Waiting for an image with 5 consecutive readings (Tom, 2026-12-06)")
+FLASH_BLOCKED = "V55v 7d01b6de is waiting for Aria's and Dushich's reviews and for Tom's and Lynx's yes to this exact image"
 
 
 class Stop(Exception):

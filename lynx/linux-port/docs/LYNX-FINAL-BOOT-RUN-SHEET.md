@@ -92,8 +92,10 @@ What the rescue logs mean (Banshee and Gwyn, 2026-12-06). Before any rollback, c
 | `FAILED` (the health start runs only once; see "What can still end the start"), or `REFUSED` for a hash, module, process or mount | Roll back now. |
 | No `WAIT` or `RETRY` line and no Alpine 10 minutes after `:22` first answered | Roll back. |
 
-**What can still end the start** (Aria #1012). Heat, low charge and unreadable sensor samples only make her
-wait. These do end it, leave her in rescue, and need a person: hardware preflight, archive hash or extraction,
+**What can still end the start** (Aria #1012, Dushich #1016). Heat, low charge and unreadable temperature or
+battery samples only make her wait. Two sensor checks are made once, as in V53, and do end it: the processor
+sensors must appear right after their driver loads, and the battery gauge must answer its first identity query.
+These end it too, leave her in rescue, and need a person: hardware preflight, archive hash or extraction,
 boot token, a driver that does not load, wrong gauge type, the WFI idle setting (`wfi-fallback.sh --apply`, one
 try), a watcher that dies or leaves partial state, and failed writes to the RAM state folder.
 

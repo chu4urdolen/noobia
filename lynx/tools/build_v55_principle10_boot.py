@@ -23,7 +23,7 @@ from image_formats import read_boot_v4, read_newc, require
 from ramdisk_codec import decompress
 
 PARENT = PORT / "artifacts/bt-precal-settle-v53-offline/nord3-bt-precal-settle-v53-untested.img"
-OUT = PORT / "artifacts/principle10-v55u-offline"
+OUT = PORT / "artifacts/principle10-v55v-offline"
 PARENT_SHA = "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e"
 EXPECTED = {
     ("primary", "init"): "b560f233f5ecf838b5e948d0cd3685b676a84f3097adb00d2c8bfa6e5446ab1f",
@@ -178,7 +178,6 @@ wait_cpu_temperature_guard() {
             fi
         fi
     done
-    "$BB" rm -f "$RUN/health-bootstrap/thermal-wait"
 }
 wait_once_stable() {
     label=$1 script=$2
@@ -200,9 +199,18 @@ wait_once_stable() {
             if [ "$invalid" -le 30 ]; then "$BB" sleep 1; else "$BB" sleep 10; fi
         fi
     done
-    "$BB" rm -f "$RUN/health-bootstrap/thermal-wait"
 }
 """)
+    data = replace_once(
+        data,
+        b"load_module() {\n    name=$1 file=$2\n    shift 2\n",
+        b"load_module() {\n    thermal_wait_heartbeat\n    name=$1 file=$2\n    shift 2\n",
+    )
+    data = replace_once(
+        data,
+        b"launch() {\n    name=$1\n",
+        b"launch() {\n    thermal_wait_heartbeat\n    name=$1\n",
+    )
     for reason in (b"sensor temperature guard refused",
                    b"CPU frequency temperature guard refused",
                    b"gauge temperature guard refused"):
@@ -297,7 +305,6 @@ while :; do
         fi
     fi
 done
-"$BB" rm -f "$RUN/health-bootstrap/thermal-wait"
 """
     data = replace_once(data, battery_old, battery_new)
     cooling_old = b"""cooling_temperature_ready() {
@@ -338,39 +345,87 @@ done
     [ "$soc" -ge 1 ] && [ "$cpu" -ge 2 ] || return 2
     [ "$hot" = 0 ]
 }
-cool_ok=0 cool_invalid=0 cool_attempt=0
-while :; do
-    if cooling_temperature_ready; then
-        cool_invalid=0 cool_attempt=0
-        cool_ok=$((cool_ok+1))
-        thermal_wait_heartbeat
-        [ "$cool_ok" -ge 5 ] && break
-        "$BB" sleep 1
-    else
-        cool_status=$?
-        cool_ok=0
-        if [ "$cool_status" = 1 ]; then
-            cool_invalid=0
-            cool_attempt=$((cool_attempt+1))
-            if [ "$cool_attempt" -le 6 ] || [ "$((cool_attempt % 6))" -eq 0 ]; then
-                say "COOLING_TEMPERATURE_WAIT attempt=$cool_attempt max_millidegrees=$cool_max"
-            fi
+wait_cooling_temperature_ready() {
+    cool_ok=0 cool_invalid=0 cool_attempt=0
+    while :; do
+        if cooling_temperature_ready; then
+            cool_invalid=0 cool_attempt=0
+            cool_ok=$((cool_ok+1))
             thermal_wait_heartbeat
-            "$BB" sleep 10
+            [ "$cool_ok" -ge 5 ] && break
+            "$BB" sleep 1
         else
-            cool_attempt=0
-            cool_invalid=$((cool_invalid+1))
-            if [ "$cool_invalid" -le 30 ] || [ "$((cool_invalid % 6))" -eq 0 ]; then
-                say "COOLING_TEMPERATURE_RETRY invalid=$cool_invalid"
+            cool_status=$?
+            cool_ok=0
+            if [ "$cool_status" = 1 ]; then
+                cool_invalid=0
+                cool_attempt=$((cool_attempt+1))
+                if [ "$cool_attempt" -le 6 ] || [ "$((cool_attempt % 6))" -eq 0 ]; then
+                    say "COOLING_TEMPERATURE_WAIT attempt=$cool_attempt max_millidegrees=$cool_max"
+                fi
+                thermal_wait_heartbeat
+                "$BB" sleep 10
+            else
+                cool_attempt=0
+                cool_invalid=$((cool_invalid+1))
+                if [ "$cool_invalid" -le 30 ] || [ "$((cool_invalid % 6))" -eq 0 ]; then
+                    say "COOLING_TEMPERATURE_RETRY invalid=$cool_invalid"
+                fi
+                thermal_wait_heartbeat
+                if [ "$cool_invalid" -le 30 ]; then "$BB" sleep 1; else "$BB" sleep 10; fi
             fi
-            thermal_wait_heartbeat
-            if [ "$cool_invalid" -le 30 ]; then "$BB" sleep 1; else "$BB" sleep 10; fi
         fi
-    fi
-done
-"$BB" rm -f "$RUN/health-bootstrap/thermal-wait"
+    done
+}
 """
     data = replace_once(data, cooling_old, cooling_new)
+    cooling_launch_old = b"""cooling_started=0
+for attempt in 1 2 3; do
+    [ ! -e "$RUN/thermal-cooling-watch" ] || fail 'cooling startup already attempted'
+    "$BB" nohup "$BB" sh "$RUN/thermal-cooling-watch.sh" --run \\
+        >> "$RUN/thermal-cooling-watch.log" 2>&1 < /dev/null &
+    cooling_pid=$!
+    "$BB" sleep 1
+    if [ -r "$RUN/thermal-cooling-watch/pid" ] &&
+       [ "$(cat "$RUN/thermal-cooling-watch/pid")" = "$cooling_pid" ] &&
+       [ -f "$RUN/thermal-cooling-watch/ready" ] && kill -0 "$cooling_pid"; then
+        cooling_started=1
+        break
+    fi
+    kill -0 "$cooling_pid" 2>/dev/null && fail 'cooling watcher alive without ready marker'
+    wait "$cooling_pid" 2>/dev/null || true
+    [ ! -e "$RUN/thermal-cooling-watch" ] || fail 'cooling watcher left partial state'
+    say "COOLING_WATCH_CLEAN_RETRY attempt=$attempt"
+    [ "$attempt" = 3 ] || "$BB" sleep 5
+done
+[ "$cooling_started" = 1 ] || fail 'cooling watcher did not become ready'
+"""
+    cooling_launch_new = b"""cooling_retry=0
+while :; do
+    wait_cooling_temperature_ready
+    thermal_wait_heartbeat
+    [ ! -e "$RUN/thermal-cooling-watch" ] || fail 'cooling startup already attempted'
+    "$BB" nohup "$BB" sh "$RUN/thermal-cooling-watch.sh" --run \\
+        >> "$RUN/thermal-cooling-watch.log" 2>&1 < /dev/null &
+    cooling_pid=$!
+    "$BB" sleep 1
+    if [ -r "$RUN/thermal-cooling-watch/pid" ] &&
+       [ "$(cat "$RUN/thermal-cooling-watch/pid")" = "$cooling_pid" ] &&
+       [ -f "$RUN/thermal-cooling-watch/ready" ] && kill -0 "$cooling_pid"; then
+        break
+    fi
+    kill -0 "$cooling_pid" 2>/dev/null && fail 'cooling watcher alive without ready marker'
+    wait "$cooling_pid" 2>/dev/null || true
+    [ ! -e "$RUN/thermal-cooling-watch" ] || fail 'cooling watcher left partial state'
+    cooling_retry=$((cooling_retry+1))
+    if [ "$cooling_retry" -le 6 ] || [ "$((cooling_retry % 6))" -eq 0 ]; then
+        say "COOLING_WATCH_CLEAN_RETRY attempt=$cooling_retry"
+    fi
+    thermal_wait_heartbeat
+    "$BB" sleep 5
+done
+"""
+    data = replace_once(data, cooling_launch_old, cooling_launch_new)
     data = replace_once(data,
                         b"# Its tested startup guard requires every CPU/SoC reading below 40\xc2\xb0C. Wait\n"
                         b"# briefly for passive cooling. Launch only once, after a read-only check.\n",
@@ -746,11 +801,11 @@ def main() -> None:
         reread_supplement["usr/share/lynx/health-inputs.tar.gz"]["data"],
     )
     OUT.mkdir(mode=0o700)
-    target = OUT / "nord3-principle10-v55u-untested.img"
+    target = OUT / "nord3-principle10-v55v-untested.img"
     target.write_bytes(image)
     target.chmod(0o600)
     report = {
-        "state": "offline-v55u-candidate-built-unflashed",
+        "state": "offline-v55v-candidate-built-unflashed",
         "parent_v53_sha256": PARENT_SHA, "image_sha256": sha(image),
         "kernel_sha256": sha(boot["kernel"]), "image_bytes": len(image),
         "changed_primary_members": sorted(changed_primary),

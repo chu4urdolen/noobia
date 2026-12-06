@@ -21,7 +21,7 @@ from ramdisk_codec import decompress
 class V55BootTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        candidate = v55.OUT / "nord3-principle10-v55u-untested.img"
+        candidate = v55.OUT / "nord3-principle10-v55v-untested.img"
         cls.image = candidate.read_bytes()
         cls.parent = v55.PARENT.read_bytes()
         cls.report = json.loads((v55.OUT / "build-result.json").read_text())
@@ -144,6 +144,9 @@ class V55BootTest(unittest.TestCase):
         self.assertNotIn(b'[ "$value" -lt 40000 ] || hot=1', start)
         self.assertNotIn(b"cooling temperature deadline exceeded", start)
         self.assertNotIn(b'[ "$invalid" -lt 30 ] || fail', start)
+        self.assertNotIn(b'rm -f "$RUN/health-bootstrap/thermal-wait"', start)
+        self.assertNotIn(b"cooling watcher did not become ready", start)
+        self.assertIn(b"wait_cooling_temperature_ready", start)
         self.assertIn(b"local_started=$local_now", parent)
         self.assertIn(b"local_now-local_wait", parent)
         self.assertIn(b"LOCAL_HEALTH_BOOT_CHILD_DEADLINE; BUSYBOX_RESCUE_ACTIVE", parent)

@@ -94,6 +94,40 @@ class FinalFlashTest(unittest.TestCase):
             self.assertIn("STOP", self.flash(phone)[1])   # no flash without a ready way back
             self.assertEqual(phone.sent, [])
 
+    def test_rollback_needs_neither_v55r_nor_a_writable_log(self):
+        with mock.patch.dict(fb.IMAGES, {"flash": (Path("/nonexistent/v55r.img"), fb.IMAGES["flash"][1])}):
+            self.assertIn("STOP", self.flash(Phone())[1])
+            phone = Phone()
+            self.assertEqual(self.rollback(phone)[0], 0)
+            self.assertEqual(phone.writes(), [["flash", "boot_a", str(fb.IMAGES["rollback"][0])]])
+        with mock.patch.object(fb, "receipt", side_effect=OSError("disk full")):
+            phone = Phone()
+            self.assertIn("not flashing", self.flash(phone)[1]["STOP"])
+            self.assertEqual(phone.writes(), [])
+            code, out = self.rollback(phone)
+            self.assertEqual(code, 0)
+            self.assertIn("disk full", out["receipt_error"])
+
+    def test_corrupt_v53_stops_rollback(self):
+        with mock.patch.dict(fb.IMAGES, {"rollback": (fb.IMAGES["flash"][0], fb.IMAGES["rollback"][1])}):
+            phone = Phone()
+            self.assertIn("STOP", self.rollback(phone)[1])
+            self.assertEqual(phone.sent, [])
+
+    def test_overlapping_writes_are_refused(self):
+        with fb.only_one():
+            phone = Phone()
+            self.assertIn("still running", self.flash(phone)[1]["STOP"])
+            self.assertEqual(phone.sent, [])
+        self.assertEqual(self.flash(Phone())[0], 0)   # released
+
+    def test_usb_and_sudo_errors_are_shown(self):
+        def denied(argv, **kw):
+            return subprocess.CompletedProcess(argv, 1, "sudo: a password is required\n")
+        self.assertIn("a password is required", self.run_tool(denied, "identity")[1]["STOP"])
+        missing = mock.Mock(side_effect=FileNotFoundError("sudo"))
+        self.assertIn("could not start", self.run_tool(missing, "identity")[1]["STOP"])
+
     def test_failed_write_blocks_reboot_until_rollback_succeeds(self):
         phone = Phone(flash=(1, "Sending OKAY\nWriting FAILED (remote: x)\n"))
         code, out = self.flash(phone)

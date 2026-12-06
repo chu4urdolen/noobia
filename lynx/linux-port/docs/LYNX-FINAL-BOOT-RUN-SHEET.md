@@ -32,7 +32,7 @@ by itself.** Operator: Aria, unless Tom names another and that is recorded. Tom 
 |---|---|---|---|
 | 1 | Operator | Forge note `T4 ATTENDED START`, with capacity and time | |
 | 2 | Tom | Charger out, Nexus USB cable in | |
-| 3 | Operator | Normal shutdown from Alpine | Lynx stops answering |
+| 3 | Operator | Clean shutdown, commands below the table | Lynx stops answering ping and `:22`, and Tom sees a dark screen |
 | 4 | Tom | Hold Power + Volume Down until the fastboot screen | Tom sees fastboot |
 | 5 | Operator | `python3 $F identity` | `ok: true` |
 | 6 | Operator | `python3 $F flash --confirm FLASH-V55R-1cdb22ef` | `written-no-reboot` |
@@ -42,6 +42,18 @@ by itself.** Operator: Aria, unless Tom names another and that is recorded. Tom 
 | 10 | Tom | Charger back in, when asked | |
 | 11 | All | Requirements section 5, checks 1 to 7 | all pass |
 | 12 | Operator | Forge note `T4 ATTENDED END` | |
+
+**Step 3, exact commands** (the same `openrc-shutdown` call has two receipts on Lynx,
+`logs/lynx-poweroff-1792965110207663800` and `-1792971390349087751`; do not use
+`lynx_poweroff.py` itself, its address and boot identity are from V47/V48):
+
+```sh
+python3 /noobia/lynx/tools/lynx_remote.py run 'sync && echo synced' --timeout 40          # must print synced
+python3 /noobia/lynx/tools/lynx_remote.py run '/sbin/openrc-shutdown -p now' --timeout 25  # losing SSH here is normal
+```
+
+Send the second one once. If she still answers after 3 minutes (as on 2026-12-04), do not send more
+commands: say so, and Tom goes to step 4, holding the keys through the restart.
 
 **Rescue answering is not a failure by itself.** V55r waits in rescue, on purpose, until the battery
 cell is below 35 °C and the processor has cooled (she was at 34.0 °C while charging on 2026-12-06).

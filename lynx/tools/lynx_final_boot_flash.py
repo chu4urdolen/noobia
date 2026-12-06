@@ -2,17 +2,20 @@
 """Guarded operator tool for Lynx's final boot flash (V55r) and its V53 rollback (packet G0.6, G1, G3, C1).
 
 It can write exactly one partition, boot_a, with exactly two images, both pinned by SHA-256.
-It never switches slots, erases, formats, or reboots by itself. Every command that reaches the
-phone leaves a 0600 receipt in lynx/logs/final-boot-*/.
+It never switches slots, erases, formats, or reboots by itself. Every write leaves a 0600 receipt in
+lynx/logs/final-boot-{flash,rollback}-*/; check, identity and reboot only print. Rollback depends on
+nothing but fastboot, the phone and the V53 image: not on V55r, and not on being able to log.
 
   check      offline: images, sizes, fastboot binary. No phone contact.
   identity   read-only getvars against the proven V53 preflight. Phone in fastboot.
   flash      check + identity, then ONE write of V55r. Needs --confirm FLASH-V55R-1cdb22ef.
              Refuses if any earlier flash attempt was recorded (one attempt, Tom's yes covers one).
-  rollback   check + identity, then V53 back to boot_a. Needs --confirm ROLLBACK-V53-c0474552.
+  rollback   check (V53 only) + identity, then V53 back to boot_a. Needs --confirm ROLLBACK-V53-c0474552.
   reboot     plain `fastboot reboot`, after reading the last write's output. Needs --confirm REBOOT.
 """
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -50,24 +53,34 @@ def sha(path: Path) -> str:
     return h.hexdigest()
 
 
-def check() -> dict:
-    """Both images must be right before either is used: no flash without a ready way back."""
-    if sha(FASTBOOT) != FASTBOOT_SHA:
-        raise Stop("fastboot binary differs from the one in the proven preflight")
-    for name, (path, want) in IMAGES.items():
-        if not path.is_file() or path.is_symlink() or path.stat().st_size != SIZE or sha(path) != want:
-            raise Stop(f"{name} image is missing or not the pinned bytes: {path}")
-    return {name: {"path": str(p), "sha256": s, "bytes": SIZE} for name, (p, s) in IMAGES.items()}
+def check(mode: str = "flash") -> dict:
+    """flash: both images must be right (no flash without a ready way back). rollback: V53 alone."""
+    need = ("rollback",) if mode == "rollback" else ("flash", "rollback")
+    try:
+        if sha(FASTBOOT) != FASTBOOT_SHA:
+            raise Stop("fastboot binary differs from the one in the proven preflight")
+        for name in need:
+            path, want = IMAGES[name]
+            if not path.is_file() or path.is_symlink() or path.stat().st_size != SIZE or sha(path) != want:
+                raise Stop(f"{name} image is missing or not the pinned bytes: {path}")
+    except OSError as exc:
+        raise Stop(f"cannot read a needed file: {exc}")
+    return {name: {"path": str(IMAGES[name][0]), "sha256": IMAGES[name][1], "bytes": SIZE} for name in need}
+
+
+def run(argv: list[str], timeout: float | None) -> tuple[int, str]:
+    try:
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Stop(f"no answer in {timeout} s: {' '.join(argv[3:])}")
+    except OSError as exc:
+        raise Stop(f"could not start fastboot: {exc}")
+    return p.returncode, p.stdout
 
 
 def fastboot(*args: str, timeout: float | None = 15) -> tuple[int, str]:
-    argv = ["sudo", "-n", str(FASTBOOT), "-s", SERIAL, *args]
-    try:
-        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise Stop(f"fastboot {args[0]} got no answer in {timeout} s")
-    return p.returncode, p.stdout
+    return run(["sudo", "-n", str(FASTBOOT), "-s", SERIAL, *args], timeout)
 
 
 def getvar(name: str) -> str:
@@ -80,13 +93,9 @@ def getvar(name: str) -> str:
 
 def identity(allow_other_slot: bool = False) -> dict:
     # Without this, a getvar to an absent phone would wait for it.
-    try:
-        listed = subprocess.run(["sudo", "-n", str(FASTBOOT), "devices"], stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, timeout=15).stdout
-    except subprocess.TimeoutExpired:
-        raise Stop("fastboot devices got no answer")
-    if [l.split()[0] for l in listed.splitlines() if l.split()] != [SERIAL]:
-        raise Stop(f"expected exactly Lynx ({SERIAL}) in fastboot, saw: {listed.strip() or 'nothing'}")
+    code, listed = run(["sudo", "-n", str(FASTBOOT), "devices"], 15)
+    if code or [l.split()[0] for l in listed.splitlines() if l.split()] != [SERIAL]:
+        raise Stop(f"expected exactly Lynx ({SERIAL}) in fastboot; exit {code}, saw: {listed.strip() or 'nothing'}")
     got = {k: getvar(k) for k in (*EXPECT, *INFO)}
     bad = [f"{k}={got[k]!r}, expected {v!r}" for k, v in EXPECT.items()
            if got[k] != v and not (allow_other_slot and k == "current-slot" and got[k] == "b")]
@@ -109,19 +118,50 @@ def save(path: Path, record: dict) -> None:
         os.fsync(f.fileno())
 
 
+@contextlib.contextmanager
+def only_one():
+    """One write at a time. The lock dies with its process, so it cannot go stale."""
+    fd = os.open(FASTBOOT.parent, os.O_RDONLY)   # a directory we already need: nothing to create
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Stop("another write is still running; let it finish, do not unplug")
+        yield
+    finally:
+        os.close(fd)
+
+
 def write(mode: str) -> dict:
+    with only_one():
+        return write_locked(mode)
+
+
+def write_locked(mode: str) -> dict:
     if mode == "flash" and list(LOGS.glob("final-boot-flash-*")):
         raise Stop("a flash attempt is already recorded; Tom's yes covers one attempt. Only rollback is open")
-    record = {"mode": mode, "images": check(), "identity": identity(allow_other_slot=mode == "rollback"),
+    record = {"mode": mode, "images": check(mode), "identity": identity(allow_other_slot=mode == "rollback"),
               "partition_scope": ["boot_a"], "state": "writing", "started": time.time()}
-    path = receipt(mode)
-    save(path, record)   # on disk before the write, so an interrupted attempt still counts
+    path, log_error = None, None
+    try:
+        path = receipt(mode)
+        save(path, record)   # on disk before the write, so an interrupted attempt still counts
+    except OSError as exc:
+        if mode == "flash":
+            raise Stop(f"cannot record the attempt, so not flashing: {exc}")
+        log_error = str(exc)
     # No timeout: killing fastboot in the middle of a write is worse than waiting (V53: 1.8 s).
     code, out = fastboot("flash", "boot_a", str(IMAGES[mode][0]), timeout=None)
     ok = code == 0 and sum("OKAY" in l for l in out.splitlines()) >= 2 and "FAILED" not in out
     record.update(state="written-no-reboot" if ok else "WRITE-FAILED", exit_code=code, output=out, finished=time.time())
-    save(path, record)
+    try:
+        if path:
+            save(path, record)
+    except OSError as exc:
+        log_error = str(exc)
     result = {"ok": ok, "state": record["state"], "receipt": str(path), "output": out}
+    if log_error:
+        result["receipt_error"] = f"{log_error}; `reboot` may refuse: judge by this output"
     if record["identity"]["current-slot"] != "a":
         result["warning"] = "current slot is not a: do NOT reboot, stop and decide together"
     elif not ok:
@@ -144,7 +184,11 @@ def main(argv=None) -> int:
         elif args.command == "reboot":
             identity()
             last = max(LOGS.glob("final-boot-*/result.json"), key=lambda p: int(p.parent.name.rsplit("-", 1)[1]), default=None)
-            if last and json.loads(last.read_text())["state"] != "written-no-reboot":
+            try:
+                state = json.loads(last.read_text())["state"] if last else "written-no-reboot"
+            except (OSError, ValueError, KeyError) as exc:
+                state = f"unreadable receipt: {exc}"
+            if state != "written-no-reboot":
                 raise Stop(f"the last write did not finish cleanly ({last}); do not reboot")
             code, text = fastboot("reboot", timeout=30)
             out = {"ok": code == 0, "output": text}

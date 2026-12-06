@@ -140,7 +140,7 @@ lynx_autonomous_health_local_handoff || { log REHEARSAL_HEALTH_START_FAILED; exi
         (root / d).mkdir(exist_ok=True)
 
 
-def rehearse(image: bytes, batt=34000, soc=44000, events=(), timeout=150) -> dict:
+def rehearse(image: bytes, batt=34000, soc=44000, events=(), timeout=150, follow_retries=False) -> dict:
     with tempfile.TemporaryDirectory(prefix="lynx-rehearsal-") as scratch:
         root = Path(scratch)
         build_root(root, image, batt, soc)
@@ -168,7 +168,7 @@ def rehearse(image: bytes, batt=34000, soc=44000, events=(), timeout=150) -> dic
         run, done = root / "run/lynx", False
         while time.time() - started < timeout and not done:
             log = (run / "boot.log").read_text() if (run / "boot.log").exists() else ""
-            done = (run / "REHEARSAL_HANDOVER").exists() or "V55_LOCAL_OPENRC_REFUSED" in log or proc.poll() is not None
+            done = (run / "REHEARSAL_HANDOVER").exists() or ("V55_LOCAL_OPENRC_REFUSED" in log and not follow_retries) or proc.poll() is not None
             time.sleep(0.5)
         stop.set()
         player.join()

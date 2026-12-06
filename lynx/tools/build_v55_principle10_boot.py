@@ -23,7 +23,7 @@ from image_formats import read_boot_v4, read_newc, require
 from ramdisk_codec import decompress
 
 PARENT = PORT / "artifacts/bt-precal-settle-v53-offline/nord3-bt-precal-settle-v53-untested.img"
-OUT = PORT / "artifacts/principle10-v55t-offline"
+OUT = PORT / "artifacts/principle10-v55u-offline"
 PARENT_SHA = "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e"
 EXPECTED = {
     ("primary", "init"): "b560f233f5ecf838b5e948d0cd3685b676a84f3097adb00d2c8bfa6e5446ab1f",
@@ -148,10 +148,10 @@ thermal_wait_heartbeat() {
     "$BB" mv "$RUN/health-bootstrap/thermal-wait.tmp" "$RUN/health-bootstrap/thermal-wait" || fail 'wait marker move failed'
 }
 wait_cpu_temperature_guard() {
-    ok=0 invalid=0
+    ok=0 invalid=0 wait_n=0
     while :; do
         if lynx_cpu_temperature_guard; then
-            invalid=0
+            invalid=0 wait_n=0
             ok=$((ok+1))
             thermal_wait_heartbeat
             [ "$ok" -ge 5 ] && break
@@ -161,15 +161,20 @@ wait_cpu_temperature_guard() {
             ok=0
             if [ "$guard_status" = 1 ]; then
                 invalid=0
-                say 'CPU_TEMPERATURE_GUARD_WAIT; BUSYBOX_RESCUE_ACTIVE'
+                wait_n=$((wait_n+1))
+                if [ "$wait_n" -le 6 ] || [ "$((wait_n % 6))" -eq 0 ]; then
+                    say "CPU_TEMPERATURE_GUARD_WAIT max_millidegrees=${cpu_highest:-unknown}; BUSYBOX_RESCUE_ACTIVE"
+                fi
                 thermal_wait_heartbeat
                 "$BB" sleep 10
             else
+                wait_n=0
                 invalid=$((invalid+1))
-                [ "$invalid" -lt 30 ] || fail 'CPU/SoC sensor unavailable or invalid'
-                say "CPU_TEMPERATURE_GUARD_RETRY invalid=$invalid"
+                if [ "$invalid" -le 30 ] || [ "$((invalid % 6))" -eq 0 ]; then
+                    say "CPU_TEMPERATURE_GUARD_RETRY invalid=$invalid"
+                fi
                 thermal_wait_heartbeat
-                "$BB" sleep 1
+                if [ "$invalid" -le 30 ]; then "$BB" sleep 1; else "$BB" sleep 10; fi
             fi
         fi
     done
@@ -188,10 +193,11 @@ wait_once_stable() {
         else
             ok=0
             invalid=$((invalid+1))
-            [ "$invalid" -lt 30 ] || fail "$label"
-            say "ONCE_CHECK_RETRY label=$label invalid=$invalid"
+            if [ "$invalid" -le 30 ] || [ "$((invalid % 6))" -eq 0 ]; then
+                say "ONCE_CHECK_RETRY label=$label invalid=$invalid"
+            fi
             thermal_wait_heartbeat
-            "$BB" sleep 1
+            if [ "$invalid" -le 30 ]; then "$BB" sleep 1; else "$BB" sleep 10; fi
         fi
     done
     "$BB" rm -f "$RUN/health-bootstrap/thermal-wait"
@@ -236,20 +242,25 @@ case "$temp:$capacity" in *[!0-9:]*|'':*|*:'') fail 'invalid battery numbers';; 
         "$BB" grep -Fxq "$field=0" "$RUN/health-bootstrap/first-battery" || {
             battery_reason="battery sample error: $field"; return 2; }
     done
-    "$BB" grep -Fxq 'gauge_device_type=42495' "$RUN/health-bootstrap/first-battery" || {
-        battery_reason='battery snapshot identity mismatch'; return 2; }
+    gauge_type=$("$BB" sed -n 's/^gauge_device_type=//p' "$RUN/health-bootstrap/first-battery")
+    case "$gauge_type" in
+        '') battery_reason='battery snapshot identity missing'; return 2;;
+        42495) ;;
+        *) battery_reason="battery snapshot identity mismatch: $gauge_type"; return 4;;
+    esac
     temp=$("$BB" sed -n 's/^temperature_millidegrees_celsius=//p' "$RUN/health-bootstrap/first-battery")
     capacity=$("$BB" sed -n 's/^capacity_percent=//p' "$RUN/health-bootstrap/first-battery")
     case "$temp:$capacity" in *[!0-9:]*|'':*|*:'') battery_reason='invalid battery numbers'; return 2;; esac
     [ "$temp" -gt 0 ] && [ "$temp" -le 125000 ] || { battery_reason='invalid battery temperature'; return 2; }
-    [ "$capacity" -ge 20 ] && [ "$capacity" -le 100 ] || { battery_reason='battery reserve too low'; return 2; }
+    [ "$capacity" -le 100 ] || { battery_reason='invalid battery capacity'; return 2; }
+    [ "$capacity" -ge 20 ] || return 3
     [ "$temp" -lt 45000 ] || return 1
     return 0
 }
-batt_ok=0 batt_invalid=0
+batt_ok=0 batt_invalid=0 batt_wait=0
 while :; do
     if read_boot_battery; then
-        batt_invalid=0
+        batt_invalid=0 batt_wait=0
         batt_ok=$((batt_ok+1))
         thermal_wait_heartbeat
         [ "$batt_ok" -ge 5 ] && break
@@ -257,17 +268,32 @@ while :; do
     else
         batt_status=$?
         batt_ok=0
-        if [ "$batt_status" = 1 ]; then
+        if [ "$batt_status" = 4 ]; then
+            fail "$battery_reason"
+        elif [ "$batt_status" = 1 ]; then
             batt_invalid=0
-            say "BATTERY_STARTUP_WAIT temperature_millidegrees=$temp"
+            batt_wait=$((batt_wait+1))
+            if [ "$batt_wait" -le 6 ] || [ "$((batt_wait % 6))" -eq 0 ]; then
+                say "BATTERY_STARTUP_WAIT temperature_millidegrees=$temp"
+            fi
+            thermal_wait_heartbeat
+            "$BB" sleep 10
+        elif [ "$batt_status" = 3 ]; then
+            batt_invalid=0
+            batt_wait=$((batt_wait+1))
+            if [ "$batt_wait" -le 6 ] || [ "$((batt_wait % 6))" -eq 0 ]; then
+                say "BATTERY_RESERVE_WAIT capacity_percent=$capacity"
+            fi
             thermal_wait_heartbeat
             "$BB" sleep 10
         else
+            batt_wait=0
             batt_invalid=$((batt_invalid+1))
-            [ "$batt_invalid" -lt 30 ] || fail "$battery_reason"
-            say "BATTERY_STARTUP_RETRY invalid=$batt_invalid reason=$battery_reason"
+            if [ "$batt_invalid" -le 30 ] || [ "$((batt_invalid % 6))" -eq 0 ]; then
+                say "BATTERY_STARTUP_RETRY invalid=$batt_invalid reason=$battery_reason"
+            fi
             thermal_wait_heartbeat
-            "$BB" sleep 1
+            if [ "$batt_invalid" -le 30 ]; then "$BB" sleep 1; else "$BB" sleep 10; fi
         fi
     fi
 done
@@ -298,7 +324,7 @@ done
 [ "$cool_ready" = 1 ] || fail 'cooling temperature deadline exceeded'
 """
     cooling_new = b"""cooling_temperature_ready() {
-    cpu=0 soc=0 hot=0
+    cpu=0 soc=0 hot=0 cool_max=0
     for zone in /sys/class/thermal/thermal_zone*; do
         [ -r "$zone/type" ] && [ -r "$zone/temp" ] || continue
         kind=$(cat "$zone/type") || return 2
@@ -306,6 +332,7 @@ done
         value=$(cat "$zone/temp") || return 2
         case "$value" in ''|*[!0-9]*) return 2;; esac
         [ "$value" -gt 0 ] && [ "$value" -le 125000 ] || return 2
+        [ "$value" -le "$cool_max" ] || cool_max=$value
         [ "$value" -lt 60000 ] || hot=1
     done
     [ "$soc" -ge 1 ] && [ "$cpu" -ge 2 ] || return 2
@@ -314,7 +341,7 @@ done
 cool_ok=0 cool_invalid=0 cool_attempt=0
 while :; do
     if cooling_temperature_ready; then
-        cool_invalid=0
+        cool_invalid=0 cool_attempt=0
         cool_ok=$((cool_ok+1))
         thermal_wait_heartbeat
         [ "$cool_ok" -ge 5 ] && break
@@ -325,15 +352,19 @@ while :; do
         if [ "$cool_status" = 1 ]; then
             cool_invalid=0
             cool_attempt=$((cool_attempt+1))
-            say "COOLING_TEMPERATURE_WAIT attempt=$cool_attempt"
+            if [ "$cool_attempt" -le 6 ] || [ "$((cool_attempt % 6))" -eq 0 ]; then
+                say "COOLING_TEMPERATURE_WAIT attempt=$cool_attempt max_millidegrees=$cool_max"
+            fi
             thermal_wait_heartbeat
             "$BB" sleep 10
         else
+            cool_attempt=0
             cool_invalid=$((cool_invalid+1))
-            [ "$cool_invalid" -lt 30 ] || fail 'cooling sensor unavailable or invalid'
-            say "COOLING_TEMPERATURE_RETRY invalid=$cool_invalid"
+            if [ "$cool_invalid" -le 30 ] || [ "$((cool_invalid % 6))" -eq 0 ]; then
+                say "COOLING_TEMPERATURE_RETRY invalid=$cool_invalid"
+            fi
             thermal_wait_heartbeat
-            "$BB" sleep 1
+            if [ "$cool_invalid" -le 30 ]; then "$BB" sleep 1; else "$BB" sleep 10; fi
         fi
     fi
 done
@@ -627,9 +658,10 @@ def main() -> None:
         else
             local_ok=0
             local_invalid=$((local_invalid+1))
-            [ "$local_invalid" -lt 30 ] || return 1
-            log "LOCAL_HEALTH_SUPERVISOR_RETRY invalid=$local_invalid"
-            $BB sleep 1
+            if [ "$local_invalid" -le 30 ] || [ "$((local_invalid % 6))" -eq 0 ]; then
+                log "LOCAL_HEALTH_SUPERVISOR_RETRY invalid=$local_invalid"
+            fi
+            if [ "$local_invalid" -le 30 ]; then $BB sleep 1; else $BB sleep 10; fi
         fi
     done
 """,
@@ -714,11 +746,11 @@ def main() -> None:
         reread_supplement["usr/share/lynx/health-inputs.tar.gz"]["data"],
     )
     OUT.mkdir(mode=0o700)
-    target = OUT / "nord3-principle10-v55t-untested.img"
+    target = OUT / "nord3-principle10-v55u-untested.img"
     target.write_bytes(image)
     target.chmod(0o600)
     report = {
-        "state": "offline-v55t-candidate-built-unflashed",
+        "state": "offline-v55u-candidate-built-unflashed",
         "parent_v53_sha256": PARENT_SHA, "image_sha256": sha(image),
         "kernel_sha256": sha(boot["kernel"]), "image_bytes": len(image),
         "changed_primary_members": sorted(changed_primary),

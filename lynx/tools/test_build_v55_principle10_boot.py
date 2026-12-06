@@ -21,7 +21,7 @@ from ramdisk_codec import decompress
 class V55BootTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        candidate = v55.OUT / "nord3-principle10-v55t-untested.img"
+        candidate = v55.OUT / "nord3-principle10-v55u-untested.img"
         cls.image = candidate.read_bytes()
         cls.parent = v55.PARENT.read_bytes()
         cls.report = json.loads((v55.OUT / "build-result.json").read_text())
@@ -129,9 +129,10 @@ class V55BootTest(unittest.TestCase):
                      b'[ "$ok" -ge 5 ] && break',
                      b'[ "$batt_ok" -ge 5 ] && break',
                      b'[ "$cool_ok" -ge 5 ] && break',
-                     b'[ "$invalid" -lt 30 ]',
-                     b'[ "$batt_invalid" -lt 30 ]',
-                     b'[ "$cool_invalid" -lt 30 ]',
+                     b'if [ "$invalid" -le 30 ]; then "$BB" sleep 1; else "$BB" sleep 10; fi',
+                     b'if [ "$batt_invalid" -le 30 ]; then "$BB" sleep 1; else "$BB" sleep 10; fi',
+                     b'if [ "$cool_invalid" -le 30 ]; then "$BB" sleep 1; else "$BB" sleep 10; fi',
+                     b"BATTERY_RESERVE_WAIT",
                      b"BATTERY_STARTUP_RETRY",
                      b"COOLING_TEMPERATURE_RETRY",
                      b"CPU_TEMPERATURE_GUARD_RETRY",
@@ -142,12 +143,14 @@ class V55BootTest(unittest.TestCase):
         self.assertNotIn(b'while [ "$temp" -ge 35000 ]', start)
         self.assertNotIn(b'[ "$value" -lt 40000 ] || hot=1', start)
         self.assertNotIn(b"cooling temperature deadline exceeded", start)
+        self.assertNotIn(b'[ "$invalid" -lt 30 ] || fail', start)
         self.assertIn(b"local_started=$local_now", parent)
         self.assertIn(b"local_now-local_wait", parent)
         self.assertIn(b"LOCAL_HEALTH_BOOT_CHILD_DEADLINE; BUSYBOX_RESCUE_ACTIVE", parent)
         self.assertIn(b"LOCAL_HEALTH_SUPERVISOR_RETRY", parent)
         self.assertIn(b'[ "$local_ok" -ge 5 ] && break', parent)
-        self.assertIn(b'[ "$local_invalid" -lt 30 ] || return 1', parent)
+        self.assertIn(b'if [ "$local_invalid" -le 30 ]; then $BB sleep 1; else $BB sleep 10; fi', parent)
+        self.assertNotIn(b'[ "$local_invalid" -lt 30 ] || return 1', parent)
 
     def test_stability_and_glitch_tolerance_loops(self):
         start = self.supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"].decode()
@@ -159,11 +162,12 @@ class V55BootTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
             (root / "health-bootstrap").mkdir()
+            sleep_log = root / "sleeps"
             fake_bb = root / "fake-bb"
             fake_bb.write_text(
                 "#!/bin/sh\n"
                 "case \"$1\" in\n"
-                "  sleep) exit 0;;\n"
+                f"  sleep) echo \"$2\" >> {sleep_log}; exit 0;;\n"
                 "  mv) shift; exec mv \"$@\";;\n"
                 "  rm) shift; exec rm \"$@\";;\n"
                 "  sh) shift; exec sh \"$@\";;\n"
@@ -173,6 +177,7 @@ class V55BootTest(unittest.TestCase):
             fake_bb.chmod(0o755)
 
             def run_guard_seq(seq: list[int]):
+                sleep_log.write_text("")
                 seq_file = root / "seq"
                 seq_file.write_text("\n".join(str(x) for x in seq) + "\n")
                 cnt_file = root / "cnt"
@@ -189,29 +194,28 @@ class V55BootTest(unittest.TestCase):
                     + "wait_cpu_temperature_guard\n"
                 )
                 res = subprocess.run(["sh", "-c", driver], capture_output=True, text=True)
-                return res, int(cnt_file.read_text().strip())
+                sleeps = sleep_log.read_text().split()
+                return res, int(cnt_file.read_text().strip()), sleeps
 
             # 4 valid + 1 invalid glitch + 5 valid -> must take all 10 calls and pass
-            res, calls = run_guard_seq([0, 0, 0, 0, 2, 0, 0, 0, 0, 0])
+            res, calls, _ = run_guard_seq([0, 0, 0, 0, 2, 0, 0, 0, 0, 0])
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
             self.assertEqual(calls, 10)
             # 2 valid + 1 hot + 5 valid -> must reset on hot and pass after 8 calls
-            res, calls = run_guard_seq([0, 0, 1, 0, 0, 0, 0, 0])
+            res, calls, _ = run_guard_seq([0, 0, 1, 0, 0, 0, 0, 0])
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
             self.assertEqual(calls, 8)
             self.assertIn("CPU_TEMPERATURE_GUARD_WAIT", res.stdout)
-            # 29 invalid in a row + 5 valid -> survives and passes
-            res, calls = run_guard_seq([2] * 29 + [0] * 5)
+            # 35 invalid in a row + 5 valid -> never terminal; backs off 1s (first 30) -> 10s (31..35)
+            res, calls, sleeps = run_guard_seq([2] * 35 + [0] * 5)
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
-            self.assertEqual(calls, 34)
-            # 30 invalid in a row -> terminal failure
-            res, calls = run_guard_seq([2] * 30)
-            self.assertNotEqual(res.returncode, 0)
-            self.assertEqual(calls, 30)
-            self.assertIn("FAILED CPU/SoC sensor unavailable or invalid", res.stdout)
+            self.assertEqual(calls, 40)
+            self.assertEqual(sleeps[:30], ["1"] * 30)
+            self.assertEqual(sleeps[30:35], ["10"] * 5)
 
             # Same check for wait_once_stable
             def run_once_seq(seq: list[int]):
+                sleep_log.write_text("")
                 seq_file = root / "oseq"
                 seq_file.write_text("\n".join(str(x) for x in seq) + "\n")
                 cnt_file = root / "ocnt"
@@ -230,15 +234,14 @@ class V55BootTest(unittest.TestCase):
                     + f"wait_once_stable 'mock once refused' '{mock_script}'\n"
                 )
                 res = subprocess.run(["sh", "-c", driver], capture_output=True, text=True)
-                return res, int(cnt_file.read_text().strip())
+                sleeps = sleep_log.read_text().split()
+                return res, int(cnt_file.read_text().strip()), sleeps
 
-            res, calls = run_once_seq([1] * 29 + [0] * 5)
+            res, calls, sleeps = run_once_seq([1] * 35 + [0] * 5)
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
-            self.assertEqual(calls, 34)
-            res, calls = run_once_seq([1] * 30)
-            self.assertNotEqual(res.returncode, 0)
-            self.assertEqual(calls, 30)
-            self.assertIn("FAILED mock once refused", res.stdout)
+            self.assertEqual(calls, 40)
+            self.assertEqual(sleeps[:30], ["1"] * 30)
+            self.assertEqual(sleeps[30:35], ["10"] * 5)
 
     def test_cpu_guard_waits_only_for_valid_heat(self):
         archive = self.supplement["usr/share/lynx/health-inputs.tar.gz"]["data"]

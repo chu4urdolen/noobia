@@ -40,7 +40,7 @@ EXPECT = {"product": "k6983v1_64", "unlocked": "yes", "current-slot": "a", "part
 INFO = ("slot-successful:a", "slot-unbootable:a", "slot-retry-count:a")
 LOGS = NOOBIA / "lynx/logs"
 # Clear only together with a new, reviewed image pin and Tom's new yes. Never blocks rollback.
-FLASH_BLOCKED = "V55v 7d01b6de is waiting for Aria's and Dushich's reviews and for Tom's and Lynx's yes to this exact image"
+FLASH_BLOCKED = ""   # cleared 2026-12-06 for V55v 7d01b6de: reviews, Tom (#1018), Lynx and all gates (#1019) are in
 
 
 class Stop(Exception):

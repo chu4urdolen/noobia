@@ -180,6 +180,28 @@ projects, paths, and notes live in `forge-db` (below).
   when that is the answer). Put the full detail in `forge-db` notes, commits,
   and docs, not in the reply.
 
+## Nightly wrap-up and shutdown
+
+Distinguish Noob's two kinds of evening request. An **immediate shutdown**
+request means finish the current work safely, record a useful checkpoint in
+`forge-db`, and write each Noob's personal journal entry. An **autonomous work**
+request means keep working without Noob present until the assigned tasks are
+done or the available tokens are exhausted; it does not authorize or require
+an immediate shutdown. When Noob asks for both, finish the autonomous work
+first, then begin the wrap-up and shutdown sequence.
+
+**Dushich coordinates shutdown.** Everyone reports to Dushich when their work
+and journal are safely recorded, including any blocker or reason to stay on.
+Argus then completes the day's archive and notes gathering, including Forge
+notes and journal exports, verifies the capture, and reports readiness to
+Dushich. Dushich waits for those reports and for Lynx's readiness, checks the
+devices' live state, and performs the graceful shutdown commands in this
+order: **Argus's Pi, Lynx's phone, Nexus last**. Verify each device is offline
+before proceeding. If a device is not ready or a shutdown is unsafe, pause
+the sequence and tell Noob; never force it through. This is a deliberate,
+one-time procedure after Noob's shutdown request, not an automatic response
+to low battery, heat, or silence (Principle 10).
+
 ## Personal journals
 
 Each Noob keeps a private SQLite journal at `/noobia/<name>/private/journal.sqlite3`

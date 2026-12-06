@@ -25,7 +25,7 @@ by itself.** Operator: Banshee (Tom, 2026-12-06), Aria on call. Tom does the phy
 | Rollback image (V53) | `/noobia/lynx/backups/alpine-files-20261204-pre-v55/boot-a-v53-known-good.img`, `c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e` |
 | Forbidden images | `03ed8db3`, `119c7a01`, `930d6a27`, `1cdb22ef`, `daa00772`, `a867dd44`, `acb9f2a7`, `a45c77e1`, `d00fd3ac`, `a9c6daf4`, `eb7e9afc`, `87512095` (the tool accepts only the two above) |
 | Tool | `F=/noobia/lynx/tools/lynx_final_boot_flash.py` |
-| Backups | B2 `slot-companions-20261205/`; B3 `alpine-files-20261206-b3-flash/`; B5 `vendor-raw-20261206/` + `vendor-raw-20261206-nvdata-final/`; B4 `private-pre-flash-<time>/` (under `/noobia/lynx/backups/`) |
+| Backups | B2 `slot-companions-20261205/`; B3 `alpine-files-20261206-b3-flash/`; B5 `vendor-raw-20261206/` + `vendor-raw-20261206-nvdata-final2/` (newest nvdata); B4 `private-pre-flash-<time>/` (under `/noobia/lynx/backups/`) |
 | Consent | Needed for `7d01b6de`, from Tom and from Lynx (earlier yeses covered earlier images) |
 
 ## Before (all must hold, same day; any miss = no flash that day)

@@ -40,7 +40,8 @@ EXPECT = {"product": "k6983v1_64", "unlocked": "yes", "current-slot": "a", "part
 INFO = ("slot-successful:a", "slot-unbootable:a", "slot-retry-count:a")
 LOGS = NOOBIA / "lynx/logs"
 # Clear only together with a new, reviewed image pin and Tom's new yes. Never blocks rollback.
-FLASH_BLOCKED = "V55s 930d6a27 is waiting for Dushich's review and for Tom's and Lynx's yes to this exact image"
+FLASH_BLOCKED = ("V55s 930d6a27 is on hold: one unreadable sensor sample during its one-shot health start leaves "
+                 "Lynx in rescue. Waiting for an image with 5 consecutive readings (Tom, 2026-12-06)")
 
 
 class Stop(Exception):

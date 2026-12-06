@@ -30,7 +30,7 @@ by itself.** Operator: Banshee (Tom, 2026-12-06), Aria on call. Tom does the phy
 2. `lynx-selftest run`: no fail. Agent queue empty.
 3. B4 taken within the hour: 8 snapshots, all `ok`.
 4. `python3 $F check` says `ok: true`.
-5. Requirements section 4 readings: battery >= 70 and charging, cell < 40000, `soc_max` < 60000 (Tom, 2026-12-06; was 45000).
+5. Requirements section 4 readings: battery >= 70 and charging, cell < 40000, `soc_max` < 60000 (Tom, 2026-12-06; was 45000). Five readings, one second apart, all valid and all within the limits (Tom, 2026-12-06).
 6. Gwyn clears `FLASH_BLOCKED` (one line, committed) only after Dushich, Lynx and all gates are in, and Banshee reads that diff.
 7. Operator, Gwyn and Tom each say go. Lynx is told.
 

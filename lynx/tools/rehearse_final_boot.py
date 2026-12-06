@@ -33,7 +33,7 @@ GUARDS = ("THERMAL_STOP_MILLIDEG=65000\nTHERMAL_HARD_CEILING_MILLIDEG=75000\nBAT
 # /bin/busybox: the real one, except for what would need the phone's kernel or disk.
 WRAPPER = r"""#!/bin/busybox.real sh
 case "$1" in
-insmod) n=${2##*/}; n=$(echo "${n%.ko}" | /bin/busybox.real tr - _); /bin/busybox.real mkdir -p /sys/module/$n; exit 0;;
+insmod) [ -s "$2" ] || { echo "insmod: missing $2" >&2; exit 1; }; n=${2##*/}; n=$(echo "${n%.ko}" | /bin/busybox.real tr - _); /bin/busybox.real mkdir -p /sys/module/$n; exit 0;;
 rmmod) exec /bin/busybox.real rmdir /sys/module/$2;;
 sh) case "$2" in */autonomous-health-preflight.sh) echo REHEARSAL_PREFLIGHT_SKIPPED; exit 0;; esac;;
 blkid) echo '/dev/sdc85: LABEL="LYNXROOT" UUID="13dc3665-b062-405e-b674-ceae8972fc0f" TYPE="ext4"'; exit 0;;

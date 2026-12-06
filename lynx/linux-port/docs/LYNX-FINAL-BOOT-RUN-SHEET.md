@@ -2,7 +2,7 @@
 
 Author: Gwyn, 2026-12-06. Reasons and evidence: `LYNX-FINAL-BOOT-ROUTE-ANALYSIS-20261205.md`
 (packet) and `LYNX-FINAL-BOOT-REQUIREMENTS-20261205.md` (gates). **This sheet authorizes nothing
-by itself.** Operator: Aria, unless Tom names another and that is recorded. Tom does the physical steps.
+by itself.** Operator: Banshee (Tom, 2026-12-06), Aria on call. Tom does the physical steps.
 
 > **Image history.** `1cdb22ef` (V55r) is forbidden: its handoff guard pinned V53's watcher hashes, so it
 > could never leave rescue. V55s (Banshee, b6903ec) fixes the pins and raises the fixed start limits to
@@ -31,9 +31,10 @@ by itself.** Operator: Aria, unless Tom names another and that is recorded. Tom 
 3. B4 taken within the hour: 8 snapshots, all `ok`.
 4. `python3 $F check` says `ok: true`.
 5. Requirements section 4 readings: battery >= 70 and charging, cell < 40000, `soc_max` < 60000 (Tom, 2026-12-06; was 45000).
-6. Operator, Gwyn and Tom each say go. Lynx is told.
+6. Gwyn clears `FLASH_BLOCKED` (one line, committed) only after Dushich, Lynx and all gates are in, and Banshee reads that diff.
+7. Operator, Gwyn and Tom each say go. Lynx is told.
 
-## The steps (one voice gives Tom one instruction at a time)
+## The steps (only Gwyn gives Tom instructions, one at a time; Banshee tells Gwyn when she is ready for each)
 
 | # | Who | Do | Continue only if |
 |---|---|---|---|
@@ -45,7 +46,7 @@ by itself.** Operator: Aria, unless Tom names another and that is recorded. Tom 
 | 6 | Operator | `python3 $F flash --confirm FLASH-V55S-930d6a27` | `written-no-reboot` |
 | 7 | Operator | `python3 $F reboot --confirm REBOOT` | `ok: true` |
 | 8 | Operator | Wait up to 5 min for Alpine `:2222` or rescue `:22` | either answers |
-| 9 | Operator | Full `boot_a` hash over SSH | equals `930d6a27...` |
+| 9 | Operator | Full `boot_a` hash, command below | equals `930d6a27...` |
 | 10 | Tom | Charger back in, when asked | |
 | 11 | All | Requirements section 5, checks 1 to 7 | all pass |
 | 12 | Operator | Forge note `T4 ATTENDED END` | |
@@ -61,6 +62,24 @@ python3 /noobia/lynx/tools/lynx_remote.py run '/sbin/openrc-shutdown -p now' --t
 
 Send the second one once. If she still answers after 3 minutes (as on 2026-12-04), do not send more
 commands: say so, and Tom goes to step 4, holding the keys through the restart.
+
+**Steps 8 and 9, exact commands** (both ports tested read-only on V53, 2026-12-06 20:05; same pinned key,
+`lynx_remote.py` handles it). `:22` is the BusyBox side and normally answers first; it stays up after Alpine
+starts. On the last V53 start the handover came 210 s after power-on, so silence for 3 minutes is normal.
+
+```sh
+L=/noobia/lynx/tools/lynx_remote.py
+# 8: is she there? (Alpine, then rescue). Once Alpine runs, PID 1 is /sbin/openrc-init.
+python3 $L run 'cat /proc/sys/kernel/random/boot_id; tr "\000" " " < /proc/1/cmdline' --timeout 15
+python3 $L run 'cat /proc/sys/kernel/random/boot_id; tr "\000" " " < /proc/1/cmdline' --port 22 --timeout 15
+# 8: only :22 answers: why is she waiting?
+python3 $L run 'tail -n 15 /run/lynx/boot.log; echo ---; tail -n 5 /run/lynx/health-bootstrap-child.log; echo ---; cat /run/lynx/openrc-guard-last.log' --port 22 --timeout 25
+# 9: must print boot_a, 131072, 930d6a27... and a boot_id other than 2c9d96f2 (add --port 22 in rescue)
+python3 $L run 'sed -n s/^PARTNAME=//p /sys/class/block/sdc39/uevent; cat /sys/class/block/sdc39/size; sha256sum /dev/sdc39; cat /proc/sys/kernel/random/boot_id' --timeout 60
+```
+
+In rescue, `..._WAIT` lines mean she is cooling: wait. `FAILED` or `REFUSED` lines, or no Alpine 10 minutes
+after `:22` first answered without a `WAIT` line: copy the three logs to Nexus, then roll back.
 
 **Rescue answering is not a failure by itself.** V55s waits in rescue, on purpose, while the battery is
 at 45 °C or more or any CPU/SoC sensor is at 60 °C or more. Read the boot log there, and let her cool

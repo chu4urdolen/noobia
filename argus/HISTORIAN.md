@@ -12,7 +12,11 @@ python3 /noobia/argus/tools/argus_history.py find Argus --limit 20
 
 Output is bounded JSON, except failures, which print an error and exit nonzero. `events-on` selects only events with an explicit day. A missing or imprecise event date is retained but is never silently converted from `recorded_at`. `find` searches event ID, title, summary, and participants. Results include the first source path and line, record ID, and SHA-256 of the original line.
 
-The database retains every distinct file version as raw bytes with its SHA-256 and UTC capture time. It retains each distinct source line and parsed event without overwriting earlier versions. Reimporting unchanged files adds nothing. A changed line creates another version under the same event ID; both remain queryable. A malformed file is rejected before any of that file is written, and symlinks outside the archive are rejected. The schema has `PRAGMA user_version=3`.
+The database retains every distinct file version as raw bytes with its SHA-256 and UTC capture time. It retains each distinct source line and parsed event without overwriting earlier versions. Reimporting unchanged files adds nothing. A changed line creates another version under the same event ID; both remain queryable. A malformed file is rejected before any of that file is written, and symlinks outside the archive are rejected. The schema has `PRAGMA user_version=4`.
+
+## Authored memories
+
+`memories` holds Argus's narrative accounts in his private SQLite database. Add one with `python3 argus/tools/argus_history.py memory-add --date YYYY-MM-DD --title "Title" --wall < body.txt`; omit `--wall` for a private entry. `memory-list` reads them; `--wall-only` exposes only entries explicitly marked for the status screen. `import-memory-reports` copies the legacy dated daily reports into the database, keyed by source path and SHA-256 so the import is repeatable and preserves revisions. The original files remain as historical sources; new daily memories belong in the DB. Do not import personal journals or the private wishlist.
 
 ## Mysticism register
 

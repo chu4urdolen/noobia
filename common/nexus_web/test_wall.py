@@ -37,9 +37,18 @@ class Wall(unittest.TestCase):
 
     def test_bundle_has_every_panel(self):
         d = self.w.current()
-        for key in ("machines", "screens", "ledger", "people", "gpu", "messages", "council"):
+        for key in ("machines", "screens", "memories", "people", "gpu", "messages", "council"):
             self.assertIn(key, d)
         self.assertEqual([m["name"] for m in d["machines"]], [m["name"] for m in wall.MACHINES])
+
+    def test_memory_excerpts_exclude_evidence_and_private_rows(self):
+        rows = [{"date": "2026-12-05", "title": "Lynx online", "wall_visible": 1,
+                 "body": "# Lynx online\n\nA conversation from the night.\n\n## Evidence\nPrivate citation"},
+                {"date": "2026-12-06", "title": "Private", "wall_visible": 0,
+                 "body": "Personal thought"}]
+        self.assertEqual(wall.memory_excerpts(rows),
+                         [{"date": "2026-12-05", "title": "Lynx online",
+                           "text": "A conversation from the night."}])
 
 
 if __name__ == "__main__":

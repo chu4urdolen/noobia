@@ -112,6 +112,20 @@ CREATE TABLE IF NOT EXISTS mysticism (
     status TEXT NOT NULL DEFAULT 'unverified' CHECK(status IN ('unverified','investigating','corroborated','explained','inconclusive'))
 );
 CREATE INDEX IF NOT EXISTS mysticism_date_idx ON mysticism(observed_date,id);
+CREATE TABLE IF NOT EXISTS memories (
+    id INTEGER PRIMARY KEY,
+    memory_date TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    source_path TEXT,
+    source_sha256 TEXT,
+    wall_visible INTEGER NOT NULL DEFAULT 0 CHECK(wall_visible IN (0,1)),
+    CHECK((source_path IS NULL AND source_sha256 IS NULL) OR
+          (source_path IS NOT NULL AND source_sha256 IS NOT NULL)),
+    UNIQUE(source_path,source_sha256)
+);
+CREATE INDEX IF NOT EXISTS memories_date_idx ON memories(memory_date DESC,id DESC);
 """
 
 
@@ -130,13 +144,71 @@ def connect(db_path):
     connection.execute("PRAGMA foreign_keys=ON")
     connection.execute("PRAGMA journal_mode=WAL")
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, 1, 2, 3):
+    if version not in (0, 1, 2, 3, 4):
         connection.close()
         raise ValueError(f"unsupported history schema version: {version}")
     connection.executescript(SCHEMA)
-    if version < 3:
-        connection.execute("PRAGMA user_version=3")
+    if version < 4:
+        connection.execute("PRAGMA user_version=4")
     return connection
+
+
+def memory_date(value):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise ValueError("memory date must be YYYY-MM-DD")
+    datetime.strptime(value, "%Y-%m-%d")
+    return value
+
+
+def add_memory(connection, day, title, body, *, wall=False, source_path=None, source_sha256=None):
+    day = memory_date(day)
+    title = title.strip()
+    if not 1 <= len(title) <= 200 or not body.strip() or len(body.encode("utf-8")) > 100_000:
+        raise ValueError("memory title must be 1..200 characters and body 1..100000 bytes")
+    if source_path is not None:
+        old = connection.execute(
+            "SELECT id FROM memories WHERE source_path=? AND source_sha256=?",
+            (source_path, source_sha256)).fetchone()
+        if old:
+            return {"id": old[0], "added": False}
+    cursor = connection.execute(
+        "INSERT INTO memories(memory_date,recorded_at,title,body,source_path,source_sha256,wall_visible) "
+        "VALUES(?,?,?,?,?,?,?)",
+        (day, now_utc(), title, body, source_path, source_sha256, int(wall)))
+    return {"id": cursor.lastrowid, "added": True}
+
+
+def import_memory_reports(connection, directory):
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("memory report directory is unavailable or a symlink")
+    results = []
+    for path in sorted(directory.glob("????-??-??-daily-report.md")):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"memory report is not a regular file: {path}")
+        raw = path.read_bytes()
+        if len(raw) > 100_000:
+            raise ValueError(f"memory report is too large: {path}")
+        body = raw.decode("utf-8")
+        title = body.splitlines()[0].removeprefix("# ").strip()
+        if not body.startswith("# "):
+            raise ValueError(f"memory report has no title: {path}")
+        result = add_memory(connection, path.name[:10], title, body, wall=True,
+                            source_path=str(path), source_sha256=hashlib.sha256(raw).hexdigest())
+        results.append({"path": str(path), **result})
+    return results
+
+
+def list_memories(connection, *, wall_only=False, limit=20):
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be 1..100")
+    rows = connection.execute(
+        "SELECT m.id,m.memory_date,m.recorded_at,m.title,m.body,m.source_path,m.source_sha256,m.wall_visible "
+        "FROM memories m WHERE (?=0 OR m.wall_visible=1) AND "
+        "(m.source_path IS NULL OR NOT EXISTS "
+        "(SELECT 1 FROM memories newer WHERE newer.source_path=m.source_path AND newer.id>m.id)) "
+        "ORDER BY m.memory_date DESC,m.id DESC LIMIT ?", (int(wall_only), limit)).fetchall()
+    return [dict(zip(("id", "date", "recorded_at", "title", "body", "source_path",
+                      "source_sha256", "wall_visible"), row)) for row in rows]
 
 
 def parse_record(line, path, line_number):
@@ -468,6 +540,7 @@ def status(connection):
         "forge_records": connection.execute("SELECT COUNT(*) FROM forge_records").fetchone()[0],
         "ledgers": connection.execute("SELECT COUNT(*) FROM daily_ledgers").fetchone()[0],
         "mysticism": connection.execute("SELECT COUNT(*) FROM mysticism").fetchone()[0],
+        "memories": connection.execute("SELECT COUNT(*) FROM memories").fetchone()[0],
         "last_capture_utc": max(captures, default=None),
     }
 
@@ -504,6 +577,15 @@ def main(argv=None):
     source.add_argument("key")
     source.add_argument("sha256")
     sub.add_parser("status")
+    memory_add = sub.add_parser("memory-add", help="read an authored memory from stdin")
+    memory_add.add_argument("--date", required=True)
+    memory_add.add_argument("--title", required=True)
+    memory_add.add_argument("--wall", action="store_true", help="allow this memory on the status screen")
+    memory_list = sub.add_parser("memory-list")
+    memory_list.add_argument("--wall-only", action="store_true")
+    memory_list.add_argument("--limit", type=int, default=20)
+    memory_import = sub.add_parser("import-memory-reports", help="copy legacy daily Markdown reports into the DB")
+    memory_import.add_argument("--directory", type=Path, default=NOOBIA / "argus/history")
     args = parser.parse_args(argv)
     try:
         if args.command in ("events-on", "find") and not 1 <= args.limit <= 1000:
@@ -514,7 +596,7 @@ def main(argv=None):
             raise ValueError("offset must be 0..1000000")
         with closing(connect(args.db)) as connection, connection:
             if args.command == "init":
-                result = {"db": str(args.db), "schema": 3}
+                result = {"db": str(args.db), "schema": 4}
             elif args.command == "import-archive":
                 result = import_archive(connection, args.archive_root)
             elif args.command == "events-on":
@@ -535,6 +617,15 @@ def main(argv=None):
                 result = ledger_on(connection, args.date)
             elif args.command == "source-record":
                 result = source_record(connection, args.kind, args.key, args.sha256)
+            elif args.command == "memory-add":
+                raw = sys.stdin.buffer.read(100_001)
+                if len(raw) > 100_000:
+                    raise ValueError("memory body exceeds 100000 bytes")
+                result = add_memory(connection, args.date, args.title, raw.decode("utf-8"), wall=args.wall)
+            elif args.command == "memory-list":
+                result = list_memories(connection, wall_only=args.wall_only, limit=args.limit)
+            elif args.command == "import-memory-reports":
+                result = import_memory_reports(connection, args.directory)
             else:
                 result = status(connection)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))

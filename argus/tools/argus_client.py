@@ -102,6 +102,8 @@ def call(action, *, date=None, job_id=None, query=None, project=None, actor=None
                 "job": ledger}
     if action == "ledger":
         return remote("history", "ledger", valid_date(date))
+    if action == "memories":
+        return remote("history", "memory-list", "--wall-only", "--limit", "20")
     if action == "events-on":
         offset = valid_offset(offset)
         return page(remote("history", "events-on", valid_date(date), "--limit", "101",
@@ -143,6 +145,7 @@ def main(argv=None):
     collect.add_argument("--date")
     ledger = actions.add_parser("ledger")
     ledger.add_argument("date")
+    actions.add_parser("memories")
     events = actions.add_parser("events-on")
     events.add_argument("date")
     events.add_argument("--offset", type=int, default=0)

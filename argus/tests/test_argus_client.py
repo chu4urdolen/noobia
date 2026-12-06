@@ -9,6 +9,11 @@ import argus_client
 
 
 class ArgusClientTest(unittest.TestCase):
+    def test_memories_request_only_wall_visible_rows(self):
+        with patch.object(argus_client, "remote", return_value=[]) as remote:
+            self.assertEqual(argus_client.call("memories"), [])
+        remote.assert_called_once_with("history", "memory-list", "--wall-only", "--limit", "20")
+
     def test_collect_day_syncs_before_enqueue(self):
         with patch.object(argus_client, "sync", return_value={"sha256": "abc"}) as export, \
              patch.object(argus_client, "sync_journals", return_value=[{"source": "Aria"}]) as journals, \

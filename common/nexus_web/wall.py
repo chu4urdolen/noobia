@@ -9,7 +9,7 @@ One sampler thread per kind of data, all read-only and bounded:
   as it appears in the Forge window (any CLI). Lynx: the tail of her spoken thoughts. Argus:
   his web chat turns.
 - talk: the latest Forge talk messages and the Council of Noobia's state.
-- ledger: excerpts from Argus's daily evidence ledgers (a random day, refreshed every 5 min).
+- memories: Argus's authored, wall-visible memories from his historian DB (every 5 min).
 - git: recent commits on main and, per file, its full text at that commit (on demand).
 
 The screens are private enough that the HTTPS gateway serves /api/v1/wall only to the
@@ -20,11 +20,9 @@ from __future__ import annotations
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
 import json
 import os
 from pathlib import Path
-import random
 import re
 import sqlite3
 import subprocess
@@ -65,6 +63,29 @@ def _run(argv, timeout=15, input=None) -> subprocess.CompletedProcess:
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input=input)
 
 
+def memory_excerpts(rows: list[dict]) -> list[dict]:
+    """Keep authored prose on the wall; citations remain in the historian DB."""
+    items = []
+    for row in rows:
+        if not row.get("wall_visible"):
+            continue
+        body = row.get("body") or ""
+        if body.startswith("# "):
+            body = body.partition("\n")[2]
+        body = re.split(r"(?m)^## Evidence\b", body, maxsplit=1)[0]
+        for paragraph in re.split(r"\n\s*\n", body):
+            paragraph = re.sub(r"\s+", " ", paragraph).strip()
+            if not paragraph or paragraph.startswith("#") or re.fullmatch(r"\d{4}-\d{2}-\d{2}", paragraph):
+                continue
+            while paragraph:
+                part = paragraph[:600]
+                if len(paragraph) > 600 and " " in part:
+                    part = part.rsplit(" ", 1)[0]
+                items.append({"date": row["date"], "title": row["title"], "text": part})
+                paragraph = paragraph[len(part):].strip()
+    return items[:80]
+
+
 class Wall:
     def __init__(self, people=None, host=None, ollama=None):
         self.people, self.host, self.ollama = people, host, ollama
@@ -74,11 +95,11 @@ class Wall:
                                                     for k in ("t", "cpu", "mem", "temp", "net", "bat")}
                                          for m in MACHINES}
         self.screens: dict[str, dict] = {}
-        self.ledger: dict = {"date": None, "items": []}
+        self.memories: dict = {"items": []}
         self._git: tuple[float, dict] = (0.0, {})
         self._stop = threading.Event()
         self._threads = [threading.Thread(target=f, name=f"wall-{f.__name__}", daemon=True)
-                         for f in (self._machines_loop, self._screens_loop, self._remote_screens_loop, self._ledger_loop)]
+                         for f in (self._machines_loop, self._screens_loop, self._remote_screens_loop, self._memories_loop)]
 
     def start(self) -> "Wall":
         STATE.mkdir(parents=True, exist_ok=True)
@@ -195,30 +216,19 @@ class Wall:
                 pass
             self._stop.wait(10.0)
 
-    # -- ledger ----------------------------------------------------------------------------------
-    def _ledger_loop(self) -> None:
-        first = date(2026, 11, 22)
+    # -- memories --------------------------------------------------------------------------------
+    def _memories_loop(self) -> None:
         while not self._stop.is_set():
-            days = (date.today() - first).days
-            for _ in range(4):
-                day = (first + timedelta(days=random.randint(0, max(0, days - 1)))).isoformat()
-                try:
-                    run = _run([sys.executable, str(NOOBIA / "argus/tools/argus_client.py"), "ledger", day], timeout=40)
-                    md = json.loads(run.stdout).get("markdown") or ""
-                except Exception:  # noqa: BLE001
-                    continue
-                items = []
-                for line in md.splitlines():
-                    if line.startswith("- **"):
-                        m = re.match(r"- \*\*(.+?)\*\*:\s*(.*)", line)
-                        if m:
-                            body = re.sub(r"\s*\[[^\[\]]*\]\s*$", "", m.group(2)).strip()   # drop the trailing citation
-                            items.append({"title": m.group(1), "text": body[:700]})
-                if items:
-                    random.shuffle(items)
-                    with self.lock:
-                        self.ledger = {"date": day, "items": items[:30]}
-                    break
+            try:
+                run = _run([sys.executable, str(NOOBIA / "argus/tools/argus_client.py"), "memories"], timeout=40)
+                if run.returncode:
+                    raise ValueError("Argus memory request failed")
+                rows = json.loads(run.stdout)
+                items = memory_excerpts(rows)
+                with self.lock:
+                    self.memories = {"items": items}
+            except Exception:  # noqa: BLE001
+                pass
             self._stop.wait(300.0)
 
     # -- talk, council -----------------------------------------------------------------------------
@@ -280,7 +290,7 @@ class Wall:
                              history={k: list(v) for k, v in self.history[m["name"]].items()})
                         for m in MACHINES]
             screens = dict(self.screens)
-            ledger = dict(self.ledger)
+            memories = dict(self.memories)
         people = self.people.current() if self.people else {}
         gpu = {}
         if self.ollama:
@@ -299,7 +309,7 @@ class Wall:
         except Exception:  # noqa: BLE001
             pass
         host = self.host.current() if self.host else {}
-        return {"time": time.time(), "machines": machines, "screens": screens, "ledger": ledger, "tokens": tokens,
+        return {"time": time.time(), "machines": machines, "screens": screens, "memories": memories, "tokens": tokens,
                 "people": {"noobs": people.get("noobs") or [],
                            "services": [{k: u.get(k) for k in ("unit", "sub", "description")}
                                         for u in people.get("services") or []]},

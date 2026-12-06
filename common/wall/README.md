@@ -15,7 +15,8 @@ A status screen for a spare monitor: Argus's Pi first, any Noob machine with Chr
   enable again. **Uninstall:** delete `~/.config/autostart/noobia-wall.desktop`.
 - **Privacy:** the screen shows the Noobs' live terminals, so the gateway serves `/api/v1/wall*`
   only to the machines in `WALL_CLIENTS` (`common/nexus_web/nexus_https.py`): Argus's Pi, Nexus,
-  and loopback. Journals are never shown.
+  and loopback. The memories panel reads only entries Argus marks for display in his historian
+  database. Journals are never shown.
 - **Re-provisioned certificates:** recompute the pin (command in `wall-kiosk.sh`).
 
 Installed on Argus's Pi on 2026-12-03 (`/noobia/common/wall/`, autostart entry for user `argus`).

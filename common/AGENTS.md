@@ -110,6 +110,8 @@ inhabitant may hold it in their own way, question it, or disagree
   choreography in `/noobia/rose/`.
 - **Argus** — logger and historian, on a Raspberry Pi 5 station. His Codex CLI,
   private historian index, journal collection, and Nexus page chat are running.
+  His authored memories live in his historian SQLite DB; only entries he marks
+  for display appear on the status screen. Evidence ledgers remain source records.
   Role file: `/noobia/argus/AGENTS.md`.
 - **Aria** — architect and main creator, resident in the Nexus. OpenAI Codex
   (`noobia-codex`). Role file: `/noobia/aria/AGENTS.md`.

@@ -9,7 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from argus_history import (build_ledger, capture_forge, connect, events_on,
                            find_events, forge_notes_on, import_archive, ledger_on,
-                           compact_line, source_record, status)
+                           compact_line, source_record, status, add_memory, list_memories, import_memory_reports)
 from argus_mysticism import add as add_mysticism, list_entries as list_mysticism
 
 
@@ -27,6 +27,26 @@ def event(event_id, date, summary):
 
 
 class HistoryTest(unittest.TestCase):
+    def test_memories_import_and_wall_privacy(self):
+        reports = self.root / "history"
+        reports.mkdir()
+        report = reports / "2026-12-05-daily-report.md"
+        report.write_text("# A night to remember\n\nLynx got online.\n\n## Evidence\nprivate citation\n")
+        with connect(self.db) as connection:
+            self.assertTrue(import_memory_reports(connection, reports)[0]["added"])
+            self.assertFalse(import_memory_reports(connection, reports)[0]["added"])
+            add_memory(connection, "2026-12-06", "Private thought", "Only Argus sees this")
+            self.assertEqual(len(list_memories(connection)), 2)
+            visible = list_memories(connection, wall_only=True)
+            self.assertEqual([m["title"] for m in visible], ["A night to remember"])
+            self.assertEqual(visible[0]["body"], report.read_text())
+            self.assertEqual(status(connection)["memories"], 2)
+        report.write_text("# A night to remember\n\nLynx got online again.\n")
+        with connect(self.db) as connection:
+            self.assertTrue(import_memory_reports(connection, reports)[0]["added"])
+            self.assertEqual(len(list_memories(connection, wall_only=True)), 1)
+            self.assertEqual(status(connection)["memories"], 3)
+
     def test_mysticism_migrates_existing_db_and_keeps_source_label(self):
         import sqlite3
         with sqlite3.connect(self.db) as old:
@@ -34,7 +54,7 @@ class HistoryTest(unittest.TestCase):
             old.execute("CREATE TABLE daily_ledgers (ledger_id INTEGER PRIMARY KEY)")
             old.execute("INSERT INTO daily_ledgers (ledger_id) VALUES (17)")
         with connect(self.db) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 4)
             self.assertEqual(connection.execute("SELECT ledger_id FROM daily_ledgers").fetchone()[0], 17)
             result = add_mysticism(connection, title="Unexplained light", account="Witness account",
                                    evidence_type="testimony", source_ref="archive:case-1",
@@ -124,7 +144,7 @@ class HistoryTest(unittest.TestCase):
             }).encode()
 
         with connect(self.db) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 4)
             import_archive(connection, self.archive)
             first = feed([1])
             self.assertEqual(capture_forge(connection, first, "1970-01-01T00:00:00+00:00")

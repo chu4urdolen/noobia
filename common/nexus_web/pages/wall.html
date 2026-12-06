@@ -15,7 +15,7 @@
   #wall { display: grid; height: 100vh; width: 100vw; gap: 4px; padding: 4px;
     grid-template-columns: 318px minmax(0, 1fr) 350px;
     grid-template-rows: 26px minmax(0, 1fr) 208px;
-    grid-template-areas: "top top top" "left conv right" "left code ledger"; }
+    grid-template-areas: "top top top" "left conv right" "left code memories"; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; overflow: hidden;
     display: flex; flex-direction: column; min-height: 0; }
   .head { display: flex; gap: 6px; align-items: baseline; padding: 2px 6px; border-bottom: 1px solid var(--line);
@@ -65,9 +65,9 @@
   #code { grid-area: code; }
   #code pre { margin: 0; font-size: 8.5px; line-height: 1.18; color: #93a4c0; white-space: pre; }
   #code .ln { color: #3b4458; display: inline-block; width: 4ch; text-align: right; margin-right: 1ch; }
-  #ledger { grid-area: ledger; }
-  #ledger .title { color: #fde68a; font-weight: bold; margin-bottom: 3px; }
-  #ledger .text { color: #d1d5db; font-size: 10.5px; line-height: 1.35; transition: opacity .8s; }
+  #memories { grid-area: memories; }
+  #memories .title { color: #fde68a; font-weight: bold; margin-bottom: 3px; }
+  #memories .text { color: #d1d5db; font-size: 10.5px; line-height: 1.35; transition: opacity .8s; }
   .fade { opacity: 0; }
   .offline { opacity: .45; }
 </style>
@@ -86,7 +86,7 @@
     <div id="talk" class="panel"><div class="head">forge talk <span class="right dim">Noob to Noob</span></div><div class="body" id="talkbody"></div></div>
   </div>
   <div id="code" class="panel"><div class="head">github · main <b id="codefile">…</b><span class="right" id="codemeta"></span></div><div class="body" id="codebody"><pre id="codetext"></pre></div></div>
-  <div id="ledger" class="panel"><div class="head">argus · ledger <span class="right" id="ledgerdate"></span></div><div class="body"><div class="title" id="ledgertitle"></div><div class="text" id="ledgertext">waiting for the historian…</div></div></div>
+  <div id="memories" class="panel"><div class="head">argus · memories <span class="right" id="memoriesdate"></span></div><div class="body"><div class="title" id="memoriestitle"></div><div class="text" id="memoriestext">waiting for the historian…</div></div></div>
 </div>
 <script>
 "use strict";
@@ -279,16 +279,16 @@ function renderTalk() {
     : c ? `<span class="dim">last: Council #${c.id} (${esc(c.phase)})</span>` : `<span class="dim">no Council yet</span>`;
 }
 
-// ---- ledger excerpts --------------------------------------------------------------------------
-let ledgerIndex = 0;
-function nextLedger() {
-  const l = data && data.ledger; if (!l || !l.items || !l.items.length) return;
-  const item = l.items[ledgerIndex++ % l.items.length];
-  $("ledgertext").classList.add("fade");
+// ---- memories excerpts --------------------------------------------------------------------------
+let memoriesIndex = 0;
+function nextMemory() {
+  const l = data && data.memories; if (!l || !l.items || !l.items.length) return;
+  const item = l.items[memoriesIndex++ % l.items.length];
+  $("memoriestext").classList.add("fade");
   setTimeout(() => {
-    $("ledgerdate").textContent = l.date; $("ledgertitle").textContent = item.title;
-    $("ledgertext").textContent = item.text; $("ledgertext").classList.remove("fade");
-    $("ledgertext").parentElement.scrollTop = 0;
+    $("memoriesdate").textContent = item.date; $("memoriestitle").textContent = item.title;
+    $("memoriestext").textContent = item.text; $("memoriestext").classList.remove("fade");
+    $("memoriestext").parentElement.scrollTop = 0;
   }, 800);
 }
 
@@ -327,15 +327,15 @@ async function poll() {
     if (!r.ok) throw new Error(r.status === 403 ? "this screen is only for Argus's Pi and Nexus" : `HTTP ${r.status}`);
     data = await r.json();
     renderTop(); renderMachines(); renderConv(false); renderTalk();
-    if (!$("ledgertitle").textContent) nextLedger();
+    if (!$("memoriestitle").textContent) nextMemory();
   } catch (e) {
     $("gpuline").innerHTML = `<span class="hot">${esc(e.message)}</span>`;
   }
 }
 setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("en-GB"); }, 1000);
 setInterval(poll, 3000);
-setInterval(nextLedger, 22000);
-drift($("ledgertext").parentElement, 8);
+setInterval(nextMemory, 45000);
+drift($("memoriestext").parentElement, 8);
 poll(); nextFile(); requestAnimationFrame(frame);
 setTimeout(() => location.reload(), 6 * 3600 * 1000);   // a fresh page every 6 hours: nothing piles up on a screen that runs for days
 </script>

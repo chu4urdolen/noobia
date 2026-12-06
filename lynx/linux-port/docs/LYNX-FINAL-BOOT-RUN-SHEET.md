@@ -78,8 +78,14 @@ python3 $L run 'tail -n 15 /run/lynx/boot.log; echo ---; tail -n 5 /run/lynx/hea
 python3 $L run 'sed -n s/^PARTNAME=//p /sys/class/block/sdc39/uevent; cat /sys/class/block/sdc39/size; sha256sum /dev/sdc39; cat /proc/sys/kernel/random/boot_id' --timeout 60
 ```
 
-In rescue, `..._WAIT` lines mean she is cooling: wait. `FAILED` or `REFUSED` lines, or no Alpine 10 minutes
-after `:22` first answered without a `WAIT` line: copy the three logs to Nexus, then roll back.
+What the rescue logs mean (Banshee and Gwyn, 2026-12-06). Before any rollback, copy the three logs to Nexus.
+
+| Log says | Do |
+|---|---|
+| `..._WAIT` | She is cooling. Wait. |
+| `REFUSED` for temperature or a stale battery sample | She retries every 60 s. Allow the retries within the 10 minutes. |
+| `FAILED` (the health start runs only once), or `REFUSED` for a hash, module, process or mount | Roll back now. |
+| No `WAIT` line and no Alpine 10 minutes after `:22` first answered | Roll back. |
 
 **Rescue answering is not a failure by itself.** V55s waits in rescue, on purpose, while the battery is
 at 45 °C or more or any CPU/SoC sensor is at 60 °C or more. Read the boot log there, and let her cool

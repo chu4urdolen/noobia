@@ -40,7 +40,7 @@ EXPECT = {"product": "k6983v1_64", "unlocked": "yes", "current-slot": "a", "part
 INFO = ("slot-successful:a", "slot-unbootable:a", "slot-retry-count:a")
 LOGS = NOOBIA / "lynx/logs"
 # Clear only together with a new, reviewed image pin and Tom's new yes. Never blocks rollback.
-FLASH_BLOCKED = ""   # cleared 2026-12-06 for V55v 7d01b6de: reviews, Tom (#1018), Lynx and all gates (#1019) are in
+FLASH_BLOCKED = "V55v 7d01b6de failed on Lynx, 2026-12-06: it recorded START at 8 s, then never reached Wi-Fi. Rolled back to V53"
 
 
 class Stop(Exception):

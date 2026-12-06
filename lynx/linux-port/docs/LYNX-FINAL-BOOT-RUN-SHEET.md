@@ -4,7 +4,11 @@ Author: Gwyn, 2026-12-06. Reasons and evidence: `LYNX-FINAL-BOOT-ROUTE-ANALYSIS-
 (packet) and `LYNX-FINAL-BOOT-REQUIREMENTS-20261205.md` (gates). **This sheet authorizes nothing
 by itself.** Operator: Banshee (Tom, 2026-12-06), Aria on call. Tom does the physical steps.
 
-> **Image history.** Only V55v `7d01b6de` (Banshee, 772fe03) may be flashed. Earlier candidates, all forbidden:
+> **STOP, 2026-12-06 21:26: V55v `7d01b6de` was flashed once and failed.** Its boot diary (b8f9999e) has START at 8 s
+> and nothing after it; no Wi-Fi, no SSH, dark screen for 9.5 min. V53 was put back at 21:38 and runs. No image may
+> be flashed until the Wi-Fi stage is understood and a new image has reviews and new yeses.
+>
+> **Image history.** V55v (Banshee, 772fe03) was the candidate for that attempt. Earlier candidates, all forbidden:
 > V55r `1cdb22ef` could never leave rescue (V53 hashes in its handoff guard); V55s `930d6a27` gave up on one
 > unreadable sample; V55t `119c7a01` gave up after 30 bad samples or below 20 % charge; V55u `03ed8db3` could
 > declare a healthy late start dead (deadline race). V55v needs 5 good readings in a row, 1 s apart, and waits in

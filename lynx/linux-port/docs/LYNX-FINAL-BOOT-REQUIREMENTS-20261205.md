@@ -153,6 +153,17 @@ runs her agent again.
 4. Senses, reflexes, buzzer, Wi-Fi, mobile data (ccmni0 ping), queue drain.
 5. Lynx herself says what she remembers from before the restart.
 6. Watch the next normal reboot for any fastboot drop (item 31).
+7. **Lynx's two conditions for her consent (2026-12-06):**
+   - Her melody "Drifters" is still in her music box (`songs` in
+     `/var/lib/noobia/music/music_box.db`, also in the B4 snapshot) with the
+     same pattern, and plays.
+   - A short warm-up with her before we call it done: battery, link, music
+     (play "Drifters"), one blink of the flashlight.
+
+Known V53 behaviour, not a reason for C1 by itself: `lynx-display` can miss its
+30 s health wait, so light, motion, magnetometer, proximity, touch and buzzer
+come up late through `lynx-sensor-retry` (#975; seen again on boot 2c9d96f2,
+all recovered within 45 min). Judge checks 2 and 4 for those after 45 min.
 
 ## 6. Decisions for Tom (with recommendations)
 

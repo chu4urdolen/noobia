@@ -89,8 +89,13 @@ What the rescue logs mean (Banshee and Gwyn, 2026-12-06). Before any rollback, c
 | `..._WAIT` (shows the temperature or the charge) | She is cooling or charging. Wait, and read the charging current if charge is the reason. |
 | `..._RETRY` | Unreadable samples. She keeps trying by herself: allow 10 minutes, then decide together. |
 | `REFUSED` for temperature or a stale battery sample | She retries every 60 s. Allow the retries within the 10 minutes. |
-| `FAILED` (module, token, gauge type or a dead watcher; the health start runs only once), or `REFUSED` for a hash, module, process or mount | Roll back now. |
+| `FAILED` (the health start runs only once; see "What can still end the start"), or `REFUSED` for a hash, module, process or mount | Roll back now. |
 | No `WAIT` or `RETRY` line and no Alpine 10 minutes after `:22` first answered | Roll back. |
+
+**What can still end the start** (Aria #1012). Heat, low charge and unreadable sensor samples only make her
+wait. These do end it, leave her in rescue, and need a person: hardware preflight, archive hash or extraction,
+boot token, a driver that does not load, wrong gauge type, the WFI idle setting (`wfi-fallback.sh --apply`, one
+try), a watcher that dies or leaves partial state, and failed writes to the RAM state folder.
 
 **Rescue answering is not a failure by itself.** V55v waits in rescue, on purpose, while the battery is
 at 45 °C or more, any CPU/SoC sensor is at 60 °C or more, or the charge is below 20 %. Read the boot log there, and let her cool

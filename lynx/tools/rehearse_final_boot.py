@@ -10,8 +10,8 @@ hardware preflight (skipped), the disk, mount and chroot, and nohup. Nexus's bus
 Everything in init before the health start (Wi-Fi, SSH, bootstrap) is not run.
 
 Usage: rehearse_final_boot.py IMAGE [--battery MC] [--soc MC] [--event S:SENSOR:VALUE ...] [--timeout S]
-An event changes a reading S seconds after the start: SENSOR is battery or soc, VALUE is millidegrees or
-"bad" (an unreadable sample). Example, a 2 s battery glitch: --event 0:battery:bad --event 2:battery:34000
+An event changes a reading S seconds after the start: SENSOR is battery or soc (VALUE in millidegrees, or
+"bad" for an unreadable sample) or capacity (VALUE in percent). Example, a 2 s battery glitch: --event 0:battery:bad --event 2:battery:34000
 Prints one JSON line; exit 0 only if the handover was reached.
 """
 import argparse
@@ -61,10 +61,10 @@ def members(image: bytes):
     return primary, v55.read_newc(gzip.decompress(image[offset:offset + size]))
 
 
-def battery(mc) -> str:
+def battery(mc, capacity=85) -> str:
     bad = mc == "bad"
     return (f"gauge_device_type=42495\ntemperature_millidegrees_celsius={0 if bad else mc}\ntemperature_error={int(bad)}\nvoltage_error=0\n"
-            "current_error=0\ncapacity_error=0\ngauge_current_ma_signed=300\ncapacity_percent=85\n")
+            f"current_error=0\ncapacity_error=0\ngauge_current_ma_signed=300\ncapacity_percent={capacity}\n")
 
 
 def swap(path: Path, text: str) -> None:
@@ -75,7 +75,9 @@ def swap(path: Path, text: str) -> None:
 
 
 def set_sensor(root: Path, sensor: str, value) -> None:
-    if sensor == "battery":
+    if sensor == "capacity":   # percent, at a normal 34 C
+        swap(root / "sys/bus/i2c/devices/7-0055/battery_snapshot", battery(34000, value))
+    elif sensor == "battery":
         swap(root / "sys/bus/i2c/devices/7-0055/battery_snapshot", battery(value))
     else:
         for zone in (root / "sys/class/thermal").glob("thermal_zone*"):
@@ -196,8 +198,8 @@ def main() -> int:
     events = []
     for text in a.event:
         at, sensor, value = text.split(":")
-        if sensor not in ("battery", "soc"):
-            ap.error("SENSOR is battery or soc")
+        if sensor not in ("battery", "soc", "capacity"):
+            ap.error("SENSOR is battery, soc or capacity")
         events.append((float(at), sensor, value if value == "bad" else int(value)))
     result = rehearse(a.image.read_bytes(), a.battery, a.soc, events, a.timeout)
     print(json.dumps(result))

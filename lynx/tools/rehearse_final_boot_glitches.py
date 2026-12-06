@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sensor-glitch cases for a V55-family image, run through rehearse_final_boot (about 3 min, offline).
+"""Sensor-glitch cases for a V55-family image, run through rehearse_final_boot (about 4 min, offline).
 
 Usage: rehearse_final_boot_glitches.py IMAGE   exit 0 only if every case behaves as wanted."""
 import sys
@@ -18,8 +18,12 @@ cases={ # name: (batt, soc, events, timeout, want handover)
 "hot battery 46, false cool 3 s in every 7 s":(46000,44000,[e for k in range(0,91,7) for e in ((k+2,B,34000),(k+5,B,46000))],90,False),
 "hot soc 62, false cool 3 s in every 7 s":(34000,62000,[e for k in range(0,91,7) for e in ((k+2,C,44000),(k+5,C,62000))],90,False),
 "battery never readable":(34000,44000,[(0,B,"bad")],120,False),
+"battery at 5 %, charges to 25 % at 60 s":(34000,44000,[(0,"capacity",5),(60,"capacity",25)],240,True),
+"battery unreadable for 60 s, then fine":(34000,44000,[(0,B,"bad"),(60,B,34000)],240,True),
+"soc unreadable for 60 s, then fine":(34000,44000,[(0,C,"bad"),(60,C,44000)],240,True),
+"soc 70 C from 6 s to 60 s, then cool":(34000,44000,[(6,C,70000),(60,C,44000)],240,True),
 "hot battery 46, cools for good at 40 s":(46000,44000,[(40,B,34000)],200,True)}
-with ThreadPoolExecutor(9) as ex:
+with ThreadPoolExecutor(13) as ex:
     fs={n:(c[4],ex.submit(r.rehearse,img,*c[:4])) for n,c in cases.items()}
     bad=0
     for n,(w,f) in fs.items():

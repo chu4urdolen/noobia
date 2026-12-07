@@ -147,6 +147,17 @@ class UsbRescueTest(unittest.TestCase):
             self.assertFalse((gadget / "configs/c.1/ncm.usb0").exists())
             self.assertIn("status=stopped", state.read_text())
 
+    def test_failed_ip_write_still_records_state_line_and_initd_after_lynx_dropbear(self):
+        self.assertIn("after lynx-dropbear", INITD.read_text())
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env, _, state, _ = self._make_env(root)
+            (root / "bin/ip").write_text("#!/bin/sh\nexit 1\n")
+            res = subprocess.run(["sh", str(SCRIPT), "--start"], env=env, capture_output=True, text=True)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertTrue(state.exists())
+            self.assertIn("status=ip_failed", state.read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

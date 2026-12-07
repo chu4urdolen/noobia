@@ -192,8 +192,12 @@ do_start() {
         ln -s "$GADGET_DIR/functions/ncm.usb0" "$GADGET_DIR/configs/c.1/ncm.usb0"
     fi
 
-    # Step 6: bind UDC and verify by read-back.
-    printf '%s\n' "$udc" > "$GADGET_DIR/UDC"
+    # Step 6: bind UDC and verify by read-back (always write state even under set -e).
+    if ! printf '%s\n' "$udc" > "$GADGET_DIR/UDC" 2>/dev/null; then
+        write_state "status=bind_failed reason=udc_write_error xhci=present mtu3=loaded udc=$udc"
+        log "failed to write $udc to $GADGET_DIR/UDC"
+        return 1
+    fi
     bound=$(cat "$GADGET_DIR/UDC" 2>/dev/null || true)
     if [ "$bound" != "$udc" ]; then
         write_state "status=bind_failed xhci=present mtu3=loaded udc=$udc bound=${bound:-empty}"
@@ -207,8 +211,16 @@ do_start() {
         sleep 1
     done
     if [ -d "$SYS_ROOT/class/net/$USB_IFACE" ]; then
-        ip addr replace "$USB_IP" dev "$USB_IFACE"
-        ip link set "$USB_IFACE" up
+        if ! ip addr replace "$USB_IP" dev "$USB_IFACE"; then
+            write_state "status=ip_failed reason=addr_replace xhci=present mtu3=loaded udc=$udc bound=$bound iface=$USB_IFACE"
+            log "ip addr replace $USB_IP dev $USB_IFACE failed"
+            return 1
+        fi
+        if ! ip link set "$USB_IFACE" up; then
+            write_state "status=ip_failed reason=link_up xhci=present mtu3=loaded udc=$udc bound=$bound iface=$USB_IFACE"
+            log "ip link set $USB_IFACE up failed"
+            return 1
+        fi
     else
         write_state "status=no_iface xhci=present mtu3=loaded udc=$udc bound=$bound iface=missing"
         log "interface $USB_IFACE did not appear after UDC bind"

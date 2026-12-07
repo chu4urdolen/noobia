@@ -24,12 +24,20 @@ class RtcMt6685Test(unittest.TestCase):
                                   f"forbidden term {word} in {path.name}")
 
     def _make_env(self, root: Path, *, disable=False, has_deps=True,
-                  sys_epoch=1796652600, rtc_epoch=1796652500):
+                  sys_epoch=1796652600, rtc_epoch=1796652500,
+                  bootmode: int | None = 0, truncate_atag=False):
+        import struct
         bin_dir = root / "bin"
         bin_dir.mkdir()
         mod_dir = root / "mods"
         mod_dir.mkdir()
         (mod_dir / "rtc-mt6685.ko").write_bytes(b"rtc")
+        atag_boot = root / "atag_boot"
+        if bootmode is not None:
+            if truncate_atag:
+                atag_boot.write_bytes(struct.pack("<II", 4, 0x54410001))
+            else:
+                atag_boot.write_bytes(struct.pack("<III", 4, 0x54410001, bootmode))
         proc_mod = root / "proc_modules"
         if has_deps:
             proc_mod.write_text("mt6685_core 16384 0 - Live 0x0\naee_aed 86016 1 - Live 0x0\n")
@@ -78,6 +86,7 @@ class RtcMt6685Test(unittest.TestCase):
             "LYNX_PROC_MODULES": str(proc_mod),
             "LYNX_SYS_ROOT": str(sys_root),
             "LYNX_RTC_DEV": str(rtc_dev),
+            "LYNX_ATAG_BOOT": str(atag_boot),
         }
         return env, calls_log, root / "rtc.state"
 
@@ -123,6 +132,25 @@ class RtcMt6685Test(unittest.TestCase):
             res = subprocess.run(["sh", str(SCRIPT), "--sync-to-hw"], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertNotIn("hwclock -w", calls.read_text())
+
+    def test_bootmode_8_9_missing_and_truncated_skip_insmod(self):
+        for label, kwargs, expected_reason in (
+            ("mode8", {"bootmode": 8}, "reason=charger_bootmode bootmode=8"),
+            ("mode9", {"bootmode": 9}, "reason=charger_bootmode bootmode=9"),
+            ("missing", {"bootmode": None}, "reason=bootmode_unreadable"),
+            ("truncated", {"bootmode": 0, "truncate_atag": True}, "reason=bootmode_unreadable"),
+        ):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as td:
+                env, calls, state = self._make_env(Path(td), **kwargs)
+                res = subprocess.run(["sh", str(SCRIPT), "--start"], env=env, capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(calls.read_text().strip(), "")
+                self.assertIn(expected_reason, state.read_text())
+
+    def test_initd_orders_before_lynx_time_sync_without_localmount(self):
+        text = INITD.read_text()
+        self.assertIn("before lynx-time-sync", text)
+        self.assertNotIn("need localmount", text)
 
 
 if __name__ == "__main__":

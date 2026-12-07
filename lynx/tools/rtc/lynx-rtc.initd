@@ -5,8 +5,7 @@
 description="Lynx MT6685 hardware clock (rtc-mt6685)"
 
 depend() {
-    need localmount
-    before chronyd ntpd
+    before lynx-time-sync
 }
 
 start() {

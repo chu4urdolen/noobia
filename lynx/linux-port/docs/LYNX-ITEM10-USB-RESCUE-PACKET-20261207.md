@@ -2,7 +2,7 @@
 
 - **Author:** Banshee, 2026-12-07
 - **Status:** **READY FOR REVIEW — DO NOT INSTALL BEFORE T4 48-HOUR WINDOW ENDS (Wed 2026-12-09 ~16:15 EET).**
-- **Scope:** Offline audit + install packet for a wired USB CDC NCM rescue SSH path (`10.77.0.2/30:2222` on Lynx ↔ `10.77.0.1/30` on Nexus) so Nexus can still reach Lynx over USB if Wi-Fi AP drops.
+- **Scope:** Offline audit + install packet for a wired USB CDC NCM rescue SSH path (`10.77.0.2/30:2222` on Lynx ↔ `10.77.0.1/30` on Nexus) so Nexus can still reach Lynx over USB if Wi-Fi AP drops. **Plain scope limit:** this OpenRC service runs in Alpine userspace, so it helps **only when Alpine is up** — it does **not** run in BusyBox rescue.
 - **No phone modifications performed.** All live facts below come from strictly read-only queries on boot `c91fa923` (V55w).
 
 ---
@@ -37,8 +37,8 @@ Zero extra gadget `.ko` modules are needed:
 
 | Source (repo) | Target (Lynx) | Mode | SHA-256 |
 | --- | --- | --- | --- |
-| `lynx/tools/usb_rescue/lynx-usb-rescue.sh` | `/usr/libexec/lynx/lynx-usb-rescue.sh` | `0755` | `ba52998ebfd67c139fc9367eda2e72fabc26b3c5fd65afd208afa01e744936ac` |
-| `lynx/tools/usb_rescue/lynx-usb-rescue.initd` | `/etc/init.d/lynx-usb-rescue` | `0755` | `1f9d68afdbfcfd296c95e37f598becd88c5b027c760cc33be7f95351ee0bdb6c` |
+| `lynx/tools/usb_rescue/lynx-usb-rescue.sh` | `/usr/libexec/lynx/lynx-usb-rescue.sh` | `0755` | `72e17120d857938919f949f5e4b432d810b65cf3beb76e146d18a19b504a98b0` |
+| `lynx/tools/usb_rescue/lynx-usb-rescue.initd` | `/etc/init.d/lynx-usb-rescue` | `0755` | `ac2fda0881dc8419fc393d1ce49df0bf065db5ac7ef5127684219a0030ee477d` |
 
 ### 1.5 Why `xhci-mtk-hcd.ko` is loaded first (and gated)
 Per `LYNX-USB-MTU3-BOOT-ANALYSIS-20261121.md`, stock `mtu3.ko` host-init stores the xHCI child's driver pointer without a NULL check (`0x54d4..0x54e0`). `lynx-usb-rescue.sh` therefore:
@@ -58,7 +58,7 @@ Live `ss -tlnp` on boot `c91fa923` shows Dropbear is bound specifically to `192.
 ## 2. Charging & Power-on-by-USB Risk Analysis
 
 1. **Power-on-by-USB behaviour (observed 2026-12-07 16:05):** Hardware PMIC/bootloader behaviour when VBUS is present while powered off. Loading `mtu3.ko` in Alpine userspace has **zero effect** on off-state USB power-on.
-2. **OTG VBUS sourcing risk (mitigated):** `usb0@11201000` has `dr_mode = "otg"`. Because `extcon-mtk-usb.ko` is omitted AND `lynx-usb-rescue.sh` writes `device` to `/sys/devices/platform/soc/11201000.usb0/mode` if writable, `mtu3` stays strictly in peripheral mode and will not source 5 V VBUS.
+2. **OTG VBUS sourcing risk (honest status + attended check):** `usb0@11201000` has `dr_mode = "otg"` + `mediatek,force-vbus` (no `extcon`). Offline binary audit of `mtu3.ko` confirms it registers both a sysfs `mode` attribute (`sysfs_create_group` / `mode_store`, accepting `device`/`host`) and `usb_role_switch` (`ssusb_role_sw_set`). Omitting `extcon-mtk-usb.ko` avoids automatic TCPC host-role switching, and `lynx-usb-rescue.sh` writes `device` to `/sys/devices/platform/soc/11201000.usb0/mode` if writable. **However, `mtu3`'s exact default role at probe before that write is not yet proven on live hardware** — Phase 1 attended trial MUST inspect `cat /sys/devices/platform/soc/11201000.usb0/mode` and confirm `mt6375_charger` does not source 5 V VBUS.
 3. **Charging current while connected to Nexus vs wall charger:**
    - Connected to Nexus (USB host): `MaxPower=500` negotiates standard 500 mA SDP charging (same as any USB peripheral).
    - Connected to wall charger (DCP, no USB host): D+/D- remain shorted by the charger, no USB enumeration occurs, and `mt6375_charger` negotiates normal wall charging.
@@ -137,4 +137,4 @@ rc-update add lynx-usb-rescue default
 ## 7. Attendance & Offline Tests
 
 - **Attendance:** Phase 1 requires **attended** execution with Tom + Nexus USB cable present (and after the 48-hour T4 window closes on Wed 2026-12-09 ~16:15 EET).
-- **Offline tests:** `python3 /noobia/lynx/tools/usb_rescue/test_usb_rescue.py -v` — **4/4 OK** (`sh -n`, Principle-10 forbidden-word scan, disable-switch no-op, xhci-absent gate withholds `mtu3`, happy path load order + NCM bind + no default route + clean `--stop`).
+- **Offline tests:** `python3 /noobia/lynx/tools/usb_rescue/test_usb_rescue.py -v` — **5/5 OK** (`sh -n`, Principle-10 forbidden-word scan, disable-switch no-op, xhci-absent gate withholds `mtu3`, happy path load order + NCM bind + no default route + clean `--stop`, failed `ip` still records honest state line, `after lynx-dropbear`).

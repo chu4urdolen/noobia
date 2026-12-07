@@ -6,7 +6,7 @@ description="Lynx wired USB NCM rescue path (mtu3 + configfs)"
 
 depend() {
     need localmount
-    after sshd dropbear
+    after lynx-dropbear
 }
 
 start() {

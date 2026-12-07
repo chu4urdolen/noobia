@@ -9,6 +9,7 @@ MOD_DIR=${LYNX_RTC_MOD_DIR:-/lib/modules/$(uname -r)}
 PROC_MODULES=${LYNX_PROC_MODULES:-/proc/modules}
 SYS_ROOT=${LYNX_SYS_ROOT:-/sys}
 RTC_DEV=${LYNX_RTC_DEV:-/dev/rtc0}
+ATAG_BOOT=${LYNX_ATAG_BOOT:-/proc/device-tree/chosen/atag,boot}
 MIN_SANE_EPOCH=${LYNX_RTC_MIN_EPOCH:-1767225600}  # 2026-01-01T00:00:00Z
 INSMOD_TIMEOUT_S=${LYNX_INSMOD_TIMEOUT_S:-10}
 
@@ -34,12 +35,41 @@ bounded_insmod() {
     fi
 }
 
+read_bootmode() {
+    # Word at byte offset 8 (32-bit LE uint) of /proc/device-tree/chosen/atag,boot.
+    # Modes 8 and 9 are charger/KPOC boot; rtc-mt6685.ko calls kernel_restart if a
+    # stored Android power-on alarm is due in those modes (Gwyn #1061).
+    if [ ! -r "$ATAG_BOOT" ]; then
+        return 1
+    fi
+    bytes=$(wc -c < "$ATAG_BOOT" 2>/dev/null | tr -d ' \n' || echo 0)
+    case "$bytes" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$bytes" -ge 12 ] || return 1
+    mode=$(od -An -j8 -N4 -tu4 "$ATAG_BOOT" 2>/dev/null | tr -d ' \n' || true)
+    case "$mode" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s\n' "$mode"
+    return 0
+}
+
 do_start() {
     if [ -e "$DISABLE_FLAG" ]; then
         write_state "status=disabled flag=$DISABLE_FLAG"
         log "disabled by $DISABLE_FLAG; skipping rtc-mt6685 load"
         return 0
     fi
+
+    bootmode=$(read_bootmode 2>/dev/null || true)
+    if [ -z "$bootmode" ]; then
+        write_state "status=skipped reason=bootmode_unreadable"
+        log "atag,boot missing or unreadable ($ATAG_BOOT); skipping rtc-mt6685"
+        return 0
+    fi
+    if [ "$bootmode" = 8 ] || [ "$bootmode" = 9 ]; then
+        write_state "status=skipped reason=charger_bootmode bootmode=$bootmode"
+        log "bootmode=$bootmode (charger/KPOC); skipping rtc-mt6685 to avoid power-on alarm restart"
+        return 0
+    fi
+    log "bootmode=$bootmode ok"
 
     for req in mt6685_core aee_aed; do
         if ! grep -q "^${req} " "$PROC_MODULES" 2>/dev/null; then
@@ -103,8 +133,8 @@ do_start() {
         fi
     fi
 
-    write_state "status=ready module=loaded rtc_epoch=$rtc_epoch sys_epoch=$sys_epoch sync=$synced"
-    log "ready: rtc_epoch=$rtc_epoch sys_epoch=$sys_epoch sync=$synced"
+    write_state "status=ready module=loaded bootmode=$bootmode rtc_epoch=$rtc_epoch sys_epoch=$sys_epoch sync=$synced"
+    log "ready: bootmode=$bootmode rtc_epoch=$rtc_epoch sys_epoch=$sys_epoch sync=$synced"
 }
 
 do_sync_to_hw() {

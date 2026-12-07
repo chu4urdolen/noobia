@@ -14,7 +14,10 @@
 - Lynx's real hardware RTC is the **MediaTek MT6685 Clock IC** on SPMI bus `spmi-0/0-09`.
 - Live sysfs (boot `c91fa923`) already shows the unbound platform device waiting for its driver:
   `/sys/bus/platform/devices/mt6685-rtc -> ../../../devices/platform/1c015000.spmi/spmi-0/0-09/mt6685-rtc`
-- Both prerequisites are **already loaded** in `/proc/modules`: `mt6685_core` (SPMI parent) and `aee_aed` (`rtc-mt6685.ko`'s only module dependency).
+- Both prerequisites are **already loaded in BusyBox `init` before OpenRC starts** (proven from V55w `26c0ccc7` image bytes):
+  - `aee_aed.ko` is loaded at `primary/etc/lynx/bootstrap-base-modules.load:2`.
+  - `mt6685-core.ko` is loaded at `supplement/etc/lynx/radio-clock-guard.sh:47` (during the BusyBox Wi-Fi stage).
+  - Therefore `lynx-rtc.initd` safely runs `before lynx-time-sync` (without `need localmount`), restoring time from `/dev/rtc0` before `lynx-time-sync` starts on offline boots.
 - `/sys/class/rtc/` is currently empty.
 
 ---
@@ -36,17 +39,17 @@ Live kernel: `5.10.149-android12-9-o-g311738fbb5a8 #1 SMP PREEMPT Thu Aug 10 05:
 
 | Source (repo) | Target (Lynx) | Mode | SHA-256 |
 | --- | --- | --- | --- |
-| `lynx/tools/rtc/lynx-rtc.sh` | `/usr/libexec/lynx/lynx-rtc.sh` | `0755` | `eb4845771992645d80c029a0f8a3fdcff922f714d6dea64359e8c97e7654a169` |
-| `lynx/tools/rtc/lynx-rtc.initd` | `/etc/init.d/lynx-rtc` | `0755` | `2d0b167ac90616725bcea6e4767b13256edce4e93b29e551d722c292e5492e24` |
+| `lynx/tools/rtc/lynx-rtc.sh` | `/usr/libexec/lynx/lynx-rtc.sh` | `0755` | `7c6f9b38786ffcd8621b1ab90560c24b8e654d0fcd0f713673a80bc65adde6fe` |
+| `lynx/tools/rtc/lynx-rtc.initd` | `/etc/init.d/lynx-rtc` | `0755` | `0511e6bc21755ba2774d76af272e5aa1ac7c231ffb7b4b5b2a6fc782e724cb24` |
 
 ---
 
 ## 3. Charging, USB-Power-On & Principle-10 Risk Analysis
 
 1. **Charging & USB power-on:** **No risk.** `rtc-mt6685.ko` communicates solely with the MT6685 clock IC over SPMI (`spmi-0/0-09`) via `regmap` and does not touch `mt6375_charger`, `tcpc_mt6375`, or USB VBUS.
-2. **Principle-10 binary audit (`kernel_restart` symbol):**
-   - `readelf -r` / `readelf -sW` on `rtc-mt6685.ko` shows one `kernel_restart` call at `.text+0x1e2c` inside `mtk_rtc_reboot`, gated by the `kpoc_alarm` flag (Kernel Power-Off Charging alarm, used only if Android KPOC sets a power-on alarm).
-   - `lynx-rtc.sh` **never** sets `wakealarm` or any power-on alarm; it only reads `/dev/rtc0` (`hwclock -s -u`) when system time is pre-2026 (`< 1767225600`) and RTC time is sane (`>= 1767225600`), and writes valid system time back (`hwclock -w -u`) on seed/clean shutdown.
+2. **Principle-10 binary audit (`kernel_restart` in charger/KPOC bootmode 8 or 9 — Gwyn #1061):**
+   - Disassembly of `rtc-mt6685.ko` (`5089539b`) shows the IRQ thread (`0x20c4..0x2220`) queues `mtk_rtc_work_queue` → `kernel_restart` (`0x1e2c`) whenever a power-on alarm stored in the MT6685 chip is within `-1..+4 s` of now **AND** `atag,boot` bootmode is `8` or `9` (`0x21c8: and ~1, cmp 8`). A leftover Android alarm in hardware is enough — we do not need to set one, and Lynx can self-boot on USB.
+   - **Mitigation in `lynx-rtc.sh`:** Before calling `insmod`, `read_bootmode()` reads the 32-bit LE word at offset 8 of `/proc/device-tree/chosen/atag,boot` (observed `0` on normal boot `c91fa923`). If `bootmode` is `8`, `9`, missing, truncated, or unreadable, `lynx-rtc.sh` **skips `insmod`**, logs the mode, and exits 0. `lynx-rtc.sh` also never sets `wakealarm`.
 3. **Time-jump safety:** If the hardware RTC has never been set (epoch `< 1767225600`), `lynx-rtc.sh` will **never** overwrite a sane system clock; instead it seeds `/dev/rtc0` from the sane system clock.
 
 ---
@@ -109,4 +112,4 @@ rc-update add lynx-rtc default
 ## 8. Attendance & Offline Tests
 
 - **Attendance:** Lightly attended (SSH session with Aria/Banshee after the 48-hour T4 window closes Wed 2026-12-09 ~16:15 EET; no physical cable required).
-- **Offline tests:** `python3 /noobia/lynx/tools/rtc/test_rtc.py -v` — **6/6 OK** (`sh -n`, Principle-10 + no-`wakealarm` scan, disable-switch no-op, missing `aee_aed` safe skip, pre-2026 system clock restored from sane RTC, unset RTC never overwrites sane system clock, `--sync-to-hw` refuses pre-2026 system clock).
+- **Offline tests:** `python3 /noobia/lynx/tools/rtc/test_rtc.py -v` — **8/8 OK** (`sh -n`, Principle-10 + no-`wakealarm` scan, disable-switch no-op, bootmode 8/9/missing/truncated all skip `insmod`, `before lynx-time-sync` without `need localmount`, missing `aee_aed` safe skip, pre-2026 system clock restored from sane RTC, unset RTC never overwrites sane system clock, `--sync-to-hw` refuses pre-2026 system clock).

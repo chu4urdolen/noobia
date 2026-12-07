@@ -34,6 +34,7 @@ CONTACT_BOOK = os.path.join(ROOT, "common", "tools", "contact_book.py")
 INTERVAL = int(os.environ.get("NOOBIA_WIFI_GUARD_INTERVAL", "15"))
 HEARTBEAT = 20      # cycles between repeated outage lines
 FALL_CYCLES = 3     # failed reconnects before Nexus may become the AP
+SCAN_EVERY = 4      # cycles between scans as AP; a scan stalls the uplink for seconds
 RETURN_SIGHTS = 2   # sightings of the router in a row before handing back
 UPLINK_BAD = 3      # cycles without internet before changing uplink
 MTEL_RETRY = 600    # seconds on 1F6C before trying MTEL again
@@ -94,7 +95,7 @@ class Guard:
                  hosts_conf=HOSTS_CONF):
         self.hosts_conf, self.learn_in = hosts_conf, 0
         self.run, self.now, self.off = run, now, off
-        self.degraded = self.sights = self.uplink_bad = 0
+        self.degraded = self.sights = self.uplink_bad = self.scan_in = 0
         self.backup_since = 0.0
 
     # --- facts
@@ -165,6 +166,16 @@ class Guard:
         # 1F6C uses the same subnet: the Noobs on our AP must win over it.
         self.run("ip", "route", "replace", "192.168.100.0/24", "dev", LAN,
                  "src", LAN_IP, "metric", "5")
+        self.dns_for_gateway(True)
+
+    def dns_for_gateway(self, on):
+        """Noobs that use 192.168.100.1 for DNS get an answer from our dnsmasq."""
+        for proto in ("udp", "tcp"):
+            rule = ("PREROUTING", "-i", LAN, "-d", GATEWAY, "-p", proto, "--dport", "53",
+                    "-j", "DNAT", "--to-destination", LAN_IP)
+            present = self.run("iptables", "-w", "-t", "nat", "-C", *rule)[0] == 0
+            if present != on:
+                self.run("iptables", "-w", "-t", "nat", "-A" if on else "-D", *rule)
 
     def use_uplink(self, profile):
         if profile == BACKUP:   # free 192.168.100.1 before 1F6C needs it
@@ -200,6 +211,7 @@ class Guard:
                  f"net.ipv4.conf.{UP}.arp_ignore=0",
                  f"net.ipv4.conf.{LAN}.forwarding=0", f"net.ipv4.conf.{UP}.forwarding=0")
         self.run("ip", "route", "del", "192.168.100.0/24", "dev", LAN, "metric", "5")
+        self.dns_for_gateway(False)
         if self.active(UP) == BACKUP:
             # Leave 1F6C even if MTEL is down: Noobia is the path to 1F6C again.
             if not self.up(MTEL, UP):
@@ -237,7 +249,11 @@ class Guard:
                 self.enter_ap()
 
     def step_ap(self):
-        self.sights = self.sights + 1 if self.router_visible() else 0
+        self.scan_in -= 1
+        if self.scan_in < 0:
+            self.sights = self.sights + 1 if self.router_visible() else 0
+            # Once seen, confirm on the next cycle instead of waiting a minute.
+            self.scan_in = 0 if self.sights else SCAN_EVERY - 1
         if self.sights >= RETURN_SIGHTS or self.off():
             self.leave_ap()
             return

@@ -26,7 +26,7 @@ class World:
         self.net = {g.MTEL, g.BACKUP}
         self.router, self.scan_ok, self.off, self.t = True, True, False, 0.0
         self.ips = {g.LAN_IP}
-        self.neigh = NEIGH
+        self.neigh, self.nat = NEIGH, set()
         self.dir = tempfile.TemporaryDirectory()
         os.mkdir(os.path.join(self.dir.name, "d"))
         self.conf = os.path.join(self.dir.name, "d", "hosts.conf")
@@ -48,6 +48,12 @@ class World:
         if c[:2] == ("ip", "addr"):
             ip = c[3].split("/")[0]
             (self.ips.add if c[2] == "add" else self.ips.discard)(ip)
+            return 0, ""
+        if c[0] == "iptables":
+            rule = c[5:]
+            if c[4] == "-C":
+                return (0 if rule in self.nat else 1), ""
+            (self.nat.add if c[4] == "-A" else self.nat.remove)(rule)
             return 0, ""
         if c[0] == "python3":
             return 0, BOOK
@@ -114,11 +120,13 @@ class GuardTest(unittest.TestCase):
         self.steps(1)
         self.assertEqual(self.w.conn, {g.LAN: g.AP, g.UP: g.MTEL})
         self.assertIn(g.GATEWAY, self.w.ips)
+        self.assertEqual(len(self.w.nat), 2)
         self.w.router = True
         self.w.can.add(g.CLIENT)
-        self.steps(g.RETURN_SIGHTS)
+        self.steps(g.SCAN_EVERY + g.RETURN_SIGHTS)
         self.assertEqual(self.w.conn[g.LAN], g.CLIENT)
         self.assertNotIn(g.GATEWAY, self.w.ips)
+        self.assertEqual(self.w.nat, set())
 
     def test_no_ap_while_router_beacons_or_unknown_or_switched_off(self):
         for field, value in (("router", True), ("scan_ok", False), ("off", True)):
@@ -153,7 +161,7 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.w.conn[g.UP], g.BACKUP)
         self.w.router = True
         self.w.can.add(g.CLIENT)
-        self.steps(g.RETURN_SIGHTS)
+        self.steps(g.SCAN_EVERY + g.RETURN_SIGHTS)
         self.assertEqual(self.w.conn, {g.LAN: g.CLIENT, g.UP: g.MTEL})
 
 

@@ -21,8 +21,11 @@ reserves them in the fallback DHCP (a Noob must have been online once; Rose,
 Hue bridge, are not reachable through the fallback AP.
 Set up again with `common/services/noobia_ap_setup.sh`; switch off with
 `touch /noobia/config/noobia-ap-off`; watch with `journalctl -u noobia_wifi_guard`.
-Checked live under a test SSID with both uplinks; not yet with a real client or
-a real router outage.
+Real outage drill 2026-12-07 19:16 (Tom unplugged the router): AP up in about two
+minutes; Argus (`.105`) and Lynx (`.107`) joined with their own addresses and had
+internet through MTEL-4064. The 1F6C uplink was checked from Nexus only, without a
+client. Switching the hotspot off in the desktop's Wi-Fi menu stops the AP; the
+guard brings it back in about two minutes.
 
 The little `Noobia` router is a Wi-Fi repeater at `192.168.100.9` (web page on
 port 80), and its upstream is `M-Tel_1F6C`. The gateway `192.168.100.1` is the

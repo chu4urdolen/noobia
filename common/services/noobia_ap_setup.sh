@@ -11,6 +11,7 @@ sudo -n nmcli connection modify "$AP" connection.autoconnect no \
   802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel 6 \
   802-11-wireless-security.proto rsn 802-11-wireless-security.pairwise ccmp \
   802-11-wireless-security.group ccmp \
+  802-11-wireless-security.pmf disable \
   ipv4.gateway "" ipv4.dns "" ipv4.method shared ipv4.addresses 192.168.100.106/24 \
   ipv4.route-metric 40 ipv6.method disabled
 

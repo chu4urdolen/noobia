@@ -77,6 +77,16 @@ class FinalFlashTest(unittest.TestCase):
         self.assertEqual(self.rollback(again)[0], 0)   # the way back stays open
         self.assertEqual(again.writes(), [["flash", "boot_a", str(fb.IMAGES["rollback"][0])]])
 
+    def test_the_first_attempt_allows_one_more_flash_and_no_third(self):
+        self.assertTrue((fb.NOOBIA / "lynx/logs" / fb.FIRST_ATTEMPT / "result.json").exists())   # the real receipt
+        (fb.LOGS / fb.FIRST_ATTEMPT).mkdir(parents=True)
+        second = Phone()
+        self.assertEqual(self.flash(second)[1]["state"], "written-no-reboot")
+        third = Phone()
+        self.assertIn("already recorded", self.flash(third)[1]["STOP"])
+        self.assertEqual(third.sent, [])
+        self.assertEqual(self.rollback(third)[0], 0)
+
     def test_blocked_image_is_never_flashed_but_rollback_stays_open(self):
         with mock.patch.object(fb, "FLASH_BLOCKED", self.blocked or "blocked"):
             phone = Phone()

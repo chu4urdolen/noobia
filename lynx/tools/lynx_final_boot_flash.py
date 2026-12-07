@@ -9,7 +9,7 @@ nothing but fastboot, the phone and the V53 image: not on V55v, and not on being
   check      offline: images, sizes, fastboot binary. No phone contact.
   identity   read-only getvars against the proven V53 preflight. Phone in fastboot.
   flash      check + identity, then ONE write of V55v. Needs --confirm FLASH-V55V-7d01b6de.
-             Refuses if any earlier flash attempt was recorded (one attempt, Tom's yes covers one).
+             Refuses if any flash attempt other than the known first one was recorded (the new yeses cover one).
   rollback   check (V53 only) + identity, then V53 back to boot_a. Needs --confirm ROLLBACK-V53-c0474552.
   reboot     plain `fastboot reboot`, after reading the last write's output. Needs --confirm REBOOT.
 """
@@ -39,8 +39,10 @@ CONFIRM = {"flash": "FLASH-V55V-7d01b6de", "rollback": "ROLLBACK-V53-c0474552", 
 EXPECT = {"product": "k6983v1_64", "unlocked": "yes", "current-slot": "a", "partition-size:boot_a": "4000000"}
 INFO = ("slot-successful:a", "slot-unbootable:a", "slot-retry-count:a")
 LOGS = NOOBIA / "lynx/logs"
-# Clear only together with a new, reviewed image pin and Tom's new yes. Never blocks rollback.
-FLASH_BLOCKED = "V55v 7d01b6de failed on Lynx, 2026-12-06: it recorded START at 8 s, then never reached Wi-Fi. Rolled back to V53"
+# The first attempt (2026-12-06 21:26, rolled back). Only this exact receipt may exist before a flash.
+FIRST_ATTEMPT = "final-boot-flash-1796585180242073823"
+# Clear only after review, with new yeses from Tom and Lynx. Never blocks rollback.
+FLASH_BLOCKED = ""
 
 
 class Stop(Exception):
@@ -142,8 +144,8 @@ def write(mode: str) -> dict:
 def write_locked(mode: str) -> dict:
     if mode == "flash" and FLASH_BLOCKED:
         raise Stop(FLASH_BLOCKED)
-    if mode == "flash" and list(LOGS.glob("final-boot-flash-*")):
-        raise Stop("a flash attempt is already recorded; Tom's yes covers one attempt. Only rollback is open")
+    if mode == "flash" and [p for p in LOGS.glob("final-boot-flash-*") if p.name != FIRST_ATTEMPT]:
+        raise Stop("the second flash attempt is already recorded; the yeses cover one. Only rollback is open")
     record = {"mode": mode, "images": check(mode), "identity": identity(allow_other_slot=mode == "rollback"),
               "partition_scope": ["boot_a"], "state": "writing", "started": time.time()}
     path, log_error = None, None

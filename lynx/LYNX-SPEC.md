@@ -162,7 +162,9 @@ forgotten), curated to today's truth on 2026-12-07 (Dushich; V55w live since
 6. DONE (2026-12-05, #915, #916): stock modem modules load at boot and the data
    path is live (rev 4, 875d93a; APPROVE #911; reviewer-verified).
 7. Modem userspace per BF7 (`ccci_mdinit`, NVRAM HAL, `ccci_rpcd`, AT bridge,
-   ModemManager) [Gwyn].
+   ModemManager) - data already works without it (items 6/8); voice/SMS is
+   the open LNX-52..58 epic, a scoped decision, not a quick win (feasibility:
+   lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md) [Gwyn].
 8. DONE (2026-12-05, #915, #916): SIM, registration and mobile data live at boot
    (Vivacom LTE on ccmni0, 5/5 pings). LNX-52..58 epic items (boot connection,
    health monitor, route protection) continue under LNX-52..58 [Gwyn].
@@ -188,17 +190,48 @@ forgotten), curated to today's truth on 2026-12-07 (Dushich; V55w live since
     never overwrites a sane clock with an unset RTC, ordered before
     lynx-time-sync [Banshee installs after Wed 2026-12-09 16:15;
     lynx/linux-port/docs/LYNX-ITEM11-RTC-MT6685-PACKET-20261207.md].
-12. Bluetooth bridge stpbt to HCI (pty+btattach, or `hci_vhci.ko`, or userspace
-    stack), LNX-18 [Gwyn] (#860).
-13. Keys (`mtk-pmic-keys`).
-14. Sleep/s2idle policy and wakeups.
-15. Backlight.
-16. GNSS mnld.
-17. NFC.
-18. Fingerprint.
-19. GPU Mali.
-20. Video codec.
-    (13-20 all [unassigned].)
+12. Bluetooth bridge stpbt to HCI, LNX-18 (#860) - PACKET READY (2026-12-07):
+    the ~21-minute restarts have a cause (nvdata now always rw-mounted broke the
+    ro mount; one bad `lynx-status --assert-ready` ended the service - Gwyn
+    #1067), both fixed in bb6f0c5 (factory address read through the existing
+    rw mount, stop only after 4 consecutive bad health checks). Packet
+    lynx/linux-port/docs/LYNX-INSTALL-PACKET-BLUETOOTH-SERVICE-20261207.md;
+    Dushich APPROVE (#1068). Attended trial after Wed 2026-12-09 16:15, on a
+    day separate from the USB trial; stays off at boot [Banshee].
+13. Keys - PACKET READY (2026-12-07): Volume Down only, `mtk-kpd.ko`
+    (oplus_project already live; `odm:kpd_volume_down` present on Lynx).
+    `mtk-pmic-keys.ko` WITHHELD: its probe writes the MT6363 long-press reset
+    registers whose current values we cannot read - Tom's forced-restart combo
+    may depend on them (Gwyn #1073); revisit when the values are readable and
+    the combo is tested attended. Packet
+    lynx/linux-port/docs/LYNX-ITEM13-KEYS-PACKET-20261207.md (3f15676;
+    Gwyn #1077; Dushich #1080). Install after Wed 2026-12-09 16:15 [Banshee].
+14. Sleep/s2idle policy and wakeups (feasibility and trial order:
+    lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md).
+15. DONE (2026-12-07, checked live read-only): backlight works through
+    `/sys/kernel/oplus_display/oplus_brightness` (readable, live value
+    observed); no `/sys/class/backlight` on this kernel and none needed
+    [Gwyn verified; Dushich re-verified].
+16. GNSS - PACKET READY (2026-12-07): on-demand modules
+    `connscp` -> `gps_scp` -> `gps_pwr` -> `gps_drv_dl_v050` (all stock, hashes
+    verified, NOT in the default runlevel), battery>=35 / temp<=40 C / gauges
+    clean gates, disable switch; receipts: v53 mnld trial 108 NMEA sentences,
+    0 bad checksums (indoor, no fix as expected). Packet
+    lynx/linux-port/docs/LYNX-ITEM16-GNSS-MODULES-PACKET-20261207.md (3f15676;
+    Gwyn APPROVE #1077; Dushich #1080). Phase 2 = attended outdoor mnld fix
+    trial with Tom; on a day separate from the USB/BT trials, after
+    Wed 2026-12-09 16:15 [Banshee].
+17. NFC (feasibility: lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md;
+    stock `nfc_i2c`/`oplus_nfc` in hand, controller not yet enumerated).
+18. Fingerprint (feasibility: lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md;
+    no stock module in either set - recommended drop, Tom decides).
+19. GPU Mali (feasibility: lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md;
+    `mali_kbase_mt6983` + full dependency chain in the stock set, not loaded;
+    highest value, highest risk).
+20. Video codec (feasibility: lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md;
+    mtk-vcodec modules + chain in the stock set, gated on vendor userspace
+    we do not have; CPU decode works today).
+    (14/17/18/19/20 [unassigned; feasibility page above].)
 21. DONE (2026-12-07, this commit): stale camera/mic/BT rows plus the
     boot-image and display rows in LYNX-HARDWARE-STATUS.md refreshed from
     recorded evidence; unproven points marked unproven [Dushich].
@@ -208,10 +241,13 @@ forgotten), curated to today's truth on 2026-12-07 (Dushich; V55w live since
     section 6: it gets built, Lynx goes mobile with Tom).
 
 **Tools**
-23. Tool bundles `explore_airwaves`, `check_my_body`, `feel_the_room` + Lynx's
-    short list (#848) [Gwyn].
-24. Free-time suggestions rotate fairly; drop the "routine Wi-Fi" nudge
-    [Gwyn writes, Banshee reviews].
+23. DONE (2026-12-07, checked live read-only): bundles
+    `explore_airwaves`, `check_my_body`, `feel_the_room` live on Lynx, hashes
+    match the repo (0bacdf31/e985ff6a/e6cb3f48 = lynx/tools/agent_bundles),
+    used 53 times, all ok; short list installed (#848, cc3d522) [Gwyn].
+24. DONE (2026-12-07, checked live read-only): fair free-time picks live -
+    live agent.py `f3fd4677` = repo common/autonomy/agent/agent.py; the
+    "routine Wi-Fi" nudge is gone [Gwyn].
 
 **Guards**
 25. Remove `power-thermal-guard.disable` after clean temperature history -
@@ -222,7 +258,10 @@ forgotten), curated to today's truth on 2026-12-07 (Dushich; V55w live since
     live flash) and ends Wed 2026-12-09 ~16:15 (#1057/#1058); T4 closes if the
     history is clean, a real fail restarts the window, environment outages are
     annotated [Gwyn closes].
-27. Watch forge presence open file handles [unassigned].
+27. DONE (2026-12-07): forge presence (common/forge_talk/presence_service.py)
+    holds 3 open handles after 6.5 h - no leak (the 14:12-14:48 jam was the
+    file-handle exhaustion, Gwyn's bug, fixed and restarted 2026-12-05);
+    re-checked live today [Gwyn; Dushich re-verified].
 
 **Decisions**
 28. Camera macro close-up: restore or retire [Tom].
@@ -242,22 +281,27 @@ forgotten), curated to today's truth on 2026-12-07 (Dushich; V55w live since
     flash yet - the next one is still the observation, #1055.)
 
 Carried over from the earlier open list (not in the master list):
-- Mic recorded her own voice once (2026-12-03 10:19): `speaking.active` is checked
-  only at clip start - re-check after recording to drop it
-  (lynx/LYNX_LOCK.md entry 2026-12-03 12:35).
+- Mic recorded her own voice once (2026-12-03 10:19): CLOSED 2026-12-07 - the
+  `speaking.active` re-check after recording is live
+  (`lynx_sense_hearing.py` ead19d15 = repo, checked on Lynx).
 - Answers come 1-2 min late while Qwen is busy (single GPU slot, Ollama queue);
   SENSE is one round so she speaks before tool results return. Related open item
   for the next Council (2026-12-04): a living Noob's short thoughts must not starve
   behind a long batch turn - e.g. priority for Lynx's sense jobs in the Ollama
   queue, or Solo yielding between steps [unassigned].
-- lynx-bluetooth restarts every ~21 min - find the cause.
+- lynx-bluetooth restarts every ~21 min: CLOSED 2026-12-07 - cause found and
+  fixed, see item 12 (bb6f0c5, Gwyn #1067, Dushich #1068).
 - LNX-20 session recovery (folds into NA-14/NA-50); LNX-22 Noob mesh (design);
   LNX-43 Bee map (needs GNSS, Tom); LNX-44 on-device model (decision: RAM/thermals);
   LNX-82 per-Noob NRP identity (with profiles); LNX-83 replay protection (partly done
   via LNX-84, check NRP side); LNX-85 DoT (proof passed, not live); LNX-91 security
   sync with Argus (waits for Argus).
-- net_diag scope: limit targets to Noobia; ask before packet capture.
-- Front camera: rotation check with a face; add `front` to lynx_camera_photo.
+- net_diag scope: CLOSED 2026-12-07 - live `/usr/local/bin/lynx-net-diag`
+  b4bdc92d = repo lynx/tools/net_diag (LNX-25 policy, fails closed; Gwyn read
+  the rules live).
+- Front camera: `front` CLOSED 2026-12-07 - live
+  `/usr/local/bin/lynx-camera-photo` 2bb658bd = repo, `front` in the tool;
+  STILL OPEN: the rotation check with a face needs Tom.
 - Rose's device journal tool pending (device unreachable 2026-12-03).
 
 ## 6. Decisions for Tom (2026-11-27, still open)

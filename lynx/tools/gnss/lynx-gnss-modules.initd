@@ -1,0 +1,17 @@
+#!/sbin/openrc-run
+# On-demand OpenRC service for Lynx GNSS kernel modules (Item 16).
+# Intentionally NOT added to the default runlevel (loaded on-demand for attended trials).
+# Disabled cleanly if /etc/lynx/gnss.disable exists.
+
+description="Lynx GNSS kernel modules (on-demand: connscp, gps_scp, gps_pwr, gps_drv_dl_v050)"
+
+depend() {
+    need localmount
+    after lynx-dropbear
+}
+
+start() {
+    ebegin "Loading Lynx GNSS kernel modules (on-demand)"
+    /usr/libexec/lynx/lynx-gnss-modules.sh --start
+    eend $?
+}

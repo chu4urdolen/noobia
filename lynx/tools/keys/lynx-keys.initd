@@ -1,0 +1,16 @@
+#!/sbin/openrc-run
+# OpenRC service for Lynx hardware buttons (Item 13: mtk-kpd + mtk-pmic-keys).
+# Disabled cleanly if /etc/lynx/keys.disable exists.
+
+description="Lynx hardware buttons (mtk-kpd + mtk-pmic-keys)"
+
+depend() {
+    need localmount
+    after lynx-dropbear
+}
+
+start() {
+    ebegin "Loading Lynx hardware button drivers"
+    /usr/libexec/lynx/lynx-keys.sh --start
+    eend $?
+}

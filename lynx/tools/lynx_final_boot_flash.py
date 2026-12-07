@@ -42,7 +42,7 @@ LOGS = NOOBIA / "lynx/logs"
 # The two V55v attempts (2026-12-06 and 2026-12-07, both rolled back). Only these receipts may exist before a flash.
 EARLIER_ATTEMPTS = {"final-boot-flash-1796585180242073823", "final-boot-flash-1796647832925191463"}
 # Clear only after review, with new yeses from Tom and Lynx. Never blocks rollback.
-FLASH_BLOCKED = "V55w 26c0ccc7 is reviewed and Lynx said yes; waiting for Tom's yes to this image and the last gates"
+FLASH_BLOCKED = ""
 
 
 class Stop(Exception):

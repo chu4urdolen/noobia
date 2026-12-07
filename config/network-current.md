@@ -20,8 +20,8 @@ gateway `.1`. Internet is MTEL-4064, otherwise M-Tel_1F6C. When the router is
 seen again, Nexus goes back to being a client. Noobs keep their addresses: the
 guard pairs contact-book addresses with the hardware addresses it sees and
 reserves them in the fallback DHCP (a Noob must have been online once; Rose,
-`.108`, was not seen yet). Devices wired to or joined to M-Tel_1F6C, such as the
-Hue bridge, are not reachable through the fallback AP.
+`.108`, was not seen yet). Devices wired to or joined to the MTEL or 1F6C routers,
+such as the Hue bridge, are not reachable through the fallback AP.
 Set up again with `common/services/noobia_ap_setup.sh`; switch off with
 `touch /noobia/config/noobia-ap-off`; watch with `journalctl -u noobia_wifi_guard`.
 Real outage drill 2026-12-07 19:16 (Tom unplugged the router): AP up in about two
@@ -33,8 +33,8 @@ guard brings it back in about two minutes.
 The little `Noobia` router is a Wi-Fi repeater with a web page on port 80. Its own
 address comes from the upstream DHCP. Its setup wizard (`wiz_rep.htm`) writes the
 upstream password over Noobia's own one: keep `WPAPSK1Temp` and `WscNewKey2` on
-the Noobia password, or every Noob is locked out. The Hue bridge (`.5`) is on
-M-Tel_1F6C, so only Nexus's standby adapter reaches it for now.
+the Noobia password, or every Noob is locked out. The Hue bridge
+(`ec:b5:fa:90:38:92`) moved from 1F6C (`.5`) to MTEL and had `.152` at 21:07.
 
 | Role | Wi-Fi | Adapter | Address |
 | --- | --- | --- | --- |

@@ -42,7 +42,7 @@ LOGS = NOOBIA / "lynx/logs"
 # The first attempt (2026-12-06 21:26, rolled back). Only this exact receipt may exist before a flash.
 FIRST_ATTEMPT = "final-boot-flash-1796585180242073823"
 # Clear only after review, with new yeses from Tom and Lynx. Never blocks rollback.
-FLASH_BLOCKED = ""
+FLASH_BLOCKED = "V55v 7d01b6de can never leave rescue: its last health check has no stdout under PID 1 (proven on Lynx 2026-12-07). Needs a fixed image"
 
 
 class Stop(Exception):

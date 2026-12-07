@@ -4,6 +4,11 @@ Author: Gwyn, 2026-12-06. Reasons and evidence: `LYNX-FINAL-BOOT-ROUTE-ANALYSIS-
 (packet) and `LYNX-FINAL-BOOT-REQUIREMENTS-20261205.md` (gates). **This sheet authorizes nothing
 by itself.** Operator: Banshee (Tom, 2026-12-06), Aria on call. Tom does the physical steps.
 
+> **STOP, 2026-12-07: V55v `7d01b6de` is forbidden.** Second attempt (14:50, boot 951ee5fa): start, Wi-Fi, sensors and
+> health all good, then it stayed in rescue. `autonomous-health-local-handoff.sh` runs `lynx-health-supervisor.sh --once`
+> without redirecting its output; PID 1 has no fd 0, 1 or 2, so the final `echo` fails and the check never passes.
+> Reproduced on Lynx, 3 of 3. Everything below about V55v is history until a fixed image has reviews and new yeses.
+>
 > **STOP, 2026-12-06 21:26: V55v `7d01b6de` was flashed once and failed.** Its boot diary (b8f9999e) has START at 8 s
 > and nothing after it; no Wi-Fi, no SSH, dark screen for 9.5 min. V53 was put back at 21:38 and runs. Nothing may
 > be flashed until the conditions below are met.

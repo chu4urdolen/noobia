@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+# OpenRC service for Lynx wired USB rescue path (Item 10).
+# Disabled cleanly if /etc/lynx/usb-rescue.disable exists.
+
+description="Lynx wired USB NCM rescue path (mtu3 + configfs)"
+
+depend() {
+    need localmount
+    after sshd dropbear
+}
+
+start() {
+    ebegin "Starting Lynx wired USB rescue path"
+    /usr/libexec/lynx/lynx-usb-rescue.sh --start
+    eend $?
+}
+
+stop() {
+    ebegin "Stopping Lynx wired USB rescue path"
+    /usr/libexec/lynx/lynx-usb-rescue.sh --stop
+    eend $?
+}

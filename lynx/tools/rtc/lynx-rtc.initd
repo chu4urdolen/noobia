@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+# OpenRC service for Lynx MT6685 hardware clock (Item 11).
+# Disabled cleanly if /etc/lynx/rtc.disable exists.
+
+description="Lynx MT6685 hardware clock (rtc-mt6685)"
+
+depend() {
+    need localmount
+    before chronyd ntpd
+}
+
+start() {
+    ebegin "Starting Lynx MT6685 hardware clock"
+    /usr/libexec/lynx/lynx-rtc.sh --start
+    eend $?
+}
+
+stop() {
+    ebegin "Saving sane system time to MT6685 hardware clock"
+    /usr/libexec/lynx/lynx-rtc.sh --sync-to-hw
+    eend $?
+}

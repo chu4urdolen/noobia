@@ -2,16 +2,27 @@
 
 Verified on 2026-10-06 after a duplicate-address conflict with Syra.
 
+**Changed 2026-12-07 (Gwyn, at Tom's request):** Nexus's internet now prefers
+`MTEL-4064` (route metric 50, autoconnect priority 100). The backup is
+`M-Tel_1F6C`, reached through the `Noobia` repeater (metric 100). The Noobia LAN
+and Nexus's `192.168.100.106` are unchanged. HTTPS was tested through both links;
+failover by unplugging one was not tested. Undo:
+`sudo -n nmcli connection modify MTEL-4064 ipv4.route-metric -1 connection.autoconnect-priority 0 && sudo -n nmcli device reapply wlx20e017103ffb`.
+
+The little `Noobia` router is a Wi-Fi repeater at `192.168.100.9` (web page on
+port 80), and its upstream is `M-Tel_1F6C`. The gateway `192.168.100.1` is the
+M-Tel_1F6C router itself, not the repeater.
+
 | Role | Wi-Fi | Adapter | Address |
 | --- | --- | --- | --- |
-| Noobia LAN, primary | Noobia | wlx40a5ef5f66f1 | 192.168.100.106/24, static |
-| Cellular fallback | MTEL-4064 | wlx20e017103ffb | 192.168.8.101/24, DHCP at verification |
+| Noobia LAN; backup internet | Noobia | wlx40a5ef5f66f1 | 192.168.100.106/24, static |
+| Cellular, preferred internet | MTEL-4064 | wlx20e017103ffb | 192.168.8.101/24, DHCP at verification |
 
 LAN profile: `Noobia MT7612U`, UUID `dfa26e16-06b4-4746-95fd-4ad3bbc57f63`.
 Gateway: `192.168.100.1`; route metric 100; automatic connection enabled.
 DNS: `8.8.8.8` and `1.1.1.1` (Tom, 2026-11-25; was `185.82.217.89`, a dead ITLDC hosting address the big router hands out by DHCP, and `8.8.8.8`).
 Cellular profile: UUID `26bbfc45-0a19-46ab-b28d-04bd8ceb53b9`, automatic
-connection enabled, DHCP route metric 602 at verification. Both adapters
+connection enabled, DHCP route metric 602 at the October verification (now 50). Both adapters
 remained connected, and HTTPS was tested independently through each.
 
 Argus's saved SSH address is `192.168.100.105`; Nexus was assigned the adjacent

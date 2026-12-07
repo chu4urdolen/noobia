@@ -30,6 +30,12 @@ internet through MTEL-4064. The 1F6C uplink was checked from Nexus only, without
 client. Switching the hotspot off in the desktop's Wi-Fi menu stops the AP; the
 guard brings it back in about two minutes.
 
+**Keep the MTEL router's Wi-Fi on channel 6** (the repeater follows it). On channel
+1, from 20:52 to 22:04 on 2026-12-07, Lynx could not be reached although her
+`wpa.log` shows her associated again on the third try and no disconnect after
+that; she came back within seconds of the change to channel 6. Cause not proven.
+`lynx-wifi-recover` checks only carrier and address, so it cannot see such a link.
+
 The little `Noobia` router is a Wi-Fi repeater with a web page on port 80. Its own
 address comes from the upstream DHCP. Its setup wizard (`wiz_rep.htm`) writes the
 upstream password over Noobia's own one: keep `WPAPSK1Temp` and `WscNewKey2` on

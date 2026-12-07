@@ -1,8 +1,8 @@
 #!/sbin/openrc-run
-# OpenRC service for Lynx hardware buttons (Item 13: mtk-kpd + mtk-pmic-keys).
-# Disabled cleanly if /etc/lynx/keys.disable exists.
+# OpenRC service for Lynx Volume Down button (Item 13: mtk-kpd.ko only).
+# Disabled cleanly on next boot if /etc/lynx/keys.disable exists.
 
-description="Lynx hardware buttons (mtk-kpd + mtk-pmic-keys)"
+description="Lynx Volume Down button (mtk-kpd)"
 
 depend() {
     need localmount
@@ -10,7 +10,7 @@ depend() {
 }
 
 start() {
-    ebegin "Loading Lynx hardware button drivers"
+    ebegin "Loading Lynx Volume Down button driver (mtk-kpd)"
     /usr/libexec/lynx/lynx-keys.sh --start
     eend $?
 }

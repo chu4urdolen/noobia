@@ -88,7 +88,7 @@ sha256sum /lib/modules/$KVER/connscp.ko /lib/modules/$KVER/gps_scp.ko \
 
 ## 7. Disable Switch & Rollback
 
-- **Disable switch (instant, survives reboot):**
+- **Disable switch (prevents the next load and survives reboot; already-loaded modules stay until a normal restart):**
   ```sh
   touch /etc/lynx/gnss.disable
   ```

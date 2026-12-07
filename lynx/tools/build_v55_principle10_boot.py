@@ -23,7 +23,7 @@ from image_formats import read_boot_v4, read_newc, require
 from ramdisk_codec import decompress
 
 PARENT = PORT / "artifacts/bt-precal-settle-v53-offline/nord3-bt-precal-settle-v53-untested.img"
-OUT = PORT / "artifacts/principle10-v55v-offline"
+OUT = PORT / "artifacts/principle10-v55w-offline"
 PARENT_SHA = "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e"
 EXPECTED = {
     ("primary", "init"): "b560f233f5ecf838b5e948d0cd3685b676a84f3097adb00d2c8bfa6e5446ab1f",
@@ -705,7 +705,7 @@ def main() -> None:
         b"    $BB sh /run/lynx/lynx-health-supervisor.sh --once || return 1\n",
         b"""    local_ok=0 local_invalid=0
     while :; do
-        if $BB sh /run/lynx/lynx-health-supervisor.sh --once; then
+        if $BB sh /run/lynx/lynx-health-supervisor.sh --once > /run/lynx/local-supervisor-once.log 2>&1 </dev/null; then
             local_invalid=0
             local_ok=$((local_ok+1))
             [ "$local_ok" -ge 5 ] && break
@@ -801,11 +801,11 @@ def main() -> None:
         reread_supplement["usr/share/lynx/health-inputs.tar.gz"]["data"],
     )
     OUT.mkdir(mode=0o700)
-    target = OUT / "nord3-principle10-v55v-untested.img"
+    target = OUT / "nord3-principle10-v55w-untested.img"
     target.write_bytes(image)
     target.chmod(0o600)
     report = {
-        "state": "offline-v55v-candidate-built-unflashed",
+        "state": "offline-v55w-candidate-built-unflashed",
         "parent_v53_sha256": PARENT_SHA, "image_sha256": sha(image),
         "kernel_sha256": sha(boot["kernel"]), "image_bytes": len(image),
         "changed_primary_members": sorted(changed_primary),

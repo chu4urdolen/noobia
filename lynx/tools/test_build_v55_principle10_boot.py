@@ -21,7 +21,7 @@ from ramdisk_codec import decompress
 class V55BootTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        candidate = v55.OUT / "nord3-principle10-v55v-untested.img"
+        candidate = v55.OUT / "nord3-principle10-v55w-untested.img"
         cls.image = candidate.read_bytes()
         cls.parent = v55.PARENT.read_bytes()
         cls.report = json.loads((v55.OUT / "build-result.json").read_text())
@@ -153,7 +153,84 @@ class V55BootTest(unittest.TestCase):
         self.assertIn(b"LOCAL_HEALTH_SUPERVISOR_RETRY", parent)
         self.assertIn(b'[ "$local_ok" -ge 5 ] && break', parent)
         self.assertIn(b'if [ "$local_invalid" -le 30 ]; then $BB sleep 1; else $BB sleep 10; fi', parent)
+        self.assertIn(b'> /run/lynx/local-supervisor-once.log 2>&1 </dev/null', parent)
         self.assertNotIn(b'[ "$local_invalid" -lt 30 ] || return 1', parent)
+
+    def test_local_handoff_supervisor_once_survives_closed_stdio_fds(self):
+        # PID 1 has no fd 0, 1, or 2 before init's exec redirection.
+        # Verify the extracted final supervisor loop in V55w succeeds with
+        # fd 0/1/2 closed, and that V55v's unredirected loop fails on closed fd 1.
+        def extract_final_loop(image_bytes: bytes) -> str:
+            primary = read_newc(decompress(read_boot_v4(image_bytes)["ramdisk"]))
+            n = int(primary["etc/lynx/payload-bytes"]["data"].strip())
+            supp = read_newc(gzip.decompress(image_bytes[self.offset:self.offset + n]))
+            text = supp["etc/lynx/autonomous-health-local-handoff.sh"]["data"].decode()
+            marker = "    local_ok=0 local_invalid=0\n"
+            self.assertIn(marker, text)
+            tail = marker + text.split(marker, 1)[1]
+            return tail.split("    log 'LOCAL_HEALTH_BOOT_READY", 1)[0]
+
+        def run_closed_fds(loop_src: str, max_calls: int = 10):
+            with tempfile.TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                log_out = root / "local-supervisor-once.log"
+                cnt = root / "cnt"
+                cnt.write_text("0\n")
+                mock_sup = root / "lynx-health-supervisor.sh"
+                mock_sup.write_text(
+                    "#!/bin/sh\n"
+                    f"n=$(cat {cnt}); n=$((n+1)); echo $n > {cnt}\n"
+                    f"[ \"$n\" -le {max_calls} ] || exit 99\n"
+                    "echo 'LYNX_HEALTH_OK mock=1'\n"
+                )
+                mock_sup.chmod(0o755)
+                fake_bb = root / "fake-bb"
+                fake_bb.write_text(
+                    "#!/bin/sh\n"
+                    "case \"$1\" in\n"
+                    "  sleep) exit 0;;\n"
+                    "  sh) shift; exec sh \"$@\";;\n"
+                    "  *) exec \"$@\";;\n"
+                    "esac\n"
+                )
+                fake_bb.chmod(0o755)
+                patched = (
+                    loop_src
+                    .replace("/run/lynx/lynx-health-supervisor.sh", str(mock_sup))
+                    .replace("/run/lynx/local-supervisor-once.log", str(log_out))
+                )
+                driver = (
+                    f"BB={fake_bb}\n"
+                    f"log() {{ printf '%s\\n' \"$*\" >> {root}/boot.log; }}\n"
+                    "exec 0>&- 1>&- 2>&-\n"
+                    + patched
+                    + f"\n[ \"$local_ok\" -ge 5 ] && printf 'DONE\\n' > {root}/done\n"
+                )
+                # Terminate if unredirected loop loops until max_calls
+                res = subprocess.run(["sh", "-c", driver], capture_output=True, text=True, timeout=5)
+                done = (root / "done").exists()
+                sup_log = log_out.read_text() if log_out.exists() else ""
+                return res.returncode, done, int(cnt.read_text().strip()), sup_log
+
+        rc, done, calls, sup_log = run_closed_fds(extract_final_loop(self.image))
+        self.assertEqual(rc, 0)
+        self.assertTrue(done)
+        self.assertEqual(calls, 5)
+        self.assertIn("LYNX_HEALTH_OK mock=1", sup_log)
+
+        # Regression: V55v (7d01b6de) fails on closed fd 1 (never reaches DONE).
+        v55v_path = v55.PORT / "artifacts/principle10-v55v-offline/nord3-principle10-v55v-untested.img"
+        if not v55v_path.exists():
+            v55v_path = v55.ROOT / "backups/v55v-image-20261206/nord3-principle10-v55v-7d01b6de.img"
+        v55v_bytes = v55v_path.read_bytes()
+        self.assertTrue(v55.sha(v55v_bytes).startswith("7d01b6de"))
+        v55v_loop = extract_final_loop(v55v_bytes)
+        self.assertNotIn("local-supervisor-once.log", v55v_loop)
+        # Bound the endless retry loop at 6 iterations for the regression check.
+        bounded = v55v_loop.replace("while :; do", "iter=0; while [ \"$iter\" -lt 6 ]; do iter=$((iter+1));")
+        _, done_v, calls_v, _ = run_closed_fds(bounded, max_calls=20)
+        self.assertFalse(done_v)
+        self.assertEqual(calls_v, 6)
 
     def test_stability_and_glitch_tolerance_loops(self):
         start = self.supplement["usr/libexec/lynx/autonomous-health-start.sh"]["data"].decode()

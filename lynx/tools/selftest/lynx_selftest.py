@@ -24,9 +24,8 @@ Assertions (ids are stable; the matrix is lynx/RESILIENCE-MATRIX.md, T2):
   behaviour    no tool in a loop (>=25 calls in 10 min fails, >=15 warns), no tool failing half
                its calls, under 100 thoughts an hour, and her context shifting keeps up
                (<=24 turns, summary <=2000 chars). `lynx-selftest tools` shows the table.
-  boot_pins    the boot hand-off will accept her: while lynx/linux-port/persistent-openrc-handoff.sh
-               still pins files by hash (V53), they must match (Banshee); once the pins are gone
-               (V55), the functional gate: init and musl present, lynx-health runs, parses, is linked
+  boot_pins    the boot hand-off will accept her: her live image V55w has no hash pins, so this is
+               the functional gate: init and musl present, lynx-health runs, parses, is linked
   guard_policy /etc/lynx/guards.conf parses with the boot image's own parser
                (committed lynx/linux-port/guard-policy-v55.sh, run read-only on Lynx): an
                invalid file fails now, not silently at the next boot (V55r falls back to defaults)
@@ -227,7 +226,7 @@ def overall(results: list[dict]) -> str:
     return max((r["status"] for r in results), key=RANK.get, default="pass")
 
 
-HANDOFF = NOOBIA / "lynx/linux-port/persistent-openrc-handoff.sh"
+HANDOFF = NOOBIA / "lynx/linux-port/persistent-openrc-handoff-v55.sh"   # V55w live since 2026-12-07; V53 rollback: drop "-v55"
 GUARD_POLICY = NOOBIA / "lynx/linux-port/guard-policy-v55.sh"
 
 
@@ -258,8 +257,7 @@ def boot_pins() -> dict:
     """{path on Lynx: pinned sha256} read from the boot hand-off script, so the check follows it."""
     pins, path = {}, None
     try:
-        # The committed hand-off, not the working copy: a V55 edit in progress must not change
-        # what we check while V53 is still the live boot. Commit it when V55 is installed.
+        # The committed hand-off, not the working copy: an edit in progress must not change what we check.
         text = subprocess.run(["git", "-C", str(NOOBIA), "show", f"HEAD:{HANDOFF.relative_to(NOOBIA)}"],
                               capture_output=True, text=True, timeout=10).stdout
         for line in text.splitlines():

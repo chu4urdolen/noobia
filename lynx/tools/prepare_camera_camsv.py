@@ -18,7 +18,11 @@ from lynx_guard_switch import guards_off
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "192.168.100.107"
-EXPECTED_BOOT_SHA = "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e"
+EXPECTED_BOOT_SHA = "26c0ccc76b51d78cbf34fce0702782ddd520ce7bdc333a27f5488be95b41f8a3"
+ALLOWED_BOOT_SHAS = {
+    "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e",  # V53
+    EXPECTED_BOOT_SHA,  # V55w
+}
 EXPECTED_ISP_SHA = "0910503d465a9ea51b70a6b501fc7dead5f2eafd1f7d5a17845b1056eb5d9b3e"
 
 
@@ -35,7 +39,7 @@ def snapshot():
     lines = remote("cat /proc/sys/kernel/random/boot_id; sha256sum /dev/sdc39 | cut -c1-64; "
                    "cat /sys/module/firmware_class/parameters/path; "
                    "o=''; for i in 1 2 3 4 5 6 7 8 9 10; do o=$(/usr/local/bin/lynx-status --assert-ready) && { printf '%s\n' \"$o\"; exit 0; }; sleep 2; done; printf '%s\n' \"$o\"; exit 1").splitlines()
-    if len(lines) != 4 or lines[1] != EXPECTED_BOOT_SHA or lines[2] != "/vendor/firmware":
+    if len(lines) != 4 or lines[1] not in ALLOWED_BOOT_SHAS or lines[2] != "/vendor/firmware":
         raise RuntimeError("unexpected boot image, firmware path, or status output")
     health = json.loads(lines[3])
     if health["boot_id"] != lines[0] or health["issues"]:

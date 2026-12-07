@@ -14,7 +14,11 @@ from lynx_guard_switch import guards_off  # Tom 2026-11-22: guards off by switch
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "linux-port/camera-pipeline-modules.json"
-BOOT = "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e"
+BOOT = "26c0ccc76b51d78cbf34fce0702782ddd520ce7bdc333a27f5488be95b41f8a3"
+ALLOWED_BOOT_SHAS = {
+    "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e",  # V53
+    BOOT,  # V55w
+}
 STAGE = "/run/lynx/camera-pipeline"
 
 
@@ -58,7 +62,7 @@ def main():
             raise RuntimeError("camera manifest incompatible")
         identity = step("identity", "cat /proc/sys/kernel/random/boot_id; uname -r; "
                         "sha256sum /dev/sdc39 | cut -c1-64", timeout=30).splitlines()
-        if len(identity) != 3 or identity[1:] != [manifest["kernel"], BOOT]:
+        if len(identity) != 3 or identity[1] != manifest["kernel"] or identity[2] not in ALLOWED_BOOT_SHAS:
             raise RuntimeError("unexpected boot identity")
         report["boot_id"] = identity[0]
         health = json.loads(step("health_before", "o=''; for i in 1 2 3 4 5 6 7 8 9 10; do o=$(/usr/local/bin/lynx-status --assert-ready) && { printf '%s\n' \"$o\"; exit 0; }; sleep 2; done; printf '%s\n' \"$o\"; exit 1"))

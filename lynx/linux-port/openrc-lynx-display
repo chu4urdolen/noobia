@@ -4,7 +4,8 @@ description="Lynx portrait display with ten-second touch wake"
 depend() {
     need lynx-health lynx-battery-reserve lynx-local-logs lynx-wifi
     need lynx-dropbear lynx-maintenance lynx-time-sync lynx-power-history
-    after lynx-charging-stack
+    # The boot image's supervisor fails lynx-status --assert-ready until the swap replaces it.
+    after lynx-charging-stack lynx-watchers-swap
 }
 
 launch_renderer() {
@@ -59,6 +60,7 @@ start() {
     n=0
     until /usr/local/bin/lynx-status --assert-ready >/dev/null 2>&1; do
         if [ "$n" -ge 15 ]; then
+            echo "not ready: $(/usr/local/bin/lynx-status 2>&1 | grep -o '"issues":\[[^]]*\]')" >>/var/log/lynx/display.log
             eend 1 "Alpine health was not ready after core services"
             return 1
         fi

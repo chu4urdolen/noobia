@@ -6,8 +6,23 @@ Verified on 2026-10-06 after a duplicate-address conflict with Syra.
 `MTEL-4064` (route metric 50, autoconnect priority 100). The backup is
 `M-Tel_1F6C`, reached through the `Noobia` repeater (metric 100). The Noobia LAN
 and Nexus's `192.168.100.106` are unchanged. HTTPS was tested through both links;
-failover by unplugging one was not tested. Undo:
+with the MTEL link taken down, internet continued through Noobia. Undo:
 `sudo -n nmcli connection modify MTEL-4064 ipv4.route-metric -1 connection.autoconnect-priority 0 && sudo -n nmcli device reapply wlx20e017103ffb`.
+
+**Fallback AP (2026-12-07, Tom's request).** When the Noobia router stops
+beaconing for about a minute or two, `noobia_wifi_guard.service`
+(`common/services/noobia_wifi_guard.py`) turns the LAN adapter into the `Noobia`
+AP: same name, password and subnet. Nexus keeps `.106` and stands in for the
+gateway `.1`. Internet is MTEL-4064, otherwise M-Tel_1F6C. When the router is
+seen again, Nexus goes back to being a client. Noobs keep their addresses: the
+guard pairs contact-book addresses with the hardware addresses it sees and
+reserves them in the fallback DHCP (a Noob must have been online once; Rose,
+`.108`, was not seen yet). Devices wired to or joined to M-Tel_1F6C, such as the
+Hue bridge, are not reachable through the fallback AP.
+Set up again with `common/services/noobia_ap_setup.sh`; switch off with
+`touch /noobia/config/noobia-ap-off`; watch with `journalctl -u noobia_wifi_guard`.
+Checked live under a test SSID with both uplinks; not yet with a real client or
+a real router outage.
 
 The little `Noobia` router is a Wi-Fi repeater at `192.168.100.9` (web page on
 port 80), and its upstream is `M-Tel_1F6C`. The gateway `192.168.100.1` is the

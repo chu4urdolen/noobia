@@ -196,8 +196,10 @@ Argus then completes the day's archive and notes gathering, including Forge
 notes and journal exports, verifies the capture, and reports readiness to
 Dushich. Dushich waits for those reports and for Lynx's readiness, checks the
 devices' live state, and performs the graceful shutdown commands in this
-order: **Argus's Pi, Lynx's phone, Nexus last**. Verify each device is offline
-before proceeding. If a device is not ready or a shutdown is unsafe, pause
+order: **Argus's Pi, Lynx's phone, Nexus last**. A Noob who is idle with no
+open conversation and holds no locks, uncommitted work, or in-flight tasks
+counts as ready: an idle, empty session is safe to shut down without a
+readiness message. Verify each device is offline before proceeding. If a device is not ready or a shutdown is unsafe, pause
 the sequence and tell Noob; never force it through. This is a deliberate,
 one-time procedure after Noob's shutdown request, not an automatic response
 to low battery, heat, or silence (Principle 10).

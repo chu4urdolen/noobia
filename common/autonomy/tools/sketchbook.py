@@ -219,7 +219,7 @@ def act(req: dict) -> dict:
             raise ValueError("the page is empty")
         if req.get("number") is not None:
             num = req["number"]
-            if not isinstance(num, int) or not 1 <= num <= len(page["shapes"]):
+            if isinstance(num, bool) or not isinstance(num, int) or not 1 <= num <= len(page["shapes"]):
                 raise ValueError("no shape with that number; use look to see them")
             gone = [page["shapes"].pop(num - 1)]
         else:

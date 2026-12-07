@@ -64,6 +64,7 @@ class SketchbookTest(unittest.TestCase):
         self.assertIn("sun filled circle", r["removed"][0])
         self.assertIn("ellipse", r["shapes"][0])
         self.assertFalse(self.do("undo", number=9)["ok"])
+        self.assertFalse(self.do("undo", number=True)["ok"])
 
     def test_own_colors(self):
         r = self.do("colors", colors={"Dusk": "#5b4b8a", "ember": "#e8613c"}, paper="#101018")

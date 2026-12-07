@@ -23,6 +23,10 @@ RUNTIME = Path("/run/lynx/bluetooth")
 GATT = Path("/usr/local/bin/lynx-ble-gatt")
 BRIDGE = Path("/usr/local/bin/lynx-bt-hciuart")
 PYTHON = "/usr/bin/python3"
+MOUNTS = Path("/proc/mounts")
+GUARDS_OFF = Path("/etc/lynx/power-thermal-guard.disable")
+HEAT_AND_CHARGE = {"thermal_hot", "battery_warm", "battery_at_reserve"}
+BAD_CHECKS_TO_STOP = 4  # 30 s apart: one warm moment must not end Bluetooth
 
 
 def run(command, timeout=10):
@@ -94,26 +98,48 @@ def verify_boot_and_firmware():
         raise RuntimeError("NRP local socket is unavailable")
 
 
+def health_problems(status, guards_off, min_battery=15):
+    """What speaks against running the radio now. Wi-Fi being away does not."""
+    problems = set(status["issues"]) - {"wifi_unavailable"}
+    if guards_off:  # Tom 2026-11-22
+        return sorted(problems - HEAT_AND_CHARGE)
+    capacity = status["battery"]["capacity_percent"]
+    if capacity is not None and capacity < min_battery:
+        problems.add("battery_low")
+    return sorted(problems)
+
+
 def health(min_battery=15):
-    status = json.loads(run(["/usr/local/bin/lynx-status", "--assert-ready"], timeout=8))
-    guards_off = Path("/etc/lynx/power-thermal-guard.disable").exists()  # Tom 2026-11-22
-    if status["issues"] or (not guards_off and (
-            status["battery"]["capacity_percent"] < min_battery or
-            status["battery"]["temperature_mC"] >= 40000 or
-            status["thermal"]["max_mC"] >= 55000)):
-        raise RuntimeError("battery, thermal, or Alpine health guard failed")
-    return status
+    """Without --assert-ready: its exit code would hide which issue it was, and the switch."""
+    try:
+        status = json.loads(run(["/usr/local/bin/lynx-status"], timeout=8))
+        return health_problems(status, GUARDS_OFF.exists(), min_battery)
+    except (RuntimeError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+        return ["status_unreadable_" + type(exc).__name__]
+
+
+def mounted_at(device):
+    """Where the device is already mounted, or None."""
+    for line in MOUNTS.read_text().splitlines():
+        fields = line.split()
+        if len(fields) >= 3 and fields[0] == device and fields[2] == "ext4":
+            return Path(fields[1])
+    return None
 
 
 def factory_address_file():
-    """Read six bytes via no-replay ext4 mount in this private namespace."""
-    mountpoint = RUNTIME / "nvdata"
-    mountpoint.mkdir(mode=0o700)
+    """Read six bytes of nvdata. The modem stack keeps it mounted rw, and the kernel refuses
+    a second ro mount then, so read through that mount; otherwise mount it ro here."""
+    existing = mounted_at("/dev/sdc10")
+    mountpoint = existing or RUNTIME / "nvdata"
+    if existing is None:
+        mountpoint.mkdir(mode=0o700, exist_ok=True)
     mounted = False
     try:
-        run(["mount", "-t", "ext4", "-o", "ro,noload,nosuid,nodev,noexec",
-             "/dev/sdc10", str(mountpoint)], timeout=6)
-        mounted = True
+        if existing is None:
+            run(["mount", "-t", "ext4", "-o", "ro,noload,nosuid,nodev,noexec",
+                 "/dev/sdc10", str(mountpoint)], timeout=6)
+            mounted = True
         address = (mountpoint / "APCFG/APRDEB/BT_Addr").read_bytes()[:6]
         if len(address) != 6 or address == b"\0" * 6 or address[:3] == b"\x00\x00\x46":
             raise RuntimeError("invalid factory Bluetooth address")
@@ -125,7 +151,8 @@ def factory_address_file():
     finally:
         if mounted:
             run(["umount", str(mountpoint)], timeout=6)
-        mountpoint.rmdir()
+        if existing is None:
+            mountpoint.rmdir()
 
 
 def service_running(name):
@@ -160,7 +187,9 @@ def supervise():
     (RUNTIME / "ready").unlink(missing_ok=True)
     try:
         verify_boot_and_firmware()
-        health(min_battery=20)
+        problems = health(min_battery=20)
+        if problems:
+            raise RuntimeError("not healthy enough to start: " + ", ".join(problems))
         if service_running("bluetooth"):
             raise RuntimeError("BlueZ is already owned by another service")
         event("preflight-ok")
@@ -212,11 +241,17 @@ def supervise():
         (RUNTIME / "ready").write_text("ready\n")
         event("ready", controller="hci0", gatt="ping-info")
         next_health = time.monotonic() + 30
+        bad = 0
         while not stopping:
             if bridge.poll() is not None or gatt.poll() is not None:
                 raise RuntimeError("Bluetooth child exited")
             if time.monotonic() >= next_health:
-                health()
+                problems = health()
+                bad = bad + 1 if problems else 0
+                if problems:
+                    event("health-warning", problems=problems, in_a_row=bad)
+                if bad >= BAD_CHECKS_TO_STOP:
+                    raise RuntimeError("health problems persist: " + ", ".join(problems))
                 next_health = time.monotonic() + 30
             time.sleep(0.5)
         event("stopping")

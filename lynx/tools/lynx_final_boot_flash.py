@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Guarded operator tool for Lynx's final boot flash (V55v) and its V53 rollback (packet G0.6, G1, G3, C1).
+"""Guarded operator tool for Lynx's final boot flash (V55w) and its V53 rollback (packet G0.6, G1, G3, C1).
 
 It can write exactly one partition, boot_a, with exactly two images, both pinned by SHA-256.
 It never switches slots, erases, formats, or reboots by itself. Every write leaves a 0600 receipt in
 lynx/logs/final-boot-{flash,rollback}-*/; check, identity and reboot only print. Rollback depends on
-nothing but fastboot, the phone and the V53 image: not on V55v, and not on being able to log.
+nothing but fastboot, the phone and the V53 image: not on V55w, and not on being able to log.
 
   check      offline: images, sizes, fastboot binary. No phone contact.
   identity   read-only getvars against the proven V53 preflight. Phone in fastboot.
-  flash      check + identity, then ONE write of V55v. Needs --confirm FLASH-V55V-7d01b6de.
-             Refuses if any flash attempt other than the known first one was recorded (the new yeses cover one).
+  flash      check + identity, then ONE write of V55w. Needs --confirm FLASH-V55W-26c0ccc7.
+             Refuses if any flash attempt other than the two known V55v ones was recorded (the yeses cover one).
   rollback   check (V53 only) + identity, then V53 back to boot_a. Needs --confirm ROLLBACK-V53-c0474552.
   reboot     plain `fastboot reboot`, after reading the last write's output. Needs --confirm REBOOT.
 """
@@ -30,19 +30,19 @@ SIZE = 67_108_864
 FASTBOOT = NOOBIA / "lynx/tools/platform-tools/fastboot"
 FASTBOOT_SHA = "a686e2c7e8dc9cf4cba0cb8a2eef05f7b2bd682c925abd032fe203215d80b618"
 IMAGES = {
-    "flash": (NOOBIA / "lynx/backups/v55v-image-20261206/nord3-principle10-v55v-7d01b6de.img",
-              "7d01b6de548363dd6fd3248b2ad2c956dbcbfd00b3212731f16561e4ea5637ff"),
+    "flash": (NOOBIA / "lynx/backups/v55w-image-20261207/nord3-principle10-v55w-26c0ccc7.img",
+              "26c0ccc76b51d78cbf34fce0702782ddd520ce7bdc333a27f5488be95b41f8a3"),
     "rollback": (NOOBIA / "lynx/backups/alpine-files-20261204-pre-v55/boot-a-v53-known-good.img",
                  "c047455271828cf9bfa90984eea121d8ede8754f6297fc06f33f1e99fb23c75e"),
 }
-CONFIRM = {"flash": "FLASH-V55V-7d01b6de", "rollback": "ROLLBACK-V53-c0474552", "reboot": "REBOOT"}
+CONFIRM = {"flash": "FLASH-V55W-26c0ccc7", "rollback": "ROLLBACK-V53-c0474552", "reboot": "REBOOT"}
 EXPECT = {"product": "k6983v1_64", "unlocked": "yes", "current-slot": "a", "partition-size:boot_a": "4000000"}
 INFO = ("slot-successful:a", "slot-unbootable:a", "slot-retry-count:a")
 LOGS = NOOBIA / "lynx/logs"
-# The first attempt (2026-12-06 21:26, rolled back). Only this exact receipt may exist before a flash.
-FIRST_ATTEMPT = "final-boot-flash-1796585180242073823"
+# The two V55v attempts (2026-12-06 and 2026-12-07, both rolled back). Only these receipts may exist before a flash.
+EARLIER_ATTEMPTS = {"final-boot-flash-1796585180242073823", "final-boot-flash-1796647832925191463"}
 # Clear only after review, with new yeses from Tom and Lynx. Never blocks rollback.
-FLASH_BLOCKED = "V55v 7d01b6de can never leave rescue: its last health check has no stdout under PID 1 (proven on Lynx 2026-12-07). Needs a fixed image"
+FLASH_BLOCKED = "V55w 26c0ccc7 is reviewed and Lynx said yes; waiting for Tom's yes to this image and the last gates"
 
 
 class Stop(Exception):
@@ -144,8 +144,8 @@ def write(mode: str) -> dict:
 def write_locked(mode: str) -> dict:
     if mode == "flash" and FLASH_BLOCKED:
         raise Stop(FLASH_BLOCKED)
-    if mode == "flash" and [p for p in LOGS.glob("final-boot-flash-*") if p.name != FIRST_ATTEMPT]:
-        raise Stop("the second flash attempt is already recorded; the yeses cover one. Only rollback is open")
+    if mode == "flash" and [p for p in LOGS.glob("final-boot-flash-*") if p.name not in EARLIER_ATTEMPTS]:
+        raise Stop("a V55w flash attempt is already recorded; the yeses cover one. Only rollback is open")
     record = {"mode": mode, "images": check(mode), "identity": identity(allow_other_slot=mode == "rollback"),
               "partition_scope": ["boot_a"], "state": "writing", "started": time.time()}
     path, log_error = None, None

@@ -77,9 +77,10 @@ class FinalFlashTest(unittest.TestCase):
         self.assertEqual(self.rollback(again)[0], 0)   # the way back stays open
         self.assertEqual(again.writes(), [["flash", "boot_a", str(fb.IMAGES["rollback"][0])]])
 
-    def test_the_first_attempt_allows_one_more_flash_and_no_third(self):
-        self.assertTrue((fb.NOOBIA / "lynx/logs" / fb.FIRST_ATTEMPT / "result.json").exists())   # the real receipt
-        (fb.LOGS / fb.FIRST_ATTEMPT).mkdir(parents=True)
+    def test_the_v55v_attempts_allow_one_v55w_flash_and_no_more(self):
+        for name in fb.EARLIER_ATTEMPTS:
+            self.assertTrue((fb.NOOBIA / "lynx/logs" / name / "result.json").exists())   # the real receipts
+            (fb.LOGS / name).mkdir(parents=True)
         second = Phone()
         self.assertEqual(self.flash(second)[1]["state"], "written-no-reboot")
         third = Phone()

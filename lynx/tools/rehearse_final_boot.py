@@ -2,7 +2,7 @@
 """Offline rehearsal of a V55-family boot image: its own scripts, in order, in a sandbox with a fake phone.
 
 Runs the image's real autonomous-health-local-handoff.sh, autonomous-health-start.sh, all watchers, the
-retry loop from its init, openrc-handoff-guard.sh and persistent-openrc-handoff.sh at their real paths,
+rest of its init from the health start on, openrc-handoff-guard.sh and persistent-openrc-handoff.sh at their real paths,
 until they would exec Alpine's openrc-init. Never contacts Lynx.
 
 Simulated (so NOT proven here): the kernel and its modules, sensors, cpuidle and cooling controls, the
@@ -29,6 +29,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_v55_principle10_boot as v55  # noqa: E402
 
+HEALTH = b". /etc/lynx/autonomous-health-local-handoff.sh || stop\n"   # init from here to its end is run
 MARK = b"log 'V55_HEALTH_READY; RETRYING_OPENRC_HANDOFF_NO_POWEROFF'\n"
 GUARDS = ("THERMAL_STOP_MILLIDEG=65000\nTHERMAL_HARD_CEILING_MILLIDEG=75000\nBATTERY_LOW_PERCENT=5\n"
           "BATTERY_STOP_MILLIDEG=60000\nREADS_TO_ACT=10\n")
@@ -128,12 +129,15 @@ def build_root(root: Path, image: bytes, batt: int, soc: int) -> None:
     handoff.write_bytes(v55.replace_once(handoff.read_bytes(), b"[ -b /dev/sdc85 ]", b"[ -e /dev/sdc85 ]"))
     init = primary["init"]["data"]
     v55.require(init.count(MARK) == 1, "this image has no V55 retry loop in its init")
-    put(root / "rehearse.sh", b"""BB=/bin/busybox
+    v55.require(init.count(HEALTH) == 1, "cannot find the health start in this image's init")
+    # The kernel starts Lynx's PID 1 without fd 0, 1 and 2 (seen on the phone, 2026-12-07): anything that prints
+    # without a redirection fails. V55v never left rescue because of it, and passed here while we gave it a stdout.
+    put(root / "rehearse.sh", b"""exec <&- >&- 2>&-
+BB=/bin/busybox
 log() { echo "$*" >> /run/lynx/boot.log; }
+stop() { log REHEARSAL_STOP; exit 1; }
 lynx_bootdiag_append() { log "BOOTDIAG $*"; }
-. /etc/lynx/autonomous-health-local-handoff.sh
-lynx_autonomous_health_local_handoff || { log REHEARSAL_HEALTH_START_FAILED; exit 1; }
-""" + MARK + init.split(MARK, 1)[1], 0o755)
+""" + HEALTH + init.split(HEALTH, 1)[1], 0o755)
     put(root / "kmsg", "")
     put(root / "sdc85", "")
     for d in ("proc", "dev", "tmp"):

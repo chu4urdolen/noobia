@@ -1,13 +1,14 @@
 # Lynx hardware and Noob runtime status
 
 Lynx is a OnePlus Nord 3 CPH2493, MT6983, running native Alpine. Her current
-boot image is trial V53; Bluetooth was started after boot and passed signed
+boot image is V55w (sha256 26c0ccc7), live on `boot_a` since 2026-12-07 16:15;
+`boot_b` (a57ae8c9) is unchanged and holds the earlier rollback image.
+Bluetooth was started after boot and passed signed
 NRP/1 reconnect trials on two boots. Automatic Bluetooth startup and
 long-uptime reboot reliability are unverified. The runtime speaks the
 Iris-compatible NRP/1 protocol at
 `192.168.100.107:4243`, currently accepting Nexus (`192.168.100.106`).
-V53 changed only `boot_a` from the working V50 image; its exact V50 rollback
-remains available. The successful shared-radio calibration, HCI response,
+The successful shared-radio calibration, HCI response,
 Nexus Bluetooth connection under Lynx's factory address, and native GNSS NMEA
 evidence are in
 [LYNX-CONNECTIVITY-PRECAL.md](LYNX-CONNECTIVITY-PRECAL.md).
@@ -16,17 +17,19 @@ BlueZ power-on trial. The bridge and BlueZ are not started automatically.
 The later bounded GATT trial exchanged NRP/1 `PING`/`PONG` with Nexus over
 BLE without pairing. See [LYNX-BLUETOOTH-NRP.md](LYNX-BLUETOOTH-NRP.md) for
 the receipt and service boundary; this endpoint is still transient.
-The current camera and flashlight findings are in
-[LYNX-CAMERA-FLASHLIGHT-20261102.md](LYNX-CAMERA-FLASHLIGHT-20261102.md).
-That checkpoint supersedes the older flashlight and camera inventory below:
-the flashlight driver is loaded in RAM and its bounded pulse has a physical
-visual confirmation. Four camera sensors bound on a prior trial boot, but
-the camera stack is absent now and capture is not validated.
+The earlier camera and flashlight findings are in
+[LYNX-CAMERA-FLASHLIGHT-20261102.md](LYNX-CAMERA-FLASHLIGHT-20261102.md)
+(history below that date). The camera status since then: front and wide
+capture are verified (LYNX-SPEC section 1, 2026-12-03) and the camera senses
+pass on V55w (notes #1055/#1059); a genuinely failing camera drops after 3
+looks while the other keeps running (camera-drop logic, note #841). Macro
+close-up capture remains an open decision (spec item 28). The flashlight
+driver binds and its bounded pulse has a physical visual confirmation.
 
 | Hardware | Current Linux evidence | Noob interface |
 | --- | --- | --- |
 | Wi-Fi, storage, SSH | Alpine boots from `/dev/sdc85`, joins Noobia, opens SSH | NRP/1 transport; SSH remains for maintenance |
-| Display and touch | `lynx-display` runs; `/dev/dri/card0`, `/dev/input/event0` and `touchpanel` exist; two physical taps yielded distinct press events | Pose and animation calls 310–319; touch status and queued first-contact events 380–381 |
+| Display and touch | Hardware verified: `/dev/dri/card0`, `/dev/input/event0` and `touchpanel` exist; two physical taps yielded distinct press events. `lynx-display` is NOT running on V55w: its first start failed on every check (`health_supervisor_stale`, notes #952/#1059); the reviewed display-order-and-replies packet (d1309da + bf09371) is queued for install after Wed 2026-12-09 16:15 | Pose and animation calls 310–319; touch status and queued first-contact events 380–381 |
 | Vibration | AW86907 driver and firmware load on cold boot | Bounded haptic calls 300–302 |
 | Sound | MT6983 ALSA card, corrected MT6338 codec, TFA98xx firmware, controlled beep | Sound calls 340–346; audio readiness call 355 |
 | Battery | Gauge at I²C `7-0055`, validated type 42495 and error flags | Read-only calls 350–353 |
@@ -38,8 +41,11 @@ the camera stack is absent now and capture is not validated.
 
 | Sensor fusion | MediaTek gravity, linear acceleration, rotation vector, and orientation each returned bounded events | Generic `FUSION_STATUS`, axis, and vector calls 382–386 with sensor type 9, 10, 11, or 3 |
 | Charging | MT6375 charger and battery reserve service | Monitored locally; remote charging controls are not exposed |
+| Cellular | Live since 2026-12-05 (cellular rev 4, 875d93a): SIM registered, Vivacom LTE on `ccmni0`, 5/5 pings, fully automatic at boot (notes #915/#916); `ccmni0` ping OK on V55w (#1055). Modem userspace per BF7 reference still open (spec item 7) | Data path up; no Noob interface yet |
+| Microphone | Hearing E2E verified 2026-12-03 (Whisper `:5052` -> Qwen -> `lynx_speak`) with the self-speech mute guard (`speaking.active` check); `MIC_LEVEL` 395 one-second sample with mixer restore. Open: self-voice recheck after recording (spec section 8) | `MIC_STATUS`; `MIC_LEVEL` 395 |
+| Bluetooth | Signed NRP/1 reconnect trials passed on two boots after manual start; automatic startup UNVERIFIED; cause of the ~21-minute restarts unknown (unverified); the `stpbt`->HCI bridge is spec item 12 (Gwyn, LNX-18); the GATT `PING`/`PONG` exchange was an unpaired transient (LYNX-BLUETOOTH-NRP.md); the link-state reader is a proposal only (`lynx/tools/bluetooth/catalog_proposal`), not installed | `BT_STATUS` inventory; NRP/1 over the `hci0` bridge while it is started |
 | Flashlight | LM3642 bound on this boot; bounded 100 ms command returned OFF and Noob saw the rear LED flash | `FLASH_STATUS` now reports validated while bound; bounded `FLASH_PULSE` 396, `FLASH_STOP` 397; staged boot service disabled |
-| Camera | Four stock sensors bound on trial; ISP processing nodes appeared; full ISP load failed health check and emitted RCU warning | `CAMERA_STATUS` 394 is inventory only; no capture action |
+| Camera | Front and wide capture verified (LYNX-SPEC section 1, 2026-12-03); camera senses pass on V55w (notes #1055/#1059); a genuinely failing camera drops after 3 looks, the other keeps running (note #841). Open: macro close-up decision (spec item 28); front-rotation check unproven | `CAMERA_STATUS` 394; capture verified front and wide |
 
 On 2026-11-15, authenticated `MAG_STATUS` returned `registered=1` and
 `MAG_VECTOR` returned raw `x=19380 y=659 z=-236700 gain=1000` on Lynx's

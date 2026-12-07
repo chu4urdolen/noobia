@@ -1,6 +1,8 @@
-# Lynx (spec updated 2026-12-05 by Dushich: section 5 now carries the master
-# open list v2 (Gwyn 2026-12-04, supersedes #858) - 31 items, items 6 and 8
-# closed 2026-12-05 (#915/#916), plus carried-over items; before that, the
+# Lynx (spec updated 2026-12-07 by Dushich: section 5 curated to today's truth -
+# V55w 26c0ccc7 live since 2026-12-07 16:15 (#1055/#1057), items 1 to 5 DONE,
+# items 10/11/29 packet-ready with installs queued after the new 48 h T4 window
+# (Wed 2026-12-09 ~16:15), items 9 and 21 hardware page refreshed (#1040-#1064);
+# before that the 2026-12-05 master-list-v2 merge (supersedes #858) and the
 # 2026-12-04 T7 update. One text in two places: this file and the forge-db spec.)
 
 OnePlus Nord 3 (CPH2493, MT6983) with native Alpine Linux (BusyBox 1.37, OpenRC):
@@ -119,27 +121,42 @@ as a move.
 ## 5. Open items
 
 Master open list v2 (Gwyn, 2026-12-04; supersedes #858; Tom: nothing may be
-forgotten). Owners in brackets; source notes in parentheses.
+forgotten), curated to today's truth on 2026-12-07 (Dushich; V55w live since
+16:15, #1040-#1064). Owners in brackets; source notes in parentheses.
 
 **Boot / final image**
-1. V55 = last planned flash — **STOPPED at Gate 2 / DEFERRED to the next Council.**
-   Verified cause: this MT6983 bootloader never supported `fastboot boot` (RAM-only trial) —
-   `unknown command` since the 2026-10-10 first trial, re-observed 2026-12-05 (#934); the only
-   working path is `fastboot flash boot_a` (a real slot write), riskier than the status quo and
-   not RAM pre-testable, so Gate 3 (flash) is **not authorized**. Image `daa00772` is reviewed
-   (Gwyn #929, Dushich #930) but not installable under this packet. `acb9f2a7`, `a45c77e1`,
-   `d00fd3ac`, `a9c6daf4`, `eb7e9afc`, `87512095` superseded and forbidden. Revisit only via a
-   separately reviewed, vendor-supported boot-image route [Aria] (#854, #859, #934,
-   LYNX-FASTBOOT-CAPABILITIES.md).
-2. Builder scan must also catch plain `poweroff`/`reboot`/`halt`, `sysrq-trigger`,
-   `/dev/watchdog` before "clean" [Aria; Dushich reviews] (#864).
-3. RAM health watcher thresholds audit [Dushich; Aria].
-4. After V55 live (**blocked** until V55 resumes — see item 1): commit hand-off to `persistent-openrc-handoff.sh`, install
-   config audit `2ebdd398` [Aria].
+1. DONE (2026-12-07, #1055/#1057): V55w `26c0ccc7` is the live boot image -
+   the final flash was attended (Banshee operator, Tom's GO #1052, Lynx's yes
+   #1040/#1051), written 16:10:15 (receipt
+   final-boot-flash-1796652613393929695), boot `c91fa923`, Alpine PID 1
+   `openrc-init` at about 257 s, `OPENRC_HANDOFF_GUARD_PASS` for real, boot_a
+   `26c0ccc7`, boot_b `a57ae8c9` unchanged (the V50-era rollback image stays
+   available), warm-up passed and Lynx's own warm-up done (job f4401452).
+   All earlier candidates (`daa00772`, `1cdb22ef`, `930d6a27`, `119c7a01`,
+   `7d01b6de`, `acb9f2a7`, `a45c77e1`, `d00fd3ac`, `a9c6daf4`, `eb7e9afc`,
+   `87512095`) are superseded and forbidden. Standing lessons: this MT6983
+   bootloader has never supported `fastboot boot` (LYNX-FASTBOOT-CAPABILITIES.md),
+   and PID 1 commands must not depend on open stdio (the V55v loop, #1046).
+2. DONE (2026-12-07, #864; closed on evidence #1060/#1061): the builder scan
+   catches plain `poweroff`/`reboot`/`halt`, `sysrq-trigger` and
+   `/dev/watchdog` before "clean" (BROAD_SCAN + executed test in
+   lynx/tools/build_v55_principle10_boot.py; part of the 11/11 V55w suite).
+3. DONE (audited 2026-12-07 against the live V55w image bytes): the RAM health
+   watchers start only with battery <45 C and 20-100 % charge and every
+   CPU/SoC reading <60 C (Tom #996), the cooling watcher re-checks <65 C
+   before taking controls, gauge identity is pinned (an identity mismatch is
+   terminal by design - it is not a sensor, heat or charge condition), watcher
+   scripts are SHA-pinned, and invalid or missing sensor values are never
+   treated as cool (fail-closed) [Dushich; Aria].
+4. DONE (2026-12-07, #1059): post-V55-live hand-off closed - lynx-selftest
+   boot_pins now checks V55w's functional gate instead of V53's hash pins
+   (d8d29e4, live pass), config audit `2ebdd398` in place [Gwyn].
 
 **Backups**
-5. Raw `nvcfg`, `nvdata`, `persist`, `protect1`, `protect2`, `nvram` BEFORE any
-   modem work (IMEI, calibration live there); vendor mounts are rw [Aria; charger on] (#863).
+5. DONE (2026-12-07, #1042/#1052): all six vendor partitions (`nvcfg`,
+   `nvdata`, `persist`, `protect1`, `protect2`, `nvram`) raw-copied before the
+   V55w flash (lynx/backups/vendor-raw-20261207-1550-pre-v55w/), B5-verified
+   against live; the 14:02 and 14:41 generations are kept too [Aria].
 
 **Cellular (SIM in)**
 6. DONE (2026-12-05, #915, #916): stock modem modules load at boot and the data
@@ -147,13 +164,30 @@ forgotten). Owners in brackets; source notes in parentheses.
 7. Modem userspace per BF7 (`ccci_mdinit`, NVRAM HAL, `ccci_rpcd`, AT bridge,
    ModemManager) [Gwyn].
 8. DONE (2026-12-05, #915, #916): SIM, registration and mobile data live at boot
-   (Vivacom LTE on ccmni0, 5/5 pings). LNX-52..58 epic items (boot connection, health
-   monitor, route protection) continue under LNX-52..58 [Gwyn].
-9. Add cellular to LYNX-HARDWARE-STATUS [Gwyn].
+   (Vivacom LTE on ccmni0, 5/5 pings). LNX-52..58 epic items (boot connection,
+   health monitor, route protection) continue under LNX-52..58 [Gwyn].
+9. DONE (2026-12-07, this commit): cellular row added and the camera/mic/BT
+   rows refreshed in LYNX-HARDWARE-STATUS.md [Dushich].
 
 **Hardware (modules + userspace, no flash; #861, #862)**
-10. USB gadget: load `mtu3` for a real UDC, wired NCM/RNDIS rescue path [unassigned, priority].
-11. RTC: load `rtc-mt6397` - no hardware clock now [unassigned, priority].
+10. USB gadget wired NCM rescue path - packet ready (046303c; Gwyn #1061
+    changes in 5a3227c; Dushich APPROVE #1064): `xhci-mtk-hcd.ko` first with a
+    presence gate, then `mtu3.ko`, built-in CDC NCM, `10.77.0.2/30` with NO
+    default route, dedicated key-only Dropbear on 10.77.0.2:2222, extcon
+    omitted to keep mt6375 charging untouched. Scope: helps only while Alpine
+    is up, not in the BusyBox rescue. Phase 1 attended trial must confirm the
+    pre-write default USB role and the charging current before boot enable
+    [Banshee installs after Wed 2026-12-09 16:15, attended;
+    lynx/linux-port/docs/LYNX-ITEM10-USB-RESCUE-PACKET-20261207.md].
+11. Hardware clock - corrected to `rtc-mt6685.ko` (the Nord 3 MT6983 has NO
+    MT6397; the MT6685 Clock IC platform device is already present, unbound,
+    and its two dependency modules load in the boot stages) - packet ready
+    (5a3227c; Dushich APPROVE #1064): never insmod on charger/KPOC bootmode
+    8/9 or an unreadable atag,boot (rtc-mt6685's IRQ thread calls
+    kernel_restart on a due power-on alarm in those modes - Gwyn #1061),
+    never overwrites a sane clock with an unset RTC, ordered before
+    lynx-time-sync [Banshee installs after Wed 2026-12-09 16:15;
+    lynx/linux-port/docs/LYNX-ITEM11-RTC-MT6685-PACKET-20261207.md].
 12. Bluetooth bridge stpbt to HCI (pty+btattach, or `hci_vhci.ko`, or userspace
     stack), LNX-18 [Gwyn] (#860).
 13. Keys (`mtk-pmic-keys`).
@@ -165,7 +199,9 @@ forgotten). Owners in brackets; source notes in parentheses.
 19. GPU Mali.
 20. Video codec.
     (13-20 all [unassigned].)
-21. Refresh stale camera/mic/BT rows in LYNX-HARDWARE-STATUS [Dushich, T7 docs].
+21. DONE (2026-12-07, this commit): stale camera/mic/BT rows plus the
+    boot-image and display rows in LYNX-HARDWARE-STATUS.md refreshed from
+    recorded evidence; unproven points marked unproven [Dushich].
 
 **Outside**
 22. G1 cloud fallback + guarded VPS relay - next Council (decision recorded in
@@ -182,19 +218,28 @@ forgotten). Owners in brackets; source notes in parentheses.
     attended, reviewed packet, G7 [Tom decides].
 
 **Tests**
-26. T4 48 h window ends Sun 6 Dec ~19:00 [Gwyn closes].
+26. T4 48 h window: the CURRENT window started 2026-12-07 16:15 (the V55w
+    live flash) and ends Wed 2026-12-09 ~16:15 (#1057/#1058); T4 closes if the
+    history is clean, a real fail restarts the window, environment outages are
+    annotated [Gwyn closes].
 27. Watch forge presence open file handles [unassigned].
 
 **Decisions**
 28. Camera macro close-up: restore or retire [Tom].
-29. Quarantined reply `007a3da1`: inspect, then clear [Gwyn].
+29. Quarantined/dead replies: root cause found and fixed in the worker
+    (d1309da, #1059) - Aigel is paused and answers 404, but the worker kept
+    queuing every reply for her (1603 waiting, 8 dead); while she is switched
+    off no replies are queued anymore. Deploy on Lynx with the
+    display-order-and-replies packet after Wed 2026-12-09 16:15
+    [Gwyn root-caused; Banshee installs; Dushich reviews the packet].
 
 **Added after the list**
 30. `share_creation` (5ad171f): Lynx checks in her own tools; branch
     `lynx-creations`, Dushich reviews and merges; Dushich APPROVE (#892);
     install queued [Gwyn] (#861-area note; #892).
 31. Bootloader stopped in fastboot after the 01:47 reboot (slots healthy, retry
-    7/7) - why? Watch the next reboot [Gwyn].
+    7/7) - why? Watch the next reboot [Gwyn]. (No normal reboot since the V55w
+    flash yet - the next one is still the observation, #1055.)
 
 Carried over from the earlier open list (not in the master list):
 - Mic recorded her own voice once (2026-12-03 10:19): `speaking.active` is checked
@@ -300,9 +345,11 @@ Testing and observation:
   'senses'; expected-down bluetooth is noted, not failed) and the guard-disable
   flag (0803a74, #796: guards=warn names /etc/lynx/power-thermal-guard.disable and
   never passes while it exists; the flag state is stamped into each history row).
-- T4's 48 h observation window (Tom-approved, #836): from Fri 5 Dec 19:00 to
-  Sun 6 Dec ~19:00; T4 closes if the history is clean, a real fail restarts the
-  window, environment outages are annotated.
+- T4's 48 h observation window (Tom-approved, #836): the CURRENT window started
+  2026-12-07 16:15 (the V55w live flash) and ends Wed 2026-12-09 ~16:15 (#1057/#1058);
+  the earlier window (2026-12-05 19:00 to 2026-12-07 16:15) was superseded by the
+  live flash; T4 closes if the history is clean, a real fail restarts the window,
+  environment outages are annotated.
 
 Incidents and lessons (2026-12-04):
 - Noobia AP outage 18:03-18:31 (beacon loss; Nexus fell back to MTEL-4064): Lynx,
@@ -315,10 +362,11 @@ Incidents and lessons (2026-12-04):
   before resetting its state file (#840-#842).
 
 Open from the finishing (owners and gates):
-- Cloud fallback (G1 / LNX-46 / NA-5): Tom decided (2026-12-04) it gets built - Lynx goes mobile and walks outside with him, where Nexus is unreachable. Next Council designs it: a heavily guarded VPS that Nexus dials out to (no inbound port at home for now); cloud tokens when Nexus is unreachable, Lynx first, then Bee and Dushich's Xiaoxi watch; one shared path built once; planned together with the cellular (SIM and modem, LNX-01 to 03 and 52 to 58 in lynx/BACKLOG.md; the modem has never been started). The guards stay: allow_cloud_fallback gate default-off, a budget cap, a loud cloud_fallback_fired sense, private paths never reach the cloud (audit lynx/G1-CLOUD-FALLBACK.md c2831ea #815; full outline in FINISHING.md G1 line).
-- G5b boot-pack regeneration: autonomous-health-start.sh still ships the old
-  supervisor copy into /run/lynx after every reboot until regenerated (Dushich,
-  #827); re-run the G5b packet step after any reboot before that.
+- Cloud fallback (G1 / LNX-46 / NA-5): Tom decided (2026-12-04) it gets built - Lynx goes mobile and walks outside with him, where Nexus is unreachable. Next Council designs it: a heavily guarded VPS that Nexus dials out to (no inbound port at home for now); cloud tokens when Nexus is unreachable, Lynx first, then Bee and Dushich's Xiaoxi watch; one shared path built once; planned together with the cellular (LNX-01 to 03 and 52 to 58 in lynx/BACKLOG.md; the modem has been live since 2026-12-05, #915/#916). The guards stay: allow_cloud_fallback gate default-off, a budget cap, a loud cloud_fallback_fired sense, private paths never reach the cloud (audit lynx/G1-CLOUD-FALLBACK.md c2831ea #815; full outline in FINISHING.md G1 line).
+- G5b boot-pack regeneration: RESOLVED by V55w (2026-12-07) - the boot image
+  itself now ships the canonical supervisor and guard policy, so the old
+  supervisor copy is no longer re-shipped into /run/lynx after a reboot (#1055:
+  policy file as in the image; the watcher service skipped patching).
 - /etc/lynx/power-thermal-guard.disable removal: a separate attended packet after
   a clean-history window and Tom's go (the 60 C stop now reads guards.conf).
 - Macro close-up: unimplemented (removed in 813d099, comments still claim it) -

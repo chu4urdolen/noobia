@@ -1,19 +1,9 @@
 {
   "name": "lynx_camera_photo",
-  "description": "Entity: Lynx. Look with your cameras: capture pictures and learn what objects you see (detected on Nexus). camera: 'both' (default, captures front and rear to see you and your surroundings), 'front' (front camera), 'wide' (rear ultrawide), or 'back' (rear macro).",
+  "description": "Entity: Lynx. Capture pictures with both cameras (front and wide rear) and analyze what objects you see (detected on Nexus).",
   "inputSchema": {
     "type": "object",
-    "properties": {
-      "camera": {
-        "type": "string",
-        "enum": [
-          "both",
-          "front",
-          "wide",
-          "back"
-        ]
-      }
-    },
+    "properties": {},
     "required": [],
     "additionalProperties": false
   },

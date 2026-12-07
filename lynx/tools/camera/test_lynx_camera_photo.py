@@ -26,18 +26,42 @@ class PhotoTest(unittest.TestCase):
             code = photo.main()
         return code, json.loads(out.getvalue()), lines
 
-    def test_sees_and_logs_as_self_single_camera(self):
+    def test_always_dual_camera_even_if_single_requested(self):
         objs = [{"label": "cat", "confidence": 0.91}, {"label": "cell_phone", "confidence": 0.6}]
-        code, out, lines = self.run_main({"ok": True, "camera": "back", "objects": objs,
-                                          "items": "cat(0.91)/cell_phone(0.60)",
-                                          "labels": ["cat", "cell_phone"]},
-                                         stdin=json.dumps({"camera": "back"}))
+        calls = []
+
+        def fake_look(wait_s, camera="back"):
+            calls.append(camera)
+            return {"ok": True, "camera": camera, "objects": objs,
+                    "items": "cat(0.91)/cell_phone(0.60)",
+                    "labels": ["cat", "cell_phone"]}
+
+        lines = []
+        with mock.patch.object(photo.frame, "look", fake_look), \
+                mock.patch("lynx_senses_lib.emit_line",
+                           lambda s, p, sn, ev, fields=None, text="", dry_run=False:
+                           lines.append((p, sn, ev, dict(fields or {}), text)) or "line"), \
+                mock.patch("sys.stdin", io.StringIO(json.dumps({"camera": "back"}))), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out_buf:
+            code = photo.main()
+        out = json.loads(out_buf.getvalue())
         self.assertEqual(code, 0)
-        self.assertEqual(out["you_see"], "cat, cell phone")
+        self.assertEqual(out["camera"], "both")
+        self.assertEqual(calls[0], "front")
+        self.assertIn(calls[1], ("wide", "back"))
+        self.assertIn("In front: cat, cell phone", out["you_see"])
+        self.assertIn("In back: cat, cell phone", out["you_see"])
         self.assertTrue(out["logged"])
         self.assertEqual(lines[0][0], 0)
         self.assertEqual(lines[0][3]["cause"], "self")     # context only, never a trigger
         self.assertEqual(lines[0][2], "objects.seen")
+
+    def test_schema_has_no_camera_options(self):
+        for rel in ("agent_tool/lynx_camera_photo.json", "../local_calls/lynx_camera_photo.json"):
+            meta = json.loads((HERE / rel).read_text())
+            self.assertEqual(meta["inputSchema"]["properties"], {})
+            self.assertFalse(meta["inputSchema"]["additionalProperties"])
+            self.assertEqual(meta["timeout"], 150)
 
     def test_sees_dual_camera_by_default(self):
         objs = [{"label": "person", "confidence": 0.95}]

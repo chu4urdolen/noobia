@@ -45,13 +45,8 @@ def main() -> int:
         args = json.loads(sys.stdin.read(4096) or "{}")
     except (OSError, ValueError):
         args = {}
-    req_cam = str(args.get("camera") or "both").strip().lower()
-    if req_cam in ("both", "dual", "all") or req_cam in frame.CAMERAS:
-        camera = req_cam
-    elif req_cam == "back":
-        camera = "wide" if "wide" in frame.CAMERAS else "back"
-    else:
-        camera = "both"
+    # Always capture with both cameras (front + wide rear); no single-camera option (Tom 2026-12-07).
+    camera = "both"
 
     is_async = bool(args.get("async", False))
     if is_async:

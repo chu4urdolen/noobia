@@ -56,6 +56,8 @@ class PollOnceTest(unittest.TestCase):
                 return (0, "SSH_READY_WAITING_FOR_PINNED_HOST")
             if "test -f" in command:
                 return (1, "no such file")          # host not confirmed yet
+            if "V55_NO_OUTER_SHUTDOWN_TIMER" in command:
+                return (0, "LEGACY")                 # V53 image
             if "session-token" in command:
                 return (0, "a" * 32)                 # her pinned token
             if "host-confirmed" in command:
@@ -88,6 +90,61 @@ class PollOnceTest(unittest.TestCase):
         self.assertTrue(any("test -f" in c for p, c in calls))
         self.assertFalse(any("sed -i" in c for p, c in calls),
                          "a confirmed Lynx must never be re-patched")
+
+    def test_v55_image_skips_early_guard_patch_and_logs(self):
+        calls = []
+        def ssh(port, command, timeout=15):
+            calls.append((port, command))
+            if port == 2222:
+                return (1, "timeout")
+            if "phase" in command:
+                return (0, "SSH_READY_WAITING_FOR_PINNED_HOST")
+            if "test -f" in command:
+                return (1, "no such file")
+            if "V55_NO_OUTER_SHUTDOWN_TIMER" in command:
+                return (0, "V55")
+            if "session-token" in command:
+                return (0, "a" * 32)
+            if "host-confirmed" in command:
+                return (0, "")
+            return (1, f"unexpected command: {command}")
+        with mock.patch.object(bw, "run_ssh", side_effect=ssh), \
+             self.assertLogs(bw.logger, level="INFO") as cm:
+            _, missing = bw.poll_once(None, 2)
+        self.assertEqual(missing, 3)
+        self.assertFalse(any("sed -i" in c for p, c in calls),
+                         "V55 must never receive patch_early_thermal_guards")
+        self.assertTrue(any("host-confirmed.tmp" in c for p, c in calls))
+        self.assertTrue(any("skipping early thermal guard patch" in m for m in cm.output))
+
+    def test_init_check_failure_does_not_patch_and_retries_next_poll(self):
+        calls = []
+        init_responses = iter([(1, "ssh timeout"), (0, "garbage"), (0, "V55")])
+        def ssh(port, command, timeout=15):
+            calls.append((port, command))
+            if port == 2222:
+                return (1, "timeout")
+            if "phase" in command:
+                return (0, "SSH_READY_WAITING_FOR_PINNED_HOST")
+            if "test -f" in command:
+                return (1, "no such file")
+            if "V55_NO_OUTER_SHUTDOWN_TIMER" in command:
+                return next(init_responses)
+            if "session-token" in command:
+                return (0, "a" * 32)
+            if "host-confirmed" in command:
+                return (0, "")
+            return (1, f"unexpected command: {command}")
+        with mock.patch.object(bw, "run_ssh", side_effect=ssh):
+            bw.poll_once(None, 2)  # ssh error -> no patch, no confirm
+            self.assertFalse(any("sed -i" in c for _, c in calls))
+            self.assertFalse(any("host-confirmed.tmp" in c for _, c in calls))
+            bw.poll_once(None, 3)  # unexpected output -> no patch, no confirm
+            self.assertFalse(any("sed -i" in c for _, c in calls))
+            self.assertFalse(any("host-confirmed.tmp" in c for _, c in calls))
+            bw.poll_once(None, 4)  # retry succeeds as V55 -> confirms without patching
+            self.assertFalse(any("sed -i" in c for _, c in calls))
+            self.assertTrue(any("host-confirmed.tmp" in c for _, c in calls))
 
     def test_counter_resets_when_alpine_returns(self):
         with mock.patch.object(bw, "run_ssh",

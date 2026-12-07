@@ -97,6 +97,25 @@ def patch_early_thermal_guards():
         logger.warning(f"Early thermal guard patch returned code {code}: {out}")
 
 
+def is_v55_image() -> bool | None:
+    """Return True if /init contains V55_NO_OUTER_SHUTDOWN_TIMER, False if readable without it, None on error."""
+    cmd = (
+        "test -r /init && "
+        "(grep -Fq V55_NO_OUTER_SHUTDOWN_TIMER /init && echo V55 || echo LEGACY)"
+    )
+    code, out = run_ssh(22, cmd, timeout=8)
+    if code != 0:
+        logger.warning(f"Could not inspect /init for V55 marker (code {code}): {out}")
+        return None
+    line = out.strip().splitlines()[-1] if out.strip() else ""
+    if line == "V55":
+        return True
+    if line == "LEGACY":
+        return False
+    logger.warning(f"Unexpected /init V55 check output: {out!r}")
+    return None
+
+
 def handle_busybox_stage():
     code, out = run_ssh(22, "cat /run/lynx/phase 2>/dev/null", timeout=8)
     if "SSH_READY_WAITING_FOR_PINNED_HOST" in out:
@@ -107,7 +126,14 @@ def handle_busybox_stage():
             # live Alpine, seen in journald 14:57-16:48).
             logger.debug("Host already confirmed, waiting for OpenRC transition...")
             return
-        patch_early_thermal_guards()
+        v55 = is_v55_image()
+        if v55 is None:
+            logger.warning("Skipping early guard patch and host confirmation until /init check succeeds on next poll")
+            return
+        if v55:
+            logger.info("V55 image detected (/init has V55_NO_OUTER_SHUTDOWN_TIMER); skipping early thermal guard patch.")
+        else:
+            patch_early_thermal_guards()
         logger.info("Lynx detected in bootstrap stage waiting for pinned host confirmation...")
         code, token = run_ssh(22, "cat /etc/lynx/session-token 2>/dev/null || cat /run/lynx/session-token 2>/dev/null", timeout=8)
         token = token.strip()
@@ -116,7 +142,8 @@ def handle_busybox_stage():
             ack_code, ack_out = run_ssh(22, ack_cmd, timeout=8)
             if ack_code == 0:
                 logger.info(f"Successfully confirmed host session token ({token[:8]}...) -> Transitioning to Alpine!")
-                patch_early_thermal_guards()
+                if not v55:
+                    patch_early_thermal_guards()
             else:
                 logger.warning(f"Host confirmation failed: {ack_out}")
 

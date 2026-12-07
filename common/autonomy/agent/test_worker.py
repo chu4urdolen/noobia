@@ -330,6 +330,39 @@ class WorkerTest(unittest.TestCase):
     def test_lynx_worker_reply_policy_is_explicit(self):
         self.assertEqual(LYNX["max_reply_retries"], 200)
 
+    def test_replies_follow_the_aigel_switch(self):
+        # 2026-12-07: Aigel was paused, but every reply was still queued for her (1603 waiting, 8 dead).
+        class FakeNoob:
+            name = "lynx"
+            def __init__(self, autonomy):
+                self.config = {"autonomy": autonomy, "keys": {"aigel": "/nonexistent/aigel.key"}}
+            def brain_backends(self, private=False):
+                return []
+            def url(self, service):
+                return "http://aigel.test"
+        on = "http://aigel.test/api/v1/agent_response"
+        self.assertEqual(worker.WorkerSettings.from_noob(FakeNoob({})).reply_url, on)
+        self.assertEqual(worker.WorkerSettings.from_noob(FakeNoob({"aigel_enabled": True})).reply_url, on)
+        off = worker.WorkerSettings.from_noob(FakeNoob({"aigel_enabled": False}))
+        self.assertIsNone(off.reply_url)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            agent = root / 'agent.py'
+            agent.write_text('print("hello")\n')
+            queue = JobQueue(root / 'jobs')
+            old = queue.create_job('before the switch')
+            queue.claim_next()
+            queue.finish(old, True, 'kept', reply_pending=True)
+            job_id = queue.create_job('after the switch')
+            worker.use(with_agent(agent, reply_url=off.reply_url))
+            worker.run_job(queue, *queue.claim_next())
+            with patch.object(worker.urllib.request, 'urlopen') as send:
+                worker.deliver_replies(queue)
+            send.assert_not_called()
+            self.assertEqual(queue.status(job_id), {'status': 'finished', 'ok': True})
+            self.assertEqual([p.stem for p in queue.root.glob('*.reply')], [old])
+            self.assertEqual(queue.reply_attempts(old), 0)
+
     def test_timeout_retries_bounded_then_hard_fails(self):
         # G3: a timeout is requeued, not a verdict; only after the cap is it a hard failure.
         with tempfile.TemporaryDirectory() as directory:

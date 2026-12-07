@@ -86,7 +86,8 @@ class WorkerSettings:
         if paths.get("events_db"):
             s.events_db = Path(paths["events_db"])
         aigel = noob.url("aigel")
-        if aigel:
+        # Aigel switched off: queue no replies for her. Replies already waiting stay on disk, untried.
+        if aigel and (cfg.get("autonomy") or {}).get("aigel_enabled", True):
             s.reply_url = aigel.rstrip("/") + "/api/v1/agent_response"
         if (cfg.get("keys") or {}).get("aigel"):
             s.reply_key = Path(cfg["keys"]["aigel"])

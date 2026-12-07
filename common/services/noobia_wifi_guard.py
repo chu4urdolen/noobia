@@ -2,8 +2,9 @@
 """Noobia Wi-Fi guard: keep Nexus on Noobia, and be Noobia when the router is gone.
 
 Normal:   LAN adapter is a client of the Noobia router (192.168.100.106).
-          Internet: MTEL-4064 first, M-Tel_1F6C through Noobia second
-          (NetworkManager route metrics; nothing to do here).
+          The router repeats one of our two internet sources (UPSTREAM); the
+          uplink adapter stands by on the other one. NetworkManager route
+          metrics choose between them; MTEL-4064 is the main one.
 Fallback: the Noobia router stopped beaconing. The LAN adapter becomes the
           Noobia AP (same name, password and subnet) and Nexus also answers as
           the gateway 192.168.100.1. Internet: MTEL-4064, otherwise M-Tel_1F6C,
@@ -29,6 +30,9 @@ SSID, LAN_IP, GATEWAY = "Noobia", "192.168.100.106", "192.168.100.1"
 CLIENT, AP = "Noobia MT7612U", "Noobia fallback AP"
 MTEL, BACKUP = "MTEL-4064", "Noobia fallback uplink 1F6C"
 OFF_SWITCH = os.path.join(ROOT, "config", "noobia-ap-off")
+# Which source the Noobia router repeats: "M-Tel_1F6C" or "MTEL-4064".
+UPSTREAM = "MTEL-4064"
+STANDBY = MTEL if UPSTREAM == "M-Tel_1F6C" else BACKUP
 HOSTS_CONF = "/etc/NetworkManager/dnsmasq-shared.d/noobia-hosts.conf"
 CONTACT_BOOK = os.path.join(ROOT, "common", "tools", "contact_book.py")
 INTERVAL = int(os.environ.get("NOOBIA_WIFI_GUARD_INTERVAL", "15"))
@@ -151,19 +155,22 @@ class Guard:
     def up(self, profile, dev):
         return self.run("nmcli", "--wait", "25", "connection", "up", profile, "ifname", dev)[0] == 0
 
-    def be_gateway(self, uplink):
-        """On MTEL Nexus is 192.168.100.1. On 1F6C the real router has that
-        address on the uplink side, so Nexus only answers ARP for it."""
-        via_backup = uplink == BACKUP
-        if via_backup:
+    def same_subnet(self):
+        """Is the uplink on 192.168.100.x too, with its own 192.168.100.1?"""
+        return " 192.168.100." in self.run("ip", "-4", "-o", "addr", "show", "dev", UP)[1]
+
+    def be_gateway(self, shared):
+        """Normally Nexus is 192.168.100.1. When the uplink uses our subnet the
+        real .1 is on that side, so Nexus only answers ARP for it."""
+        if shared:
             if self.has_ip(GATEWAY):
                 self.run("ip", "addr", "del", f"{GATEWAY}/32", "dev", LAN)
         elif not self.has_ip(GATEWAY):
             self.run("ip", "addr", "add", f"{GATEWAY}/32", "dev", LAN)
-        self.run("sysctl", "-qw", f"net.ipv4.conf.{LAN}.proxy_arp={int(via_backup)}",
-                 f"net.ipv4.conf.{UP}.arp_ignore={int(via_backup)}",
+        self.run("sysctl", "-qw", f"net.ipv4.conf.{LAN}.proxy_arp={int(shared)}",
                  f"net.ipv4.conf.{LAN}.forwarding=1", f"net.ipv4.conf.{UP}.forwarding=1")
-        # 1F6C uses the same subnet: the Noobs on our AP must win over it.
+        self.run("ip", "route", "replace" if shared else "del", f"{GATEWAY}/32", "dev", UP, "metric", "5")
+        # With a shared subnet, the Noobs on our AP must win over the uplink.
         self.run("ip", "route", "replace", "192.168.100.0/24", "dev", LAN,
                  "src", LAN_IP, "metric", "5")
         self.dns_for_gateway(True)
@@ -178,10 +185,9 @@ class Guard:
                 self.run("iptables", "-w", "-t", "nat", "-A" if on else "-D", *rule)
 
     def use_uplink(self, profile):
-        if profile == BACKUP:   # free 192.168.100.1 before 1F6C needs it
-            self.be_gateway(BACKUP)
+        self.be_gateway(True)   # free 192.168.100.1 in case the uplink needs it
         ok = self.up(profile, UP)
-        self.be_gateway(self.active(UP))
+        self.be_gateway(self.same_subnet())
         self.uplink_bad = 0
         if profile == BACKUP:
             self.backup_since = self.now()
@@ -193,8 +199,11 @@ class Guard:
             log("could not start the Noobia AP; still trying the router")
             return
         self.degraded = self.sights = self.uplink_bad = 0
-        self.be_gateway(self.active(UP))
         log("Noobia router is gone: Nexus is now the Noobia AP")
+        if self.active(UP) == MTEL:
+            self.be_gateway(self.same_subnet())
+        else:
+            self.use_uplink(MTEL)
 
     def leave_ap(self):
         log("Noobia router is back: handing over")
@@ -208,14 +217,13 @@ class Guard:
         if self.has_ip(GATEWAY):
             self.run("ip", "addr", "del", f"{GATEWAY}/32", "dev", LAN)
         self.run("sysctl", "-qw", f"net.ipv4.conf.{LAN}.proxy_arp=0",
-                 f"net.ipv4.conf.{UP}.arp_ignore=0",
                  f"net.ipv4.conf.{LAN}.forwarding=0", f"net.ipv4.conf.{UP}.forwarding=0")
         self.run("ip", "route", "del", "192.168.100.0/24", "dev", LAN, "metric", "5")
+        self.run("ip", "route", "del", f"{GATEWAY}/32", "dev", UP, "metric", "5")
         self.dns_for_gateway(False)
-        if self.active(UP) == BACKUP:
-            # Leave 1F6C even if MTEL is down: Noobia is the path to 1F6C again.
-            if not self.up(MTEL, UP):
-                self.run("nmcli", "connection", "down", BACKUP)
+        if self.active(UP) != STANDBY:
+            # Noobia is the path to the other source again.
+            self.up(STANDBY, UP)
 
     # --- one cycle
     def step(self):
@@ -226,7 +234,7 @@ class Guard:
             if self.degraded:
                 log(f"recovered: on {CLIENT} after {self.degraded} degraded cycle(s)")
             self.degraded = 0
-            if self.active(UP) == BACKUP or self.has_ip(GATEWAY):
+            if self.active(UP) in {MTEL, BACKUP} - {STANDBY} or self.has_ip(GATEWAY):
                 self.tidy()
             self.learn_in -= 1
             if self.learn_in < 0:
@@ -258,7 +266,7 @@ class Guard:
             self.leave_ap()
             return
         uplink = self.active(UP)
-        self.be_gateway(uplink)
+        self.be_gateway(self.same_subnet())
         if uplink == BACKUP and self.now() - self.backup_since >= MTEL_RETRY:
             if not (self.use_uplink(MTEL) and self.internet(UP)):
                 self.use_uplink(BACKUP)
@@ -268,6 +276,8 @@ class Guard:
             self.use_uplink(MTEL if uplink == BACKUP else BACKUP)
 
     def maintain(self):
+        # Both adapters can be on 192.168.100.x: the uplink answers only for itself.
+        self.run("sysctl", "-qw", f"net.ipv4.conf.{UP}.arp_ignore=1", f"net.ipv4.conf.{UP}.arp_announce=2")
         if "power save: off" not in self.run("iw", "dev", LAN, "get", "power_save")[1].lower():
             self.run("iw", "dev", LAN, "set", "power_save", "off")
         if "fq_codel" not in self.run("tc", "qdisc", "show", "dev", LAN)[1]:

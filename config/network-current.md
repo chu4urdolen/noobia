@@ -2,12 +2,15 @@
 
 Verified on 2026-10-06 after a duplicate-address conflict with Syra.
 
-**Changed 2026-12-07 (Gwyn, at Tom's request):** Nexus's internet now prefers
-`MTEL-4064` (route metric 50, autoconnect priority 100). The backup is
-`M-Tel_1F6C`, reached through the `Noobia` repeater (metric 100). The Noobia LAN
-and Nexus's `192.168.100.106` are unchanged. HTTPS was tested through both links;
-with the MTEL link taken down, internet continued through Noobia. Undo:
-`sudo -n nmcli connection modify MTEL-4064 ipv4.route-metric -1 connection.autoconnect-priority 0 && sudo -n nmcli device reapply wlx20e017103ffb`.
+**Layout since 2026-12-07 20:52 (Gwyn, at Tom's request):** the little `Noobia`
+router repeats `MTEL-4064` (before: `M-Tel_1F6C`). Nexus's main internet is
+Noobia -> MTEL-4064 (metric 100). Its second adapter stands by on `M-Tel_1F6C`
+(profile `Noobia fallback uplink 1F6C`, metric 200). Noobia kept its name,
+password and `192.168.100.x`: Tom renumbered the MTEL router's LAN to
+`192.168.100.1`, DHCP `.150`-`.200`. Both sources now use `192.168.100.x` with
+their own `.1` (MTEL `18:d2:76:d6:40:64`, 1F6C `48:ad:08:d8:1f:6c`), so add
+`--interface`/`-I` when you mean the 1F6C one. `UPSTREAM` in
+`common/services/noobia_wifi_guard.py` names what the router repeats.
 
 **Fallback AP (2026-12-07, Tom's request).** When the Noobia router stops
 beaconing for about a minute or two, `noobia_wifi_guard.service`
@@ -27,14 +30,16 @@ internet through MTEL-4064. The 1F6C uplink was checked from Nexus only, without
 client. Switching the hotspot off in the desktop's Wi-Fi menu stops the AP; the
 guard brings it back in about two minutes.
 
-The little `Noobia` router is a Wi-Fi repeater at `192.168.100.9` (web page on
-port 80), and its upstream is `M-Tel_1F6C`. The gateway `192.168.100.1` is the
-M-Tel_1F6C router itself, not the repeater.
+The little `Noobia` router is a Wi-Fi repeater with a web page on port 80. Its own
+address comes from the upstream DHCP. Its setup wizard (`wiz_rep.htm`) writes the
+upstream password over Noobia's own one: keep `WPAPSK1Temp` and `WscNewKey2` on
+the Noobia password, or every Noob is locked out. The Hue bridge (`.5`) is on
+M-Tel_1F6C, so only Nexus's standby adapter reaches it for now.
 
 | Role | Wi-Fi | Adapter | Address |
 | --- | --- | --- | --- |
-| Noobia LAN; backup internet | Noobia | wlx40a5ef5f66f1 | 192.168.100.106/24, static |
-| Cellular, preferred internet | MTEL-4064 | wlx20e017103ffb | 192.168.8.101/24, DHCP at verification |
+| Noobia LAN; main internet (MTEL-4064) | Noobia | wlx40a5ef5f66f1 | 192.168.100.106/24, static |
+| Standby internet | M-Tel_1F6C | wlx20e017103ffb | 192.168.100.7/24, DHCP |
 
 LAN profile: `Noobia MT7612U`, UUID `dfa26e16-06b4-4746-95fd-4ad3bbc57f63`.
 Gateway: `192.168.100.1`; route metric 100; automatic connection enabled.

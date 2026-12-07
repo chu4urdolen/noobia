@@ -17,7 +17,7 @@ sudo -n nmcli connection modify "$AP" connection.autoconnect no \
 
 have "$BACKUP" || sudo -n nmcli connection clone "M-Tel_1F6C" "$BACKUP" >/dev/null
 sudo -n nmcli connection modify "$BACKUP" connection.autoconnect no \
-  ipv4.method auto ipv4.route-metric 200 ipv4.routes "192.168.100.1/32" \
+  ipv4.method auto ipv4.route-metric 200 ipv4.routes "" \
   ipv4.ignore-auto-dns yes ipv4.dns "8.8.8.8 1.1.1.1" ipv6.method disabled
 
 # Same gateway and DNS for everyone; noobia_wifi_guard.py adds each Noob's address

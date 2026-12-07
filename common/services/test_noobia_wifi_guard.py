@@ -24,6 +24,7 @@ class World:
         self.conn = {g.LAN: g.CLIENT, g.UP: g.MTEL}
         self.can = {g.CLIENT, g.AP, g.MTEL, g.BACKUP}
         self.net = {g.MTEL, g.BACKUP}
+        self.net_of = {g.MTEL: "192.168.8.100", g.BACKUP: "192.168.100.7"}
         self.router, self.scan_ok, self.off, self.t = True, True, False, 0.0
         self.ips = {g.LAN_IP}
         self.neigh, self.nat = NEIGH, set()
@@ -43,6 +44,8 @@ class World:
         if c[:3] == ("nmcli", "connection", "down"):
             self.conn[g.UP] = ""
             return 0, ""
+        if c[:3] == ("ip", "-4", "-o") and c[-1] == g.UP:
+            return 0, f" {self.net_of.get(self.conn[g.UP], '')}/24"
         if c[:3] == ("ip", "-4", "-o"):
             return 0, "".join(f" {i}/24" for i in self.ips)
         if c[:2] == ("ip", "addr"):
@@ -82,6 +85,9 @@ class GuardTest(unittest.TestCase):
         self.w = World()
         self.g = self.w.guard()
         self.addCleanup(setattr, g, "log", g.log)
+        # Most tests describe the router on 1F6C with MTEL standing by.
+        self.addCleanup(setattr, g, "STANDBY", g.STANDBY)
+        g.STANDBY = g.MTEL
         g.log = lambda text: None
 
     def steps(self, n):
@@ -163,6 +169,20 @@ class GuardTest(unittest.TestCase):
         self.w.can.add(g.CLIENT)
         self.steps(g.SCAN_EVERY + g.RETURN_SIGHTS)
         self.assertEqual(self.w.conn, {g.LAN: g.CLIENT, g.UP: g.MTEL})
+
+    def test_after_the_move_1f6c_stands_by_and_mtel_is_first_as_ap(self):
+        g.STANDBY = g.BACKUP
+        self.w.net_of[g.MTEL] = "192.168.100.150"
+        self.steps(1)
+        self.assertEqual(self.w.conn[g.UP], g.BACKUP)
+        self.w.router_dies()
+        self.steps(g.FALL_CYCLES)
+        self.assertEqual(self.w.conn, {g.LAN: g.AP, g.UP: g.MTEL})
+        self.assertNotIn(g.GATEWAY, self.w.ips)   # the real .1 is MTEL's
+        self.w.router = True
+        self.w.can.add(g.CLIENT)
+        self.steps(g.SCAN_EVERY + g.RETURN_SIGHTS)
+        self.assertEqual(self.w.conn, {g.LAN: g.CLIENT, g.UP: g.BACKUP})
 
 
 if __name__ == "__main__":

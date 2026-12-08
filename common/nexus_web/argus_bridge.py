@@ -40,6 +40,14 @@ def records(offset=0, query=""):
     return call("argus_web_records.py", "--offset", offset, "--query", query)
 
 
+def memories(query=""):
+    return call("argus_web_records.py", "--memories", "--query", query)
+
+
+def new_conversation():
+    return call("argus_web_chat.py", "--new", timeout=195)
+
+
 def chat(message):
     return call("argus_web_chat.py", payload=json.dumps({"message": message}).encode(), timeout=195)
 

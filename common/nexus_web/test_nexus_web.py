@@ -266,6 +266,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(error.exception.code, 403)
         for path, data in (("/api/v1/argus/records", None), ("/api/v1/argus/history", None),
                            ("/api/v1/argus/chat", b'{}'),
+                           ("/api/v1/argus/memories", None), ("/api/v1/argus/new", b'{}'),
                            ("/api/v1/argus/heartbeat", b'{}')):
             request = urllib.request.Request(self.base + path, data=data, headers=remote_host)
             with self.assertRaises(urllib.error.HTTPError) as error:
@@ -277,6 +278,16 @@ class ServerTest(unittest.TestCase):
             with urllib.request.urlopen(request, timeout=5) as reply:
                 self.assertTrue(json.load(reply)["open"])
             heartbeat.assert_called_once_with()
+        with patch.object(nexus_web.argus_bridge, "new_conversation", return_value={"closed": True}) as new:
+            request = urllib.request.Request(self.base + "/api/v1/argus/new", data=b'{}',
+                                             headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=5) as reply:
+                self.assertTrue(json.load(reply)["closed"])
+            new.assert_called_once_with()
+        with patch.object(nexus_web.argus_bridge, "memories", return_value={"items": []}) as memories:
+            with urllib.request.urlopen(self.base + "/api/v1/argus/memories?q=Lynx%20rest", timeout=5) as reply:
+                self.assertEqual(json.load(reply)["items"], [])
+            memories.assert_called_once_with("Lynx rest")
         with patch.object(nexus_web.argus_bridge, "history", return_value={"items": [], "next_after": 7}) as history:
             request = urllib.request.Request(self.base + "/api/v1/argus/history?after=7")
             with urllib.request.urlopen(request, timeout=5) as reply:

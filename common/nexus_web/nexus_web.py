@@ -193,6 +193,20 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 except argus_bridge.ArgusUnavailable as exc:
                     self._json(502, {"error": str(exc)})
                 return
+            if path == "/api/v1/argus/memories":
+                if not self._argus_auth():
+                    return
+                from urllib.parse import parse_qs, urlsplit
+                try:
+                    query = parse_qs(urlsplit(self.path).query).get("q", [""])[0]
+                    if len(query) > 120:
+                        raise ValueError("search is too long")
+                    self._json(200, argus_bridge.memories(query))
+                except ValueError as exc:
+                    self._json(400, {"error": str(exc)})
+                except argus_bridge.ArgusUnavailable as exc:
+                    self._json(502, {"error": str(exc)})
+                return
             if path == "/api/v1/argus/records":
                 if not self._argus_auth():
                     return
@@ -300,11 +314,11 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
 
         def do_POST(self):  # noqa: N802
             p = self.path.split("?")[0]
-            if p == "/api/v1/argus/heartbeat":
+            if p in ("/api/v1/argus/heartbeat", "/api/v1/argus/new"):
                 if not self._argus_auth(write=True):
                     return
                 try:
-                    self._json(200, argus_bridge.heartbeat())
+                    self._json(200, argus_bridge.heartbeat() if p.endswith("heartbeat") else argus_bridge.new_conversation())
                 except argus_bridge.ArgusUnavailable as exc:
                     self._json(502, {"error": str(exc)})
                 return

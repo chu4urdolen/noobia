@@ -105,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
         body = self.rfile.read(size) if size else None
         conn = HTTPConnection("127.0.0.1", self.server.backend_port,
-                              timeout=220 if path == "/api/v1/argus/chat" else 30)
+                              timeout=220 if path in ("/api/v1/argus/chat", "/api/v1/argus/new") else 30)
         try:
             headers = {"Host": "127.0.0.1:18112"}
             for name in ("Content-Type", "Authorization", "Accept", "X-Noobia-Signature"):

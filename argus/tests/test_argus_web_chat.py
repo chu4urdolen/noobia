@@ -1,0 +1,75 @@
+"""Argus's page chat: a new conversation keeps the old one, with his handoff, and starts fresh."""
+
+import fcntl
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import argus_web_chat as chat
+
+OLD, NEW = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+
+
+class NewConversationTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        data = Path(folder.name) / "data"
+        for name, value in {"STATE": "s.json", "LOCK": "l", "OPEN": "o.json", "LOG": "log.jsonl", "HANDOFFS": "handoffs"}.items():
+            patcher = patch.object(chat, name, data / value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.turns = []
+
+    def codex(self, *replies):
+        replies = list(replies)
+
+        def run(session, message):
+            self.turns.append((session, message))
+            reply = replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return session or (NEW if len(self.turns) > 1 else OLD), reply
+        return patch.object(chat, "run_turn", run)
+
+    def test_close_and_start_fresh(self):
+        with self.codex("Hello Tom", "# The second try\nUnfinished: none. See #918.", "Fresh"):
+            chat.chat("Hello")
+            closed = chat.new_conversation()
+            self.assertEqual((closed["closed"], closed["title"], closed["handoff"]), (True, "The second try", True))
+            self.assertEqual(chat.heartbeat(), {"open": False})
+            self.assertFalse(chat.OPEN.exists())
+            self.assertFalse(chat.new_conversation()["closed"])  # nothing to close, and no turn spent on it
+            chat.chat("Again")
+        self.assertEqual([s for s, _ in self.turns], [None, OLD, None])
+        handoff = next(chat.HANDOFFS.glob("*.md"))
+        self.assertIn(str(handoff), self.turns[2][1])            # he can read it if he wants ...
+        self.assertNotIn("Unfinished", self.turns[2][1])         # ... but it is not pushed into the new chat
+        self.assertEqual(handoff.stat().st_mode & 0o777, 0o600)
+        rows = chat.history(0)["items"]
+        self.assertEqual([r["n"] for r in rows], [1, 2, 3])
+        self.assertEqual((rows[1]["event"], rows[1]["session_id"]), ("closed", OLD))
+        self.assertEqual(rows[2]["text"], "Again")               # the page shows what was really written
+
+    def test_closes_even_when_argus_cannot_answer(self):
+        with self.codex("Hello", ValueError("out of tokens")):
+            chat.chat("Hello")
+            closed = chat.new_conversation()
+        self.assertEqual((closed["closed"], closed["handoff"], closed["problem"]), (True, False, "out of tokens"))
+        self.assertFalse(chat.STATE.exists())
+
+    def test_never_interrupts_an_answer(self):
+        with self.codex("Hello"):
+            chat.chat("Hello")
+            with chat.LOCK.open("a+") as other:
+                fcntl.flock(other, fcntl.LOCK_EX)
+                with self.assertRaisesRegex(ValueError, "still answering"):
+                    chat.new_conversation()
+        self.assertTrue(chat.STATE.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -39,6 +39,22 @@ class RecordPageTest(unittest.TestCase):
             self.assertIsNone(second["next_offset"])
             self.assertEqual(len(argus_web_records.list_records(db, query="Aria")["items"]), 1)
 
+    def test_memories_show_only_what_argus_allows(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "history.sqlite3"
+            connection = argus_history.connect(db)
+            argus_history.add_memory(connection, "2026-12-06", "Lynx chose to rest", "Forge #993 says 100% sure", wall=True)
+            argus_history.add_memory(connection, "2026-12-07", "The network", "It came back", wall=True)
+            argus_history.add_memory(connection, "2026-12-07", "Mine", "Lynx and a private thought")
+            connection.commit()
+            connection.close()
+            titles = lambda q="": [m["title"] for m in argus_web_records.list_memories(db, q)["items"]]
+            self.assertEqual(titles(), ["The network", "Lynx chose to rest"])
+            self.assertEqual(titles("lynx"), ["Lynx chose to rest"])
+            self.assertEqual(titles("2026-12-07"), ["The network"])
+            self.assertEqual(titles("100%"), ["Lynx chose to rest"])
+            self.assertEqual(titles("1%0"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

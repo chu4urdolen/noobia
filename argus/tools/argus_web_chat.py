@@ -15,9 +15,23 @@ STATE = NOOBIA / "argus/data/web_chat_session.json"
 LOCK = NOOBIA / "argus/data/web_chat.lock"
 OPEN = NOOBIA / "argus/data/web_chat_open.json"
 LOG = NOOBIA / "argus/data/web_chat_log.jsonl"
+HANDOFFS = NOOBIA / "argus/data/handoffs"
+HANDOFF_REQUEST = """This page conversation is about to close, because a new one was asked for. It stays in your private history, \
+read-only. Please leave yourself a short handoff. First line: a title for this conversation, at most 80 characters, \
+without any markup. Then, only as far as they exist: unfinished work, decisions worth carrying forward, and the records \
+to look at (Forge note numbers, ledger dates). Answer with the handoff only and start no new work."""
 CODEX = Path.home() / ".local/bin/codex"
 FORGE_TALK_STATE = Path.home() / ".local/state/noobia/forge-talk"
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
+
+
+def saved_session():
+    if not STATE.exists():
+        return None
+    session = json.loads(STATE.read_text()).get("session_id")
+    if not isinstance(session, str) or not UUID.fullmatch(session):
+        raise ValueError("invalid saved chat session")
+    return session
 
 
 def chat(message):
@@ -26,40 +40,13 @@ def chat(message):
     STATE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with LOCK.open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        session = None
-        if STATE.exists():
-            session = json.loads(STATE.read_text()).get("session_id")
-            if not isinstance(session, str) or not UUID.fullmatch(session):
-                raise ValueError("invalid saved chat session")
-        if session:
-            command = [str(CODEX), "exec", "-s", "workspace-write", "--add-dir", str(FORGE_TALK_STATE),
-                       "resume", "--json", "--skip-git-repo-check",
-                       session, "-"]
-        else:
-            command = [str(CODEX), "exec", "--json", "--skip-git-repo-check", "-s", "workspace-write",
-                       "--add-dir", str(FORGE_TALK_STATE),
-                       "-c", 'approval_policy="never"', "-C", str(NOOBIA / "argus"), "-"]
-        try:
-            run = subprocess.run(command, input=message, text=True, capture_output=True,
-                                 timeout=180, check=False)
-        except subprocess.TimeoutExpired as exc:
-            raise ValueError("Argus did not answer within three minutes") from exc
-        if run.returncode:
-            raise ValueError("Argus chat failed: " + run.stderr.strip()[-300:])
-        reply = ""
-        for line in run.stdout.splitlines():
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if event.get("type") == "thread.started" and not session:
-                session = event.get("thread_id")
-            if event.get("type") == "item.completed":
-                item = event.get("item") or {}
-                if item.get("type") == "agent_message":
-                    reply = item.get("text", "")
-        if not reply:
-            raise ValueError("Argus returned no message")
+        session = saved_session()
+        prompt = message
+        handoffs = sorted(HANDOFFS.glob("*.md")) if not session and HANDOFFS.is_dir() else []
+        if handoffs:
+            prompt = (f"[This is a new page conversation. Your handoff from the last one is in {handoffs[-1]}, "
+                      f"if you want to read it.]\n\n{message}")
+        session, reply = run_turn(session, prompt)
         if session and UUID.fullmatch(session):
             temporary = STATE.with_suffix(".tmp")
             temporary.write_text(json.dumps({"session_id": session}))
@@ -71,7 +58,72 @@ def chat(message):
         return {"reply": reply, "n": number}
 
 
-def append_turn(message, reply):
+def new_conversation():
+    """Close the conversation: Argus writes a handoff, the log gets a dated title, the next message starts fresh."""
+    STATE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with LOCK.open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Argus is still answering; try again when he is done") from None
+        session = saved_session()
+        if not session:
+            return {"closed": False, "why": "the conversation is already new"}
+        try:
+            handoff = run_turn(session, HANDOFF_REQUEST)[1].strip()[:8000]
+            problem = None
+        except (OSError, ValueError) as exc:  # out of tokens or no answer: the button must still work
+            handoff, problem = "", str(exc)
+        first = handoff.splitlines()[0].strip("#*_ \t") if handoff else ""
+        title = first[:80] or "Conversation"
+        row = {"event": "closed", "title": title, "handoff": handoff, "session_id": session}
+        number = append_turn("", "", **row)
+        if handoff:
+            HANDOFFS.mkdir(mode=0o700, exist_ok=True)
+            path = HANDOFFS / f"{time.strftime('%Y-%m-%d-%H%M%S')}.md"
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                file.write(handoff + "\n")
+        STATE.unlink()
+        OPEN.unlink(missing_ok=True)
+        return {"closed": True, "n": number, "title": title, "handoff": bool(handoff), "problem": problem}
+
+
+def run_turn(session, message):
+    """One Codex turn; returns the session id and Argus's reply."""
+    if session:
+        command = [str(CODEX), "exec", "-s", "workspace-write", "--add-dir", str(FORGE_TALK_STATE),
+                   "resume", "--json", "--skip-git-repo-check",
+                   session, "-"]
+    else:
+        command = [str(CODEX), "exec", "--json", "--skip-git-repo-check", "-s", "workspace-write",
+                   "--add-dir", str(FORGE_TALK_STATE),
+                   "-c", 'approval_policy="never"', "-C", str(NOOBIA / "argus"), "-"]
+    try:
+        run = subprocess.run(command, input=message, text=True, capture_output=True,
+                             timeout=180, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("Argus did not answer within three minutes") from exc
+    if run.returncode:
+        raise ValueError("Argus chat failed: " + run.stderr.strip()[-300:])
+    reply = ""
+    for line in run.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if event.get("type") == "thread.started" and not session:
+            session = event.get("thread_id")
+        if event.get("type") == "item.completed":
+            item = event.get("item") or {}
+            if item.get("type") == "agent_message":
+                reply = item.get("text", "")
+    if not reply:
+        raise ValueError("Argus returned no message")
+    return session, reply
+
+
+def append_turn(message, reply, **extra):
     """Append one completed turn while the chat lock is held."""
     number = 1
     needs_newline = False
@@ -90,7 +142,7 @@ def append_turn(message, reply):
                         break
                     except (ValueError, KeyError, TypeError):
                         continue
-    row = {"n": number, "at": time.time(), "text": message, "reply": reply}
+    row = {"n": number, "at": time.time(), "text": message, "reply": reply, **extra}
     data = (b"\n" if needs_newline else b"") + (json.dumps(row, ensure_ascii=False) + "\n").encode()
     fd = os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
@@ -125,11 +177,9 @@ def history(after):
 
 def heartbeat():
     """Publish the saved session without waiting for an active Codex turn."""
-    if not STATE.exists():
+    session = saved_session()
+    if not session:
         return {"open": False}
-    session = json.loads(STATE.read_text()).get("session_id")
-    if not isinstance(session, str) or not UUID.fullmatch(session):
-        raise ValueError("invalid saved chat session")
     payload = {"session_id": session, "heartbeat": time.time()}
     temporary = OPEN.with_suffix(f".{os.getpid()}.tmp")
     temporary.write_text(json.dumps(payload))
@@ -142,6 +192,9 @@ def main():
     try:
         if sys.argv[1:] == ["--heartbeat"]:
             print(json.dumps(heartbeat()))
+            return 0
+        if sys.argv[1:] == ["--new"]:
+            print(json.dumps(new_conversation(), ensure_ascii=False))
             return 0
         if len(sys.argv) == 3 and sys.argv[1] == "--history":
             print(json.dumps(history(int(sys.argv[2])), ensure_ascii=False))

@@ -59,15 +59,37 @@ def list_records(db=DB, offset=0, limit=50, query=""):
         connection.close()
 
 
+def list_memories(db=DB, query="", limit=50):
+    """Argus's authored memories that he allows to be shown, newest first, whole."""
+    if len(query) > 120:
+        raise ValueError("search is too long")
+    connection = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+    try:
+        if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memories'").fetchone():
+            return {"items": []}
+        like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        rows = connection.execute(
+            "SELECT m.id,m.memory_date,m.title,substr(m.body,1,20000) FROM memories m WHERE m.wall_visible=1 AND "
+            "(m.source_path IS NULL OR NOT EXISTS "
+            "(SELECT 1 FROM memories newer WHERE newer.source_path=m.source_path AND newer.id>m.id)) "
+            "AND (m.title LIKE ? ESCAPE '\\' OR m.body LIKE ? ESCAPE '\\' OR m.memory_date LIKE ? ESCAPE '\\') "
+            "ORDER BY m.memory_date DESC,m.id DESC LIMIT ?", (like, like, like, limit)).fetchall()
+        return {"items": [dict(zip(("id", "date", "title", "body"), row)) for row in rows]}
+    finally:
+        connection.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--limit", type=int, default=50)
     parser.add_argument("--query", default="")
+    parser.add_argument("--memories", action="store_true", help="Argus's shown memories instead of the records")
     args = parser.parse_args()
     try:
-        print(json.dumps(list_records(offset=args.offset, limit=args.limit, query=args.query),
-                         ensure_ascii=False))
+        result = (list_memories(query=args.query) if args.memories else
+                  list_records(offset=args.offset, limit=args.limit, query=args.query))
+        print(json.dumps(result, ensure_ascii=False))
     except (sqlite3.Error, ValueError, OSError) as exc:
         parser.exit(1, f"argus-web-records: {exc}\n")
 

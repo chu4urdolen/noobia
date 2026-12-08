@@ -43,6 +43,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -51,12 +52,14 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import board  # noqa: E402
+import helper as helpers  # noqa: E402
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 STATE = Path(os.environ.get("NOOBIA_BATCH_STATE", NOOBIA / "common/private/batch"))
 HOSTS = Path(os.environ.get("NOOBIA_BATCH_HOSTS", HERE / "hosts.json"))
 HQ = NOOBIA / "common/runtime/hyperqueue/hq"
 MAX_TASKS, MAX_INPUT, TRIES = 10000, 64 << 20, 3
+URGENT_S = 10      # the longest urgent task (Tom, 2026-12-08: short, urgent work like speech may run on a warm chip, up to 90 C on Nexus)
 REST_S = float(os.environ.get("NOOBIA_BATCH_REST", 60))   # how long a machine that refused or vanished is left alone
 BOOT = "import os,sys\nn=%d;b=b''\nwhile len(b)<n:\n p=os.read(0,n-len(b))\n if not p: sys.exit(1)\n b+=p\nexec(compile(b,'noobia-batch-runner','exec'))"
 OVER = ("finished", "failed", "canceled", "aborted")
@@ -140,7 +143,7 @@ def fits(host: dict, name: str, task: dict) -> bool:
     """May this machine ever take this task?"""
     if host["mode"] == "off" or (host["mode"] == "trial" and task["on"] != name) or (task["on"] and task["on"] != name):
         return False
-    if host["driver"] != task["kind"] or task["seconds"] > host["wall_s"] or (task["gpu"] and not host.get("gpu")) or set(task["needs"]) - {*host.get("share", {}), *host.get("has", [])}:
+    if host["driver"] != task["kind"] or task["seconds"] > host["wall_s"] or (task["gpu"] and not host.get("gpu")) or set(task["needs"]) - {*host.get("share", {}), *host.get("has", []), *host.get("helpers", {})}:
         return False
     return task["kind"] == "board" or (task["cpus"] <= host["cores"] and task["mem_mb"] <= host["mem_mb"])
 
@@ -188,14 +191,26 @@ class Work:
         self.name, self.by, self._tasks, self._inputs, self._packed = name, by, [], {}, {}
 
     def task(self, name: str, command=None, *, files=(), after=(), cpus=1, mem=500, seconds=None, work=10.0, on=None, gpu=False, program=None, count=1,
-             data=None, behind=(), needs=(), turn=0, rename=None) -> int:
+             data=None, behind=(), needs=(), turn=0, rename=None, urgent=False, helper=None, output="result") -> int:
         """`after`: wait for these tasks and get their results; `behind`: only wait for them. `data`: {file name: bytes} to send along.
         `needs`: programs the machine must offer (`share` and `has` in hosts.json). `turn`: lower goes first within the job.
         `rename`: {task number: folder name in in/}, when the task's own name is not wanted there.
+        `urgent`: at most 10 s long; may run on a warmer chip where the machine allows it (`urgent_c`).
+        `helper`: a program that stays loaded (hosts.json) gets the text in data["item"] instead of a command; its file comes back as `output`.
         `count`: how many tasks like this one there are, so that slow machines are judged fairly."""
         machines = hosts()
         if on and on not in machines:
             raise ValueError(f"no machine named {on}; there are {', '.join(machines)}")
+        if seconds is None and urgent:
+            seconds = URGENT_S
+        if urgent and seconds > URGENT_S:
+            raise ValueError(f"an urgent task may take at most {URGENT_S} s")
+        if helper:
+            if command or files or after or program or gpu or set(data or {}) != {"item"}:
+                raise ValueError("a helper takes only the text in data['item']")
+            if "/" in output or output.startswith("."):
+                raise ValueError("output is a plain file name")
+            command, needs = [helper], [*needs, helper]
         if seconds is None:
             seconds = min(600, machines[on]["wall_s"]) if on else 600
         if min(cpus, mem, seconds) < 1 or work <= 0:
@@ -204,7 +219,7 @@ class Work:
             raise ValueError(f"every task needs its own plain name, not {name!r}")
         if any(not 0 <= a < len(self._tasks) for a in (*after, *behind)):
             raise ValueError("after: name tasks that were added before this one")
-        task = {"name": name, "kind": "board" if program else "linux", "on": on, "seconds": seconds, "after": list(after), "behind": list(behind), "rename": {str(k): v for k, v in (rename or {}).items()}, "needs": list(needs), "turn": turn, "gpu": gpu, "work": work, "bytes": 0}
+        task = {"name": name, "kind": "board" if program else "linux", "on": on, "seconds": seconds, "after": list(after), "behind": list(behind), "rename": {str(k): v for k, v in (rename or {}).items()}, "needs": list(needs), "turn": turn, "urgent": urgent, "helper": helper, "output": output, "gpu": gpu, "work": work, "bytes": 0}
         if program:
             if command or files or after or gpu:
                 raise ValueError("a board program takes no command, files, graphics card or earlier results")
@@ -388,10 +403,50 @@ def with_earlier_results(files: bytes, job: Path, spec: dict, task: dict) -> byt
     return data.getvalue()
 
 
+def heat_limits(host: dict, task: dict) -> dict:
+    if task["urgent"] and "urgent_c" in host:
+        return {"pause_c": host["urgent_c"], "resume_c": host["urgent_c"] - 3}
+    return {"pause_c": host["pause_c"], "resume_c": host.get("resume_c", host["pause_c"] - 8)}
+
+
+def run_helper(name: str, host: dict, task: dict, folder: Path, files: bytes) -> dict:
+    """Let a loaded program do it; start the program if it is not there."""
+    path = STATE / f"helper-{name}-{task['helper']}"
+
+    def start():
+        with open(STATE / "helper.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with socket.socket(socket.AF_UNIX) as probe:
+                if probe.connect_ex(str(path)) == 0:
+                    return      # someone else was faster
+            with open(STATE / "helper.log", "ab") as log:
+                subprocess.Popen([sys.executable, HERE / "helper.py", name, task["helper"], path], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd="/")
+            end = time.monotonic() + 10
+            while time.monotonic() < end:
+                with socket.socket(socket.AF_UNIX) as probe:
+                    if probe.connect_ex(str(path)) == 0:
+                        return
+                time.sleep(0.02)
+
+    if host["connect"] != "local":
+        return {"refused": "helpers work only on Nexus so far"}
+    with tarfile.open(fileobj=io.BytesIO(files)) as tar:
+        text = tar.extractfile("item").read().decode()
+    answer = helpers.ask(path, text, task["seconds"], **heat_limits(host, task), start=start)
+    if "refused" in answer:
+        return {"refused": answer["refused"]}
+    (folder / "out").mkdir()
+    (folder / "stdout").touch()
+    if "stopped" in answer:
+        return {"exit": 1, "stopped": answer["stopped"], "seconds": 0}
+    (folder / "out" / task["output"]).write_bytes(answer["data"])
+    return {"exit": 0, "stopped": None, "seconds": answer["seconds"], "paused": answer["paused"]}
+
+
 def run_linux(host: dict, task: dict, folder: Path, files: bytes) -> dict:
     runner = (HERE / "runner.py").read_bytes()
     request = {"command": task["command"], "env": {"NOOBIA_TASK": task["name"], "NOOBIA_CPUS": str(task["cpus"]), "OMP_NUM_THREADS": str(task["cpus"]), "OPENBLAS_NUM_THREADS": str(task["cpus"])},
-               "cores": host["cores"], "mem_mb": task["mem_mb"], "seconds": task["seconds"], "wall_s": host["wall_s"], "pause_c": host["pause_c"], "resume_c": host.get("resume_c", host["pause_c"] - 8),
+               "cores": host["cores"], "mem_mb": task["mem_mb"], "seconds": task["seconds"], "wall_s": host["wall_s"], **heat_limits(host, task),
                "venv": host.get("venv"), "gpu": task["gpu"], "share": {n: f for n, f in host.get("share", {}).items() if n in task["needs"]}, "tar_bytes": len(files)}
     start = BOOT % len(runner)
     if host["connect"] == "local":
@@ -443,7 +498,7 @@ def run_task(job: Path, i: int) -> int:
             result = {"refused": "switched off in hosts.json"}
         else:
             try:
-                result = run_board(host, task, folder) if task["kind"] == "board" else run_linux(host, task, folder, files)
+                result = run_board(host, task, folder) if task["kind"] == "board" else run_helper(name, host, task, folder, files) if task["helper"] else run_linux(host, task, folder, files)
             except Exception as error:  # noqa: BLE001 - the reason must reach whoever asks for the result
                 result = {"lost": f"{type(error).__name__}: {error}"[:200]}
         if "refused" not in result and "lost" not in result:
@@ -453,7 +508,7 @@ def run_task(job: Path, i: int) -> int:
         note(why=f"{name}: {why}", started=started)
         if why.startswith("for now"):     # warm, or short of memory: it passes
             waiting_for = f"{name}: {why}"
-            time.sleep(min(10, REST_S))
+            time.sleep(min(1 if task["urgent"] else 10, REST_S))
             continue
         if "lost" in result:              # a job that kills machines must stop after a few
             with open(tries, "a") as f:

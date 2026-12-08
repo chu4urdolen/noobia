@@ -19,6 +19,8 @@ How a step is controlled:
     at_once    how many things it may work on at the same time (no limit if left out); 1 also keeps them in order
     on         only on this machine; left out, the machine that should finish first
     needs      programs the machine must offer (see hosts.json)
+    helper     instead of a command: a program that stays loaded (hosts.json); `output` names its file. It takes the thing itself, so it comes first
+    urgent     short work that someone is waiting for, at most 10 s per thing: may run on a warmer chip where the machine allows it
     files, cpus, mem, seconds, work, gpu       as in batch.Work.task
 
 What needs a loudspeaker, a lamp or a screen does not belong in a step (a step is in a sandbox): do it in the loop, as `play` above.
@@ -61,7 +63,7 @@ class Flow:
     def __init__(self, name: str, by: str = "Noob"):
         self.name, self.by, self._steps, self.job = name, by, {}, None
 
-    def step(self, name: str, command, *, after=(), at_once: int | None = None, **options) -> str:
+    def step(self, name: str, command=None, *, after=(), at_once: int | None = None, **options) -> str:
         after = [after] if isinstance(after, str) else list(after)
         if name in self._steps:
             raise ValueError(f"there is already a step {name}")

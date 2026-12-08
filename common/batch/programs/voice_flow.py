@@ -16,7 +16,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from flow import Flow  # noqa: E402
 
-PIPER = "/share/piper/bin/piper-tts/piper --model /share/piper/voices/en_GB/cori/high/en_GB-cori-high.onnx --output_file out/dry.wav < item"
 # As in voice_stage.c, where the pitch is drawn anew for every sentence (10 to 160 cents lower).
 EFFECTS = ("gain -3 pitch {pitch} chorus 0.5 0.9 50 0.4 0.25 2 -t 60 0.32 0.4 2.3 -t 40 0.3 0.3 1.3 -s "
            "reverse reverb 80 50 100 100 25 -1 reverse")
@@ -24,9 +23,9 @@ EFFECTS = ("gain -3 pitch {pitch} chorus 0.5 0.9 50 0.4 0.25 2 -t 60 0.32 0.4 2.
 
 def voice(by="Gwyn", pitch=-60) -> Flow:
     flow = Flow("voice", by=by)
-    speech = flow.step("speech", ["sh", "-c", PIPER], needs=["piper"], at_once=1, cpus=2, mem=1500, work=1)
-    flow.step("effects", ["sox", "in/speech/dry.wav", "out/wet.wav", *EFFECTS.format(pitch=pitch).split()], after=speech, needs=["sox"], at_once=1, work=0.5)
-    flow.step("lights", ["python3", "light_levels.py", "in/speech/dry.wav", "out/levels"], files=[HERE / "light_levels.py"], after=speech, at_once=1, work=0.2)
+    speech = flow.step("speech", helper="cori", output="dry.wav", at_once=1, cpus=2, work=0.5, urgent=True)
+    flow.step("effects", ["sox", "in/speech/dry.wav", "out/wet.wav", *EFFECTS.format(pitch=pitch).split()], after=speech, needs=["sox"], at_once=1, work=0.5, urgent=True)
+    flow.step("lights", ["python3", "light_levels.py", "in/speech/dry.wav", "out/levels"], files=[HERE / "light_levels.py"], after=speech, at_once=1, work=0.2, urgent=True)
     return flow
 
 

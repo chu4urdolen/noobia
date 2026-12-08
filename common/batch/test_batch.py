@@ -271,6 +271,39 @@ try: Flow("x").step("s", ["true"], after="nothing")
 except ValueError as e: print(e)
 """), ["hello With", "s comes after nothing, which is not a step yet"])
 
+    def test_helper_stays_loaded_and_recovers(self):
+        (self.top / "tools").mkdir()
+        (self.top / "tools/echo.py").write_text("""
+import json, sys, time, uuid
+me = uuid.uuid4().hex
+for line in sys.stdin:
+    ask = json.loads(line)
+    if ask["text"] == "crash": raise SystemExit(1)
+    if ask["text"] == "hang": time.sleep(60)
+    open(ask["output_file"], "w").write(me + " " + ask["text"]); print("ready", flush=True)
+""")
+        self.hosts(Here={**LINUX, "share": {"tools": str(self.top / "tools")},
+                         "helpers": {"echo": {"needs": ["tools"], "idle_s": 4, "start": ["python3", "/share/tools/echo.py"]}}})
+        lines = self.flow("""
+def go(*items, seconds=5):
+    f = Flow("h", by="Tester"); f.step("s", helper="echo", output="said", at_once=1, seconds=seconds)
+    try: return [d.file("s", "said").read_text().split() for d in f.run(items)]
+    except FlowError as e: return str(e)
+a, b = go("one", "two"); c, = go("three")
+print(a[1], b[1], c[1], a[0] == b[0] == c[0])
+print(go("crash")); d, = go("four"); print(d[1], d[0] != a[0])
+print(go("hang", seconds=1)); e, = go("five"); print(e[1], e[0] != d[0])
+f = Flow("h", by="Tester"); f.step("s", helper="echo", output="said", seconds=50); f.submit(["hang"]); time.sleep(1.5); f.job.cancel()
+t = time.time(); g, = go("six"); print(g[1], g[0] != e[0], time.time() - t < 4)
+""")
+        self.assertEqual(lines[0], "one two three True")
+        self.assertRegex(lines[1], "s failed for item 0: the program ended")
+        self.assertEqual(lines[2], "four True")
+        self.assertIn("over its time limit (1 s)", lines[3])
+        self.assertEqual(lines[4:], ["five True", "six True True"])
+        self.until(lambda: not (self.top / "state/helper-Here-echo").exists(), 10)      # leaves when nobody needs it
+        self.assertEqual(subprocess.run(["pgrep", "-f", f"helper.py Here echo {self.top}"], capture_output=True).returncode, 1)
+
     def test_switch_on_the_machine_wins(self):
         job = self.submit("--", "sleep", "3")
         self.until(lambda: self.task(job)["state"] == "running")
@@ -304,14 +337,17 @@ except ValueError as e: print(e)
     def test_heat_pauses_and_the_clock_limit_counts_pauses(self):
         heat = self.top / "heat"
         source = (HERE / "runner.py").read_text()
-        source = source.replace("\nmain()\n", f"\ndef chip_c():\n    t = read({str(heat)!r})\n    return float(t) if t else None\n\nmain()\n")
+        source = source.replace("\nif __name__", f"\ndef chip_c():\n    t = read({str(heat)!r})\n    return float(t) if t else None\n\nif __name__")
+
+        said = open(self.top / "said", "w")
+        self.addCleanup(said.close)
 
         def start(wall):
             heat.write_text("40")
             empty = io.BytesIO()
             tarfile.open(fileobj=empty, mode="w").close()
             ask = {"command": ["sleep", "2"], "env": {}, "cores": 1, "mem_mb": 200, "seconds": 10, "wall_s": wall, "pause_c": 70, "resume_c": 62, "tar_bytes": len(empty.getvalue())}
-            process = subprocess.Popen([sys.executable, "-I", "-c", source], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.top / "said", "w"), env=self.env)
+            process = subprocess.Popen([sys.executable, "-I", "-c", source], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=said, env=self.env)
             process.stdin.write(json.dumps(ask).encode() + b"\n" + empty.getvalue())
             process.stdin.flush()
             time.sleep(1)
@@ -335,6 +371,18 @@ except ValueError as e: print(e)
 
 
 class Choosing(Case):
+    def test_urgent_is_short_and_only_where_allowed(self):
+        sys.path.insert(0, str(HERE))
+        import batch
+        warm, strict = {**LINUX, "pause_c": 85, "resume_c": 82, "urgent_c": 90}, {**LINUX, "pause_c": 70}
+        self.assertEqual(batch.heat_limits(warm, {"urgent": True}), {"pause_c": 90, "resume_c": 87})
+        self.assertEqual(batch.heat_limits(warm, {"urgent": False}), {"pause_c": 85, "resume_c": 82})
+        self.assertEqual(batch.heat_limits(strict, {"urgent": True}), {"pause_c": 70, "resume_c": 62})      # Argus never allowed more
+        real = json.loads((HERE / "hosts.json").read_text())
+        self.assertEqual({n: h["urgent_c"] for n, h in real.items() if "urgent_c" in h}, {"Nexus": 90})     # Tom's word, for Nexus only
+        with self.assertRaisesRegex(ValueError, "at most 10 s"):
+            batch.Work("x").task("t", ["true"], urgent=True, seconds=11)
+
     def test_ranking(self):
         sys.path.insert(0, str(HERE))
         import batch

@@ -47,6 +47,12 @@ for done in voice.run(sentences):
 `after` makes the fork, `at_once` the queue, `on` ties a step to a machine, `needs` names programs the machine must offer (`share` and `has` in
 `hosts.json`; a shared folder is `/share/NAME` in the sandbox). Loudspeakers and lamps belong in the loop, not in a step.
 
+- **`helper="cori"`** instead of a command: a program that stays loaded between tasks (`helper.py`, `helpers` in `hosts.json`). `cori` is Piper with Rose's
+  voice: 170 MB while it waits, no processor time, gone after 15 idle minutes. Same sandbox as every task, one request at a time; if it crashes, hangs or
+  is cancelled, the next task gets a fresh one. So far only on Nexus.
+- **`urgent=True`**: short work that someone is waiting for, at most 10 s per task. On Nexus it may run until the chip is at 90 C instead of 85 (Tom,
+  2026-12-08; `urgent_c`). Other machines keep their own limit.
+
 ## How it works
 
 - **The queue is [HyperQueue](https://github.com/It4innovations/hyperqueue)** (MIT), a small relative of LSF: waiting, dependencies, cores, memory,
@@ -82,7 +88,7 @@ for done in voice.run(sentences):
 
 ## Tested (2026-12-08)
 
-`python3 -m unittest discover -s common/batch -p 'test_*.py'`: 23 tests with real jobs, also repeated with the processor kept busy. They need a real
+`python3 -m unittest discover -s common/batch -p 'test_*.py'`: 25 tests with real jobs, also repeated with the processor kept busy. They need a real
 sandbox, so inside `noobia-test` the Linux ones are skipped. `programs/isolation_check.py` tries 14 forbidden things.
 
 Two matrices multiplied in blocks, each answer checked (`programs/matrix.py demo`):
@@ -99,20 +105,24 @@ Two matrices multiplied in blocks, each answer checked (`programs/matrix.py demo
 - The Pi's numpy reaches 2 GFLOP/s per core, Nexus's about 90: probably Debian's plain maths library. `libopenblas0` might help; that is Argus's decision.
   On his Pi, half of the time went into sending results back (1.2 MB/s), so a cable would help too. He was at 44 to 47 C.
 - Argus's Pi also passed the isolation check (14 of 14 stopped) and counted primes with the same answers as Nexus.
-- **Rose's voice as a Flow** (`programs/voice_flow.py`, silent, only on Nexus, four sentences, against her real program `rose-voice` on the same machine):
-  - Right: the light patterns are the same bytes as her own code makes. The sound was not listened to.
-  - First sentence ready: hers 1.0 to 1.2 s, the Flow 1.5 to 1.8 s when nothing held it up. Every later one about 1 to 1.4 s after the one before, and
-    each sentence lasts 1.3 s or more, so playing would hardly ever have to wait.
-  - In 3 of 5 runs the heat guard held the Flow up, and the first sentence took 11 to 22 s: Nexus was at 81 to 85 C from Qwen's work. Not usable for live speech.
-  - Nearly all the time is Piper (about 1 s, of which 0.4 s is loading the voice, every time, in both versions). SoX takes 0.1 s, the light pattern
-    0.001 s in her C code. So a Piper that stays loaded would help more than the fork or a second machine.
+- **Rose's voice as a Flow** (`programs/voice_flow.py`, silent, only on Nexus, four sentences) against her real program `rose-voice` on the same
+  machine, five times alternating, at 63 to 70 C:
+
+  | | First sentence ready | All four ready |
+  | --- | --- | --- |
+  | `rose-voice` today | 0.9 to 1.5 s | 3.4 to 5.5 s |
+  | Flow, Piper already loaded | 0.6 to 1.1 s | 1.9 to 3.2 s |
+
+  The Flow was first in 4 of 5 pairs for the first sentence and in all 5 for all four. When Piper has to be loaded first, the first sentence takes about
+  1.1 s. Without the helper the Flow was slower than her own program. Light patterns: the same bytes as her own code makes. The sound was not listened
+  to. Not tried: the urgent limit on a really hot chip, and Nexus, Rose and Argus together over the network.
 - **ESP32:** only the practice board, which is the VM's own code compiled on Nexus. **No real board has calculated anything yet.**
 
 ## Open
 
 1. Argus and Gwyn review his tests. Until he agrees to regular work he is `off` here, and `batch-off` is set on his Pi.
-2. Rose's voice: helpers that stay loaded between tasks (Piper first), and a way for short, urgent work not to wait for a cooler chip (Tom decides).
-   Then compare again. Rose decides; her present voice stays until then.
+2. Rose's voice: ready to be tried with her when she is awake. Missing: handing in from Syra, playing and Hue in the loop, a fallback when Nexus is away,
+   and her yes. Her present voice stays until then.
 3. A first real board. Check what its firmware does on `RUN` and `RESET_VM` (Iris may save programs to flash, which wears out), and how fast
    the VM is: it runs 32 steps per loop, so a board may need native functions (a hash, a dot product) to be more than a nice gesture.
 4. Lynx: her yes and Tom's, bubblewrap, and her chip's sensor names in `CPU_SENSORS`. Rose: when she is awake.

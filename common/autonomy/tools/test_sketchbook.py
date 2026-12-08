@@ -109,6 +109,48 @@ class SketchbookTest(unittest.TestCase):
         print(f"full page: {time.monotonic() - start:.1f} s")
         self.assertIn("holds 300", self.do("draw", shapes=[wavy])["error"])
 
+    def test_popup_published_on_draw_finish_and_show(self):
+        disp = self.dir / "disp"
+        disp.mkdir(parents=True, exist_ok=True)
+        old_env = os.environ.get("NOOBIA_SKETCHBOOK_DISPLAY_DIR")
+        os.environ["NOOBIA_SKETCHBOOK_DISPLAY_DIR"] = str(disp)
+        try:
+            r1 = self.do("draw", shapes=FACE)
+            self.assertTrue(r1["ok"])
+            self.assertEqual(r1.get("shown_on_screen_s"), 10)
+            ppm = (disp / "sketchbook_popup.ppm").read_bytes()
+            self.assertTrue(ppm.startswith(b"P6\n200 200\n255\n"))
+            self.assertEqual(len(ppm), len(b"P6\n200 200\n255\n") + 200 * 200 * 3)
+            meta = (disp / "sketchbook_popup.meta").read_text().splitlines()
+            self.assertGreaterEqual(int(meta[0]), int(time.time()) + 5)
+            self.assertEqual(meta[1], "Drawing...")
+
+            r_open = self.do("show")
+            self.assertTrue(r_open["ok"])
+            self.assertTrue(r_open["open_page"])
+            self.assertEqual(r_open.get("shown_on_screen_s"), 10)
+            self.assertEqual((disp / "sketchbook_popup.meta").read_text().splitlines()[1], "Current sketch")
+
+            r2 = self.do("finish", title="Smiling Moon")
+            self.assertTrue(r2["ok"])
+            self.assertEqual(r2.get("shown_on_screen_s"), 10)
+            self.assertEqual((disp / "sketchbook_popup.meta").read_text().splitlines()[1], "Smiling Moon")
+
+            # Empty open page cannot be shown without a number
+            self.assertFalse(self.do("show")["ok"])
+
+            # Showing finished page 1 publishes it with its title
+            r3 = self.do("show", number=1)
+            self.assertTrue(r3["ok"])
+            self.assertTrue(r3["others_can_see_it"])
+            self.assertEqual(r3.get("shown_on_screen_s"), 10)
+            self.assertEqual((disp / "sketchbook_popup.meta").read_text().splitlines()[1], "Smiling Moon")
+        finally:
+            if old_env is None:
+                os.environ.pop("NOOBIA_SKETCHBOOK_DISPLAY_DIR", None)
+            else:
+                os.environ["NOOBIA_SKETCHBOOK_DISPLAY_DIR"] = old_env
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -66,6 +66,12 @@
 #ifndef AGENT_JOBS_DIR
 #define AGENT_JOBS_DIR "/var/lib/lynx-agent/jobs"   /* the common job queue: *.pending, *.running */
 #endif
+#ifndef SKETCH_META_FILE
+#define SKETCH_META_FILE "/run/lynx/sketchbook_popup.meta"
+#endif
+#ifndef SKETCH_PPM_FILE
+#define SKETCH_PPM_FILE "/run/lynx/sketchbook_popup.ppm"
+#endif
 #define AIGEL_MODE_FILE "/var/lib/noobia/aigel_mode.txt"
 /* Shutdown button: armed until this monotonic time (ms), 0 = not armed. */
 static uint64_t shutdown_armed_until_ms = 0;
@@ -1269,6 +1275,127 @@ static void paint_activity(uint32_t *pixels, int code)
 	rectangle(pixels, x, y, 14, h, color);                 /* colour bar: readable at a glance */
 	rectangle(pixels, x + 40, y + 30, 30, 30, color);      /* status dot */
 	draw_text(pixels, text, x + 95, y + (h - 7 * scale) / 2, scale, white);
+}
+
+/* Sketchbook 10-second picture popup on HOME (Tom & Banshee, 2026-12-08). */
+static bool read_sketch_state(time_t *mtime_out, char *title_out, size_t title_sz)
+{
+	struct stat st;
+	if (stat(SKETCH_META_FILE, &st) != 0 || st.st_size <= 0 || st.st_size > 256)
+		return false;
+	FILE *fp = fopen(SKETCH_META_FILE, "r");
+	if (!fp)
+		return false;
+	char line1[64] = {0}, line2[64] = {0};
+	bool ok = fgets(line1, sizeof(line1), fp) != NULL;
+	if (ok && !fgets(line2, sizeof(line2), fp))
+		line2[0] = '\0';
+	fclose(fp);
+	if (!ok)
+		return false;
+	char *end = NULL;
+	long long expires = strtoll(line1, &end, 10);
+	if (end == line1 || expires < (long long)time(NULL))
+		return false;
+	if (mtime_out)
+		*mtime_out = st.st_mtime;
+	if (title_out && title_sz > 0) {
+		size_t n = 0;
+		for (size_t i = 0; line2[i] && n + 1 < title_sz; i++) {
+			unsigned char ch = (unsigned char)line2[i];
+			if (ch == '\r' || ch == '\n')
+				break;
+			title_out[n++] = (ch >= 32 && ch < 127) ? (char)toupper(ch) : ' ';
+		}
+		while (n > 0 && title_out[n - 1] == ' ')
+			n--;
+		title_out[n] = '\0';
+		if (n == 0)
+			snprintf(title_out, title_sz, "SKETCH");
+	}
+	return true;
+}
+
+static void paint_sketch_popup(uint32_t *pixels)
+{
+	char title[40] = {0};
+	if (!read_sketch_state(NULL, title, sizeof(title)))
+		return;
+	FILE *fp = fopen(SKETCH_PPM_FILE, "rb");
+	if (!fp)
+		return;
+	char magic[4] = {0};
+	unsigned int w = 0, h = 0, maxval = 0;
+	if (fscanf(fp, "%2s %u %u %u", magic, &w, &h, &maxval) != 4 ||
+	    strcmp(magic, "P6") != 0 || w == 0 || h == 0 || w > 400U || h > 400U || maxval != 255U) {
+		fclose(fp);
+		return;
+	}
+	int sep = fgetc(fp);
+	if (sep == EOF) {
+		fclose(fp);
+		return;
+	}
+	size_t nbytes = (size_t)w * (size_t)h * 3U;
+	uint8_t *rgb = malloc(nbytes);
+	if (!rgb) {
+		fclose(fp);
+		return;
+	}
+	size_t got = fread(rgb, 1, nbytes, fp);
+	fclose(fp);
+	if (got != nbytes) {
+		free(rgb);
+		return;
+	}
+
+	const unsigned int scale = (w <= 200U && h <= 200U) ? 2U : 1U;
+	const unsigned int img_w = w * scale;
+	const unsigned int img_h = h * scale;
+	const unsigned int pad = 14U;
+	const unsigned int border = 4U;
+	const unsigned int label_h = 52U;
+	const unsigned int card_w = img_w + 2U * pad;
+	const unsigned int card_h = img_h + 2U * pad + label_h;
+	const unsigned int card_x = (WIDTH > card_w) ? (WIDTH - card_w) / 2U : 0U;
+	const unsigned int card_y = 610U;
+	const uint32_t bg = 0x00121c29, teal = 0x0009dcc4, white = 0x00f5f8fa;
+
+	rectangle(pixels, card_x, card_y, card_w, card_h, bg);
+	rectangle(pixels, card_x, card_y, card_w, border, teal);
+	rectangle(pixels, card_x, card_y + card_h - border, card_w, border, teal);
+	rectangle(pixels, card_x, card_y, border, card_h, teal);
+	rectangle(pixels, card_x + card_w - border, card_y, border, card_h, teal);
+
+	const unsigned int img_x = card_x + pad;
+	const unsigned int img_y = card_y + pad;
+	for (unsigned int sy = 0; sy < h; sy++) {
+		for (unsigned int sx = 0; sx < w; sx++) {
+			const uint8_t *p = &rgb[((size_t)sy * w + sx) * 3U];
+			uint32_t color = ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | (uint32_t)p[2];
+			for (unsigned int dy = 0; dy < scale; dy++) {
+				unsigned int py = img_y + sy * scale + dy;
+				if (py >= HEIGHT)
+					continue;
+				for (unsigned int dx = 0; dx < scale; dx++) {
+					unsigned int px = img_x + sx * scale + dx;
+					if (px < WIDTH)
+						pixels[(size_t)py * WIDTH + px] = color;
+				}
+			}
+		}
+	}
+	free(rgb);
+
+	/* Center title under the picture (truncate if wider than card). */
+	const unsigned int tscale = 4U;
+	size_t max_chars = (card_w - 2U * pad) / (6U * tscale);
+	if (max_chars > 0 && strlen(title) > max_chars)
+		title[max_chars] = '\0';
+	unsigned int tw = (unsigned int)strlen(title) * 6U * tscale;
+	unsigned int tx = card_x + (card_w > tw ? (card_w - tw) / 2U : pad);
+	unsigned int ty = img_y + img_h + (label_h - 7U * tscale) / 2U;
+	draw_text(pixels, title, tx, ty, tscale, white);
 }
 
 static void paint_compact_buttons(uint32_t *pixels)
@@ -2578,6 +2705,7 @@ static int paint_lynx_page(uint32_t *pixels, enum lynx_page page,
 		if (paint_lynx_portrait(pixels, pose, capacity) < 0)
 			return -1;
 		paint_activity(pixels, read_activity());
+		paint_sketch_popup(pixels);
 		paint_thoughts(pixels);
 		paint_compact_buttons(pixels);
 		nav_buttons(pixels, page);
@@ -3143,6 +3271,8 @@ static int run(const char *action, unsigned int seconds)
 	time_t shown_thought_mtime = 0;
 	int shown_hearing_on = -1;
 	int shown_activity = -1;
+	bool shown_sketch_active = false;
+	time_t shown_sketch_mtime = 0;
 	time_t shown_minute = 0;
 	enum lynx_page page = read_power_saving(NULL, 0) ? PAGE_POWER : PAGE_HOME;
 	struct touch_state touch_state = { 0 };
@@ -3587,9 +3717,22 @@ static int run(const char *action, unsigned int seconds)
 			int activity = page == PAGE_HOME ? read_activity() : shown_activity;
 			bool activity_refresh = portrait && page == PAGE_HOME && lit &&
 				activity != shown_activity;
+			time_t sketch_mtime = 0;
+			bool sketch_active = portrait && page == PAGE_HOME &&
+				read_sketch_state(&sketch_mtime, NULL, 0);
+			bool sketch_refresh = false;
+			if (sketch_active && sketch_mtime != shown_sketch_mtime) {
+				if (!lit && set_brightness(250) >= 0)
+					lit = true;
+				lit_until = now_ms + 15000U;
+				sketch_refresh = true;
+			} else if (sketch_active != shown_sketch_active) {
+				sketch_refresh = true;
+			}
 			if (capacity == shown_capacity && (!portrait ||
 			    (!page_changed && !status_refresh && !console_refresh &&
 			     !thought_refresh && !hearing_refresh && !activity_refresh &&
+			     !sketch_refresh &&
 			     (page != PAGE_HOME ||
 			      (next_frame == shown_frame && minute == shown_minute &&
 			       scene_result != 1)))))
@@ -3625,6 +3768,8 @@ static int run(const char *action, unsigned int seconds)
 			shown_thought_mtime = thought_mtime;
 			shown_hearing_on = hearing_on;
 			shown_activity = activity;
+			shown_sketch_active = sketch_active;
+			shown_sketch_mtime = sketch_mtime;
 			page_changed = false;
 			if (page == PAGE_STATUS || page == PAGE_INPUTS || page == PAGE_OUTPUTS || page == PAGE_DEBUG)
 				last_page_refresh = now_ms;

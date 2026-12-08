@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Your sketchbook: draw your own pictures with shapes and lines. The page is 100 wide and 100 high; [0,0] is the top left corner, [50,50] the middle. Later shapes cover earlier ones. Draw a few shapes, look, then draw more. Actions: draw (add shapes), look (see the page as a small text picture with a numbered list), undo (remove the last shapes, or one by number), colors (see or choose your colors, up to 6, with your own names), finish (title the page, put it in your book, start a clean one), book (list your finished pages), show or hide (decide if others may see a finished page).","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["draw","look","undo","colors","finish","book","show","hide"]},"shapes":{"type":"array","maxItems":40,"description":"For draw. Examples: {\"shape\":\"circle\",\"at\":[50,45],\"size\":30,\"color\":\"rose\",\"fill\":true} | {\"shape\":\"ellipse\",\"at\":[40,40],\"size\":[8,5],\"color\":\"ink\"} | {\"shape\":\"curve\",\"points\":[[38,60],[50,67],[62,60]],\"color\":\"ink\",\"width\":2}","items":{"type":"object","properties":{"shape":{"type":"string","enum":["line","curve","polygon","circle","ellipse","box"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"line, curve, polygon: [x,y] points in order. A curve bends smoothly through them."},"at":{"type":"array","items":{"type":"number"},"description":"circle, ellipse, box: the middle, [x,y]."},"size":{"description":"circle: how wide. ellipse, box: [width,height].","anyOf":[{"type":"number"},{"type":"array","items":{"type":"number"}}]},"color":{"type":"string","description":"One of your color names."},"fill":{"type":"boolean","description":"Fill it with the color, or only draw the edge (default)."},"width":{"type":"number","description":"How thick the line is, 0.3 to 20. Default 1."}},"required":["shape","color"],"additionalProperties":false}},"colors":{"type":"object","additionalProperties":{"type":"string"},"description":"For colors: your names and their codes, like {\"ink\":\"#222233\",\"rose\":\"#e0607e\"}. Replaces the set for this page and later ones."},"paper":{"type":"string","description":"For colors: the paper color, like #fffaf0."},"number":{"type":"integer","description":"undo: a shape's number from look. show, hide, look: a finished page's number from book."},"count":{"type":"integer","description":"undo: how many of the last shapes to remove. Default 1."},"title":{"type":"string","description":"For finish: the picture's name."},"show":{"type":"boolean","description":"For finish: let others see it. Default false; you can change it later."}},"required":["action"],"additionalProperties":false},"timeout":20}
+# NOOBIA_TOOL: {"description":"Your sketchbook: draw your own pictures with shapes and lines. The page is 100 wide and 100 high; [0,0] is the top left corner, [50,50] the middle. Later shapes cover earlier ones. When you draw or finish a picture, it briefly pops up in a square on your phone screen for 10 seconds! Actions: draw (add shapes and preview on screen), look (see the page as a small text picture with a numbered list), undo (remove the last shapes, or one by number), colors (see or choose your colors, up to 6, with your own names), finish (title the page, put it in your book, show it on screen for 10s, start a clean one), book (list your finished pages), show (display a finished page by number — or your open page with no number — on your phone screen for 10s and let others see it), hide (hide a finished page from others).","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["draw","look","undo","colors","finish","book","show","hide"]},"shapes":{"type":"array","maxItems":40,"description":"For draw. Examples: {\"shape\":\"circle\",\"at\":[50,45],\"size\":30,\"color\":\"rose\",\"fill\":true} | {\"shape\":\"ellipse\",\"at\":[40,40],\"size\":[8,5],\"color\":\"ink\"} | {\"shape\":\"curve\",\"points\":[[38,60],[50,67],[62,60]],\"color\":\"ink\",\"width\":2}","items":{"type":"object","properties":{"shape":{"type":"string","enum":["line","curve","polygon","circle","ellipse","box"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"line, curve, polygon: [x,y] points in order. A curve bends smoothly through them."},"at":{"type":"array","items":{"type":"number"},"description":"circle, ellipse, box: the middle, [x,y]."},"size":{"description":"circle: how wide. ellipse, box: [width,height].","anyOf":[{"type":"number"},{"type":"array","items":{"type":"number"}}]},"color":{"type":"string","description":"One of your color names."},"fill":{"type":"boolean","description":"Fill it with the color, or only draw the edge (default)."},"width":{"type":"number","description":"How thick the line is, 0.3 to 20. Default 1."}},"required":["shape","color"],"additionalProperties":false}},"colors":{"type":"object","additionalProperties":{"type":"string"},"description":"For colors: your names and their codes, like {\"ink\":\"#222233\",\"rose\":\"#e0607e\"}. Replaces the set for this page and later ones."},"paper":{"type":"string","description":"For colors: the paper color, like #fffaf0."},"number":{"type":"integer","description":"undo: a shape's number from look. show, hide, look: a finished page's number from book (omit on show to display your current open page)."},"count":{"type":"integer","description":"undo: how many of the last shapes to remove. Default 1."},"title":{"type":"string","description":"For finish: the picture's name."},"show":{"type":"boolean","description":"For finish: let others see it. Default false; you can change it later."}},"required":["action"],"additionalProperties":false},"timeout":20}
 """Drop-in sketchbook: a Noob draws with shapes and lines; pages are kept as shapes and as SVG.
 
 Plain Python, no image library. Everything lives in $NOOBIA_SKETCHBOOK_DIR
@@ -21,6 +21,8 @@ COLORS = {"ink": "#22223b", "sky": "#4a90d9", "leaf": "#4caf6d", "sun": "#f4b942
 PAPER = "#fffaf0"
 MAX_SHAPES, MAX_POINTS, MAX_COLORS = 300, 60, 6
 COLS, ROWS = 50, 25                      # text picture; a character is about twice as high as wide
+POPUP_SIZE = 200                         # 200x200 RGB PPM scaled 2x on Lynx's HOME screen
+POPUP_DURATION_S = 10
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 NAME = re.compile(r"[a-z][a-z0-9 _-]{0,19}")
 
@@ -29,12 +31,20 @@ def root() -> Path:
     return Path(os.environ.get("NOOBIA_SKETCHBOOK_DIR", "/var/lib/noobia/sketchbook"))
 
 
-def save(path: Path, text: str) -> None:
+def display_dir() -> Path:
+    return Path(os.environ.get("NOOBIA_SKETCHBOOK_DISPLAY_DIR", "/run/lynx"))
+
+
+def save_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
     tmp = path.with_name("." + path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
+    tmp.write_bytes(data)
     os.chmod(tmp, 0o644)
     os.replace(tmp, path)
+
+
+def save(path: Path, text: str) -> None:
+    save_bytes(path, text.encode("utf-8"))
 
 
 def number(value, low: float, high: float, what: str) -> float:
@@ -185,6 +195,93 @@ def finished(num) -> tuple[Path, dict]:
     return path, json.loads(path.read_text(encoding="utf-8"))
 
 
+def _hex_rgb(code: str) -> bytes:
+    c = str(code or "#22223b").lstrip("#")
+    if len(c) != 6:
+        return b"\x22\x22\x3b"
+    return bytes((int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)))
+
+
+def ppm_bytes(page: dict, size: int = POPUP_SIZE) -> bytes:
+    """Render a sketchbook page into a binary P6 PPM (size x size, pure stdlib)."""
+    bg = _hex_rgb(page.get("paper", PAPER))
+    buf = bytearray(bg * (size * size))
+    scale = size / 100.0
+    row_bytes = size * 3
+    colors = page.get("colors") or COLORS
+
+    for s in page.get("shapes", []):
+        rgb = _hex_rgb(colors.get(s["color"], "#22223b"))
+        points, closed = outline(s)
+        pts = [(x * scale, y * scale) for x, y in points]
+        edges = list(zip(pts, pts[1:] + pts[:1] if closed else pts[1:]))
+
+        if s.get("fill") and closed and edges:
+            ys = [p[1] for p in pts]
+            y0 = max(0, math.floor(min(ys)))
+            y1 = min(size - 1, math.ceil(max(ys)))
+            for y in range(y0, y1 + 1):
+                py = y + 0.5
+                cross = sorted(
+                    ax + (bx - ax) * (py - ay) / (by - ay)
+                    for (ax, ay), (bx, by) in edges
+                    if (ay > py) != (by > py)
+                )
+                base = y * row_bytes
+                for left, right in zip(cross[::2], cross[1::2]):
+                    c0 = max(0, math.ceil(left - 0.5))
+                    c1 = min(size - 1, math.floor(right - 0.5))
+                    if c1 >= c0:
+                        buf[base + c0 * 3 : base + (c1 + 1) * 3] = rgb * (c1 - c0 + 1)
+
+        rad = max(0.75, (float(s.get("width", 1.0)) * scale) * 0.5)
+        rad2 = rad * rad
+        ri = math.ceil(rad)
+        for (ax, ay), (bx, by) in edges:
+            dx, dy = bx - ax, by - ay
+            seg_len2 = dx * dx + dy * dy
+            y0 = max(0, math.floor(min(ay, by) - ri))
+            y1 = min(size - 1, math.ceil(max(ay, by) + ri))
+            x0 = max(0, math.floor(min(ax, bx) - ri))
+            x1 = min(size - 1, math.ceil(max(ax, bx) + ri))
+            for y in range(y0, y1 + 1):
+                py = y + 0.5
+                base = y * row_bytes
+                for x in range(x0, x1 + 1):
+                    px = x + 0.5
+                    if seg_len2 > 1e-9:
+                        t = ((px - ax) * dx + (py - ay) * dy) / seg_len2
+                        if t < 0.0:
+                            t = 0.0
+                        elif t > 1.0:
+                            t = 1.0
+                        ex, ey = px - (ax + t * dx), py - (ay + t * dy)
+                    else:
+                        ex, ey = px - ax, py - ay
+                    if ex * ex + ey * ey <= rad2:
+                        idx = base + x * 3
+                        buf[idx : idx + 3] = rgb
+
+    header = f"P6\n{size} {size}\n255\n".encode("ascii")
+    return header + bytes(buf)
+
+
+def publish_popup(page: dict, title: str, duration_s: int = POPUP_DURATION_S) -> bool:
+    """Publish a 10-second picture popup for Lynx's HOME display (best-effort)."""
+    ddir = display_dir()
+    if not ddir.is_dir():
+        return False
+    clean_title = "".join(ch if 32 <= ord(ch) < 127 else " " for ch in str(title or "Sketch"))
+    clean_title = " ".join(clean_title.split())[:36] or "Sketch"
+    try:
+        save_bytes(ddir / "sketchbook_popup.ppm", ppm_bytes(page, POPUP_SIZE))
+        expires = int(time.time()) + max(1, int(duration_s))
+        save(ddir / "sketchbook_popup.meta", f"{expires}\n{clean_title}\n")
+        return True
+    except OSError:
+        return False
+
+
 def view(page: dict) -> dict:
     return {"picture": picture(page), "letters": {v: k for k, v in letters(page["colors"]).items()},
             "shapes": [f"{i}. {describe(s)}" for i, s in enumerate(page["shapes"], 1)][-60:],
@@ -208,6 +305,8 @@ def act(req: dict) -> dict:
         page["shapes"] += added
         keep(page)
         result = {"ok": bool(added), "drawn": len(added), **view(page)}
+        if added and publish_popup(page, "Drawing..."):
+            result["shown_on_screen_s"] = POPUP_DURATION_S
         return {**result, "problems": problems} if problems else result
     if action == "look":
         if req.get("number") is not None:
@@ -259,8 +358,12 @@ def act(req: dict) -> dict:
         save(root() / "book" / f"{num:03d}.json", json.dumps(done, ensure_ascii=False))
         if done["shown"]:
             save(root() / "shown" / f"{num:03d}.svg", svg(page))
+        shown_s = POPUP_DURATION_S if publish_popup(done, title) else 0
         keep(new_page(page["colors"], page["paper"]))
-        return {"ok": True, "page": num, "title": title, "others_can_see_it": done["shown"], "note": "A clean page is open."}
+        res = {"ok": True, "page": num, "title": title, "others_can_see_it": done["shown"], "note": "A clean page is open."}
+        if shown_s:
+            res["shown_on_screen_s"] = shown_s
+        return res
     if action == "book":
         pages = []
         for path in sorted((root() / "book").glob("[0-9]*.json"))[-50:]:
@@ -268,6 +371,14 @@ def act(req: dict) -> dict:
             pages.append({"page": int(path.stem), "title": p["title"], "finished": p["finished"], "others_can_see_it": p["shown"]})
         return {"ok": True, "pages": pages, "open_page_shapes": len(page["shapes"])}
     if action in ("show", "hide"):
+        if action == "show" and req.get("number") is None:
+            if not page["shapes"]:
+                raise ValueError("the open page is empty; pass a page number from book or draw something first")
+            shown_s = POPUP_DURATION_S if publish_popup(page, "Current sketch") else 0
+            res = {"ok": True, "open_page": True, "shape_count": len(page["shapes"])}
+            if shown_s:
+                res["shown_on_screen_s"] = shown_s
+            return res
         path, old = finished(req.get("number"))
         old["shown"] = action == "show"
         target = root() / "shown" / f"{path.stem}.svg"
@@ -276,7 +387,10 @@ def act(req: dict) -> dict:
         else:
             target.unlink(missing_ok=True)
         save(path, json.dumps(old, ensure_ascii=False))
-        return {"ok": True, "page": int(path.stem), "title": old["title"], "others_can_see_it": old["shown"]}
+        res = {"ok": True, "page": int(path.stem), "title": old["title"], "others_can_see_it": old["shown"]}
+        if old["shown"] and publish_popup(old, old["title"]):
+            res["shown_on_screen_s"] = POPUP_DURATION_S
+        return res
     raise ValueError("action must be draw, look, undo, colors, finish, book, show or hide")
 
 

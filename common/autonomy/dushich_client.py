@@ -24,7 +24,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import syslog
 import time
 from typing import Any
 import urllib.error
@@ -119,8 +118,8 @@ def emit_coding_done(job_id: str, status: str, summary: str, files: list[str],
     text = f"Dushich finished your {kind} task ({job_id}, {status}{t_str}): {clean_sum}{files_s}".strip()
     line = f"NOOBIA P20 dushich coding.done job_id={job_id} kind={kind} status={status} | {text}"
     try:
-        syslog.openlog(ident="noobia-sense", facility=syslog.LOG_USER)
-        syslog.syslog(syslog.LOG_NOTICE, line)
+        import viewlog
+        viewlog.write("noobia-sense", line)
     except Exception:
         pass
 

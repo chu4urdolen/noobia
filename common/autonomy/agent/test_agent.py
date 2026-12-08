@@ -14,8 +14,12 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 sys.path.insert(0, str(HERE))
-import agent as la  # noqa: E402
-from agent import Catalog, respond, Settings  # noqa: E402
+if __package__:
+    from . import agent as la  # noqa: E402
+    from .agent import Catalog, respond, Settings  # noqa: E402
+else:
+    import agent as la  # noqa: E402
+    from agent import Catalog, respond, Settings  # noqa: E402
 
 LYNX_SECTION = json.loads((NOOBIA / "lynx/autonomy/noob-agent.json").read_text())
 
@@ -139,7 +143,7 @@ class AgentTest(unittest.TestCase):
         self.assertIn('02_talking', tools['lynx_media_play']['description'])
 
     def test_one_call_answer_is_what_she_said(self):
-        from agent import one_round_answer
+        one_round_answer = la.one_round_answer
         calls = [{'name': 'vibrate', 'arguments': '{}'},
                  {'name': 'speak', 'arguments': '{"text": "I hear you."}'}]
         self.assertEqual(one_round_answer([], calls), 'I hear you.')

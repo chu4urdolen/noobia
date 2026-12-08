@@ -149,6 +149,11 @@ class TestAgentSubsystem(unittest.TestCase):
         )
         chat_id = queue.create_job("CHAT: Hey Lynx, how are you?")
 
+        # CHAT is prioritized ahead of background SENSE jobs.
+        first_job = queue.claim_next()
+        self.assertEqual(first_job, (chat_id, "CHAT: Hey Lynx, how are you?"))
+
+        # All 3 SENSE jobs coalesce into 1 turn with unique sentences and unioned event_ids!
         claimed = queue.claim_next()
         self.assertIsNotNone(claimed)
         cid, prompt = claimed
@@ -159,10 +164,6 @@ class TestAgentSubsystem(unittest.TestCase):
             "You turned to face North (330.9 degrees). Noobia Wi-Fi signal dropped below -55 dBm.",
         )
         self.assertEqual(queue.get_event_ids(cid), ["e1", "e2", "e3"])
-
-        # Only the CHAT job remains pending — all 3 SENSE jobs merged into 1!
-        next_job = queue.claim_next()
-        self.assertEqual(next_job, (chat_id, "CHAT: Hey Lynx, how are you?"))
         self.assertIsNone(queue.claim_next())
 
 

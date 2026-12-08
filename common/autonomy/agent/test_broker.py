@@ -13,9 +13,14 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import broker as b  # noqa: E402
-import agent as lynx_agent  # noqa: E402
-import worker as w  # noqa: E402
+if __package__:
+    from . import broker as b  # noqa: E402
+    from . import agent as lynx_agent  # noqa: E402
+    from . import worker as w  # noqa: E402
+else:
+    import broker as b  # noqa: E402
+    import agent as lynx_agent  # noqa: E402
+    import worker as w  # noqa: E402
 
 
 def make_tool(root: Path, name: str, props: dict, required=(), body='cat'):

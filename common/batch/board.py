@@ -105,7 +105,10 @@ def run(where: str, code: bytes, seconds: float, stop=lambda: False) -> dict:
             wait, why = 0.01, None
             while True:
                 status = line.ask("STATUS")
-                state = re.search(r"state=(\w+)", status)[1]
+                found = re.search(r"state=(\w+).* regs=(-?\d+(?:,-?\d+)*)", status)
+                if not found:
+                    raise BoardError(f"answers STATUS with {status[:80]!r}")
+                state = found[1]
                 if state not in ("RUNNING", "WAITING"):
                     break
                 if stop():
@@ -121,6 +124,6 @@ def run(where: str, code: bytes, seconds: float, stop=lambda: False) -> dict:
             line.ask("RESET_VM")   # leave the board as it was: empty
         fault = re.search(r"fault=(.*)", status)
         return {"exit": 0 if state == "HALTED" else 1, "stopped": why or (fault and fault[1]), "seconds": round(time.monotonic() - started, 2),
-                "registers": [int(r) for r in re.search(r"regs=([-\d,]+)", status)[1].split(",")]}
+                "registers": [int(r) for r in found[2].split(",")]}
     finally:
         line.close()

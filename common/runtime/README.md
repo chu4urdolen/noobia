@@ -12,6 +12,8 @@ a Python virtual environment only works at the path where it was built.
 | `models/` | downloaded on first use / pinned in `install.sh` | `forge-db`: `bge-small-en-v1.5` (65 MB); `nexus_detect`: `yolov8n.onnx` (12 MB, Ultralytics YOLOv8n, AGPL-3.0) |
 | `vision-venv/` | [`vision-requirements.txt`](vision-requirements.txt) (CPU PyTorch, Ultralytics, Transformers) | `nexus_vision` (:5051): YOLO11x + Florence-2-large in parallel for `nexus_detect`; weights in `models/` (`yolo11x.pt` AGPL-3.0, Florence-2 MIT) |
 | `web-venv/` | [`web-requirements.txt`](web-requirements.txt) (Playwright) | Checking apps and pages in a headless browser |
+| `batch-venv/` | [`batch-requirements.txt`](batch-requirements.txt) (numpy, CuPy with its CUDA libraries, about 2 GB) | `noobia-batch` jobs on Nexus, also on the graphics card |
+| `hyperqueue/` | version and SHA-256 pinned in `install.sh` (HyperQueue, MIT) | `noobia-batch`: the queue and scheduler |
 | `playwright/` | `playwright install chromium` | Playwright's Chromium (`PLAYWRIGHT_BROWSERS_PATH`) |
 
 Build or rebuild everything, or one part:

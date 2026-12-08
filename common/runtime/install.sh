@@ -6,6 +6,7 @@
 #   common/runtime/install.sh codex      # Dushich's and Aigel's Codex CLI
 #   common/runtime/install.sh forge      # forge-db meaning search (fastembed)
 #   common/runtime/install.sh web        # Playwright and its Chromium
+#   common/runtime/install.sh batch      # noobia-batch: HyperQueue (MIT), numpy, CuPy
 #
 # Needs: node/npm, uv (https://docs.astral.sh/uv/), /usr/bin/python3, network.
 set -euo pipefail
@@ -74,13 +75,24 @@ vision() {  # Python 3.12: CPU PyTorch wheels; the 5090 stays reserved for Qwen
         "from huggingface_hub import snapshot_download as d; d('openai/whisper-small'); d('MIT/ast-finetuned-audioset-10-10-0.4593')"
 }
 
+batch() {
+    venv batch
+    step "HyperQueue 0.27.0 (queue and scheduler of noobia-batch)"
+    local tgz; tgz="$(mktemp)"
+    curl -fsSL --max-time 300 -o "$tgz" https://github.com/It4innovations/hyperqueue/releases/download/v0.27.0/hq-v0.27.0-linux-x64.tar.gz
+    echo "919af81ff78ed4bc39ada22c9f647edd8047783ee45a677818e08c102c22a092  $tgz" | sha256sum -c --quiet
+    mkdir -p "$R/hyperqueue" && tar xzf "$tgz" -C "$R/hyperqueue" hq && rm -f "$tgz"
+    "$R/hyperqueue/hq" --version
+}
+
 case "${1:-all}" in
     codex) codex ;;
     forge) forge ;;
     detect) detect ;;
     web) web ;;
     vision) vision ;;
-    all) codex; forge; detect; web; vision ;;
-    *) echo "usage: install.sh [all|codex|forge|detect|web|vision]" >&2; exit 2 ;;
+    batch) batch ;;
+    all) codex; forge; detect; web; vision; batch ;;
+    *) echo "usage: install.sh [all|codex|forge|detect|web|vision|batch]" >&2; exit 2 ;;
 esac
 step done

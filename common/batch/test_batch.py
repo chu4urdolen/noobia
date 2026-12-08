@@ -13,6 +13,7 @@ import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
+HQ = HERE.parent / "runtime/hyperqueue/hq"
 sys.path.insert(0, str(HERE))
 import board  # noqa: E402
 
@@ -31,20 +32,24 @@ class Case(unittest.TestCase):
 
         self.addCleanup(self.end_everything)
 
-    def schedulers(self):
-        mine = []
-        for pid in subprocess.run(["pgrep", "-f", "batch.py schedule"], capture_output=True, text=True).stdout.split():
+    def queue(self, *args):
+        return subprocess.run([HQ, "--server-dir", self.top / "state/server", *args], capture_output=True, text=True, timeout=30)
+
+    def processes(self):
+        """The HyperQueue processes of this test, never the real ones."""
+        found = []
+        for pid in subprocess.run(["pgrep", "-x", "hq"], capture_output=True, text=True).stdout.split():
             try:
-                if f"NOOBIA_BATCH_STATE={self.top}/state".encode() in Path(f"/proc/{pid}/environ").read_bytes():
-                    mine.append(int(pid))
+                if str(self.top).encode() in Path(f"/proc/{pid}/cmdline").read_bytes():
+                    found.append(int(pid))
             except OSError:
                 pass
-        return mine
+        return found
 
     def end_everything(self):
-        for job in json.loads(self.batch("status", "--json")[1])["jobs"]:
-            self.batch("cancel", job["job"])
-        self.until(lambda: not self.schedulers(), 25)
+        if (self.top / "state/server").exists():
+            self.queue("server", "stop")
+            self.until(lambda: not self.processes(), 25)
 
     def hosts(self, **machines):
         (self.top / "hosts.json").write_text(json.dumps(machines))
@@ -60,10 +65,15 @@ class Case(unittest.TestCase):
 
     def finish(self, job):
         self.batch("wait", job, "--timeout", 40)
-        return json.loads(self.batch("result", job, "--json")[1])["results"]
+        return self.answer("result", job)
 
     def task(self, job):
-        return json.loads(self.batch("status", job, "--json")[1])["tasks"][0]
+        return self.answer("status", job)[0]
+
+    def answer(self, *args):
+        code, text = self.batch(*args, "--json")
+        self.assertTrue(text.startswith("{") and '"results"' in text, f"exit {code}: {text[-1500:]}")
+        return json.loads(text)["results"]
 
     def until(self, check, seconds=20):
         end = time.monotonic() + seconds
@@ -110,9 +120,15 @@ class Linux(Case):
         self.assertEqual([r["stdout"] for r in results], ["2\n", "3\n", "4\n", "5\n", "6\n"])
         self.assertEqual(Path(results[2]["files"][0]).read_text(), "3")
 
+    def test_big_input_is_quick(self):
+        (self.top / "big").write_bytes(bytes(60_000_000))
+        result = self.finish(self.submit("--file", self.top / "big", "--", "wc", "-c", "big"))[0]
+        self.assertEqual(result["stdout"], "60000000 big\n")
+        self.assertLess(result["ended"] - result["started"], 5)
+
     def test_isolation(self):
         result = self.finish(self.submit("--file", HERE / "programs/isolation_check.py", "--", "python3", "isolation_check.py"))[0]
-        self.assertEqual(result["state"], "done", result["stdout"])
+        self.assertEqual(result["state"], "finished", result["stdout"])
         self.assertIn("cores: 2 | priority: 19", result["stdout"])
 
     def test_limits_and_failure(self):
@@ -126,32 +142,54 @@ class Linux(Case):
         self.assertIn("oh no", self.batch("result", bad)[1])
 
     def test_cancel_ends_the_process(self):
-        job = self.submit("--", "sleep", "4321")
-        alive = lambda: subprocess.run(["pgrep", "-fx", "sleep 4321"], capture_output=True).returncode == 0  # noqa: E731
+        mine = f"4321.{os.getpid()}"     # several test runs at once must not see each other's
+        job = self.submit("--", "sleep", mine)
+        alive = lambda: subprocess.run(["pgrep", "-fx", f"sleep {mine}"], capture_output=True).returncode == 0  # noqa: E731
         self.until(alive)
         self.batch("cancel", job)
         self.until(lambda: not alive())
-        self.assertEqual(self.task(job)["state"], "cancelled")
+        self.assertEqual(self.task(job)["state"], "canceled")
 
-    def test_killed_scheduler_leaves_nothing_and_the_job_still_finishes(self):
-        job = self.submit("--", "sleep", "3.21")
-        self.until(lambda: self.task(job)["state"] == "running")
-        mine = self.schedulers()
+    def test_killed_queue_leaves_nothing_and_the_job_still_finishes(self):
+        sleep = f"8.{os.getpid()}"
+        job = self.submit("--", "sleep", sleep)
+        alive = lambda: subprocess.run(["pgrep", "-fx", f"sleep {sleep}"], capture_output=True).returncode == 0  # noqa: E731
+        self.until(alive)
+        mine = self.processes()
+        self.assertEqual(len(mine), 2)
+        time.sleep(1)                       # the journal is written with a short delay
         for pid in mine:
             os.kill(pid, signal.SIGKILL)
-        self.assertTrue(mine)
-        self.assertEqual(self.finish(job)[0]["state"], "done")   # wait starts a new scheduler
+        self.until(lambda: not alive(), 4)
+        self.assertEqual(self.finish(job)[0]["state"], "finished")   # wait starts a new server from the journal
+
+    def test_chain(self):
+        chain = f"""
+import sys; sys.path.insert(0, {str(HERE)!r})
+from batch import Work
+w = Work("chain", by="Tester")
+a = w.task("a", ["sh", "-c", "echo first; echo data > out/file"])
+b = w.task("b", ["sh", "-c", "sleep 1; cat in/a/stdout in/a/file"], after=[a])
+c = w.task("c", ["sh", "-c", "sleep 1; echo side by side"], after=[a])
+w.task("d", ["sh", "-c", "cat in/b/stdout in/c/stdout"], after=[b, c])
+w.task("bad", ["false"]); w.task("never", ["true"], after=[4])
+j = w.submit(); assert j.wait(30)
+print(j.output(3), end=""); t = j.tasks(); print([x["state"] for x in t], max(t[1]["started"], t[2]["started"]) < min(t[1]["ended"], t[2]["ended"]))"""
+        done = subprocess.run([sys.executable, "-c", chain], env=self.env, capture_output=True, text=True, timeout=60)
+        lines = done.stdout.splitlines()
+        self.assertEqual(lines[:3], ["first", "data", "side by side"], done.stderr)
+        self.assertRegex(lines[3], r"\['finished', 'finished', 'finished', 'finished', 'failed', '(canceled|aborted)'\] True")
 
     def test_switch_on_the_machine_wins(self):
-        job = self.submit("--", "sleep", "5")
+        job = self.submit("--", "sleep", "3")
         self.until(lambda: self.task(job)["state"] == "running")
         switch = self.top / ".config/noobia/batch-off"
         switch.parent.mkdir(parents=True)
         switch.touch()
-        self.until(lambda: self.task(job)["state"] == "waiting")
+        self.until(lambda: "switched off" in (self.task(job)["why"] or ""))
         self.assertIn("switched off", self.task(job)["why"])
-        self.assertEqual(self.task(job)["tries"], 0)
-        self.batch("cancel", job)
+        switch.unlink()
+        self.assertEqual(self.finish(job)[0]["state"], "finished")
 
     def test_hot_or_unreadable_machine_gets_nothing(self):
         self.hosts(Here={**LINUX, "pause_c": 1})
@@ -163,7 +201,14 @@ class Linux(Case):
     def test_machine_that_vanishes_is_tried_three_times(self):
         self.hosts(Gone={**LINUX, "connect": "ssh:no-such-noob.invalid"})
         result = self.finish(self.submit("--", "true"))[0]
-        self.assertEqual((result["state"], result["tries"]), ("failed", 3))
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("no-such-noob", result["why"])
+        self.assertEqual(len((self.top / f"state/jobs/1/lost-0").read_text().splitlines()), 3)
+
+    def test_work_moves_to_another_machine(self):
+        self.hosts(Gone={**LINUX, "connect": "ssh:no-such-noob.invalid"}, Here=LINUX)
+        results = self.finish(self.submit("--array", "1-6", "--", "echo", "{i}"))
+        self.assertEqual([(r["stdout"], r["host"]) for r in results], [(f"{i}\n", "Here") for i in range(1, 7)])
 
     def test_heat_pauses_and_the_clock_limit_counts_pauses(self):
         heat = self.top / "heat"
@@ -198,6 +243,20 @@ class Linux(Case):
 
 
 class Choosing(Case):
+    def test_ranking(self):
+        sys.path.insert(0, str(HERE))
+        import batch
+        machines = {"Slow": {**LINUX, "jobs": 1}, "Fast": {**LINUX, "cores": 4, "jobs": 4}}
+        speed = {"Slow": {"core": 2, "start_s": 0.5, "mb_s": 0.5}, "Fast": {"core": 10, "start_s": 0, "mb_s": 1000}}
+        old, batch.speeds = batch.speeds, lambda: speed
+        try:
+            choose = lambda count, work, size=0: batch.rank(list(machines), machines, {"kind": "linux", "cpus": 1, "work": work, "bytes": size}, count)  # noqa: E731
+            self.assertEqual(choose(4, 10), ["Fast"])                   # the fast one is done before the slow one's first task
+            self.assertEqual(choose(40, 10), ["Fast", "Slow"])          # enough work for both
+            self.assertEqual(choose(40, 10, 60_000_000), ["Fast"])      # 60 MB over a slow connection is not worth it
+        finally:
+            batch.speeds = old
+
     def test_trial_and_off_machines(self):
         self.hosts(Guest={**LINUX, "mode": "trial", "wall_s": 60}, Away={**LINUX, "mode": "off"})
         for args in (["--", "true"], ["--on", "Away", "--", "true"], ["--on", "Guest", "--time", 61, "--", "true"], ["--on", "Nobody", "--", "true"]):

@@ -6,3 +6,5 @@
 /playwright/
 /vision-venv/
 /.uv-cache/
+/batch-venv/
+/hyperqueue/

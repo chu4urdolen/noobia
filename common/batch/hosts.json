@@ -1,14 +1,8 @@
 {
-  "Nexus": {"driver": "linux", "connect": "local", "mode": "on", "cores": 6, "jobs": 6, "mem_mb": 16000, "pause_c": 85, "wall_s": 86400,
-            "note": "Half of the 12 cores; the Noobs and Ollama come first."},
-  "Argus": {"driver": "linux", "connect": "ssh:argus", "mode": "off", "cores": 2, "jobs": 1, "mem_mb": 2000, "pause_c": 70, "wall_s": 60,
-            "note": "Argus's terms, 2026-12-08: one job at a time, one minute on the clock. The tests of that evening passed (README); regular work only after he and Gwyn have reviewed them."},
-  "Lynx": {"driver": "linux", "connect": "ssh:lynx", "mode": "off", "cores": 2, "jobs": 1, "mem_mb": 2000, "pause_c": 55, "wall_s": 600,
-           "note": "Not asked yet. Needs her yes and Tom's, bubblewrap, and a chip sensor the runner can read."},
-  "Rose": {"driver": "linux", "connect": "ssh:rose", "mode": "off", "cores": 2, "jobs": 1, "mem_mb": 4000, "pause_c": 70, "wall_s": 600,
-           "note": "Syra is switched off and her address is open (rose/ROSE-WAKE-UP.md). Ask her first."},
-  "Iris": {"driver": "board", "connect": "", "mode": "off", "jobs": 1, "wall_s": 600,
-           "note": "Not connected to Nexus now. Check what her firmware does on RUN and RESET_VM (it may save programs to flash) before using her."},
-  "PracticeBoard": {"driver": "board", "connect": "practice", "mode": "on", "jobs": 2, "wall_s": 3600,
-                    "note": "No real board: the ESP32 VM's own code, compiled on Nexus, to try out board programs."}
+  "Nexus": {"driver": "linux", "connect": "local", "mode": "on", "cores": 6, "jobs": 6, "mem_mb": 16000, "pause_c": 85, "wall_s": 86400, "venv": "/noobia/common/runtime/batch-venv", "gpu": true, "note": "Half of the 12 cores; the Noobs and Ollama come first. One graphics card job at a time, with the little memory Qwen leaves free."},
+  "Argus": {"driver": "linux", "connect": "ssh:argus", "mode": "off", "cores": 2, "jobs": 1, "mem_mb": 2000, "pause_c": 70, "wall_s": 60, "note": "Argus's terms, 2026-12-08: one job at a time, one minute on the clock. The tests of that evening passed (README); regular work only after he and Gwyn have reviewed them."},
+  "Lynx": {"driver": "linux", "connect": "ssh:lynx", "mode": "off", "cores": 2, "jobs": 1, "mem_mb": 2000, "pause_c": 55, "wall_s": 600, "note": "Not asked yet. Needs her yes and Tom's, bubblewrap, and a chip sensor the runner can read."},
+  "Rose": {"driver": "linux", "connect": "ssh:rose", "mode": "off", "cores": 2, "jobs": 1, "mem_mb": 4000, "pause_c": 70, "wall_s": 600, "note": "Syra is switched off and her address is open (rose/ROSE-WAKE-UP.md). Ask her first."},
+  "Iris": {"driver": "board", "connect": "", "mode": "off", "jobs": 1, "wall_s": 600, "note": "Not connected to Nexus now. Check what her firmware does on RUN and RESET_VM (it may save programs to flash) before using her."},
+  "PracticeBoard": {"driver": "board", "connect": "practice", "mode": "on", "jobs": 2, "wall_s": 3600, "note": "No real board: the ESP32 VM's own code, compiled on Nexus, to try out board programs."}
 }

@@ -6,7 +6,7 @@ stdout: a tar with result.json, stdout, stderr, and everything the job wrote to 
 
 The job sees only /usr, its own folder, and an empty /tmp: no network, no home folders, no other processes. It runs at
 the lowest priority on the machine's last `cores` cores. It is paused while the chip is too warm and stopped when the
-machine's own switch (~/.config/noobia/batch-off) appears. Python 3.11 or newer, standard library only.
+machine's own switch (~/.config/noobia/batch-off) appears. Python 3.12 or newer (or a patched 3.11), standard library only.
 """
 import glob
 import io
@@ -77,7 +77,7 @@ def signal_all(pids, number):
             pass
 
 
-def sandbox(work, env, command):
+def sandbox(work, env, command, venv=None, gpu=False):
     args = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--proc", "/proc", "--dev", "/dev",
             "--tmpfs", "/tmp", "--ro-bind", "/usr", "/usr", "--bind", work, "/work", "--chdir", "/work"]
     for name in ("/bin", "/sbin", "/lib", "/lib64"):
@@ -87,13 +87,20 @@ def sandbox(work, env, command):
             args += ["--ro-bind", name, name]
     for name in ("/etc/alternatives", "/etc/ld.so.cache"):
         args += ["--ro-bind-try", name, name]
-    for key, value in {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/work", "LANG": "C.UTF-8", **env}.items():
+    path = "/usr/local/bin:/usr/bin:/bin"
+    if venv:    # the machine's own maths libraries, read-only
+        args += ["--ro-bind", venv, venv]
+        path = venv + "/bin:" + path
+    if gpu:
+        for name in glob.glob("/dev/nvidia*"):
+            args += ["--dev-bind", name, name]
+    for key, value in {"PATH": path, "HOME": "/work", "LANG": "C.UTF-8", **env}.items():
         args += ["--setenv", key, value]
     return args + ["--", *command]
 
 
 def refusal(ask):
-    """Why this machine does not want the job now, or None."""
+    """Why this machine does not want the job now, or None. A reason that starts with "for now" passes by itself."""
     if os.path.exists(SWITCH):
         return "switched off here (batch-off)"
     if not shutil.which("bwrap"):
@@ -102,9 +109,9 @@ def refusal(ask):
     if heat is None:
         return "no CPU temperature readable"
     if heat >= ask["pause_c"]:
-        return f"chip at {heat:.0f} C"
+        return f"for now: chip at {heat:.0f} C"
     if free_mb() < ask["mem_mb"] + 512:
-        return f"only {free_mb()} MB memory free"
+        return f"for now: only {free_mb()} MB memory free"
     return None
 
 
@@ -124,7 +131,7 @@ def run(ask, files, work):
     top = os.path.dirname(work)
     started, paused, pause_from, why = time.monotonic(), 0.0, None, None
     with open(top + "/stdout", "wb") as out, open(top + "/stderr", "wb") as err:
-        job = subprocess.Popen(sandbox(work, ask["env"], ask["command"]), stdin=subprocess.DEVNULL, stdout=out, stderr=err, preexec_fn=lower)
+        job = subprocess.Popen(sandbox(work, ask["env"], ask["command"], ask.get("venv"), ask.get("gpu")), stdin=subprocess.DEVNULL, stdout=out, stderr=err, preexec_fn=lower)
         try:
             turn = 0
             while job.poll() is None:
@@ -166,7 +173,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(1))
     ask = json.loads(sys.stdin.buffer.raw.readline() if hasattr(sys.stdin.buffer, "raw") else sys.stdin.buffer.readline())
-    files = b""
+    files = bytearray()     # bytes would be copied again for every piece
     while len(files) < ask["tar_bytes"]:
         piece = os.read(0, min(1 << 20, ask["tar_bytes"] - len(files)))
         if not piece:

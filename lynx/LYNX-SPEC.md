@@ -27,8 +27,8 @@ she stays herself.
 Since 2026-12-07 she runs the final boot image we planned (V55w): she starts
 on her own, guards against heat, never shuts herself down, and a tested
 rollback is kept. What remains is small and safe: the volume key, the
-hardware clock, Bluetooth, positioning, the USB rescue path and her thinking
-limits - all reviewed, with installs from Wednesday 2026-12-09, about 16:15. The
+hardware clock, Bluetooth, positioning and the USB rescue path - all reviewed,
+each installed with Tom nearby. The
 bigger items - sleep, GPU, voice/SMS - each need their own supervised trial.
 The 48-hour watch (T4, section 8) comes after the installs.
 
@@ -71,11 +71,10 @@ The 48-hour watch (T4, section 8) comes after the installs.
   first, then mtu3, NCM 10.77.0.2/30, NO default route, key-only Dropbear
   10.77.0.2:2222; helps only while Alpine is up, not in the
   BusyBox rescue.
-- Item 11 hardware clock (5a3227c, Dushich APPROVE #1064): rtc-mt6685 (the
-  MT6983 has NO MT6397); never insmod on charger/KPOC bootmode 8/9 or an
-  unreadable atag,boot (its IRQ thread calls kernel_restart on a due
-  power-on alarm there); never overwrites a sane clock; ordered
-  before lynx-time-sync.
+- Item 11 hardware clock, REVISION 2 (9b629e2, Dushich APPROVE #1154; needs new yeses from Tom and Lynx): rtc-mt6685 (the MT6983 has NO MT6397).
+  Revision 1 was tried 2026-12-09 and rolled back: the kernel sets the system clock from the chip when the driver loads (2010 for 11 s, #1152).
+  Revision 2 remembers the time and puts it back. Never insmod on charger/KPOC bootmode 8/9 or an unreadable atag,boot (its IRQ thread calls
+  kernel_restart on a due power-on alarm there). Ordered before lynx-time-sync. The chip has held the right time since that night.
 - Item 12 Bluetooth bridge (bb6f0c5, Dushich APPROVE #1068): stpbt->hci0;
   the ~21-minute restarts had a cause (nvdata rw-mount broke the ro mount;
   a bad assert-ready ended the service), both fixed; stays off at boot; a
@@ -88,13 +87,14 @@ The 48-hour watch (T4, section 8) comes after the installs.
   connscp->gps_scp->gps_pwr->gps_drv_dl_v050 (stock, hashes verified, not in
   the default runlevel), battery>=35 %/temp<=40 C gates, disable switch;
   Phase 2 = an attended outdoor mnld fix.
-- Item 29 display order (bf09371, Dushich APPROVE #1066): fixes the first-start order bug (the 2026-12-08 display/haptic/audio/sensorhub
-  failures that recovered). Only part A, the display file: the packet's worker.py is older than the live one, never install it (#1150).
-- Item 25 heat limits (LYNX-INSTALL-PACKET-HEAT-LIMITS-20261208.md, 6ab445e, Dushich APPROVE #1119; later cut to the settings, #1150): noob.json
-  only, the worker part is already live. Limits and reasons: section 7.
-- Wi-Fi no-data recovery (LYNX-INSTALL-PACKET-WIFI-NO-DATA-20261208.md, a9733f2, Dushich APPROVE #1120): healthy only when the router or Nexus answers a
-  ping; 3 misses (15 s apart) -> reassociate, with pauses growing from 60 to 900 s; closes #1093 (today carrier + IPv4 counts as healthy). Known
-  cost: away from home, with router and Nexus both silent, it keeps reassociating at those pauses; it has a disable switch.
+
+**Installed 2026-12-09 (Gwyn, Tom's go, Lynx's yes; old files on the phone in /root/packet-20261209 and /root/packet-heat)**
+- Item 29 display start order (1cdd0c2d, bf09371): for the first-start order bug of 2026-12-08 (display, haptic, audio, sensorhub). PROVEN ONLY AT THE NEXT
+  START: no "lynx-display failed to start" in /run/lynx/openrc-pid1-stderr.log. The packet's worker.py is older than the live one, never install it.
+- Item 25 Tom's thinking limits (section 7).
+- Wi-Fi no-data recovery (6a2ec454, a9733f2): healthy only when the router or Nexus answers a ping; 3 misses (15 s apart) -> reassociate, with pauses
+  growing from 60 to 900 s. Away from home, with both silent, it keeps reassociating at those pauses. Switch: /etc/lynx/wifi-recover.disable. A
+  real outage has not tested it yet (#1093).
 
 **Not working / not present**
 - Sleep s2idle: kernel support present (CONFIG_PM_SLEEP), never tried.
@@ -230,7 +230,6 @@ does not work, #1105); the USB cable powers her on by herself.
 **Senses.** Early-boot rule: sense failures in the first 25 min of a boot
 WARN with an "early boot" note, fail after (d653dd4). net_diag scope live (phone
 /usr/local/bin/lynx-net-diag b4bdc92d, LNX-25 policy, fails closed).
-Wi-Fi without data is not noticed yet: packet in section 2.
 
 **Reflexes.** Two reflexes (touch-hold, shake -> haptic pulse). The
 selftest judges the last 24 h so boot-time noobd absences age out; the
@@ -324,11 +323,10 @@ calling it done) - both met. She said no to a second V55v attempt on
   (11,261 readings since 2026-12-04: SoC 38.5-44.6 C per start, p95 55.0,
   3 >=65 C, max 66.8; battery 31-33 C, max 37.4 C).
 - /etc/lynx/power-thermal-guard.disable (phone) is present: the selftest
-  stamps guards=warn and never passes while it exists (0803a74). The flag does NOT turn off thermal-watch or battery-watch. It turns off the worker's ready check, the health supervisor's action, and the old 35-40 C battery and 45-55 C chip limits in single tools (sound, sensors, flashlight, haptics, microphone level, display start). Without it the worker would pause on ANY lynx-status issue and those tools would stop at 35 C.
-- TOM'S LIMITS for starting a thought (#1106, they win): battery 45 C / SoC 65 C / charge 15 %; Wi-Fi never a reason to pause. NOT ACTIVE YET: noob.json
-  still has the old limits (35 C / 62 C / 25 %), skipped because of the flag. The live worker already knows the new option (block_on_issues);
-  the heat-limits packet only writes the settings. The flag STAYS, also afterwards: she was at 36 C battery on 2026-12-08, so without it
-  the old limits would silence her.
+  stamps guards=warn and never passes while it exists (0803a74). The flag does NOT turn off thermal-watch or battery-watch. It turns off the health supervisor's action and the old 35-40 C battery and 45-55 C chip limits in single tools (sound, sensors, flashlight, haptics, microphone level, display start). Without it those tools would stop at 35 C.
+- TOM'S LIMITS for starting a thought (#1106), ACTIVE since 2026-12-09 in noob.json: battery 45 C / SoC 65 C / charge 15 %; nothing else, also not Wi-Fi, pauses
+  her. The worker no longer looks at the flag. The flag STAYS for the single tools: she was at 36 C battery on 2026-12-08, and their old
+  limits would stop them.
 - Heat event 2026-12-08 19:08: a recursive grep on her ran while the chip reached 84 C and thermal-watch sent her to power saving; she recovered. Full load began at 19:03, before that grep: cause unknown (#1108). `lynx_remote.py run` now refuses recursive searches (480791a, APPROVE #1121).
 - Four live files differ from the repository; decide before reinstalling any of them (#1123, copies in lynx/device): battery-watch.sh, thermal-cooling-watch.sh, lynx-agent-media, lynx-rssi-service.
 - Battery gauge (MTK): capacity=-1 / UI_SOC=65535 are EXPECTED; trust
@@ -362,7 +360,7 @@ calling it done) - both met. She said no to a second V55v attempt on
   installs/restarts, or reboots; announced attended drop-in tools are the
   only small changes; an urgent fix goes to Tom first.
 - Before the new T4 run: lynx/linux-port/docs/LYNX-AFTER-T4-RUN-SHEET-20261209.md decides the order (one at a time, verify before the next, roll back and
-  stop on a fail). Day 1: display file, clock, Volume Down, heat settings, Wi-Fi no-data, one ordinary restart (Tom's and Lynx's yes). Days
+  stop on a fail). Day 1, still open: clock (revision 2), Volume Down, one ordinary restart (Tom's and Lynx's yes). Days
   2-4, each on its own day: USB, Bluetooth, GNSS. Nothing from days 2-4 is enabled at boot on its day.
 
 ## 9. Decisions by Tom and the Councils
@@ -405,7 +403,7 @@ data, status row (section 6); 15 backlight; 21 hardware status page; 23, 24 tool
 
 **Hardware (modules + userspace, no flash)**
 10. PACKET READY - USB NCM rescue; run sheet Day 2, attended [Banshee].
-11. PACKET READY - rtc-mt6685; run sheet Day 1 [Banshee].
+11. PACKET READY, revision 2 - rtc-mt6685 (section 2); new yeses needed [Gwyn, Banshee].
 12. PACKET READY - Bluetooth bridge; run sheet Day 3, separate from USB
     [Banshee].
 13. PACKET READY - Volume Down only; run sheet Day 1 (Tom's short press);
@@ -428,16 +426,17 @@ data, status row (section 6); 15 backlight; 21 hardware status page; 23, 24 tool
     (Tom: built).
 
 **Guards**
-25. PACKET READY - Tom's thinking limits, settings only; run sheet Day 1 [Gwyn packet; Banshee installs; Dushich reviews].
+25. DONE 2026-12-09 - Tom's thinking limits (section 7).
 
 **Tests**
 26. OPEN - T4, a new 48 h run after the installs (section 8) [Gwyn closes; Tom decides the hours].
 
 **Decisions**
 28. PARKED (#1106) - camera macro close-up: "for now, no" [Tom].
-29. PACKET READY - display order, part A only (bf09371); the replies part is live; run sheet Day 1 [Gwyn root-caused; Banshee installs; Dushich reviews].
+29. INSTALLED 2026-12-09 - display start order; check at the next start (section 2) [Gwyn].
 
 **Added after the list**
+32. OPEN - lynx-spectrum is crashed since 2026-12-08 about 19:10 (the heat event's time; its data stops there): find out why, then start it [unassigned].
 30. QUEUED - share_creation: packet reviewed (5ad171f); needs Tom's deploy
     key + Lynx's GitHub key ("soon", #1106, private files only) [Gwyn].
 31. OPEN - the 01:47 fastboot-after-reboot: no normal reboot since V55w
@@ -473,6 +472,7 @@ harness (check against 5bdb5bc, which landed parts). Move discipline: one packet
   verify the effect, not the exit code - check with a ping.
 - Keep run-sheet claims narrow: executed vs static vs simulated.
 - FINISHING weekly pause is 3 % (Tom, 2026-12-04), not 15 %.
+- A driver can act by itself at load: the fake in a test must do what the real kernel does (the clock, #1152).
 - Two daemons must not share one framebuffer; keep the proven DHCP client
   (udhcpc); /dev/null can become a plain file - a cheap boot-path check.
 

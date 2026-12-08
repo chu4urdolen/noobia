@@ -16,7 +16,8 @@ The packets hold the commands, hashes and rollbacks; this page holds only the or
 
 ## Day 1: small installs, then one ordinary restart
 
-**State 2026-12-09 00:30:** 1 is installed. 2 failed and is rolled back (#1152); revision 2 needs a new review and new yeses. 3 to 6 are open.
+**State 2026-12-09 00:30:** 1, 4 and 5 are installed and checked (1 is proven only at the next start). 2 failed and is rolled back (#1152); revision 2 is approved
+(#1154) and needs new yeses from Tom and Lynx. 3 and 6 are open.
 
 | Order | Packet | Tom needed |
 |---|---|---|

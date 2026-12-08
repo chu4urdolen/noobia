@@ -34,10 +34,19 @@ def _strip_sense_prefix(prompt: str) -> str:
     return s.strip()
 
 
+def _is_heard_speech_sentence(sentence: str) -> bool:
+    return "you heard someone say:" in sentence.lower()
+
+
 def merge_sense_prompts(prompts: List[str], max_bytes: int = 7800) -> str:
-    """Concatenate one or more SENSE prompts into one chunk with unique sentences only."""
+    """Concatenate one or more SENSE prompts into one chunk with unique sentences only.
+
+    Direct heard speech ("You heard someone say: ...") is promoted to the front so
+    spoken words are never buried behind routine background chatter or trimmed first.
+    """
     seen: set[str] = set()
-    unique: List[str] = []
+    speech_lines: List[str] = []
+    bg_lines: List[str] = []
     for raw in prompts:
         body = _strip_sense_prefix(raw)
         if not body:
@@ -50,13 +59,23 @@ def merge_sense_prompts(prompts: List[str], max_bytes: int = 7800) -> str:
             if not key or key in seen:
                 continue
             seen.add(key)
-            unique.append(s)
-    if not unique:
+            if _is_heard_speech_sentence(s):
+                speech_lines.append(s)
+            else:
+                bg_lines.append(s)
+    if not speech_lines and not bg_lines:
         return prompts[0] if prompts else "SENSE:"
-    out = "SENSE: " + " ".join(unique)
-    while len(out.encode("utf-8")) > max_bytes and len(unique) > 1:
-        unique.pop()
-        out = "SENSE: " + " ".join(unique)
+
+    def _join() -> str:
+        return "SENSE: " + " ".join(speech_lines + bg_lines)
+
+    out = _join()
+    while len(out.encode("utf-8")) > max_bytes and (len(speech_lines) + len(bg_lines)) > 1:
+        if bg_lines:
+            bg_lines.pop(0)  # drop oldest background chatter first
+        else:
+            speech_lines.pop(0)
+        out = _join()
     return out
 
 
@@ -210,7 +229,12 @@ class JobQueue:
             if not eligible:
                 return None
 
-            first_path, first_payload, first_prompt, first_is_sense = eligible[0]
+            # Prioritize direct CHAT / non-sense prompts ahead of background SENSE jobs.
+            non_sense = [item for item in eligible if not item[3]]
+            if non_sense:
+                first_path, first_payload, first_prompt, first_is_sense = non_sense[0]
+            else:
+                first_path, first_payload, first_prompt, first_is_sense = eligible[0]
             target = self._path(first_path.stem, "running")
 
             if coalesce_sense and first_is_sense:

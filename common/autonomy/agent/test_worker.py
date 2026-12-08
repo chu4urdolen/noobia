@@ -423,5 +423,43 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(delays, [0.1, 0.2])
             self.assertEqual(queue.status(job_id), {'status': 'finished', 'ok': False})
 
+    def test_merge_sense_promotes_heard_speech_and_trims_oldest_background(self):
+        from jobqueue import merge_sense_prompts
+        merged = merge_sense_prompts([
+            'SENSE: Spectrum alert: new SSID: A1. It is too dark.',
+            'SENSE: Spectrum alert: gone SSID: A1. You heard someone say: "Hey Lynx, how are you?".',
+        ])
+        self.assertTrue(merged.startswith('SENSE: You heard someone say: "Hey Lynx, how are you?".'))
+        self.assertIn('Spectrum alert: new SSID: A1.', merged)
+
+        # Under a tight byte cap, oldest background chatter is dropped before heard speech.
+        tight = merge_sense_prompts([
+            'SENSE: Old background alert one that is quite long. Another old alert two.',
+            'SENSE: You heard someone say: "Please draw a sun".',
+        ], max_bytes=80)
+        self.assertIn('You heard someone say: "Please draw a sun"', tight)
+        self.assertNotIn('Old background alert one', tight)
+
+    def test_claim_next_prioritizes_chat_and_coalesces_accumulated_senses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            queue = JobQueue(Path(directory) / 'jobs')
+            s1 = queue.create_job('SENSE: Spectrum alert: new SSID: Foo.', event_ids=['e1'])
+            s2 = queue.create_job('SENSE: You heard someone say: "Hello Lynx".', event_ids=['e2'])
+            c1 = queue.create_job('CHAT: Tom says hi')
+
+            # CHAT jumps ahead of accumulated SENSE jobs.
+            claimed_id, claimed_prompt = queue.claim_next()
+            self.assertEqual(claimed_id, c1)
+            self.assertEqual(claimed_prompt, 'CHAT: Tom says hi')
+            queue.finish(c1, True, 'hi')
+
+            # Next claim coalesces s1 + s2 into ONE turn with heard speech first and both event_ids.
+            sid, sprompt = queue.claim_next()
+            self.assertEqual(sid, s1)
+            self.assertTrue(sprompt.startswith('SENSE: You heard someone say: "Hello Lynx".'))
+            self.assertIn('Spectrum alert: new SSID: Foo.', sprompt)
+            self.assertEqual(queue.get_event_ids(sid), ['e1', 'e2'])
+            self.assertIsNone(queue.claim_next())
+
 if __name__ == '__main__':
     unittest.main()

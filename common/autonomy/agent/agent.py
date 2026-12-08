@@ -718,7 +718,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             any_tool_ok = any(a.get('ok') for a in answers)
             need_followup_for_voice = sense and bool(speak_tool) and any_tool_ok and not ever_spoke
             if (need_followup_for_data or need_followup_for_voice) and not is_last:
-                if need_followup_for_data and speak_tool:
+                if need_followup_for_data and speak_tool and not ever_spoke:
                     turn.append({'role': 'user',
                                  'content': f'Now briefly comment aloud on what the tool returned, using {speak_tool}.'})
                 elif need_followup_for_voice and not has_data:
@@ -737,7 +737,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             raise RuntimeError('Inference response incomplete')
         answer = _output_text(output)
         if answer:
-            if sense and speak_tool and (not ever_spoke or round_idx > 0):
+            if sense and speak_tool and not ever_spoke:
                 clean = re.sub(r'\s*\[tools:[^\]]*\]', '', answer).strip()
                 if clean:
                     sp = catalog.run(speak_tool, {'text': clean}, exclude)

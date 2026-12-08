@@ -43,7 +43,7 @@ job = work.submit(); job.wait(); print(job.tasks())
   should finish it first: sending plus calculating. A machine so slow that the fastest one would have done everything in the meantime is left
   out. `--work` is your guess how long one task takes on Nexus. The ranking does not know a machine's matrix speed or current load yet.
 - **Graphics card:** `--gpu` (one job at a time, only Nexus). CuPy is there. Qwen leaves about 3.5 GB of its memory free: keep jobs small and short.
-- **ESP32 boards:** the program (at most 1024 bytes) goes to the Noob VM as `LOAD`, `RUN`, `STATUS`; the answer is the eight registers.
+- **ESP32 boards:** the program (at most 1024 bytes) goes to the Noob VM as `LOAD`, `RUN`, `STATUS`; the answer is the eight registers. A cancelled job stops and empties the board.
 - **Trouble:** too warm or too little memory: the task waits there. Switched off or unreachable: the machine is left alone for a minute and the task
   goes elsewhere. Vanishing three times fails the task. A command that fails is not repeated.
 
@@ -65,7 +65,7 @@ job = work.submit(); job.wait(); print(job.tasks())
 
 ## Tested (2026-12-08)
 
-`python3 -m unittest discover -s common/batch -p 'test_*.py'`: 19 tests with real jobs, also repeated with the processor kept busy. They need a real
+`python3 -m unittest discover -s common/batch -p 'test_*.py'`: 20 tests with real jobs, also repeated with the processor kept busy. They need a real
 sandbox, so inside `noobia-test` the Linux ones are skipped. `programs/isolation_check.py` tries 14 forbidden things.
 
 Two matrices multiplied in blocks, each answer checked (`programs/matrix.py demo`):

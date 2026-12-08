@@ -2,10 +2,14 @@
 
 A calculation may use arithmetic, jumps, waits and the VM's own memory, but no SYS calls: it can never move a servo, switch
 a light or read a sensor. A board that already has a program of its own is left alone.
+
+Run as a program (by batch.py), it takes one JSON line with the job on stdin and prints the result. A closed stdin means "stop": the board
+is then stopped and emptied, even when the process that asked was killed.
 """
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import re
@@ -127,3 +131,19 @@ def run(where: str, code: bytes, seconds: float, stop=lambda: False) -> dict:
                 "registers": [int(r) for r in found[2].split(",")]}
     finally:
         line.close()
+
+
+def main() -> None:
+    ask = json.loads(sys.stdin.buffer.raw.readline())
+    try:
+        result = run(ask["where"], bytes.fromhex(ask["code"]), ask["seconds"], lambda: bool(select.select([0], [], [], 0)[0]))
+    except BoardError as error:
+        result = {"refused": str(error)}
+    try:
+        print(json.dumps(result), flush=True)
+    except BrokenPipeError:
+        os._exit(1)     # nobody is waiting for the answer any more
+
+
+if __name__ == "__main__":
+    main()

@@ -5,10 +5,12 @@ import json
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import unittest
 
@@ -98,6 +100,43 @@ class Boards(Case):
         loop, zero = self.submit("--board", self.top / "loop.asm", "--time", 1), self.submit("--board", self.top / "zero.asm")
         self.assertIn("time limit", self.finish(loop)[0]["why"])
         self.assertIn("division by zero", self.finish(zero)[0]["why"])
+
+    def test_cancel_empties_a_board_that_lives_on(self):
+        """A real board goes on when a connection closes. Here one practice board stays behind a TCP port, like an ESP32."""
+        self.finish(self.submit("--board", HERE / "programs/count_primes.asm", "--array", "1"))
+        sim = subprocess.Popen([self.top / "state/practice-board"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        server = socket.create_server(("127.0.0.1", 0))
+
+        def serve():
+            while True:
+                try:
+                    client = server.accept()[0]
+                except OSError:
+                    return
+                with client, client.makefile("rb") as lines:
+                    for line in lines:
+                        sim.stdin.write(line)
+                        client.sendall(sim.stdout.readline())
+        threading.Thread(target=serve, daemon=True).start()
+        self.addCleanup(lambda: (server.shutdown(socket.SHUT_RDWR), server.close(), sim.kill(), sim.communicate()))
+        where = f"tcp:127.0.0.1:{server.getsockname()[1]}"
+        self.hosts(Real={"driver": "board", "connect": where, "mode": "on", "jobs": 1, "wall_s": 600, "note": ""})
+        (self.top / "loop.asm").write_text("again:\nJMP again\n")
+        job = self.submit("--board", self.top / "loop.asm")
+
+        def state():
+            line = board.Line(where)
+            try:
+                return line.ask("STATUS")
+            finally:
+                line.close()
+        self.until(lambda: self.task(job)["started"])
+        time.sleep(1.5)
+        self.assertEqual(self.task(job)["state"], "running")
+        self.batch("cancel", job)
+        time.sleep(2.5)                 # the helper looks at least once a second
+        self.assertIn("state=EMPTY", state())
+        self.assertEqual(self.finish(self.submit("--board", HERE / "programs/count_primes.asm", "--array", "1"))[0]["stdout"].split()[0], "135")
 
     def test_board_with_its_own_program_is_left_alone(self):
         self.finish(self.submit("--board", HERE / "programs/count_primes.asm", "--array", "1"))

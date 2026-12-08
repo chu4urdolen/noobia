@@ -223,7 +223,7 @@ class Work:
             raise ValueError("no tasks")
         (STATE / "jobs").mkdir(parents=True, exist_ok=True, mode=0o700)
         busy = sum(1 for job in jobs() if job.spec["by"] == self.by and job.open())
-        number = max((int(p.name) for p in (STATE / "jobs").iterdir()), default=0)
+        number = max((int(p.name) for p in (STATE / "jobs").iterdir() if p.name.isdigit()), default=0)
         while True:
             number += 1
             try:
@@ -336,9 +336,17 @@ def practice_board() -> str:
 def run_board(host: dict, task: dict, folder: Path) -> dict:
     try:
         where = practice_board() if host["connect"] == "practice" else host["connect"]
-        result = board.run(where, board.build(task["program"]), task["seconds"])
-    except (board.BoardError, subprocess.SubprocessError) as error:
+    except subprocess.SubprocessError as error:
         return {"refused": str(error)}
+    # A process of its own, as in run_linux: when this one is ended, the pipe closes, and the helper stops and empties the board.
+    helper = subprocess.Popen([sys.executable, HERE / "board.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    helper.stdin.write(json.dumps({"where": where, "code": board.build(task["program"]).hex(), "seconds": task["seconds"]}).encode() + b"\n")
+    helper.stdin.flush()
+    answer = helper.stdout.read()
+    helper.wait()
+    result = json.loads(answer) if answer else {"lost": "the board helper ended without an answer"}
+    if "refused" in result or "lost" in result:
+        return result
     (folder / "stdout").write_text(" ".join(map(str, result.pop("registers"))) + "\n")
     return result
 

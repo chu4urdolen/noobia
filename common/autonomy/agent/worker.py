@@ -186,6 +186,49 @@ def read_key(path) -> str:
     return key
 
 
+def take_gpu_ticket(timeout: float = 180.0) -> tuple[str | None, str | None, str | None]:
+    """Take a number in Nexus's Priority GPU queue before claiming pending jobs.
+
+    Blocks cleanly until our number is called while senses and voice keep
+    accumulating in .pending. Returns (ticket, base, key) or (None, None, None)
+    when the backend does not support tickets (fail open).
+    """
+    for b in settings().backends:
+        tier, base, key_path = b.get("tier"), b.get("base_url", ""), b.get("key_path")
+        if tier in ("nexus", "local") and base:
+            root = (base[:-3] if base.endswith("/v1") else base).rstrip("/")
+            key = read_key(key_path) if key_path else ""
+            headers = {"Content-Type": "application/json"}
+            if key:
+                headers["Authorization"] = "Bearer " + key
+            body = json.dumps({"priority": "high", "ttl_s": 30}).encode("utf-8")
+            req = urllib.request.Request(root + "/gpu/ticket", data=body, headers=headers, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as response:
+                    if response.status == 200:
+                        data = json.loads(response.read().decode("utf-8"))
+                        tid = data.get("ticket")
+                        if isinstance(tid, str) and tid:
+                            return tid, root, key
+            except Exception:
+                return None, None, None
+            return None, None, None
+    return None, None, None
+
+
+def release_gpu_ticket(ticket: str | None, base: str | None, key: str | None) -> None:
+    """Release an unredeemed GPU ticket immediately if we ended up not running."""
+    if not ticket or not base:
+        return
+    headers = {"Authorization": "Bearer " + key} if key else {}
+    req = urllib.request.Request(f"{base}/gpu/ticket/{ticket}", headers=headers, method="DELETE")
+    try:
+        with urllib.request.urlopen(req, timeout=3):
+            pass
+    except Exception:
+        pass
+
+
 def inference_gpu_free(timeout: float = 2.0) -> bool:
     """True unless Nexus reports its local GPU/Ollama queue is currently busy.
 
@@ -287,20 +330,26 @@ def _mark(path: Path):
     return (path.stat().st_mtime_ns, path.stat().st_size) if path.is_file() else (0, 0)
 
 
-def run_job(queue, job_id, prompt):
+def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key=None):
     global current
     print(json.dumps({"event": "job_started", "job_id": job_id}), flush=True)
     try:
         if stopping:
+            release_gpu_ticket(gpu_ticket, ticket_base, ticket_key)
             queue.finish(job_id, False, "Agent stopped")
             return
         try:
             env = os.environ.copy()
             env["NOOBIA_AGENT_JOBS_DIR"] = str(queue.root)
             env["NOOBIA_AGENT_JOB_ID"] = str(job_id)
+            if gpu_ticket:
+                env["NOOBIA_GPU_TICKET"] = str(gpu_ticket)
+            else:
+                env.pop("NOOBIA_GPU_TICKET", None)
             current = subprocess.Popen(agent_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, start_new_session=True, env=env, **agent_privileges())
         except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+            release_gpu_ticket(gpu_ticket, ticket_base, ticket_key)
             queue.finish(job_id, False, "Agent executable unavailable")
             print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": False,
                               "reason": "executable_unavailable"}), flush=True)
@@ -414,36 +463,31 @@ def main():
         except QueueError:
             print(json.dumps({"event": "orphan_recovery_failed", "job_id": orphan.stem}), flush=True)
     next_reply_attempt = 0.0
-    gpu_wait_since = None
     while not stopping:
         if time.monotonic() >= next_reply_attempt:
             deliver_replies(queue)
             next_reply_attempt = time.monotonic() + 30
         if s.stop_file.exists() or not any(s.jobs.glob("*.pending")):
-            gpu_wait_since = None
             time.sleep(2)
             continue
         if is_power_saving() or not ready():
-            gpu_wait_since = None
             time.sleep(5)
             continue
         if not inference_ready():
-            gpu_wait_since = None
             time.sleep(10)
             continue
-        if not inference_gpu_free():
-            now_m = time.monotonic()
-            if gpu_wait_since is None:
-                gpu_wait_since = now_m
-            if now_m - gpu_wait_since < 120.0:
-                time.sleep(2)
-                continue
-        gpu_wait_since = None
+        # Take a number in Nexus's Priority GPU queue first: while we wait for our
+        # number, senses and voice keep piling up in .pending for ONE fresh turn.
+        ticket, t_base, t_key = take_gpu_ticket()
+        if stopping:
+            release_gpu_ticket(ticket, t_base, t_key)
+            break
         job = queue.claim_next()
         if job is None:
+            release_gpu_ticket(ticket, t_base, t_key)
             time.sleep(2)
             continue
-        run_job(queue, *job)
+        run_job(queue, *job, gpu_ticket=ticket, ticket_base=t_base, ticket_key=t_key)
 
 
 if __name__ == "__main__":

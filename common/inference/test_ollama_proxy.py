@@ -103,6 +103,71 @@ class GpuArbiterTest(unittest.TestCase):
         tl.join(timeout=3.0)
         self.assertEqual(order, ["high1", "high2", "low"])
 
+    def test_default_secondary_queue_runs_immediately_when_priority_empty(self):
+        arb = proxy.GpuArbiter()
+        self.assertEqual(arb.low_idle_wait_s, 0.0)
+        with arb.acquire("high"):
+            pass
+        t0 = time.monotonic()
+        with arb.acquire("low"):
+            waited = time.monotonic() - t0
+            self.assertEqual(arb.status()["holder"], "low")
+        self.assertLess(waited, 0.1)
+
+    def test_ticket_preempts_secondary_and_redeems_without_waiting(self):
+        arb = proxy.GpuArbiter(low_idle_wait_s=0.0)
+        order: list[str] = []
+        low1_holding = threading.Event()
+        release_low1 = threading.Event()
+        ticket_ready = threading.Event()
+        ticket_box: list[str] = []
+
+        def low1():
+            with arb.acquire("low"):
+                order.append("low1")
+                low1_holding.set()
+                release_low1.wait(timeout=2.0)
+
+        def low2():
+            low1_holding.wait(timeout=2.0)
+            with arb.acquire("low"):
+                order.append("low2")
+
+        def high_ticket():
+            low1_holding.wait(timeout=2.0)
+            time.sleep(0.05)  # let low2 queue first
+            tid = arb.reserve_ticket("high", ttl_s=5.0)
+            ticket_box.append(tid)
+            ticket_ready.set()
+            with arb.redeem_or_acquire(tid, "high"):
+                order.append("high_redeemed")
+
+        t1, t2, th = threading.Thread(target=low1), threading.Thread(target=low2), threading.Thread(target=high_ticket)
+        t1.start(); t2.start(); th.start()
+        low1_holding.wait(timeout=2.0)
+        time.sleep(0.1)
+        release_low1.set()
+        self.assertTrue(ticket_ready.wait(timeout=2.0))
+        th.join(timeout=2.0); t2.join(timeout=2.0); t1.join(timeout=2.0)
+        self.assertEqual(order, ["low1", "high_redeemed", "low2"])
+
+    def test_unredeemed_ticket_auto_expires_and_release_works(self):
+        arb = proxy.GpuArbiter(low_idle_wait_s=0.0)
+        t1 = arb.reserve_ticket("high", ttl_s=10.0)
+        self.assertTrue(arb.status()["ticket_reserved"])
+        self.assertTrue(arb.release_ticket(t1))
+        self.assertFalse(arb.status()["busy"])
+
+        # Auto-expiry prevents deadlock if a caller crashes before redeeming.
+        now = [100.0]
+        arb2 = proxy.GpuArbiter(low_idle_wait_s=0.0, clock=lambda: now[0])
+        arb2.reserve_ticket("high", ttl_s=1.0)
+        self.assertTrue(arb2.status()["busy"])
+        now[0] = 102.0
+        self.assertFalse(arb2.status()["busy"])
+        with arb2.acquire("low"):
+            self.assertEqual(arb2.status()["holder"], "low")
+
 
 if __name__ == "__main__":
     unittest.main()

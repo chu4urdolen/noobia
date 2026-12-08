@@ -183,8 +183,12 @@ def request(base, key, payload):
     url = base.rstrip('/')
     if not url.endswith('/v1'):
         url += '/v1'
+    headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}
+    ticket = os.environ.pop('NOOBIA_GPU_TICKET', '').strip()
+    if ticket and 'api.openai.com' not in url:
+        headers['X-Noobia-Ticket'] = ticket
     query = urllib.request.Request(url + '/responses', data=json.dumps(payload).encode(),
-        headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, method='POST')
+        headers=headers, method='POST')
     try:
         with urllib.request.urlopen(query, timeout=300) as response:
             return json.load(response)

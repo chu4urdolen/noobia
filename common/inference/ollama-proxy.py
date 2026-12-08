@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import json
 from pathlib import Path
+import secrets
 import threading
 import time
 from urllib.parse import urlsplit
@@ -27,15 +28,18 @@ KEY_FILE = Path("/home/aria/.config/noobia/gpt-oss-20b.api-key")
 ALLOWED_POST = {"/v1/chat/completions", "/v1/responses", "/v1/embeddings"}
 GPU_INFERENCE_PATHS = {"/v1/chat/completions", "/v1/responses", "/api/chat", "/api/generate"}
 MAX_BODY = 16 * 1024 * 1024
-LOW_PRIORITY_IDLE_WAIT_S = 2.0
+LOW_PRIORITY_IDLE_WAIT_S = 0.0
+DEFAULT_TICKET_TTL_S = 30.0
 
 
 class GpuArbiter:
-    """Priority GPU queue in front of Ollama.
+    """Strict two-queue GPU arbiter in front of Ollama with ticket-then-fetch support.
 
-    - High-priority requests (Lynx / LAN Noobs) acquire immediately when the GPU is free.
-    - Low-priority requests (Dushich Helper & Solo) wait until the GPU is free with no
-      high-priority waiters AND has been idle for `low_idle_wait_s` (2.0 s).
+    - Priority queue ('high'): autonomous Noobs (Lynx, etc.). Always goes next when GPU frees.
+    - Secondary queue ('low'): Dushich coding / solo / mirrors. Goes immediately when Priority is empty.
+    - Tickets: a caller may reserve its turn via reserve_ticket() while continuing to accumulate
+      fresh senses, then redeem the ticket via X-Noobia-Ticket on /v1/responses with zero extra wait.
+      Unredeemed tickets auto-expire after ttl_s so a crashed caller can never deadlock the GPU.
     """
 
     def __init__(self, low_idle_wait_s: float = LOW_PRIORITY_IDLE_WAIT_S,
@@ -45,55 +49,125 @@ class GpuArbiter:
         self._cond = threading.Condition()
         self._busy = False
         self._holder: str | None = None
+        self._ticket: str | None = None
+        self._ticket_expires: float = 0.0
         self._high_waiting = 0
         self._low_waiting = 0
         self._last_free_at = self._clock() - self.low_idle_wait_s
 
+    def _expire_stale_ticket_locked(self) -> None:
+        if self._ticket is not None and self._clock() >= self._ticket_expires:
+            self._busy = False
+            self._holder = None
+            self._ticket = None
+            self._ticket_expires = 0.0
+            self._last_free_at = self._clock()
+            self._cond.notify_all()
+
+    def _wait_for_slot_locked(self, priority: str) -> None:
+        is_high = priority != "low"
+        if is_high:
+            self._high_waiting += 1
+            try:
+                while True:
+                    self._expire_stale_ticket_locked()
+                    if not self._busy:
+                        break
+                    timeout = max(0.01, self._ticket_expires - self._clock()) if self._ticket else None
+                    self._cond.wait(timeout=timeout)
+            finally:
+                self._high_waiting -= 1
+            self._busy = True
+            self._holder = "high"
+        else:
+            self._low_waiting += 1
+            try:
+                while True:
+                    while True:
+                        self._expire_stale_ticket_locked()
+                        if not self._busy and self._high_waiting == 0:
+                            break
+                        timeout = max(0.01, self._ticket_expires - self._clock()) if self._ticket else None
+                        self._cond.wait(timeout=timeout)
+                    remaining = self.low_idle_wait_s - (self._clock() - self._last_free_at)
+                    if remaining <= 0:
+                        break
+                    self._cond.wait(timeout=remaining)
+            finally:
+                self._low_waiting -= 1
+            self._busy = True
+            self._holder = "low"
+
+    def _release_locked(self) -> None:
+        self._busy = False
+        self._holder = None
+        self._ticket = None
+        self._ticket_expires = 0.0
+        self._last_free_at = self._clock()
+        self._cond.notify_all()
+
+    def reserve_ticket(self, priority: str = "high", ttl_s: float = DEFAULT_TICKET_TTL_S) -> str:
+        """Wait in the priority or secondary queue, then reserve the GPU slot with a one-use ticket."""
+        with self._cond:
+            self._wait_for_slot_locked(priority)
+            ticket = secrets.token_hex(16)
+            self._ticket = ticket
+            self._ticket_expires = self._clock() + max(1.0, float(ttl_s))
+            return ticket
+
+    def release_ticket(self, ticket_id: str) -> bool:
+        """Release an unredeemed ticket immediately."""
+        if not ticket_id:
+            return False
+        with self._cond:
+            self._expire_stale_ticket_locked()
+            if self._ticket and hmac.compare_digest(self._ticket, ticket_id):
+                self._release_locked()
+                return True
+            return False
+
     @contextmanager
     def acquire(self, priority: str = "high"):
-        is_high = priority != "low"
         with self._cond:
-            if is_high:
-                self._high_waiting += 1
-                try:
-                    while self._busy:
-                        self._cond.wait()
-                finally:
-                    self._high_waiting -= 1
-                self._busy = True
-                self._holder = "high"
-            else:
-                self._low_waiting += 1
-                try:
-                    while True:
-                        while self._busy or self._high_waiting > 0:
-                            self._cond.wait()
-                        remaining = self.low_idle_wait_s - (self._clock() - self._last_free_at)
-                        if remaining <= 0:
-                            break
-                        self._cond.wait(timeout=remaining)
-                finally:
-                    self._low_waiting -= 1
-                self._busy = True
-                self._holder = "low"
+            self._wait_for_slot_locked(priority)
         try:
             yield
         finally:
             with self._cond:
-                self._busy = False
-                self._holder = None
-                self._last_free_at = self._clock()
-                self._cond.notify_all()
+                self._release_locked()
+
+    @contextmanager
+    def redeem_or_acquire(self, ticket_id: str | None, priority: str = "high"):
+        """If ticket_id matches the active reservation, take ownership immediately; else acquire."""
+        redeemed = False
+        if ticket_id:
+            with self._cond:
+                self._expire_stale_ticket_locked()
+                if self._ticket and hmac.compare_digest(self._ticket, ticket_id):
+                    self._ticket = None
+                    self._ticket_expires = 0.0
+                    redeemed = True
+        if redeemed:
+            try:
+                yield
+            finally:
+                with self._cond:
+                    self._release_locked()
+        else:
+            with self.acquire(priority):
+                yield
 
     def status(self) -> dict:
         obusy, oqlen = _ollama_queue_state()
         with self._cond:
+            self._expire_stale_ticket_locked()
             idle_s = 0.0 if self._busy else max(0.0, self._clock() - self._last_free_at)
             return {
                 "busy": self._busy,
                 "ollama_busy": bool(self._busy or obusy),
                 "ollama_queue": oqlen,
                 "holder": self._holder,
+                "ticket_reserved": self._ticket is not None,
                 "high_waiting": self._high_waiting,
                 "low_waiting": self._low_waiting,
                 "idle_s": round(idle_s, 3),
@@ -195,10 +269,41 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.json_reply(404, {"error": "not found"})
 
+    def do_DELETE(self) -> None:  # noqa: N802
+        path = urlsplit(self.path).path
+        if not self.authorized():
+            self.json_reply(401, {"error": "unauthorized"})
+            return
+        if path.startswith("/gpu/ticket/"):
+            tid = path.removeprefix("/gpu/ticket/").strip()
+            released = ARBITER.release_ticket(tid)
+            self.json_reply(200, {"ok": True, "released": released})
+            return
+        self.json_reply(404, {"error": "not found"})
+
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
         if not self.authorized():
             self.json_reply(401, {"error": "unauthorized"})
+            return
+        if path == "/gpu/ticket":
+            raw_len = self.headers.get("Content-Length")
+            req_priority = "low" if self.headers.get("X-Noobia-Priority", "").strip().lower() == "low" else "high"
+            ttl_s = DEFAULT_TICKET_TTL_S
+            if raw_len:
+                try:
+                    n = int(raw_len)
+                    if 0 < n <= 4096:
+                        body_obj = json.loads(self.rfile.read(n))
+                        if isinstance(body_obj, dict):
+                            if str(body_obj.get("priority", "")).lower() == "low":
+                                req_priority = "low"
+                            if isinstance(body_obj.get("ttl_s"), (int, float)):
+                                ttl_s = max(5.0, min(60.0, float(body_obj["ttl_s"])))
+                except (ValueError, UnicodeDecodeError):
+                    pass
+            ticket = ARBITER.reserve_ticket(req_priority, ttl_s=ttl_s)
+            self.json_reply(200, {"ok": True, "ticket": ticket, "priority": req_priority, "ttl_s": ttl_s})
             return
         if path not in ALLOWED_POST:
             self.json_reply(404, {"error": "not found"})
@@ -224,8 +329,9 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(data, separators=(",", ":")).encode("utf-8")
         needs_gpu = path in GPU_INFERENCE_PATHS
         req_priority = "low" if self.headers.get("X-Noobia-Priority", "").strip().lower() == "low" else "high"
+        ticket_hdr = self.headers.get("X-Noobia-Ticket", "").strip() or None
         if needs_gpu:
-            with ARBITER.acquire(req_priority):
+            with ARBITER.redeem_or_acquire(ticket_hdr, req_priority):
                 self._forward_post(path, body)
         else:
             self._forward_post(path, body)

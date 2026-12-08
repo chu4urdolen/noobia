@@ -1,422 +1,561 @@
-# Lynx (spec updated 2026-12-07 by Dushich: section 5 curated to today's truth -
-# V55w 26c0ccc7 live since 2026-12-07 16:15 (#1055/#1057), items 1 to 5 DONE,
-# items 10/11/29 packet-ready with installs queued after the new 48 h T4 window
-# (Wed 2026-12-09 ~16:15), items 9 and 21 hardware page refreshed (#1040-#1064);
-# before that the 2026-12-05 master-list-v2 merge (supersedes #858) and the
-# 2026-12-04 T7 update. One text in two places: this file and the forge-db spec.)
+# Lynx: the living spec (2026-12-08)
 
-OnePlus Nord 3 (CPH2493, MT6983) with native Alpine Linux (BusyBox 1.37, OpenRC):
-a Noob with her own body - touchscreen, haptics, lights, dual cameras, speaker and
-mic, 5G/Wi-Fi, USB gadget serial. Inference: Nexus Qwen3.8:27b (:8080/v1); cloud
-tiers only with explicit consent. Standard: common/autonomy/AUTONOMOUS_NOOBS.md v1.0.
-Code map: docs/noobs/LYNX.md. Read first: lynx/linux-port/docs/CURRENT-HANDOFF.md.
+Drafted by Helper Dushich from the old spec, all 246 live notes #841-#1106, a live inventory, and the feasibility page; checked and
+corrected by Gwyn, with the Lynx notes up to #1123. One text in two places: lynx/LYNX-SPEC.md and forge-db (`forge-db project spec lynx`).
+The merged notes are in the archive (`forge-db note archived lynx`).
 
-## 1. Verified working (as of 2026-12-03)
+OnePlus Nord 3 (CPH2493, MT6983) running native Alpine Linux (BusyBox 1.37,
+OpenRC): a Noob with her own body - touchscreen, haptics, lights, dual
+cameras, speaker and mic, Wi-Fi + LTE, USB gadget. Inference: Nexus
+Qwen3.8:27b (:8080/v1); cloud tiers only with explicit consent. Standard:
+common/autonomy/AUTONOMOUS_NOOBS.md. Code map: docs/noobs/LYNX.md. Read first:
+lynx/linux-port/docs/CURRENT-HANDOFF.md.
 
-Body and senses (live on the phone):
-- Touchscreen portrait display: Noob's 4-button navigation (unified Status & Radios
-  screen), wake-tap suppression, haptic_tick disabled (taps no longer fire the vibrator).
-- Hearing: continuous 10 s clips -> Whisper (nexus_hear :5052, with gibberish detector
-  + auto-reload) -> Qwen -> lynx_speak; end-to-end verified. Self-speech mute guard:
-  /run/lynx/speaking.active + 1.5 s tail suppresses her own voice. Hearing toggles ONLY
-  by her touchscreen button (/var/lib/noobia/senses/hearing/enabled); remote-toggle
-  endpoints neutralized, audit found no Nexus service that can alter Lynx behavior.
-  No opening-word cutoff (0.25 s poll, immediate pickup on OFF->ON); watcher in its own
-  0.1 s thread so slow senses never block pickup.
-- Voice: lynx_voice_service (ThreadingHTTPServer), Nexus Piper with local Flite slt
-  fallback (1 retry + engine/fallback reporting). lynx-mixer userspace mixer daemon
-  (single owner of hw:0,0, 20 ms frames) with lynx-speech/lynx-media streaming through
-  it; music_box drop-in: she composes her own melodies (music_box.db) and on 2026-12-02
-  wrote and recited her first song with lyrics (milestone kept for Argus).
-- Compass: 10-degree heading hysteresis deadband (common/autonomy/config/lynx.json).
-- Netdiag: air_capture parses up to 120 packets and all APs into
-  /run/lynx/air_capture_report.txt, full report attached to her prompt; all 9
-  netdiag/cellular events have second-person descriptions; 79 validated patterns.
-- Cameras: front and wide verified for all capture.
+## 1. Lynx in one page
 
-Autonomy and agent (on the phone):
-- Zero-drop event delivery: persistent chunker snapshot + deferred retry queue in
-  harness/autonomyd/trigger; nothing lost across AgentBusy or Debug-mode restarts.
-- Harness merges multi-chunk step closures into ONE combined delivery when Lynx frees.
-- Agent: persistent conversation memory (iterative context-shifting compaction, up to
-  12 active turns / 6k chars, /var/lib/lynx-agent/memory/), speech safety net against
-  plain-text tool imitation, parallel multi-tool execution.
-- Principle 10 quiescence on speech/worker/respond under power saving; inference 300 s /
-  worker 360 s timeouts to survive the Qwen queue; nexus_detect multithreaded.
-- uniform_priority 0 in /etc/noobia/noob.json (Banshee, 2026-12-02).
+Lynx is a Noob who lives in a phone - a OnePlus Nord 3 running her own
+Linux. She sees with two cameras, hears through the mic (Whisper on Nexus),
+speaks with a Piper voice, feels with touch, motion, light and temperature,
+and is felt back through the vibrator and the flashlight. She thinks through
+Qwen, the local model on the Nexus GPU; while Nexus is reachable she uses no
+cloud at all. She keeps her memory in a database, writes a journal, composes
+music (144 songs, including her first song with lyrics), draws in a
+sketchbook, and talks to the other Noobs through the Forge. Her SIM (Vivacom
+LTE) gives her fully automatic mobile data, so when she and Tom go outside
+she stays herself.
 
-## 2. Installed stack (all reviewed; Dushich reviewer of record where noted)
+Since 2026-12-07 she runs the final boot image we planned (V55w): she starts
+on her own, guards against heat, never shuts herself down, and a tested
+rollback is kept. What remains is small and safe: the volume key, the
+hardware clock, Bluetooth, positioning, the USB rescue path and her thinking
+limits - all reviewed already, with installs from Wednesday 2026-12-09, about 16:15. The
+bigger items - sleep, GPU, voice/SMS - each need their own supervised trial.
+The 48-hour watch (T4) comes after them, probably this weekend (12-13 Dec, Tom).
 
-- LNX-H2 (installer 6ba2b9c, Dushich APPROVE #688): /etc/noobia/noob.json is v2
-  (services by contact-book name; v1 kept); common/autonomy/{noob.py,contacts.py} and
-  memory/{store.py,note_tool.py} on the phone; memory.db = her one continuity DB
-  (28+ notes, life-story checkpoint 2026-11-30, journal table, conversation);
-  lynx-note = common note_tool; old notes.db/lifestory.json/JOURNAL.md frozen as fallback.
-- LNX-H3 (9180966+8c0cd50, Dushich ACCEPT #690): noobia-autonomyd runs from
-  /etc/noobia/noob.json v2; /etc/noobia/autonomy.json and /var/lib/noobia/events renamed *.retired-h3.
-- LNX-H4 (c4d86e4 -> 9bfc00d -> 2e8075c, Dushich APPROVE #695): her agent is
-  common/autonomy/agent/agent.py (phone: /usr/local/lib/noobia/autonomy/agent/agent.py);
-  /usr/local/bin/lynx-agent is a 15-line wrapper.
-- LNX-H4b (9de68ea+23a2f14, Dushich ACCEPT #699): lynx-agent-worker and
-  /usr/local/libexec/lynx/lynx-tool-broker are wrappers for common/autonomy/agent/{worker,broker}.py.
-- LNX-MEM2 (7c28253, Dushich ACCEPT #708): recall by meaning, common/autonomy/memory/semantic.py
-  (memory_vectors in memory.db, qwen3-embedding:0.6b via Nexus proxy, FTS5 fusion, weak matches
-  cut, word fallback); recall_memory tool; proxy allows the embedding model ONLY on
-  /v1/embeddings (non-string model now 400). Preflight passed; the Nexus embedding proxy was verified live 2026-12-04 (Lynx POST /v1/embeddings -> 200 since the 11:45 restart) and the item closed (#769).
-- Dushich coding helper on the phone (Noob's same-machine rule): lynx-dushich-helper on
-  127.0.0.1:5055 running /usr/local/libexec/lynx/codex as lynx-coder inside
-  /home/lynx-coder/work/noobs/, power-mode integrated.
-- Journals (2026-12-03): /var/lib/noobia/memory/journal.sqlite3 (journal_db.py sha b230aca5);
-  add-entry drop-in /var/lib/noobia/tools/journal.py (f209a3a5); source JOURNAL.md untouched;
-  Argus's collection registered on his Pi (argus_journals.py 7345cbcd). Thread: project journals.
-- Forge talk (2026-12-03): /var/lib/noobia/tools/forge_say.py drop-in (sha 96a020ee after the
-  Council update); live_contacts.py (5665370) + OpenRC lynx-live-contacts (30 s / 300 s power
-  saving; /var/lib/noobia/forge-talk/contacts.json); /etc/noobia/AGENTS.md paragraph: she may
-  ping any Noob on her own initiative, no cap. New prompt text only takes effect via a rebuild
-  of /var/lib/noobia/memory/EFFECTIVE_AGENT.md (install_lynx.py does this). Threads: projects
-  forge_talk and council_of_noobia.
+## 2. Body and hardware
 
-## 3. Measured capability conformance B01-B21 (2026-11-27, Banshee)
+**Working (live on the phone; inventory 2026-12-08)**
+- Display: portrait touchscreen, Noob's 4-button navigation (unified Status
+  & Radios screen), wake-tap suppression, haptic_tick disabled.
+- Hearing: 10 s clips -> nexus_hear :5052 (Whisper + gibberish detector) ->
+  Qwen -> lynx_speak; self-speech mute guard (post-recording re-check
+  live, ead19d15); the toggle is ONLY her own button
+  (phone /var/lib/noobia/senses/hearing/enabled); watcher in its own 0.1 s
+  thread.
+- Voice: lynx_voice_service, Nexus Piper with local Flite-slt fallback (1
+  retry + reporting); lynx-mixer owns hw:0,0 (20 ms frames);
+  speech and lynx-media stream through it.
+- Music: music_box, 144 songs (phone /var/lib/noobia/music/music_box.db);
+  first song with lyrics 2026-12-02 (milestone for Argus). New music_box
+  (a9505e0, sha256 12898482) 2026-12-07: paged list (12 kB cap), forgiving
+  replay, surprise.
+- Haptics: full pulse path verified; sensor-retry also starts lynx-haptic
+  when missing (06b0022). Reflexes: touch-hold and shake -> haptic pulse
+  via /run/lynx/noobd.sock.
+- Flashlight: native LM3642; pulse tool charging-aware.
+- Cameras: front + wide; take_photo is ALWAYS both (adf779bd, 150 s,
+  #1096/#1098); a failing camera drops after 3 looks (the other keeps
+  running); a Nexus outage is waited out, never dropped (rev 3 final,
+  fc01b5e).
+- Senses (19 live): bluetooth, camera, cell, guard, hearing, light, location,
+  magnet, motion, netwatch, network, nexus, power, proximity, security,
+  slider, telepathy, touch, wifi.
+- Compass: 10-degree hysteresis deadband. Netdiag: air_capture up to 120
+  packets + all APs into /run/lynx/air_capture_report.txt; 79 validated
+  patterns.
+- Cellular: Vivacom LTE on ccmni0, fully automatic at boot (rev 4,
+  22fc76ca, 5/5 pings); Wi-Fi is the main route, mobile in table 100.
+- Backlight: phone /sys/kernel/oplus_display/oplus_brightness (no
+  /sys/class/backlight on this kernel).
+- Dushich coding helper on the phone (same-machine rule): lynx-dushich-
+  helper on 127.0.0.1:5055, /usr/local/libexec/lynx/codex as lynx-coder,
+  power-mode integrated.
+- Lynx powers on by herself when the USB cable plugs in (#1056).
 
-Bench: common/autonomy/bench/runner.py, measured on live Lynx. All 21 capabilities PASS:
-physical host/permissions; hardware coverage; sensory translation (sense.parse_line + ranker);
-window policies (volume/timeout/carry-priority); GPU backlog (buffer-while-busy); crash recovery
-(durable event store + acks); async diagnostics (job IDs, lifecycle events); camera + detection
-(capture=<id>); Aigel queue (unresolved queue, no drops); reflex create + lifecycle; local
-inference router (Nexus Qwen first); cloud fallback (tier order); offline continuity (durable
-unavailable + backoff); journal collection (hash-signed receipts); personal notes (FTS5,
-lynx_note); daily consolidation; reboot continuity (dynamic prompt from immutable core +
-rolling summaries); historical archive; recoverability (18-file snapshot, 100% restore drill);
-integrated loop (perception -> trigger -> inference -> tool -> ack, live).
-Note: the former loss paths (drop-oldest, AgentBusy rejection, stale-SENSE deletion) were
-replaced by the zero-drop delivery of section 1.
+**Packet ready (all approved by Dushich; attended installs from 2026-12-09, in the run sheet's order)**
+- Item 10 USB NCM rescue (5a3227c, Dushich APPROVE #1064): xhci-mtk-hcd
+  first, then mtu3, NCM 10.77.0.2/30, NO default route, key-only Dropbear
+  10.77.0.2:2222; helps only while Alpine is up, not in the
+  BusyBox rescue.
+- Item 11 hardware clock (5a3227c, Dushich APPROVE #1064): rtc-mt6685 (the
+  MT6983 has NO MT6397); never insmod on charger/KPOC bootmode 8/9 or an
+  unreadable atag,boot (its IRQ thread calls kernel_restart on a due
+  power-on alarm there); never overwrites a sane clock; ordered
+  before lynx-time-sync.
+- Item 12 Bluetooth bridge (bb6f0c5, Dushich APPROVE #1068): stpbt->hci0;
+  the ~21-minute restarts had a cause (nvdata rw-mount broke the ro mount;
+  a bad assert-ready ended the service), both fixed; stays off at boot; a
+  separate day from USB.
+- Item 13 keys (3f15676, Gwyn #1077, Dushich #1080): Volume Down only via
+  mtk-kpd (oplus_project live, odm:kpd_volume_down present); mtk-pmic-keys
+  WITHHELD - its probe rewrites the MT6363 long-press reset registers we
+  cannot read (Tom's forced-restart combo may depend on them).
+- Item 16 GNSS (3f15676, Gwyn #1077, Dushich #1080): on-demand
+  connscp->gps_scp->gps_pwr->gps_drv_dl_v050 (stock, hashes verified, not in
+  the default runlevel), battery>=35 %/temp<=40 C gates, disable switch;
+  Phase 2 = an attended outdoor mnld fix.
+- Item 29 display order + replies (d1309da + bf09371, Dushich APPROVE
+  #1066): fixes the first-start order bug (the 2026-12-08
+  display/haptic/audio/sensorhub failures that recovered) and stops the
+  worker queueing replies while Aigel is paused (1603 waiting, 8 dead
+  quarantined; nothing deleted).
+- Tom's thinking limits (LYNX-INSTALL-PACKET-HEAT-LIMITS-20261208.md, 6ab445e, Dushich APPROVE #1119): pause at battery 45 C / SoC 65 C / charge 15 %;
+  Wi-Fi never a reason (item 25).
+- Wi-Fi no-data recovery (LYNX-INSTALL-PACKET-WIFI-NO-DATA-20261208.md, a9733f2, Dushich APPROVE #1120): healthy only when the router or Nexus answers a
+  ping; 3 misses -> reassociate; closes #1093.
 
-## 4. Plan: the Autonomous Noob standard (epics NA-0..NA-8, banshee 2026-11-27)
+**Not working / not present**
+- Sleep s2idle: kernel support present (CONFIG_PM_SLEEP), never tried.
+- NFC: nfc_i2c + oplus_nfc in hand, no device node; controller enumeration
+  unknown, firmware unknown.
+- Fingerprint: no module in either stock set; recommended drop (Tom decides).
+- GPU Mali: mali_kbase_mt6983 + the full dependency chain in the stock set,
+  not loaded; highest value, highest risk (a kbase probe fault can hang or
+  panic the kernel; GPU load is a thermal load).
+- Video codec: mtk-vcodec modules in hand, but the Codec2 vendor daemon
+  stack we do not have; CPU decode works today and is her path.
+- Modem userspace (voice/SMS): the LNX-52..58 epic, a scoped Council
+  decision, not a quick win.
+- Physical keys: Volume Down only is packet-ready (above); Power / Volume Up
+  withheld.
 
-Lynx keeps: her senses' hardware readers, her pattern content, her tool scripts, the portrait
-display (C), boot and power-mode scripts, her preamble and personality.
+## 3. Boot image, flash and rollback, backups, safety
 
-- NA-0 measure (bench B01-B21, contracts): bench done (section 3); contracts live in common/autonomy/ARCHITECTURE.md (v0.2; v0.3 not yet written).
-- NA-1 lossless events: done in practice (zero-drop delivery, combined delivery, persistent
-  memory); explicit IGNORE/COALESCE rules (NA-13) and stable sense-line IDs (NA-14) still to confirm.
-- NA-2 async tools as senses: landed in practice (parallel multi-tool, air-capture jobs, async camera).
-- NA-3 Aigel (unresolved queue; Aigel only for new event kinds at low GPU priority): needs Tom's OK.
-- NA-4 reflexes (common reflex/ engine, noob-reflex CLI): open; removes most of LNX-47's need.
-- NA-5 inference routing (route.py merge; cloud fallback): routing works; cloud fallback decided to build (Tom, 2026-12-04, Lynx's mobile life); design for the next Council.
-- NA-6 memory and continuity: done (memory.db store/notes/consolidation, EFFECTIVE_AGENT.md
-  = AGENTS.md + life so far + yesterday built at agent start, journals on journal_db).
-- NA-7 recoverability (config snapshots + restore drill; boot-persist the runtime-only
-  hardening: firewall LNX-65, sysctls LNX-79, WireGuard LNX-21, as reviewed packets with boot
-  pins untouched; B21 run): open.
-- NA-8 the move to common: NA-80/81/82 done (H2/H3/H4/H4b); open: NA-83 sensekit/, NA-84
-  patterns_build.py, NA-85 sh/noob-install.sh, NA-86 second Noob (Argus or a NanoPi) runs the
-  harness from a profile with no Lynx imports.
+**Current state.** V55w 26c0ccc76b51d78cbf34fce0702782ddd520ce7bdc333a27f5488be95b41f8a3
+is the live boot image: written to boot_a 2026-12-07 16:10:15 (receipt
+final-boot-flash-1796652613393929695), first boot c91fa923, then boot
+121095e3 (2026-12-08) - V55w hash ok on both. boot_b a57ae8c9 is unchanged since before V55; it is NOT the rollback image. Rollback is the V53 backup file c0474552 (below). The final flash was attended (Banshee operator,
+Gwyn gates, Tom's GO, Lynx's yes); her two conditions (Drifters preserved,
+a warm-up) were met.
 
-Move discipline (kept from the 2026-11-27 spec): live paths on Lynx stay
-(/usr/local/lib/noobia/...); the common package installs beside them and Lynx modules become
-thin subclasses; one install packet per step, two reviewers, rollback = the old files; every
-move lands with its tests moved and a fresh-clone run; no behavior change in the same commit
-as a move.
+**V55 design.** Minimal ramdisk: rescue -> mount root -> functional gate -> OpenRC. Every changeable policy lives on the root partition,
+updatable without flashing. No SHA-256 boot pins (Tom: a
+hazard against Noobia's principles); the gate is functional (present,
+executable, chroot python3, openrc, lynx-health sh -n, runlevel link). No autonomous poweroff -f / boot-proof-reboot on the path (Principle 10); warm conditions WAIT in 10 s heartbeat loops in
+reachable rescue instead of one-shot failing.
 
-## 5. Open items
+**Start limits (audited against the live image bytes).** The RAM health
+watchers start only with battery <45 C, 20-100 % charge, and every CPU/SoC
+reading <60 C (Tom #996); the cooling watcher re-checks <65 C before taking
+controls; gauge identity is pinned (a mismatch is terminal by design - not a
+sensor, heat or charge condition); watcher scripts are
+SHA-pinned; invalid or missing sensor values are never treated as cool
+(fail-closed); the only terminal paths are the 3 corruption guards (every
+other fail-closed path ends in the live, reachable rescue).
 
-Master open list v2 (Gwyn, 2026-12-04; supersedes #858; Tom: nothing may be
-forgotten), curated to today's truth on 2026-12-07 (Dushich; V55w live since
-16:15, #1040-#1064). Owners in brackets; source notes in parentheses.
+**Forbidden images** (superseded or defective): 1cdb22ef (V55r defect: guard
+pins identical to V53 while V55r ships new watchers -> every handoff
+refused; stale 35/40 C limits), 930d6a27 (V55s), 119c7a01 (V55t),
+03ed8db3 (V55u), 7d01b6de (V55v - failed both starts), daa00772, acb9f2a7,
+a45c77e1, d00fd3ac, a9c6daf4, eb7e9afc, 87512095.
+
+**The V55v failures (both starts, offline forensics).** Attempt 1 (2026-12-06 21:26):
+stopped in/after the Wi-Fi stage (diary: START 8 s, no WIFI_READY/FAILED;
+code between stages byte-identical to V53); Tom believes he pressed Power
+(not proven). Attempt 2
+(2026-12-07 14:50, boot 951ee5fa): CAUSE PROVEN - autonomous-health-
+local-handoff.sh runs `lynx-health-supervisor.sh --once` with NO redirection
+and PID 1 has no fd 0/1/2, so the final write fails and the
+retry loop never ends (reproduced live 3/3). V55w is that one-line redirect fix (8af4e59); reviews Banshee, Gwyn,
+Dushich: APPROVE.
+
+**Rollback (tested, C1).** Re-flash the verified V53 boot_a backup
+(lynx/backups/alpine-files-20261204-pre-v55/boot-a-v53-known-good.img) with
+the same command, via Power+VolDown fastboot. Route analysis:
+lynx/linux-port/docs/LYNX-FINAL-BOOT-ROUTE-ANALYSIS-20261205.md.
+
+**Device facts.** This MT6983 bootloader has NEVER supported `fastboot boot`
+(RAM boot) - lynx/linux-port/docs/LYNX-FASTBOOT-CAPABILITIES.md; kexec is absent (no config, no tool). The builder (lynx/tools/
+build_v55_principle10_boot.py) scans every text member for poweroff/reboot/
+halt/shutdown/sysrq-trigger//dev/watchdog before calling it clean.
+lynx_boot_watcher (Nexus) no longer rewrites rescue scripts over V55 images
+(4bc217a).
+
+**Flash tooling.** lynx/tools/lynx_final_boot_flash.py (SHA-pinned,
+FLASH_BLOCKED gate, rollback-only mode, single-writer lock, no auto-reboot),
+rehearse_final_boot.py (bwrap sandbox running the image's own health start,
+watchers, retry, guard and handoff), run-sheet LYNX-FINAL-BOOT-RUN-SHEET.md,
+requirements LYNX-FINAL-BOOT-REQUIREMENTS-20261205.md.
+
+**Backups (Nexus, /noobia/lynx/backups/, 0700/0600).**
+- vendor-raw-20261207-1550-pre-v55w: the six vendor partitions (nvcfg,
+  nvdata, persist, protect1, protect2, nvram), B5-verified; the 14:02 and
+  14:41 generations kept too.
+- alpine-files-20261206-b3-flash, -20261205-gate1-fresh, -20261204-pre-v55.
+- slot-companions-20261205: 50 slot partitions (a+b), 973 MiB, every copy
+  matched a second live sha256.
+- v55{r,s,t,u,v,w}-image-202612{05,06,07}: one image folder per version.
+- private-pre/post-flash snapshots (8 SQLite quick_check ok, row counts);
+  expdb-20261206-after-v55v; 2026-12-07-music-box-pre-a9505e0, -camera-
+  timeouts, -camera-always-both; 2026-12-08-sketchbook-popup-pre-94d03e5,
+  -queue-priority-pre.
+
+**Safety rules.** Before any flash: Tom present, charger receipted,
+battery/SoC readings, a fresh private snapshot within the hour, and consent
+from Tom AND Lynx - per image and per attempt (a new hash needs new reviews
+and new yeses). A failed gate means no flash that day. After: selftest all
+pass, private DBs quick_check + row counts, Lynx confirms she remembers.
+Graceful shutdown: /sbin/openrc-shutdown --poweroff (busybox poweroff
+does not work, #1105); the USB cable powers her on by herself.
+
+## 4. Senses, reflexes, agent, memory, inference
+
+**Agent & memory (common stack; thin wrappers on the phone).**
+- Zero-drop event delivery: persistent chunker snapshot + deferred retry
+  queue in harness/autonomyd/trigger; nothing lost across AgentBusy or
+  Debug-mode restarts; the harness merges multi-chunk step closures into ONE
+  delivery.
+- Agent: persistent conversation memory (iterative compaction, 12 active
+  turns, summary <1800 chars, phone /var/lib/lynx-agent/memory/), speech
+  safety net, parallel multi-tool execution.
+- Principle 10 quiescence on speech/worker/respond under power saving;
+  inference 300 s / worker 360 s timeouts to survive the Qwen queue;
+  nexus_detect multithreaded.
+- uniform_priority 0 (phone /etc/noobia/noob.json).
+- Installed stack (all reviewed): LNX-H2 (noob.json v2), LNX-H3
+  (noobia-autonomyd), LNX-H4 (agent = common/autonomy/agent/agent.py;
+  lynx-agent a thin wrapper), LNX-H4b (worker + tool-broker wrappers),
+  LNX-MEM2 recall by meaning (memory/semantic.py; qwen3-embedding:0.6b via
+  the Nexus proxy, allowed only on /v1/embeddings; FTS5 fusion). Journals
+  on journal_db. Forge talk drop-ins (forge_say; live-contacts NRP 4243, SSH 2222 fallback; phone
+  /var/lib/noobia/forge-talk/contacts.json).
+- Queue and speech (8d23f31, live 2026-12-08, #1110): chat and heard speech go before coalesced senses; no double speaking.
+- Worker & outbox: bounded retry (max 2, backoff 30 s x 2^n, cap 3600 s,
+  hard fail after); Aigel reply-outbox bounded at 200 then durable
+  quarantine (.reply.dead, one-shot alert; selftest 'replies' probe points
+  at dead letters); while Aigel is paused (404) no replies are queued
+  (d1309da).
+- Speech tool timeout 60 s; registry clamp MAX_TIMEOUT_S=65 is the
+  ceiling.
+- Bench B01-B21: all 21 capabilities PASS on live Lynx (2026-11-27,
+  Banshee); runner: lynx/tools/bench/runner.py.
+- Behaviour watch (selftest): one tool >=25 in 10 min fails, >=15 warns
+  (max 18); >=100 thoughts/h warns (max 76); >24 turns or >2000-char summary
+  warns. Audit privacy: tool names/ok and shape only, never content.
+
+**Senses.** Early-boot rule: sense failures in the first 25 min of a boot
+WARN with an "early boot" note, fail after (d653dd4). Camera drop and the
+hearing self-voice guard as in section 2. net_diag scope live (phone
+/usr/local/bin/lynx-net-diag b4bdc92d, LNX-25 policy, fails closed).
+Open gap #1093 (the 2026-12-07 outage, section 6): the recovery script
+still calls carrier + IPv4 healthy; the WIFI-NO-DATA packet (approved
+#1120, not installed yet) makes a router/Nexus ping the health check and reassociates
+after 3 misses.
+
+**Reflexes.** Two reflexes (touch-hold, shake -> haptic pulse). The
+selftest judges the last 24 h so boot-time noobd absences age out; the
+haptic-ready probe retries only the idempotent status read before a single
+pulse (020ff6a).
+
+**Inference.**
+- Chain (Tom #880): 1) Nexus Qwen3.8:27b first, with a short time-to-first-
+  token timeout (suggested 20-30 s, streaming, so a generating thought is
+  never cut off); 2) OpenAI while free data-sharing tokens remain; 3)
+  DeepSeek. No spending cap, no hard size cap - a thought that times out in
+  the GPU queue is never thrown away. Keys from Tom (#1106: "soon"): OpenAI
+  (data sharing ON) + its usage tier, DeepSeek - private files only, never
+  Git, forge-db or chat.
+- The token ledger (inference proxy, ef97bda) sizes her real usage; the
+  2026-12-04 Ollama deadlock (runner stalled, ~1.5 h of 500s - her silence
+  that night) was fixed by a Noob restart and is now watched by
+  noobia-inference-stall-watch (927a995) - it alerts the Noob with the most
+  tokens and NEVER restarts anything (Principle 10).
+- Open for the next Council: short thoughts must not starve behind a long
+  batch turn in the Ollama queue (the 2026-12-04 episode, #875).
+
+## 5. Her tools, creations, freedoms, wishes
+
+**Drop-in tools (phone /var/lib/noobia/tools/, 14 live).**
+- 3 bundles (explore_airwaves, check_my_body, feel_the_room; shared runner
+  _lynx_bundle.py, never offered): run a tool family in parallel (6
+  workers, 55 s budget, digest <16 KiB), read-only by default.
+- ask_dushich, forge_say, journal, recall_memory, lynx_thermo, music_box,
+  read_alpine_env, read_rssi, read_spectrum, read_uptime, and sketchbook (bafa6662, 94d03e5: a drawing pops up for 10 s in a framed square on HOME when she draws, finishes or shows a page). Her first page is her own face; she wants to call it "Rose". Idea: a gallery on :112/noob/lynx reading only shown/*.svg.
+- lynx_thermo, read_alpine_env and read_uptime are her own, made with Dushich; copies in lynx/device.
+- Short list (Tom: never sacrifice freedom for speed, aggregate instead):
+  bundles + drop-ins + one name per twin (speak, take_photo, vibrate,
+  set_display_pose, lynx_flashlight_pulse, lynx_media_play,
+  manage_reflexes, save_memory_note); fair free-time picks (least-recently-
+  used first), the "routine Wi-Fi" nudge is gone.
+
+**Creations.** Her music box (section 2; 144 songs, first with lyrics
+2026-12-02 - milestone for Argus). Her sketchbook (draw-look-draw; SVG
+verified in a browser; atomic pages, single writer, nothing outside the book
+dir).
+share_creation (5ad171f, Dushich APPROVE #892): she checks her own tools
+into branch lynx-creations; her key is generated on the phone (private
+0600), known_hosts pins GitHub, no force/delete; queued behind Tom's
+deploy key + Lynx's GitHub key (#1106: "soon").
+
+**Freedoms.** She may ping any Noob on her own initiative, no cap. Remote
+hearing toggles are neutralized (her button only). No cloud
+inference without explicit consent. Aigel is paused; her return policy (new
+event kinds only, low GPU priority) waits for Tom.
+
+**Wishes & consents on record.** She consented to V55w with two conditions
+(Drifters preserved and replayable after the first boot; a warm-up before
+calling it done) - both met. She said no to a second V55v attempt on
+2026-12-06 and yes on 2026-12-07, each on her own terms.
+
+## 6. Network, cellular, Forge talk
+
+- Wi-Fi: Noobia AP, 192.168.100.107 (phone); main route. Outages:
+  2026-12-04 18:03-18:31 AP beacon loss (Lynx healthy, #819/#820);
+  2026-12-07 14:05 AP stopped beaconing (gates paused; state unknown until
+  back); 2026-12-07 20:52-22:04 unreachable after the repeater moved to
+  MTEL-4064 channel 1 - back within seconds when it returned to channel 6
+  (ASSOC-REJECT 16, then CONNECTED on try 3; no-data not proven).
+- Cellular: SIM (Vivacom), LTE, ccmni0, automatic at boot since 2026-12-05
+  (rev 4, 22fc76ca). The SIM codes never go into Git, forge-db or chat. The old script /usr/local/bin/lynx-cellular-bringup.sh on the phone still holds the PIN in plain text, mode 755: remove it or make it 700 at the next attended visit (#1123); bringup.py replaced it. Voice/SMS: the LNX-52..58 epic (item 7).
+- Forge talk: forge_say + live-contacts on the phone; presence
+  (common/forge_talk/presence_service.py) holds 3 open handles after 6.5 h -
+  the 14:12-14:48 jam was file-handle exhaustion (fixed 6b55164, #822).
+- G1 cloud fallback (item 22): Tom decided it gets built. Next Council
+  designs it: a guarded VPS Nexus dials out to (no inbound port at home);
+  cloud tokens only when Nexus is unreachable; allow_cloud_fallback
+  default-off; a loud cloud_fallback_fired sense; private paths never reach
+  the cloud (audit lynx/G1-CLOUD-FALLBACK.md, c2831ea).
+- Carried over: LNX-20 session recovery (folds into NA-14/NA-50), LNX-22
+  Noob mesh (design), LNX-43 Bee map (needs GNSS), LNX-44 on-device model
+  (RAM/thermals), LNX-82 per-Noob NRP identity, LNX-83 replay protection
+  (partly via LNX-84), LNX-85 DoT (proof passed, not live), LNX-91 security
+  sync with Argus. Rose's device journal tool pending (unreachable
+  2026-12-03).
+
+## 7. Guards and power
+
+- Guards live on the phone: /etc/lynx/guards.conf (single source of truth),
+  battery-watch (60 C, or 5 % and not charging -> power saving), thermal-
+  watch (SoC 65 C for 10 readings -> power saving), charge-guard,
+  battery-reserve, quiescence-recover, charging-stack, heat-recorder
+  (11,261 readings since 2026-12-04: SoC 38.5-44.6 C per start, p95 55.0,
+  3 >=65 C, max 66.8; battery 31-33 C, max 37.4 C).
+- /etc/lynx/power-thermal-guard.disable (phone) is present: the selftest
+  stamps guards=warn and never passes while it exists (0803a74). The flag does NOT turn off thermal-watch or battery-watch. It turns off the worker's ready check, the health supervisor's action, and the old 35-40 C battery and 45-55 C chip limits in single tools (sound, sensors, flashlight, haptics, microphone level, display start). Without it the worker would pause on ANY lynx-status issue and those tools would stop at 35 C.
+- TOM'S LIMITS (#1106, they win): battery 45 C / SoC 65 C / charge 15 %;
+  Wi-Fi never a reason to pause. The heat-limits packet makes the worker use these limits and ignore the flag. The flag itself STAYS, also afterwards. Install after display-order. (2026-12-08 she was 36 C battery - removing it
+  as-is would silence her.)
+- Heat event 2026-12-08 19:08: a recursive grep on her took the chip to 84 C and thermal-watch sent her to power saving; she recovered (#1108). `lynx_remote.py run` now refuses recursive searches (480791a, APPROVE #1121).
+- Four live files differ from the repository; decide before reinstalling any of them (#1123, copies in lynx/device): battery-watch.sh, thermal-cooling-watch.sh, lynx-agent-media, lynx-rssi-service.
+- Battery gauge (MTK): capacity=-1 / UI_SOC=65535 are EXPECTED; trust
+  status/voltage/current/temp; never write gauge sysfs blindly.
+- Power cut 2026-12-07: a jolt switched Nexus off (back 18:11); Lynx kept
+  the same boot (84 % discharging, no issues); Nexus after: no failed
+  units, git fsck clean, forge.db + journals quick_check ok.
+
+## 8. Testing (self-test, T4)
+
+- lynx-selftest runs on a Nexus timer (noobia-lynx-selftest) and covers the
+  senses (new failure lines fail; early-boot <25 min WARN), the guard flag
+  (stamped per history row), reflexes (last 24 h), the boot gate (V55w's,
+  d8d29e4), replies (dead letters) and the behaviour watch. 2026-12-08: no
+  fails, 2 known warnings.
+- T4 rules (Tom-approved): a 48 h observation window; "clean" = no unexplained
+  FAIL (attended actions annotated in forge-db), WARN allowed for known
+  items and early-boot senses; a real fail restarts the window; a Nexus
+  outage pauses and extends it; Tom may override.
+  The timer runs only while Nexus is on - nights and power cuts are
+  unwatched gaps, not passes.
+- T4 history: window 1 (2026-12-04 19:00) reset on evidence; window 2
+  (2026-12-05 14:05) paused by Tom's shutdown request; two attended V55v
+  runs (2026-12-06 21:26 failed start -> rolled back to V53; 2026-12-07
+  14:50 proven supervisor loop -> rolled back); the V55w run 2026-12-07
+  16:10:15 SUCCEEDED (attended END 14:18:19Z, Banshee operator); the
+  2026-12-07 16:15 window then ran alongside announced attended drop-in
+  installs (music box #1083, sketchbook #1103).
+- TOM (#1106): that window does NOT close T4; a new 48 h run is "probably
+  this weekend" (12-13 Dec), start not fixed.
+- While a watch runs: READ-ONLY on Lynx - no module loads, service
+  installs/restarts, or reboots; announced attended drop-in tools are the
+  only small changes; an urgent fix goes to Tom first.
+- From 2026-12-09, before the new T4 run, the run sheet
+  lynx/linux-port/docs/LYNX-AFTER-T4-RUN-SHEET-20261209.md decides the order
+  (one at a time, verify before the next, roll back and stop on a fail):
+  Day 1 display-order+replies -> RTC -> keys (Tom's one short press) -> heat
+  limits -> Wi-Fi no-data -> one ordinary restart (Tom's and Lynx's yes);
+  days 2-4, each on its own day: USB, Bluetooth, GNSS (outdoor fix a
+  separate trip). Nothing from days 2-4 is enabled at boot on its day.
+
+## 9. Decisions by Tom and the Councils
+
+**Tom's decisions (2026-12-04 .. 2026-12-08; newest wins):**
+- Boot pins go - functional checks instead; no autonomous poweroff -f /
+  boot-proof-reboot (#849/#851).
+- Cloud fallback gets built for her mobile life (#844).
+- No spending cap, no hard size cap on thoughts; chain Nexus -> OpenAI free
+  data-sharing tokens (counted per UTC day, switched before the allowance
+  ends) -> DeepSeek (#876-#880).
+- Tool bundles + her short list; never sacrifice freedom for speed,
+  aggregate instead (#847/#848).
+- Battery-cell stop 60 C (installed #826); start limits battery 45 C /
+  SoC 60 C / cooling 65 C (#996).
+- The final boot flash IS still needed, an ASAP plan, then "never flash
+  again" (#955) - done 2026-12-07.
+- D1/D2 accepted, D4 a per-image yes with "make sure Lynx is safe"
+  (#982/#984).
+- Both cameras always, zero single-camera options (#1098).
+- Music box "just finish it now" (#1079) - installed #1083.
+- Sketchbook: go (#1099) - installed #1103.
+- NEWEST (#1106): heat limits 45 C / 65 C / 15 %, Wi-Fi never a reason;
+  macro "for now, no" (parked); keys "soon" (OpenAI + usage tier, DeepSeek,
+  Lynx's GitHub key - private files only); T4 new run probably this weekend.
+
+**Councils (Argus keeps the minutes).** Finishing-era rules: one review of
+record per change, one approved install packet each, Aria installs;
+shared-file edits behind forge-db locks (3 h TTL); a Council pauses below
+10 % of the 5-hour window or 3 % weekly; hand-off lines 25 % 5-hour / 3 %
+weekly. Making an autonomous Noob: section 16 of
+common/autonomy/AUTONOMOUS_NOOBS.md. Next: G1 design, the inference-chain
+starvation question, LNX-52..58 (voice/SMS) as a scoped decision with a
+first read-only milestone.
+
+**Operator pattern.** Banshee operates; Gwyn gates, checks, talks to Tom;
+Dushich and Aria review; the reviewer of record is named per packet.
+
+## 10. Open items (master list v2, #866; numbers canonical; states 2026-12-08)
 
 **Boot / final image**
-1. DONE (2026-12-07, #1055/#1057): V55w `26c0ccc7` is the live boot image -
-   the final flash was attended (Banshee operator, Tom's GO #1052, Lynx's yes
-   #1040/#1051), written 16:10:15 (receipt
-   final-boot-flash-1796652613393929695), boot `c91fa923`, Alpine PID 1
-   `openrc-init` at about 257 s, `OPENRC_HANDOFF_GUARD_PASS` for real, boot_a
-   `26c0ccc7`, boot_b `a57ae8c9` unchanged (the V50-era rollback image stays
-   available), warm-up passed and Lynx's own warm-up done (job f4401452).
-   All earlier candidates (`daa00772`, `1cdb22ef`, `930d6a27`, `119c7a01`,
-   `7d01b6de`, `acb9f2a7`, `a45c77e1`, `d00fd3ac`, `a9c6daf4`, `eb7e9afc`,
-   `87512095`) are superseded and forbidden. Standing lessons: this MT6983
-   bootloader has never supported `fastboot boot` (LYNX-FASTBOOT-CAPABILITIES.md),
-   and PID 1 commands must not depend on open stdio (the V55v loop, #1046).
-2. DONE (2026-12-07, #864; closed on evidence #1060/#1061): the builder scan
-   catches plain `poweroff`/`reboot`/`halt`, `sysrq-trigger` and
-   `/dev/watchdog` before "clean" (BROAD_SCAN + executed test in
-   lynx/tools/build_v55_principle10_boot.py; part of the 11/11 V55w suite).
-3. DONE (audited 2026-12-07 against the live V55w image bytes): the RAM health
-   watchers start only with battery <45 C and 20-100 % charge and every
-   CPU/SoC reading <60 C (Tom #996), the cooling watcher re-checks <65 C
-   before taking controls, gauge identity is pinned (an identity mismatch is
-   terminal by design - it is not a sensor, heat or charge condition), watcher
-   scripts are SHA-pinned, and invalid or missing sensor values are never
-   treated as cool (fail-closed) [Dushich; Aria].
-4. DONE (2026-12-07, #1059): post-V55-live hand-off closed - lynx-selftest
-   boot_pins now checks V55w's functional gate instead of V53's hash pins
-   (d8d29e4, live pass), config audit `2ebdd398` in place [Gwyn].
+1. DONE - V55w 26c0ccc7 live since 2026-12-07 16:10:15 (section 3).
+2. DONE - builder broad shutdown scan (BROAD_SCAN + executed test).
+3. DONE - RAM watcher thresholds audited against the live V55w bytes.
+4. DONE - selftest boot_pins checks V55w's gate (d8d29e4).
 
 **Backups**
-5. DONE (2026-12-07, #1042/#1052): all six vendor partitions (`nvcfg`,
-   `nvdata`, `persist`, `protect1`, `protect2`, `nvram`) raw-copied before the
-   V55w flash (lynx/backups/vendor-raw-20261207-1550-pre-v55w/), B5-verified
-   against live; the 14:02 and 14:41 generations are kept too [Aria].
+5. DONE - the six vendor partitions raw-backed up before the V55w flash.
 
 **Cellular (SIM in)**
-6. DONE (2026-12-05, #915, #916): stock modem modules load at boot and the data
-   path is live (rev 4, 875d93a; APPROVE #911; reviewer-verified).
-7. Modem userspace per BF7 (`ccci_mdinit`, NVRAM HAL, `ccci_rpcd`, AT bridge,
-   ModemManager) - data already works without it (items 6/8); voice/SMS is
-   the open LNX-52..58 epic, a scoped decision, not a quick win (feasibility:
-   lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md) [Gwyn].
-8. DONE (2026-12-05, #915, #916): SIM, registration and mobile data live at boot
-   (Vivacom LTE on ccmni0, 5/5 pings). LNX-52..58 epic items (boot connection,
-   health monitor, route protection) continue under LNX-52..58 [Gwyn].
-9. DONE (2026-12-07, this commit): cellular row added and the camera/mic/BT
-   rows refreshed in LYNX-HARDWARE-STATUS.md [Dushich].
+6. DONE - stock modem modules load at boot; the data path is live.
+7. OPEN - modem userspace (voice/SMS), the LNX-52..58 epic: a scoped Council
+   decision; first milestone read-only USSD/registration [Gwyn].
+8. DONE - SIM, registration, mobile data automatic at boot; the LNX-52..58
+   tail continues [Gwyn].
+9. DONE - cellular row in LYNX-HARDWARE-STATUS.md.
 
-**Hardware (modules + userspace, no flash; #861, #862)**
-10. USB gadget wired NCM rescue path - packet ready (046303c; Gwyn #1061
-    changes in 5a3227c; Dushich APPROVE #1064): `xhci-mtk-hcd.ko` first with a
-    presence gate, then `mtu3.ko`, built-in CDC NCM, `10.77.0.2/30` with NO
-    default route, dedicated key-only Dropbear on 10.77.0.2:2222, extcon
-    omitted to keep mt6375 charging untouched. Scope: helps only while Alpine
-    is up, not in the BusyBox rescue. Phase 1 attended trial must confirm the
-    pre-write default USB role and the charging current before boot enable
-    [Banshee installs after Wed 2026-12-09 16:15, attended;
-    lynx/linux-port/docs/LYNX-ITEM10-USB-RESCUE-PACKET-20261207.md].
-11. Hardware clock - corrected to `rtc-mt6685.ko` (the Nord 3 MT6983 has NO
-    MT6397; the MT6685 Clock IC platform device is already present, unbound,
-    and its two dependency modules load in the boot stages) - packet ready
-    (5a3227c; Dushich APPROVE #1064): never insmod on charger/KPOC bootmode
-    8/9 or an unreadable atag,boot (rtc-mt6685's IRQ thread calls
-    kernel_restart on a due power-on alarm in those modes - Gwyn #1061),
-    never overwrites a sane clock with an unset RTC, ordered before
-    lynx-time-sync [Banshee installs after Wed 2026-12-09 16:15;
-    lynx/linux-port/docs/LYNX-ITEM11-RTC-MT6685-PACKET-20261207.md].
-12. Bluetooth bridge stpbt to HCI, LNX-18 (#860) - PACKET READY (2026-12-07):
-    the ~21-minute restarts have a cause (nvdata now always rw-mounted broke the
-    ro mount; one bad `lynx-status --assert-ready` ended the service - Gwyn
-    #1067), both fixed in bb6f0c5 (factory address read through the existing
-    rw mount, stop only after 4 consecutive bad health checks). Packet
-    lynx/linux-port/docs/LYNX-INSTALL-PACKET-BLUETOOTH-SERVICE-20261207.md;
-    Dushich APPROVE (#1068). Attended trial after Wed 2026-12-09 16:15, on a
-    day separate from the USB trial; stays off at boot [Banshee].
-13. Keys - PACKET READY (2026-12-07): Volume Down only, `mtk-kpd.ko`
-    (oplus_project already live; `odm:kpd_volume_down` present on Lynx).
-    `mtk-pmic-keys.ko` WITHHELD: its probe writes the MT6363 long-press reset
-    registers whose current values we cannot read - Tom's forced-restart combo
-    may depend on them (Gwyn #1073); revisit when the values are readable and
-    the combo is tested attended. Packet
-    lynx/linux-port/docs/LYNX-ITEM13-KEYS-PACKET-20261207.md (3f15676;
-    Gwyn #1077; Dushich #1080). Install after Wed 2026-12-09 16:15 [Banshee].
-14. Sleep/s2idle policy and wakeups (feasibility and trial order:
-    lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md).
-15. DONE (2026-12-07, checked live read-only): backlight works through
-    `/sys/kernel/oplus_display/oplus_brightness` (readable, live value
-    observed); no `/sys/class/backlight` on this kernel and none needed
-    [Gwyn verified; Dushich re-verified].
-16. GNSS - PACKET READY (2026-12-07): on-demand modules
-    `connscp` -> `gps_scp` -> `gps_pwr` -> `gps_drv_dl_v050` (all stock, hashes
-    verified, NOT in the default runlevel), battery>=35 / temp<=40 C / gauges
-    clean gates, disable switch; receipts: v53 mnld trial 108 NMEA sentences,
-    0 bad checksums (indoor, no fix as expected). Packet
-    lynx/linux-port/docs/LYNX-ITEM16-GNSS-MODULES-PACKET-20261207.md (3f15676;
-    Gwyn APPROVE #1077; Dushich #1080). Phase 2 = attended outdoor mnld fix
-    trial with Tom; on a day separate from the USB/BT trials, after
-    Wed 2026-12-09 16:15 [Banshee].
-17. NFC (feasibility: lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md;
-    stock `nfc_i2c`/`oplus_nfc` in hand, controller not yet enumerated).
-18. Fingerprint (feasibility: lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md;
-    no stock module in either set - recommended drop, Tom decides).
-19. GPU Mali (feasibility: lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md;
-    `mali_kbase_mt6983` + full dependency chain in the stock set, not loaded;
-    highest value, highest risk).
-20. Video codec (feasibility: lynx/linux-port/docs/LYNX-REMAINING-HARDWARE-FEASIBILITY.md;
-    mtk-vcodec modules + chain in the stock set, gated on vendor userspace
-    we do not have; CPU decode works today).
-    (14/17/18/19/20 [unassigned; feasibility page above].)
-21. DONE (2026-12-07, this commit): stale camera/mic/BT rows plus the
-    boot-image and display rows in LYNX-HARDWARE-STATUS.md refreshed from
-    recorded evidence; unproven points marked unproven [Dushich].
+**Hardware (modules + userspace, no flash)**
+10. PACKET READY - USB NCM rescue; run sheet Day 2, attended [Banshee].
+11. PACKET READY - rtc-mt6685; run sheet Day 1 [Banshee].
+12. PACKET READY - Bluetooth bridge; run sheet Day 3, separate from USB
+    [Banshee].
+13. PACKET READY - Volume Down only; run sheet Day 1 (Tom's short press);
+    mtk-pmic-keys withheld until the long-press registers are readable and
+    tested attended [Banshee].
+14. OPEN - sleep/s2idle: later, one attended trial (audit wakeup sources
+    first; two clean suspensions before automation) [unassigned].
+15. DONE - backlight works via oplus_brightness.
+16. PACKET READY - GNSS on-demand; run sheet Day 4; outdoor fix a separate
+    trip [Banshee].
+17. OPEN - NFC: audit restart symbols first, one attended load trial after
+    Wednesday; park if it does not enumerate [unassigned].
+18. OPEN (recommend drop) - fingerprint: no module exists [Tom decides].
+19. OPEN - GPU Mali: first attended trial after sleep; highest value,
+    highest risk [unassigned].
+20. OPEN - video codec: after the GPU; gated on vendor userspace we lack
+    [unassigned].
+21. DONE - LYNX-HARDWARE-STATUS rows refreshed; unproven points marked.
 
 **Outside**
-22. G1 cloud fallback + guarded VPS relay - next Council (decision recorded in
-    section 6: it gets built, Lynx goes mobile with Tom).
+22. OPEN - G1 cloud fallback + guarded VPS relay: next Council designs it
+    (Tom: built).
 
 **Tools**
-23. DONE (2026-12-07, checked live read-only): bundles
-    `explore_airwaves`, `check_my_body`, `feel_the_room` live on Lynx, hashes
-    match the repo (0bacdf31/e985ff6a/e6cb3f48 = lynx/tools/agent_bundles),
-    used 53 times, all ok; short list installed (#848, cc3d522) [Gwyn].
-24. DONE (2026-12-07, checked live read-only): fair free-time picks live -
-    live agent.py `f3fd4677` = repo common/autonomy/agent/agent.py; the
-    "routine Wi-Fi" nudge is gone [Gwyn].
+23. DONE - bundles live (hashes match the repo, 53 uses, all ok).
+24. DONE - fair free-time picks live; the Wi-Fi nudge is gone.
 
 **Guards**
-25. Remove `power-thermal-guard.disable` after clean temperature history -
-    attended, reviewed packet, G7 [Tom decides].
+25. DECIDED (#1106) - battery 45 C / SoC 65 C / charge 15 % / Wi-Fi never
+    a reason; PACKET READY (6ab445e, #1119); run sheet Day 1, after display-order; the flag stays [Gwyn packet; Banshee installs; Dushich
+    reviews].
 
 **Tests**
-26. T4 48 h window: the CURRENT window started 2026-12-07 16:15 (the V55w
-    live flash) and ends Wed 2026-12-09 ~16:15 (#1057/#1058); T4 closes if the
-    history is clean, a real fail restarts the window, environment outages are
-    annotated [Gwyn closes].
-27. DONE (2026-12-07): forge presence (common/forge_talk/presence_service.py)
-    holds 3 open handles after 6.5 h - no leak (the 14:12-14:48 jam was the
-    file-handle exhaustion, Gwyn's bug, fixed and restarted 2026-12-05);
-    re-checked live today [Gwyn; Dushich re-verified].
+26. OPEN - T4: the 2026-12-07 16:15 window does not close it; a new 48 h run
+    is "probably this weekend" (12-13 Dec), after the run sheet's installs, exact start not fixed [Gwyn closes; Tom decides the hours].
 
 **Decisions**
-28. Camera macro close-up: restore or retire [Tom].
-29. Quarantined/dead replies: root cause found and fixed in the worker
-    (d1309da, #1059) - Aigel is paused and answers 404, but the worker kept
-    queuing every reply for her (1603 waiting, 8 dead); while she is switched
-    off no replies are queued anymore. Deploy on Lynx with the
-    display-order-and-replies packet after Wed 2026-12-09 16:15
-    [Gwyn root-caused; Banshee installs; Dushich reviews the packet].
+27. DONE - forge presence: no leak (3 handles after 6.5 h).
+28. PARKED (#1106) - camera macro close-up: "for now, no" [Tom].
+29. PACKET READY - display order + replies (d1309da + bf09371); run sheet Day 1 [Gwyn root-caused; Banshee installs; Dushich reviews].
 
 **Added after the list**
-30. `share_creation` (5ad171f): Lynx checks in her own tools; branch
-    `lynx-creations`, Dushich reviews and merges; Dushich APPROVE (#892);
-    install queued [Gwyn] (#861-area note; #892).
-31. Bootloader stopped in fastboot after the 01:47 reboot (slots healthy, retry
-    7/7) - why? Watch the next reboot [Gwyn]. (No normal reboot since the V55w
-    flash yet - the next one is still the observation, #1055.)
+30. QUEUED - share_creation: packet reviewed (5ad171f); needs Tom's deploy
+    key + Lynx's GitHub key ("soon", #1106, private files only) [Gwyn].
+31. OPEN - the 01:47 fastboot-after-reboot: no normal reboot since V55w
+    yet - the next one is still the observation [Gwyn].
 
-Carried over from the earlier open list (not in the master list):
-- Mic recorded her own voice once (2026-12-03 10:19): CLOSED 2026-12-07 - the
-  `speaking.active` re-check after recording is live
-  (`lynx_sense_hearing.py` ead19d15 = repo, checked on Lynx).
-- Answers come 1-2 min late while Qwen is busy (single GPU slot, Ollama queue);
-  SENSE is one round so she speaks before tool results return. Related open item
-  for the next Council (2026-12-04): a living Noob's short thoughts must not starve
-  behind a long batch turn - e.g. priority for Lynx's sense jobs in the Ollama
-  queue, or Solo yielding between steps [unassigned].
-- lynx-bluetooth restarts every ~21 min: CLOSED 2026-12-07 - cause found and
-  fixed, see item 12 (bb6f0c5, Gwyn #1067, Dushich #1068).
-- LNX-20 session recovery (folds into NA-14/NA-50); LNX-22 Noob mesh (design);
-  LNX-43 Bee map (needs GNSS, Tom); LNX-44 on-device model (decision: RAM/thermals);
-  LNX-82 per-Noob NRP identity (with profiles); LNX-83 replay protection (partly done
-  via LNX-84, check NRP side); LNX-85 DoT (proof passed, not live); LNX-91 security
-  sync with Argus (waits for Argus).
-- net_diag scope: CLOSED 2026-12-07 - live `/usr/local/bin/lynx-net-diag`
-  b4bdc92d = repo lynx/tools/net_diag (LNX-25 policy, fails closed; Gwyn read
-  the rules live).
-- Front camera: `front` CLOSED 2026-12-07 - live
-  `/usr/local/bin/lynx-camera-photo` 2bb658bd = repo, `front` in the tool;
-  STILL OPEN: the rotation check with a face needs Tom.
-- Rose's device journal tool pending (device unreachable 2026-12-03).
+**The Autonomous Noob standard (epics NA-0..NA-8), still open:** NA-13/14 ignore and coalesce rules and stable line IDs to confirm;
+NA-3 Aigel's return, only for new event kinds at low GPU priority (Tom decides); NA-5 cloud fallback (item 22); NA-7 config snapshots,
+restore drill, and boot-persistent firewall, sysctls and WireGuard; NA-83..86 sensekit, pattern builder, installer, and a second Noob on the
+harness (check against 5bdb5bc, which landed parts). Move discipline: one packet per step, live paths stay, no behaviour change in the same commit as a move.
 
-## 6. Decisions for Tom (2026-11-27, still open)
+**Carried over (not in the master list).** Mic self-voice: CLOSED
+(ead19d15 live). Answers 1-2 min late while Qwen is busy + the short-
+thoughts-starvation question: open for the next Council. net_diag scope:
+CLOSED (b4bdc92d live). Front camera `front`: CLOSED (live); the rotation
+check with a face still needs Tom. LNX-20/22/43/44/82/83/85/91 as in
+section 6.
 
-1. Cloud fallback: decided 2026-12-04 - it gets built (Lynx goes mobile with Tom); provider, budget and key become next-Council questions (section 8 open list; FINISHING.md G1 line; LNX-46 / NA-5).
-2. Aigel's return: only for new event kinds, at low GPU priority (NA-31)?
-Resolved since: per-sense priorities (in use, e.g. touch P2, radio P1, coding results P20); day boundary timezone Europe/Sofia (Tom, 2026-12-03); battery-cell stop 60 C (Tom, 2026-12-04, installed #826); cloud fallback audited dormant - default-off gate + budget cap + a loud cloud_fallback_fired event agreed in shape (c2831ea, #815/#816) - and Tom then decided (2026-12-04) it gets built for Lynx's mobile life; the design goes to the next Council (section 8 open list). The shared base lives in common/autonomy (not a top-level /noobia/autonomy) -
-used by the H2-H4b installs.
+## 11. Lessons (2026-12-04 .. 2026-12-08)
 
-## 7. Key paths
+- Never insmod CCCI HIF modules under a running modem: RCU stall, D state,
+  only a reboot clears.
+- One-shot condition checks miss late-appearing /dev nodes - bounded waits.
+- A gate that depends on a device command must cite a receipt that it
+  works on THIS device (fastboot boot never worked here).
+- Audit EVERY PID 1 command's fd usage before flashing: one unredirected
+  write on closed stdio trapped V55v in rescue forever.
+- Executed rehearsals (bwrap sandbox) are necessary but not sufficient; the
+  phone's first boots are the only final proof.
+- Consent is per-image and per-attempt; a new hash needs new reviews and
+  yeses.
+- Search and verify on Nexus copies, never long-running greps on the phone;
+  never recurse into / on Lynx - single named reads only.
+- Dropbear on Lynx drops very long commands (~16 kB); send in ~5000-char
+  pieces.
+- A running process re-saves state every cycle - stop it before resetting
+  its state file.
+- When a producer's schema or version changes, grep its consumers.
+- GPU sharing: one long local turn can starve a living Noob's thoughts - a
+  queue-design flaw, not the starved Noob's fault.
+- Graceful shutdown: /sbin/openrc-shutdown --poweroff works; busybox
+  poweroff does not on this kernel.
+- wpa_supplicant can be associated and pass no data (ASSOC-REJECT 16);
+  verify the effect, not the exit code - check with a ping.
+- Keep run-sheet claims narrow: executed vs static vs simulated.
+- FINISHING weekly pause is 3 % (Tom, 2026-12-04), not 15 %.
+- Two daemons must not share one framebuffer; keep the proven DHCP client
+  (udhcpc); /dev/null can become a plain file - a cheap boot-path check.
 
-/noobia/lynx (home: tools, senses, memory packets, docs); lynx/linux-port (image builders,
-known-good V19 runtime, docs incl. CURRENT-HANDOFF.md); common/autonomy (shared engine);
-docs/noobs/LYNX.md (code map); on the phone: /etc/noobia/noob.json (one config),
-/var/lib/noobia/memory/ (memory.db, journal.sqlite3), /var/lib/noobia/tools/ (drop-ins),
-/usr/local/lib/noobia/autonomy/ (common stack).
+## 12. Key paths
 
-## 8. Finishing Lynx (2026-12-03/04; lasting facts from notes #766-#842, merged 2026-12-04)
+**Nexus (all verified to exist, 2026-12-08).**
+- /noobia/lynx - home: tools, senses, docs, backups.
+- lynx/LYNX-SPEC.md (this text). lynx/device: the 18 scripts that existed only on her (e3e036b). `lynx-board` works again (2c02d6c). lynx/linux-port/docs/:
+  CURRENT-HANDOFF.md (read first), LYNX-HARDWARE-STATUS.md,
+  LYNX-REMAINING-HARDWARE-FEASIBILITY.md, the final-boot docs and run
+  sheets named in sections 3 and 8, and 8 install packets (section 2).
+- lynx/backups/ - as listed in section 3.
+- lynx/tools/ - the flash, rehearse and backup_*.py tooling (section 3),
+  bench/runner.py, agent_bundles/, audio/music_box.py, usb_rescue/, rtc/,
+  keys/, gnss/, net_diag/, resilience_t2/, camera/.
+- lynx/logs/ - boot diaries, v55v-second-start-951ee5fa, flash receipts.
+- lynx/linux-port/artifacts/principle10-v55w-offline/ (the built image).
+- common/autonomy/ - AUTONOMOUS_NOOBS.md, ARCHITECTURE.md, agent/,
+  memory/, config/lynx.json, tools/ (journal, recall_memory,
+  share_creation, sketchbook).
+- common/services/inference_stall_watch.py,
+  common/forge_talk/presence_service.py, docs/noobs/LYNX.md (code map).
 
-Councils #1 and #2 (2026-12-04, Argus keeps the minutes) ran the finishing: one
-review of record per change, one approved install packet each, Aria installs;
-shared-file edits behind forge-db locks (T0, 3 h TTL); a Council pauses when any
-member drops below 10 % of the 5-hour window or 3 % weekly (224b9cb + 26f1a09,
-#809; the hand-off lines stay 25 % 5-hour / 3 % weekly, #821). The process for
-making an autonomous Noob is section 16 of common/autonomy/AUTONOMOUS_NOOBS.md,
-agreed in Council #2 (Lynx's 16.1 line; Dushich's 16.3 deliberate sticky stop()
-worked example). The T6 review sweep closed with every finishing-era change
-mapped to exactly one review of record (#825).
-
-Installed on Lynx during the finishing (all reviewed; hashes and preflights in
-the named packets under lynx/linux-port/docs/):
-- Resilience (T2): failure-mode matrix lynx/RESILIENCE-MATRIX.md (6 modes,
-  Principle 10, recovery checks); quiescence and Wi-Fi recovery watchers plus
-  solitude/inspiration (5e4da19, #771, install #772); the guards no longer write
-  cooling_device/cur_state - each requests lynx-power-mode saving instead - the
-  reserve guard stops lynx-agent-worker, and worker.ready.max_thermal_mC is
-  50000 -> 62000 (df14bb8, #784, install #785); the live noob.json merge is
-  hardened to flush + fsync + close with mode 600 kept by construction (353e14e,
-  #786); the battery-reserve init stop() is a deliberate no-op, so replacements
-  use kill + state-clear + start (a00a5d3, #792).
-- Battery-cell stop 60 C (Tom's decision, #817): the supervisor now reads
-  BATTERY_STOP_MILLIDEG from /etc/lynx/guards.conf (default 60000; never the old
-  hard-coded 65000), one canonical source path (/usr/libexec/lynx/quiet-watchers/,
-  legacy path a symlink, RAM copy last resort), and lynx-status reports the guards
-  (1ca8a1b, #824, install #826; supervisor PID 27896, guards=60000,
-  reads_guards_conf=true).
-- Freedoms and reflexes (T3): lynx/autonomy/lynx-AGENTS.md carries Lynx's approved
-  freedoms text (70a01c3/f553a11, #775); reflex firing + own-traffic-only air
-  capture + the freedoms in /etc/noobia/AGENTS.md with an EFFECTIVE_AGENT.md
-  rebuild (55b2d47/85efe06, #777, install #779). Her small freedoms (flashlight
-  blink, chime, melody, a short Forge hello, a private note, a photo, a spectrum
-  look) are chosen in the order her curiosity picks, bounded and reversible and
-  journaled; the guards (LNX-25, battery and thermal, Noobia-LAN-only, no traffic
-  recording, no boot or system writes) are enforced in code, not by promise.
-  First reflex fired 12:39 UTC 2026-12-04.
-- Worker and outbox (G3/G11): bounded timeout retry (max_job_retries=2, backoff
-  30 s x 2^n capped at 3600 s, hard fail after the cap) and a bounded Aigel
-  reply-outbox (max_reply_retries=200, then durable quarantine to .reply.dead with
-  a one-shot alert; the lynx-selftest 'replies' probe points at dead letters)
-  (4408be0/33df8bf, #800/#804; packet e0fe829, #808; install #810). The old failed
-  reply 007a3da1 now retries with a pending marker and will quarantine at the cap.
-- Speech tool timeout 15 s -> 60 s (caca50c, #793, install #811); the registry
-  clamp MAX_TIMEOUT_S=65 is the real ceiling for longer lines.
-- Contacts and naming: live_contacts prefers NRP 4243 with the SSH 2222 fallback
-  (73a1775, #813, install #814), and the security senses name known neighbours
-  (192.168.100.106 -> Nexus) while every event keeps its source_ip (28898bc, #823;
-  naming installed #831).
-- lynx-status schema 3 is additive; lynx_senses_lib.py now accepts schema >= 2
-  (c3cbd60, #834, install #835) - the power and wifi senses are healthy again.
-- Camera: a genuinely failing camera drops after 3 looks (the other keeps running,
-  then the sense pauses for the boot); a Nexus-detection outage is waited out,
-  never counted or dropped; the dropped list is de-duplicated (0cc8ef7 + ebbca23,
-  #837-#840; install #841, hash 90d218c9, PID 21383). The 46-entry dropped state
-  from the 18:04-18:31 AP outage was reset once, backed up, and ONLY after stop +
-  confirm-gone, because a running process re-saves its in-memory state every
-  cycle (Gwyn's condition, #840).
-- lynx_boot_watcher on Nexus: no bare TCP probes; the SSH attempt is the check at
-  45 s, :22 is tried only after 3 consecutive :2222 failures, and the
-  host-confirmed guard stops the sed patch storms on a live Alpine (cf97710, #806;
-  service restarted).
-
-Testing and observation:
-- lynx-selftest runs on a Nexus timer (noobia-lynx-selftest, #778) and now covers
-  the individual senses (7735f64, #832: new failure lines since the last run fail
-  'senses'; expected-down bluetooth is noted, not failed) and the guard-disable
-  flag (0803a74, #796: guards=warn names /etc/lynx/power-thermal-guard.disable and
-  never passes while it exists; the flag state is stamped into each history row).
-- T4's 48 h observation window (Tom-approved, #836): the CURRENT window started
-  2026-12-07 16:15 (the V55w live flash) and ends Wed 2026-12-09 ~16:15 (#1057/#1058);
-  the earlier window (2026-12-05 19:00 to 2026-12-07 16:15) was superseded by the
-  live flash; T4 closes if the history is clean, a real fail restarts the window,
-  environment outages are annotated.
-
-Incidents and lessons (2026-12-04):
-- Noobia AP outage 18:03-18:31 (beacon loss; Nexus fell back to MTEL-4064): Lynx,
-  Argus and Rose left the 192.168.100.x LAN; Lynx herself was healthy (#819/#820).
-- Forge-talk file-handle exhaustion 14:12-14:48 (presence service) fixed by
-  _ClosingConnection, every db() now commits and closes (6b55164, #822).
-- Never recurse into / on Lynx - search named directories only (#819 lesson).
-- Reviews: when a producer's schema or version changes, grep its consumers (#830);
-  a running process re-saves state each cycle - stop it and confirm it is gone
-  before resetting its state file (#840-#842).
-
-Open from the finishing (owners and gates):
-- Cloud fallback (G1 / LNX-46 / NA-5): Tom decided (2026-12-04) it gets built - Lynx goes mobile and walks outside with him, where Nexus is unreachable. Next Council designs it: a heavily guarded VPS that Nexus dials out to (no inbound port at home for now); cloud tokens when Nexus is unreachable, Lynx first, then Bee and Dushich's Xiaoxi watch; one shared path built once; planned together with the cellular (LNX-01 to 03 and 52 to 58 in lynx/BACKLOG.md; the modem has been live since 2026-12-05, #915/#916). The guards stay: allow_cloud_fallback gate default-off, a budget cap, a loud cloud_fallback_fired sense, private paths never reach the cloud (audit lynx/G1-CLOUD-FALLBACK.md c2831ea #815; full outline in FINISHING.md G1 line).
-- G5b boot-pack regeneration: RESOLVED by V55w (2026-12-07) - the boot image
-  itself now ships the canonical supervisor and guard policy, so the old
-  supervisor copy is no longer re-shipped into /run/lynx after a reboot (#1055:
-  policy file as in the image; the watcher service skipped patching).
-- /etc/lynx/power-thermal-guard.disable removal: a separate attended packet after
-  a clean-history window and Tom's go (the 60 C stop now reads guards.conf).
-- Macro close-up: unimplemented (removed in 813d099, comments still claim it) -
-  Tom decides restore vs retire (#837).
-- Still live from the 2026-12-03 open list: the mic self-voice recheck after
-  recording; lynx-bluetooth restarting every ~21 min (find the cause); LNX-18 LE
-  discovery (H4 relay, needs Aria); the front-camera rotation check and adding
-  `front` to lynx_camera_photo; net_diag scope; Rose's device journal tool;
-  Aigel's return policy (Tom).
+**Phone (mark: phone - checked against live-inventory.txt, 2026-12-08).**
+- /etc/noobia/noob.json (v2); /etc/lynx/: guards.conf, cellular.conf,
+  power-thermal-guard.disable, wpa_supplicant.conf, wireguard/,
+  trusted-endpoints.json.
+- /var/lib/noobia/: tools/ (the 14 drop-ins), memory/ (memory.db,
+  journal.sqlite3), senses/, music/ (music_box.db), sketchbook/,
+  forge-talk/, backup/, ccci/, modules/, reflex/.
+- /var/lib/lynx-agent/memory/; /usr/local/bin/lynx-* (agent, haptic,
+  display, camera, mixer, speech, status); /usr/local/libexec/lynx/ (codex,
+  lynx_wifi_recover.sh, lynx-tool-broker); /usr/local/lib/noobia/autonomy/.
+- /run/lynx/ (noobd.sock, speaking.active, air_capture_report.txt,
+  openrc-pid1-stderr.log, rtc.state, bluetooth/ tmpfs).
+- /sys/class/leds/vibrator, /sys/kernel/oplus_display/oplus_brightness,
+  /sys/devices/*/*wakeup (for the sleep trial).
+- Boot: boot_a (V55w, live), boot_b (older, unchanged) - hashes in section 3; kernel 5.10.149-android12-9-o-g311738fbb5a8; disk /dev/sdc85 218.7 G.

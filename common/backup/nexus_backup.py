@@ -11,8 +11,8 @@ In the nightly one: every */private folder, forge memory, and Forge talk. Not in
 models and runtimes (they can be rebuilt), dushich/private/tmp. Live SQLite databases are copied with SQLite's
 backup API first, so a snapshot never holds a half-written database.
 
-The key is common/private/nexus-backup.key. Without it nobody can read the backup, so Tom needs a copy of it
-outside Nexus. Restoring: README.md beside this file.
+The key is common/private/nexus-backup.key. Without it nobody can read the backup, so a second copy is
+on Argus's Pi (see README.md beside this file).
 """
 
 from __future__ import annotations
@@ -180,7 +180,7 @@ def init() -> dict:
         with os.fdopen(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
             file.write(secrets.token_urlsafe(32) + "\n")
     restic("init", timeout=120)
-    return {"ok": True, "repository": REPO, "key": f"{KEY} (Tom needs a copy of it outside Nexus)"}
+    return {"ok": True, "repository": REPO, "key": f"{KEY} (put a second copy outside Nexus, see common/backup/README.md)"}
 
 
 def main() -> int:

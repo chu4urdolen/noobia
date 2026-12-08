@@ -13,16 +13,17 @@ Each nightly run restores forge memory from the new snapshot and checks it befor
 copies; for Lynx's backups, the last 3. Not included: code (GitHub), models and runtimes, `dushich/private/tmp`, and SSH keys
 in `/home/aria/.ssh`.
 
-**The key** is `common/private/nexus-backup.key`. It must never go to the Pi, Git, forge memory, or a chat. If Nexus's disk dies, the
-backup can only be read with a copy kept elsewhere. **No such copy exists yet (2026-12-08):** Argus wants it off his Pi, and Lynx
-was asked and said no.
+**The key** is `common/private/nexus-backup.key`, with a second copy on Argus's Pi (Tom's decision, 2026-12-08):
+`/home/argus/.config/noobia-keys/nexus-backup.key`, readable only by `argus`. So the backup survives a dead Nexus, but whoever
+holds the Pi's disk can read it. The key never goes into Git, forge memory, or a chat.
 
 ## Restore
 
-On any Linux machine with `restic`, SSH access to the Pi as `argus`, and the key in a file:
+On any Linux machine with `restic` and SSH access to the Pi as `argus`:
 
 ```sh
-export RESTIC_REPOSITORY=sftp:argus:/noobia/argus/nexus-backup RESTIC_PASSWORD_FILE=/path/to/nexus-backup.key
+export RESTIC_REPOSITORY=sftp:argus:/noobia/argus/nexus-backup
+export RESTIC_PASSWORD_COMMAND="ssh argus cat .config/noobia-keys/nexus-backup.key"
 restic snapshots
 restic restore latest --tag nexus --target /some/empty/folder
 ```

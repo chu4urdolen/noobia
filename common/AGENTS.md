@@ -473,7 +473,7 @@ and cost no cloud tokens.
 | Vitals of any machine (CPU, memory, temperatures, battery, disks, network, top processes, services, ports) | `python3 common/vitals/vitals.py` locally, or `ssh HOST python3 - < common/vitals/vitals.py` (nothing to install; systemd or OpenRC) |
 | A status screen on a monitor | `/wall` on the Nexus web page, shown full screen at login by `common/wall/wall-kiosk.sh` (Argus's Pi; `touch ~/.config/noobia/wall-off` disables it) |
 | Lynx's live status, tool coverage, and drift at a glance | `lynx-board` (read-only refresh; opens nothing on Lynx but status reads; writes `lynx/tools/ui/state/board.html`) |
-| Run our unit tests safely (all, or one folder) | `noobia-test [PATH...]` (`--json`, `--list`): each file in a sandbox with no network and read-only files, so no test can reach Lynx or change live data; finds the right Python runtime by itself |
+| Run our unit tests safely (all, or one folder) | `noobia-test [PATH...]` (`--json`, `--list`): each file in a sandbox with no network and a throwaway write layer, so no test can reach Lynx or change live data; finds the right Python runtime by itself |
 | Is Nexus's private data backed up? | `nexus-backup status`: daily encrypted copy on Argus's Pi ([how to restore](/noobia/common/backup/README.md)); `nexus-backup run-lynx` by hand for `lynx/backups` |
 | Is Lynx healthy and autonomous right now, and since when? | `lynx-selftest status` (11 assertions: services, power recovery, queue, private-DB integrity, network, guards, senses, reflexes, loneliness, inference; a timer runs `lynx-selftest run` every 15 min; `history` for past runs; read-only on Lynx) |
 

@@ -1,19 +1,11 @@
 {
   "name": "lynx_take_photo",
-  "description": "Entity: Lynx. Capture a photo using your camera and analyze visible objects and scene description via Florence-2 vision model.",
+  "description": "Entity: Lynx. Capture pictures with both cameras (front and wide rear) and analyze what objects you see (detected on Nexus).",
   "inputSchema": {
     "type": "object",
-    "properties": {
-      "camera": {
-        "type": "string",
-        "enum": [
-          "back",
-          "wide"
-        ]
-      }
-    },
+    "properties": {},
     "required": [],
     "additionalProperties": false
   },
-  "timeout": 45
+  "timeout": 150
 }

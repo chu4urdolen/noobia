@@ -83,6 +83,7 @@ class HostStatsTest(unittest.TestCase):
         self.assertEqual(host_stats._hex_addr("00000000000000000000000000000000:0016"), ":::22")
         self.assertEqual(host_stats._hex_addr("00000000000000000000000001000000:0277"), "::1:631")
 
+    @unittest.skipIf(os.environ.get("NOOBIA_TEST_SANDBOX"), "live test: needs Nexus's real ports")
     def test_live_ports_include_ssh(self):
         self.assertIn(22, {p["port"] for p in host_stats.ports({})["ports"]})
 

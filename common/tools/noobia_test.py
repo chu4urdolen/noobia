@@ -5,9 +5,9 @@
     noobia-test common lynx/senses       only these folders or files
     noobia-test --json | --jobs N | --timeout SECONDS | --list
 
-The sandbox (bwrap) has no network, so no test can reach Lynx or another machine; every real file is read-only;
-/tmp and /run are empty and private; other processes are invisible. A test that needs more than that is not a unit
-test, and fails here with a clear reason.
+The sandbox (bwrap) has no network, so no test can reach Lynx or another machine. What a test writes into /noobia
+goes to a throwaway layer and is gone afterwards; all other real files are read-only; /tmp and /run are empty and
+private; other processes are invisible. NOOBIA_TEST_SANDBOX=1 is set, so a live test can skip itself.
 
 Some services need the packages of a runtime in common/runtime. A file that fails because a module is missing is
 tried again with the next runtime, and the result names the Python that was used.
@@ -54,8 +54,9 @@ def test_files(wanted: list[str]) -> list[str]:
 
 def sandbox(command: list[str]) -> list[str]:
     return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
-            "--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session",
-            "--setenv", "PYTHONDONTWRITEBYTECODE", "1", "--setenv", "TMPDIR", "/tmp", *command]
+            "--overlay-src", str(NOOBIA), "--tmp-overlay", str(NOOBIA), "--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session",
+            "--setenv", "PYTHONDONTWRITEBYTECODE", "1", "--setenv", "TMPDIR", "/tmp", "--setenv", "NOOBIA_TEST_SANDBOX", "1",
+            "sh", "-c", '"$@"; exit $?', "sh", *command]  # a parent process that is not PID 1, as in real life
 
 
 def attempt(file: str, python: Path, timeout: float) -> dict:

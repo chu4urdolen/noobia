@@ -21,8 +21,8 @@ KNOWN_INHABITANTS = {
     "gateway": {"ip": "192.168.100.1", "role": "Gateway", "tcp_ports": []},
     "nexus": {"ip": "192.168.100.106", "role": "Nexus", "tcp_ports": [22, 112, 8080, 48101]},
     "lynx": {"ip": "192.168.100.107", "role": "Lynx", "tcp_ports": [2222, 4243]},
-    "argus": {"ip": "192.168.100.105", "role": "Argus", "tcp_ports": [22, 47200, 47201]},
-    "rose": {"ip": "192.168.100.108", "role": "Rose", "tcp_ports": [22, 47300, 47301]},
+    "argus": {"ip": "192.168.100.105", "role": "Argus", "tcp_ports": [22]},
+    "rose": {"ip": "192.168.100.108", "role": "Rose", "tcp_ports": [22]},
 }
 
 def make_probes(**overrides: dict) -> dict[str, dict]:

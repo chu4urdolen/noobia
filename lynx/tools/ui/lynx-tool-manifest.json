@@ -1614,26 +1614,24 @@
       "also_components": [],
       "attended": [],
       "component": "camera",
-      "description": "Entity: Lynx. Capture a photo using your camera and analyze visible objects and scene description via Florence-2 vision model.",
+      "description": "Entity: Lynx. Capture pictures with both cameras (front and wide rear) and analyze what objects you see (detected on Nexus).",
       "effect": "runs_task",
       "entry": {
         "args": [],
         "command": "lynx-camera-photo"
       },
       "files_sha256": {
-        "json": "b1b2e8dd03570aa939eabb6f98bd47bb60071f0f442a8b43d769a765314410c3",
+        "json": "b461372f4d5a36e5ff98b60caf9bceb3412a42e94e7a2e0c7f306e97857bb301",
         "sh": "df180432d705e25c392756f209b5816ef8decfab2d96e32c28d0179bf7040564"
       },
       "group": "camera",
-      "inputs": [
-        "camera"
-      ],
+      "inputs": [],
       "name": "lynx_take_photo",
       "nrp_id": null,
       "reports_component_status": false,
       "required_inputs": [],
       "status_source": "hardware",
-      "timeout_s": 45
+      "timeout_s": 150
     },
     {
       "alias_of": null,
@@ -2148,26 +2146,24 @@
       "also_components": [],
       "attended": [],
       "component": "camera",
-      "description": "Entity: Lynx. Capture photos using your cameras (default 'both' front and rear) and analyze visible objects and scene description via vision models.",
+      "description": "Entity: Lynx. Capture pictures with both cameras (front and wide rear) and analyze what objects you see (detected on Nexus).",
       "effect": "runs_task",
       "entry": {
         "args": [],
         "command": "lynx-camera-photo"
       },
       "files_sha256": {
-        "json": "b7dc411f842f91657d05fa51d179c96c70d040b6ab8916fb63a48e3068b382b9",
+        "json": "f9a74dd097cb8aad2d11c9d9592a4b0fa9ade1935f9ee465ec553786fc95a79f",
         "sh": "df180432d705e25c392756f209b5816ef8decfab2d96e32c28d0179bf7040564"
       },
       "group": "camera",
-      "inputs": [
-        "camera"
-      ],
+      "inputs": [],
       "name": "take_photo",
       "nrp_id": null,
       "reports_component_status": false,
       "required_inputs": [],
       "status_source": "hardware",
-      "timeout_s": 75
+      "timeout_s": 150
     },
     {
       "alias_of": "lynx_flashlight_stop",

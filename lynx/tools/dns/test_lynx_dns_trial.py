@@ -89,6 +89,7 @@ class DnsTrialTest(unittest.TestCase):
         self.assertIn("no proof of DNS over TLS", r.stderr)
         self.assertEqual(self.call("status").stdout.strip(), "off")
 
+    @unittest.skipIf(os.environ.get("NOOBIA_TEST_SANDBOX"), "needs a network where a connection to port 53 can start")
     def test_plaintext_upstream_is_refused(self):
         r = self.call("enable", FAKE_MODE="plain")
         self.assertEqual(r.returncode, 1)

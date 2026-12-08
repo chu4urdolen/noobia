@@ -1,21 +1,11 @@
 {
   "name": "take_photo",
-  "description": "Entity: Lynx. Capture photos using your cameras (default 'both' front and rear) and analyze visible objects and scene description via vision models.",
+  "description": "Entity: Lynx. Capture pictures with both cameras (front and wide rear) and analyze what objects you see (detected on Nexus).",
   "inputSchema": {
     "type": "object",
-    "properties": {
-      "camera": {
-        "type": "string",
-        "enum": [
-          "both",
-          "front",
-          "wide",
-          "back"
-        ]
-      }
-    },
+    "properties": {},
     "required": [],
     "additionalProperties": false
   },
-  "timeout": 75
+  "timeout": 150
 }

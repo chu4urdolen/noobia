@@ -175,8 +175,9 @@ class CommandTest(unittest.TestCase):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "snap.json"
             path.write_text(json.dumps(live_like_snapshot()))
-            code1, first = self.run_main(["--status", str(path)])
-            code2, second = self.run_main(["--status", str(path)])
+            at = ["--now", "2026-12-08T12:00:00Z"]  # the age in the report changes every second
+            code1, first = self.run_main(["--status", str(path), *at])
+            code2, second = self.run_main(["--status", str(path), *at])
             code3, text = self.run_main(["--status", str(path), "--text"])
         self.assertEqual((code1, code2, code3), (0, 0, 0))
         self.assertEqual(first, second)

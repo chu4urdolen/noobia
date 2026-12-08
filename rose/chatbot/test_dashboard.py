@@ -22,6 +22,7 @@ def pump():
         time.sleep(.01)
 
 
+@unittest.skipUnless(Gtk.init_check()[0], "needs a screen")
 class DashboardTests(unittest.TestCase):
     def setUp(self):
         self.window = Window(start_listener=False)

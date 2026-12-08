@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Comprehensive test suite for Noobia MCP server and client (native MCP by default)."""
 
+import os
 import json
 from pathlib import Path
 import tempfile
@@ -189,6 +190,7 @@ class TestLynxRemoteRouting(unittest.TestCase):
                 self.assertFalse(parsed["ok"])
                 self.assertIn("timed out", parsed["error"])
 
+    @unittest.skipIf(os.environ.get("NOOBIA_TEST_SANDBOX"), "live test: needs Lynx")
     def test_live_lynx_platform_status(self):
         server = NoobMCPServer()
         self.assertIn("lynx_platform_status", server.tools)
@@ -203,6 +205,7 @@ class TestLynxRemoteRouting(unittest.TestCase):
 
 
 class TestMCPClientSubprocess(unittest.TestCase):
+    @unittest.skipIf(os.environ.get("NOOBIA_TEST_SANDBOX"), "live test: needs Lynx")
     def test_client_subprocess_roundtrip(self):
         server_path = Path(__file__).resolve().parent / "noob_mcp.py"
         client = MCPClient(["python3", str(server_path)])

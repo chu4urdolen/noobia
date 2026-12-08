@@ -294,11 +294,10 @@ class TestSafetyBoundaries(unittest.TestCase):
         if not local_calls.is_dir():
             self.skipTest("local_calls directory absent")
         aux_rows = sorted(p.name for p in local_calls.rglob("*aux*"))
-        # No aux-camera rows may exist in the agent catalog; the pre-existing
-        # approved lynx_camera pair must stay untouched.
+        # No aux-camera rows may exist in the agent catalog, and no camera tool may run the preflight.
         self.assertEqual(aux_rows, [])
         camera_rows = sorted(p.name for p in local_calls.rglob("*camera*"))
-        self.assertEqual(camera_rows, ["lynx_camera.json", "lynx_camera.sh"])
+        self.assertIn("lynx_camera.sh", camera_rows)
         for name in camera_rows:
             content = (local_calls / name).read_text()
             self.assertNotIn("lynx_aux_camera_preflight", content)

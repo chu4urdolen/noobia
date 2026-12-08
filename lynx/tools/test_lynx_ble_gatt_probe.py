@@ -9,8 +9,11 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from dbus_next import DBusError, Variant
-from dbus_next.service import ServiceInterface
+try:
+    from dbus_next import DBusError, Variant
+    from dbus_next.service import ServiceInterface
+except ImportError:
+    raise unittest.SkipTest("dbus_next is installed on Lynx, not on Nexus") from None
 
 from lynx_ble_auth import envelope, fragments
 from lynx_ble_gatt_probe import (AuthSessions, ChallengeCharacteristic, ObjectManager,

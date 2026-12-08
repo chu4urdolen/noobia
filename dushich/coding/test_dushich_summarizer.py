@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for the Dushich iterative context-shifting summarizer."""
 
+import os
 import contextlib
 import io
 import json
@@ -228,6 +229,7 @@ class TestLiveOllamaIntegration(unittest.TestCase):
         "conversation chunks before they reach the Dushich helper context window.\n"
     )
 
+    @unittest.skipIf(os.environ.get("NOOBIA_TEST_SANDBOX"), "live test: needs Ollama")
     def test_live_summarize_this_against_local_ollama(self) -> None:
         self.assertGreaterEqual(len(self.NOOBIA_CONVERSATION), 1200)
         result = summarize_this(

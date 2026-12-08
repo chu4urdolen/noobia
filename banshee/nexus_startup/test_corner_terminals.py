@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Unit tests for nexus_startup.corner_terminals."""
 
+from pathlib import Path
+import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nexus_startup.corner_terminals import (
     CORNERS,
     CORNER_SPECS,

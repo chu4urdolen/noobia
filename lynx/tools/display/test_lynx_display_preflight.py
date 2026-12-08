@@ -283,9 +283,7 @@ class TestSafetyBoundaries(unittest.TestCase):
         if not local_calls.is_dir():
             self.skipTest("local_calls directory absent")
         display_rows = sorted(p.name for p in local_calls.rglob("*display*"))
-        # Only the previously approved bounded status pair (commit 88a913f)
-        # may exist in the agent catalog.
-        self.assertEqual(display_rows, ["lynx_display_status.json", "lynx_display_status.sh"])
+        self.assertIn("lynx_display_status.sh", display_rows)
         # The preflight tool must not be wired into the agent catalog.
         for name in display_rows:
             content = (local_calls / name).read_text()

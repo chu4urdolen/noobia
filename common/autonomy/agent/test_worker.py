@@ -51,19 +51,34 @@ class WorkerTest(unittest.TestCase):
 
     def test_lynx_settings_come_from_her_noob_json(self):
         self.assertEqual(LYNX["command"], ["/usr/bin/python3", "/usr/local/bin/lynx-agent", "--stdin"])
-        self.assertEqual(LYNX["ready"]["min_battery_percent"], 25)
+        self.assertEqual(LYNX["ready"]["min_battery_percent"], 15)
 
-    def test_ready_applies_her_body_rules(self):
-        state = {"issues": [], "battery": {"capacity_percent": 30, "temperature_mC": 30000, "current_mA_signed": 150},
-                 "thermal": {"max_mC": 40000}}
-        class Done:
-            stdout = json.dumps(state)
-        worker.use(lynx_settings(ready=LYNX["ready"], power_mode=Path("/nonexistent")))
-        with patch.object(worker.subprocess, "run", return_value=Done()):
-            self.assertTrue(worker.ready())
-            state["battery"]["current_mA_signed"] = -200     # 30% and discharging: below 40%, so wait
-            Done.stdout = json.dumps(state)
-            self.assertFalse(worker.ready())
+    def _ready(self, rules, battery=80, battery_mC=33000, current=-200, soc=50000, issues=()):
+        state = {"issues": list(issues), "thermal": {"max_mC": soc},
+                 "battery": {"capacity_percent": battery, "temperature_mC": battery_mC, "current_mA_signed": current}}
+        worker.use(lynx_settings(ready=rules, power_mode=Path("/nonexistent")))
+        with patch.object(worker.subprocess, "run") as run:
+            run.return_value.stdout = json.dumps(state)
+            return worker.ready()
+
+    def test_ready_applies_toms_limits_for_lynx(self):
+        rules = LYNX["ready"]
+        self.assertNotIn("skip_if", rules)  # the guard switch does not turn these limits off
+        self.assertTrue(self._ready(rules))
+        self.assertTrue(self._ready(rules, issues=["wifi_unavailable", "service_lynx-health"]))
+        for at_limit, still_fine in (({"battery": 14}, {"battery": 15}), ({"battery_mC": 45000}, {"battery_mC": 44999}),
+                                     ({"soc": 65000}, {"soc": 64999})):
+            with self.subTest(at_limit):
+                self.assertFalse(self._ready(rules, **at_limit))
+                self.assertTrue(self._ready(rules, **still_fine))
+        self.assertFalse(self._ready(rules, battery=None))  # an unreadable gauge is not a good one
+
+    def test_ready_blocks_on_issues_unless_told_otherwise(self):
+        rules = {"command": ["status"], "min_battery_percent": 25, "charging_mA": 100, "enough_battery_percent": 40}
+        self.assertTrue(self._ready(rules))
+        self.assertFalse(self._ready(rules, issues=["wifi_unavailable"]))
+        self.assertFalse(self._ready(rules, battery=30, current=-200))
+        self.assertTrue(self._ready(rules, battery=30, current=200))
 
     def test_agent_response_uses_existing_host_key(self):
         with tempfile.TemporaryDirectory() as directory:

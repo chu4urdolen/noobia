@@ -149,16 +149,13 @@
       "max_reply_retries": 200,
       "ready": {
         "command": [
-          "/usr/local/bin/lynx-status",
-          "--assert-ready"
+          "/usr/local/bin/lynx-status"
         ],
-        "skip_if": "/etc/lynx/power-thermal-guard.disable",
-        "min_battery_percent": 25,
-        "max_battery_temp_mC": 35000,
-        "max_thermal_mC": 62000,
-        "_max_thermal_mC_note": "G8 (2026-12-04): raised 50000 -> 62000 mC; Lynx idle SoC is ~56.8 C (56778 mC), so 50000 forced power-thermal-guard.disable to stay on. 62000 stays below the 65000 mC guard ceiling.",
-        "charging_mA": 100,
-        "enough_battery_percent": 40
+        "block_on_issues": false,
+        "min_battery_percent": 15,
+        "max_battery_temp_mC": 45000,
+        "max_thermal_mC": 65000,
+        "_note": "Tom 2026-12-08: her thinking pauses at battery 45 C, chip 65 C, or under 15 % charge, and for nothing else (Wi-Fi never). No skip_if: these limits hold even while power-thermal-guard.disable exists; that switch still keeps the old 35 C limits of single tools off."
       }
     }
   },

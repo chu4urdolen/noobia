@@ -14,7 +14,8 @@ Everything Noob-specific comes from her noob.json:
     agent.worker: {command, stop_file, thought_file, user_env, timeout_s,
                    max_job_retries, retry_delay_s,
                    ready: {command, skip_if, min_battery_percent, max_battery_temp_mC,
-                           max_thermal_mC, charging_mA, enough_battery_percent}}
+                           max_thermal_mC, charging_mA, enough_battery_percent,
+                           block_on_issues (default true; false = only the limits count)}}
 
 Grown from Lynx's lynx-agent-worker (LNX-73 privilege drop, spawn recovery,
 inference gate, signed replies).
@@ -168,7 +169,7 @@ def ready() -> bool:
         result = subprocess.run(r["command"], capture_output=True, timeout=8, check=True)
         state = json.loads(result.stdout)
         battery = state["battery"]
-        return (not state["issues"]
+        return ((not r.get("block_on_issues", True) or not state["issues"])
                 and battery["capacity_percent"] >= r.get("min_battery_percent", 0)
                 and battery["temperature_mC"] < r.get("max_battery_temp_mC", 10**9)
                 and state["thermal"]["max_mC"] < r.get("max_thermal_mC", 10**9)

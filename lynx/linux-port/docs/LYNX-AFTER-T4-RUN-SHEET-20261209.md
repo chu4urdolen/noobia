@@ -21,7 +21,9 @@ The packets hold the commands, hashes and rollbacks; this page holds only the or
 | 1 | `LYNX-INSTALL-PACKET-DISPLAY-ORDER-AND-REPLIES-20261207.md` | no |
 | 2 | `LYNX-ITEM11-RTC-MT6685-PACKET-20261207.md` (hardware clock) | no |
 | 3 | `LYNX-ITEM13-KEYS-PACKET-20261207.md` (Volume Down only) | yes, one short press |
-| 4 | One ordinary restart, with Tom's and Lynx's yes | yes, nearby |
+| 4 | `LYNX-INSTALL-PACKET-HEAT-LIMITS-20261208.md` (Tom's limits for her thinking; needs packet 1) | no |
+| 5 | `LYNX-INSTALL-PACKET-WIFI-NO-DATA-20261208.md` | at home |
+| 6 | One ordinary restart, with Tom's and Lynx's yes | yes, nearby |
 
 After the restart, check: V55w hash; Alpine within 10 minutes; no "lynx-display failed to start" in
 `/run/lynx/openrc-pid1-stderr.log`; `/run/lynx/rtc.state` (a skip with `charger_bootmode` is correct, not a fault);
@@ -40,5 +42,5 @@ Nothing from days 2 to 4 is enabled at boot on its trial day.
 ## Not in this plan
 
 - `mtk-pmic-keys.ko` (Power, Volume Up): withheld, it rewrites the hold-to-restart setting (#1073).
-- Turning the heat guards on: first Tom's limits, then a packet (#1070, #1071).
+- Removing `/etc/lynx/power-thermal-guard.disable`: it stays, see the heat-limits packet.
 - The old replies for Aigel: ask Lynx. Nothing is deleted.

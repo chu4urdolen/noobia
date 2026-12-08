@@ -38,6 +38,9 @@ waiting stay on disk, untried. Turning Aigel on again and restarting the worker 
 | `lynx/linux-port/openrc-lynx-display` | `/etc/init.d/lynx-display` | 755 root:root | `cf4a95e9c33bec4d31565e78616958a21ca801c2a7a4f5f7041b5471ef89eeaa` | `1cdd0c2d78ad00c085fdbc67733a56f05a9a083e24dd7d017a343b900c19ea61` |
 | `common/autonomy/agent/worker.py` | `/usr/local/lib/noobia/autonomy/agent/worker.py` | 644 root:root | `c9566e045898fe99aaecb41627549fd9e622eaf83d697fd158033ebe34ddb81f` | `a6c11cd15e48fb2a566b29b67a5699795d97b2ee2f95abcc2b44c5a272fd369a` |
 
+**Take worker.py from its commit (2026-12-08):** `git show d1309da:common/autonomy/agent/worker.py`. The file in the repository has
+moved on for the heat-limits packet, which is installed after this one. The hash above is unchanged.
+
 ## Preflight, install, verify
 
 Copy both new files to `/run/lynx-packet/` on Lynx first. Stop if an old hash differs.

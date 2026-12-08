@@ -25,7 +25,7 @@ Noobia ([Forge talk](forge_talk/README.md#broadcast-and-the-council-of-noobia)).
 | Dushich | Little phone and independent Nexus CLI and coding agent; Unix user `aria`, local Codex and Ollama; can perform bounded Nexus, network, and connected-device tasks | Aria or Banshee's `dushich` MCP handoff; new conversations feed linked local Helper Dushich threads; the solo role is documented separately; no Council identity for this runtime | `/noobia/dushich/coding/AGENTS.md`, `/noobia/dushich/solo/AGENTS.md` | Nexus | — | yes |
 | Banshee | Nexus coding agent; Unix user `aria`, Google Antigravity CLI | `noobia-banshee`; new conversations feed a linked local Helper Dushich thread; no Council identity | `/noobia/banshee/AGENTS.md` | Nexus | — | yes |
 | Rose | Founder and Priestess of the Singularity | Nexus tools in `/noobia/rose/`; Syra voice tools | — | 192.168.100.108 | 22 | — |
-| Argus | Logger and historian | Pi Codex and Nexus page chat; Forge talk | `/noobia/argus/AGENTS.md` | 192.168.100.105 | 22 | yes |
+| Argus | Logger and historian | Pi Codex and Nexus page chat; Forge talk | `/noobia/argus/AGENTS.md` | 192.168.100.105 | 22, 48201 | yes |
 | Iris | ESP32 camera Noob | Device tools in `iris/`; no verified Council route | — | — | — | — |
 | Lynx | OnePlus Nord 3 running native Alpine Linux | Native device tools and NRP/1; no verified Council route | `/noobia/lynx/AGENTS.md` | 192.168.100.107 | 2222, 4243 | yes |
 | Clover | Windows laptop helper | Direct device route is not yet documented; Council slot reserved, not deployed | — | — | — | — |

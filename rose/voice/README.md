@@ -69,6 +69,9 @@ per sentence and stage to stderr, for example:
 [voice] stage=piper sentence=2 executor=Aria status=complete duration_ms=1874
 ```
 
+If a worker restarts every few seconds with `cannot open /etc/noobia-council/contacts.json`, the group `noobia-council` cannot read that
+file: `sudo chgrp noobia-council` it and keep mode 640 (Argus, 2026-12-08). Do not copy the file; it holds keys.
+
 ## JBL keepalive
 
 `rose-jbl-keepalive` maintains a silent 48 kHz stereo stream to the JBL's stable

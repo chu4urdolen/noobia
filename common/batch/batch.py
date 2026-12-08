@@ -27,6 +27,8 @@ Chains, in Python ("run B when A is done"; B finds A's results in in/A/):
     work.task("effects", ["python3", "effects.py"], files=["effects.py"], after=[speech])
     job = work.submit(); job.wait(); print(job.tasks())
 
+The same chain for many things, one after another, like Rose's sentences: flow.py.
+
 The queue is HyperQueue (common/runtime/hyperqueue). Its server and one worker per machine all run on Nexus; a worker reaches its
 machine over SSH, or over NRP/1 for an ESP32 board.
 """
@@ -138,7 +140,7 @@ def fits(host: dict, name: str, task: dict) -> bool:
     """May this machine ever take this task?"""
     if host["mode"] == "off" or (host["mode"] == "trial" and task["on"] != name) or (task["on"] and task["on"] != name):
         return False
-    if host["driver"] != task["kind"] or task["seconds"] > host["wall_s"] or (task["gpu"] and not host.get("gpu")):
+    if host["driver"] != task["kind"] or task["seconds"] > host["wall_s"] or (task["gpu"] and not host.get("gpu")) or set(task["needs"]) - {*host.get("share", {}), *host.get("has", [])}:
         return False
     return task["kind"] == "board" or (task["cpus"] <= host["cores"] and task["mem_mb"] <= host["mem_mb"])
 
@@ -161,7 +163,7 @@ def rank(able: list[str], machines: dict, task: dict, count: int) -> list[str]:
 
 # ---- handing in ------------------------------------------------------------------------------------------------
 
-def pack(paths) -> bytes:
+def pack(paths, extra: dict) -> bytes:
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w") as tar:
         for path in map(Path, paths):
@@ -170,6 +172,10 @@ def pack(paths) -> bytes:
             if path.resolve().name in ("out", "in", ""):
                 raise ValueError("files and folders named in or out would collide with the job's own folders")
             tar.add(path.resolve(), path.resolve().name)
+        for name, content in extra.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
     if data.tell() > MAX_INPUT:
         raise ValueError(f"the files are {data.tell() >> 20} MB; the limit is {MAX_INPUT >> 20} MB")
     return data.getvalue()
@@ -181,8 +187,12 @@ class Work:
     def __init__(self, name: str, by: str = "Noob"):
         self.name, self.by, self._tasks, self._inputs, self._packed = name, by, [], {}, {}
 
-    def task(self, name: str, command=None, *, files=(), after=(), cpus=1, mem=500, seconds=None, work=10.0, on=None, gpu=False, program=None, count=1) -> int:
-        """`count`: how many tasks like this one there are, so that slow machines are judged fairly."""
+    def task(self, name: str, command=None, *, files=(), after=(), cpus=1, mem=500, seconds=None, work=10.0, on=None, gpu=False, program=None, count=1,
+             data=None, behind=(), needs=(), turn=0, rename=None) -> int:
+        """`after`: wait for these tasks and get their results; `behind`: only wait for them. `data`: {file name: bytes} to send along.
+        `needs`: programs the machine must offer (`share` and `has` in hosts.json). `turn`: lower goes first within the job.
+        `rename`: {task number: folder name in in/}, when the task's own name is not wanted there.
+        `count`: how many tasks like this one there are, so that slow machines are judged fairly."""
         machines = hosts()
         if on and on not in machines:
             raise ValueError(f"no machine named {on}; there are {', '.join(machines)}")
@@ -192,9 +202,9 @@ class Work:
             raise ValueError("cpus, mem, time and work must be more than 0")
         if not name or "/" in name or name.startswith(".") or any(t["name"] == name for t in self._tasks):
             raise ValueError(f"every task needs its own plain name, not {name!r}")
-        if any(not 0 <= a < len(self._tasks) for a in after):
+        if any(not 0 <= a < len(self._tasks) for a in (*after, *behind)):
             raise ValueError("after: name tasks that were added before this one")
-        task = {"name": name, "kind": "board" if program else "linux", "on": on, "seconds": seconds, "after": list(after), "gpu": gpu, "work": work, "bytes": 0}
+        task = {"name": name, "kind": "board" if program else "linux", "on": on, "seconds": seconds, "after": list(after), "behind": list(behind), "rename": {str(k): v for k, v in (rename or {}).items()}, "needs": list(needs), "turn": turn, "gpu": gpu, "work": work, "bytes": 0}
         if program:
             if command or files or after or gpu:
                 raise ValueError("a board program takes no command, files, graphics card or earlier results")
@@ -203,12 +213,12 @@ class Work:
         elif not command:
             raise ValueError("what should run? noobia-batch submit [options] -- COMMAND")
         else:
-            paths = tuple(map(str, files))
-            if paths not in self._packed:
-                data = pack(files)
-                self._packed[paths] = hashlib.sha256(data).hexdigest()[:16]
-                self._inputs[self._packed[paths]] = data
-            task |= {"command": list(map(str, command)), "cpus": cpus, "mem_mb": mem, "input": self._packed[paths], "bytes": len(self._inputs[self._packed[paths]])}
+            key = (tuple(map(str, files)), tuple((data or {}).items()))
+            if key not in self._packed:
+                packed = pack(files, data or {})
+                self._packed[key] = hashlib.sha256(packed).hexdigest()[:16]
+                self._inputs[self._packed[key]] = packed
+            task |= {"command": list(map(str, command)), "cpus": cpus, "mem_mb": mem, "input": self._packed[key], "bytes": len(self._inputs[self._packed[key]])}
         able = [n for n, h in machines.items() if fits(h, n, task)]
         if not able:
             raise ValueError("no machine may take this task: too big, too long, or switched off (see noobia-batch hosts)")
@@ -238,8 +248,8 @@ class Work:
         text = [f"name = {json.dumps(f'{number} {self.by}')}"]
         for i, task in enumerate(self._tasks):
             # A Noob with several open jobs waits behind one with none.
-            text.append(f'[[task]]\nid = {i}\ncwd = {json.dumps(str(folder))}\nstdout = "none"\nstderr = "none"\npriority = {-busy}\ncrash_limit = "unlimited"\n'
-                        f'command = {json.dumps([sys.executable, str(HERE / "batch.py"), "task", str(folder), str(i)])}\ndeps = {json.dumps(task["after"])}\n'
+            text.append(f'[[task]]\nid = {i}\ncwd = {json.dumps(str(folder))}\nstdout = "none"\nstderr = "none"\npriority = {-busy * MAX_TASKS - task["turn"]}\ncrash_limit = "unlimited"\n'
+                        f'command = {json.dumps([sys.executable, str(HERE / "batch.py"), "task", str(folder), str(i)])}\ndeps = {json.dumps(sorted({*task["after"], *task["behind"]}))}\n'
                         f'env = {{ {", ".join(f"{k} = {json.dumps(v)}" for k, v in os.environ.items() if k.startswith("NOOBIA") or k == "HOME")} }}')
             for name in task["hosts"]:
                 need = {"cpus": task.get("cpus", 1), f"on/{name}": 1} | ({"mem": task["mem_mb"]} if "mem_mb" in task else {}) | ({"gpu": 1} if task["gpu"] else {})
@@ -272,6 +282,8 @@ class Job:
                 result = json.loads((folder / "result.json").read_text())
             except (OSError, ValueError):
                 result = {}
+            if known.get("state") == "running" and not result.get("why"):
+                result["why"] = paused(folder)
             rows.append({"i": i, "name": task["name"], "state": known.get("state", "unknown"), "host": result.get("host"), "seconds": result.get("seconds"),
                          "paused": result.get("paused"), "exit": result.get("exit"), "why": result.get("why"), "started": result.get("started"), "ended": result.get("ended")})
         if rows and all(r["state"] in OVER for r in rows):
@@ -310,6 +322,15 @@ class Job:
 
     def files(self, i: int) -> list[str]:
         return sorted(str(f) for f in (self.folder / str(i) / "out").rglob("*") if f.is_file())
+
+
+def paused(folder: Path) -> str | None:
+    """Why a running task is standing still, as its runner says."""
+    try:
+        last = (folder / "runner.log").read_text(errors="replace").strip().rpartition("\n")[2]
+    except OSError:
+        return None
+    return last if last.startswith("paused") else None
 
 
 def jobs(limit: int = 20) -> list[Job]:
@@ -361,7 +382,7 @@ def with_earlier_results(files: bytes, job: Path, spec: dict, task: dict) -> byt
             for member in old:
                 tar.addfile(member, old.extractfile(member) if member.isreg() else None)
         for i in task["after"]:
-            name = f"in/{spec['tasks'][i]['name']}"
+            name = f"in/{task['rename'].get(str(i), spec['tasks'][i]['name'])}"
             tar.add(job / str(i) / "out", name) if (job / str(i) / "out").exists() else None
             tar.add(job / str(i) / "stdout", f"{name}/stdout")
     return data.getvalue()
@@ -370,8 +391,8 @@ def with_earlier_results(files: bytes, job: Path, spec: dict, task: dict) -> byt
 def run_linux(host: dict, task: dict, folder: Path, files: bytes) -> dict:
     runner = (HERE / "runner.py").read_bytes()
     request = {"command": task["command"], "env": {"NOOBIA_TASK": task["name"], "NOOBIA_CPUS": str(task["cpus"]), "OMP_NUM_THREADS": str(task["cpus"]), "OPENBLAS_NUM_THREADS": str(task["cpus"])},
-               "cores": host["cores"], "mem_mb": task["mem_mb"], "seconds": task["seconds"], "wall_s": host["wall_s"], "pause_c": host["pause_c"],
-               "venv": host.get("venv"), "gpu": task["gpu"], "tar_bytes": len(files)}
+               "cores": host["cores"], "mem_mb": task["mem_mb"], "seconds": task["seconds"], "wall_s": host["wall_s"], "pause_c": host["pause_c"], "resume_c": host.get("resume_c", host["pause_c"] - 8),
+               "venv": host.get("venv"), "gpu": task["gpu"], "share": {n: f for n, f in host.get("share", {}).items() if n in task["needs"]}, "tar_bytes": len(files)}
     start = BOOT % len(runner)
     if host["connect"] == "local":
         command = ["python3", "-I", "-c", start]

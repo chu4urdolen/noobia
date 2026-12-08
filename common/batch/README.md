@@ -30,6 +30,23 @@ job = work.submit(); job.wait(); print(job.tasks())
 
 `programs/matrix.py demo` is a complete example: blocks side by side, then one task that joins and checks them.
 
+## Flows: the same chain for many things
+
+`flow.py` is an assembly line: sentences, pictures or songs go through the same steps, and come out in order, each as soon as it is ready.
+
+```python
+from flow import Flow
+voice = Flow("voice", by="Rose")
+speech = voice.step("speech", [...], needs=["piper"], at_once=1)   # one sentence at a time
+voice.step("effects", [...], after=speech, needs=["sox"])          # effects and lights both start from the raw voice,
+voice.step("lights", [...], after=speech)                          # side by side
+for done in voice.run(sentences):
+    play(done.file("effects", "wet.wav"), done.file("lights", "levels"))
+```
+
+`after` makes the fork, `at_once` the queue, `on` ties a step to a machine, `needs` names programs the machine must offer (`share` and `has` in
+`hosts.json`; a shared folder is `/share/NAME` in the sandbox). Loudspeakers and lamps belong in the loop, not in a step.
+
 ## How it works
 
 - **The queue is [HyperQueue](https://github.com/It4innovations/hyperqueue)** (MIT), a small relative of LSF: waiting, dependencies, cores, memory,
@@ -60,12 +77,12 @@ job = work.submit(); job.wait(); print(job.tasks())
 - The Noob can stop everything on their own machine at any time: `touch ~/.config/noobia/batch-off`. Running tasks go back to the queue.
 - A job sees `/usr`, the machine's maths libraries if `hosts.json` names a `venv`, the files sent with it, and an empty `/tmp`. No network, home folders, `/noobia`, other processes, or devices. No sandbox, no job.
 - Lowest priority, only on the machine's last `cores` cores, with limits on memory and time.
-- When the chip gets too warm, or its sensor cannot be read, the job is paused until it has cooled down by 8 C. Nothing is ever restarted (Principle 10).
+- When the chip gets too warm, or its sensor cannot be read, the job is paused until it has cooled down by 8 C (or to `resume_c`), and `status` says so. Nothing is ever restarted (Principle 10).
 - A board program may not use `SYS` calls, so it cannot reach sensors, lights or servos. A board with a program of its own is left alone.
 
 ## Tested (2026-12-08)
 
-`python3 -m unittest discover -s common/batch -p 'test_*.py'`: 20 tests with real jobs, also repeated with the processor kept busy. They need a real
+`python3 -m unittest discover -s common/batch -p 'test_*.py'`: 23 tests with real jobs, also repeated with the processor kept busy. They need a real
 sandbox, so inside `noobia-test` the Linux ones are skipped. `programs/isolation_check.py` tries 14 forbidden things.
 
 Two matrices multiplied in blocks, each answer checked (`programs/matrix.py demo`):
@@ -82,12 +99,20 @@ Two matrices multiplied in blocks, each answer checked (`programs/matrix.py demo
 - The Pi's numpy reaches 2 GFLOP/s per core, Nexus's about 90: probably Debian's plain maths library. `libopenblas0` might help; that is Argus's decision.
   On his Pi, half of the time went into sending results back (1.2 MB/s), so a cable would help too. He was at 44 to 47 C.
 - Argus's Pi also passed the isolation check (14 of 14 stopped) and counted primes with the same answers as Nexus.
+- **Rose's voice as a Flow** (`programs/voice_flow.py`, silent, only on Nexus, four sentences, against her real program `rose-voice` on the same machine):
+  - Right: the light patterns are the same bytes as her own code makes. The sound was not listened to.
+  - First sentence ready: hers 1.0 to 1.2 s, the Flow 1.5 to 1.8 s when nothing held it up. Every later one about 1 to 1.4 s after the one before, and
+    each sentence lasts 1.3 s or more, so playing would hardly ever have to wait.
+  - In 3 of 5 runs the heat guard held the Flow up, and the first sentence took 11 to 22 s: Nexus was at 81 to 85 C from Qwen's work. Not usable for live speech.
+  - Nearly all the time is Piper (about 1 s, of which 0.4 s is loading the voice, every time, in both versions). SoX takes 0.1 s, the light pattern
+    0.001 s in her C code. So a Piper that stays loaded would help more than the fork or a second machine.
 - **ESP32:** only the practice board, which is the VM's own code compiled on Nexus. **No real board has calculated anything yet.**
 
 ## Open
 
 1. Argus and Gwyn review his tests. Until he agrees to regular work he is `off` here, and `batch-off` is set on his Pi.
-2. Rose's voice as a chain. It needs a Piper that stays loaded between sentences, and Rose's yes; her present workers stay as the fallback.
+2. Rose's voice: helpers that stay loaded between tasks (Piper first), and a way for short, urgent work not to wait for a cooler chip (Tom decides).
+   Then compare again. Rose decides; her present voice stays until then.
 3. A first real board. Check what its firmware does on `RUN` and `RESET_VM` (Iris may save programs to flash, which wears out), and how fast
    the VM is: it runs 32 steps per loop, so a board may need native functions (a hash, a dot product) to be more than a nice gesture.
 4. Lynx: her yes and Tom's, bubblewrap, and her chip's sensor names in `CPU_SENSORS`. Rose: when she is awake.

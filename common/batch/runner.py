@@ -77,7 +77,7 @@ def signal_all(pids, number):
             pass
 
 
-def sandbox(work, env, command, venv=None, gpu=False):
+def sandbox(work, env, command, venv=None, gpu=False, share=None):
     args = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--proc", "/proc", "--dev", "/dev",
             "--tmpfs", "/tmp", "--ro-bind", "/usr", "/usr", "--bind", work, "/work", "--chdir", "/work"]
     for name in ("/bin", "/sbin", "/lib", "/lib64"):
@@ -91,6 +91,8 @@ def sandbox(work, env, command, venv=None, gpu=False):
     if venv:    # the machine's own maths libraries, read-only
         args += ["--ro-bind", venv, venv]
         path = venv + "/bin:" + path
+    for name, folder in (share or {}).items():      # programs this machine offers, such as Piper, under the same name everywhere
+        args += ["--ro-bind", os.path.expanduser(folder), "/share/" + name]
     if gpu:
         for name in glob.glob("/dev/nvidia*"):
             args += ["--dev-bind", name, name]
@@ -131,7 +133,7 @@ def run(ask, files, work):
     top = os.path.dirname(work)
     started, paused, pause_from, why = time.monotonic(), 0.0, None, None
     with open(top + "/stdout", "wb") as out, open(top + "/stderr", "wb") as err:
-        job = subprocess.Popen(sandbox(work, ask["env"], ask["command"], ask.get("venv"), ask.get("gpu")), stdin=subprocess.DEVNULL, stdout=out, stderr=err, preexec_fn=lower)
+        job = subprocess.Popen(sandbox(work, ask["env"], ask["command"], ask.get("venv"), ask.get("gpu"), ask.get("share")), stdin=subprocess.DEVNULL, stdout=out, stderr=err, preexec_fn=lower)
         try:
             turn = 0
             while job.poll() is None:
@@ -148,9 +150,11 @@ def run(ask, files, work):
                 if pause_from is None and (heat is None or heat >= ask["pause_c"]):
                     signal_all(pids, signal.SIGSTOP)
                     pause_from = now
-                elif pause_from is not None and heat is not None and heat <= ask["pause_c"] - 8:
+                    print("paused: " + ("no CPU temperature readable" if heat is None else f"chip at {heat:.0f} C"), file=sys.stderr, flush=True)
+                elif pause_from is not None and heat is not None and heat <= ask["resume_c"]:
                     signal_all(reversed(pids), signal.SIGCONT)
                     paused, pause_from = paused + now - pause_from, None
+                    print("going on", file=sys.stderr, flush=True)
                 if used > ask["mem_mb"]:
                     why = f"over its memory limit ({used:.0f} of {ask['mem_mb']} MB)"
                     break

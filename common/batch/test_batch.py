@@ -219,6 +219,58 @@ print(j.output(3), end=""); t = j.tasks(); print([x["state"] for x in t], max(t[
         self.assertEqual(lines[:3], ["first", "data", "side by side"], done.stderr)
         self.assertRegex(lines[3], r"\['finished', 'finished', 'finished', 'finished', 'failed', '(canceled|aborted)'\] True")
 
+    def flow(self, body):
+        code = f"""
+import sys, time; sys.path.insert(0, {str(HERE)!r})
+from flow import Flow, FlowError
+f = Flow("line", by="Tester")
+def span(d, step): x = d.facts(step); return x["started"], x["ended"]
+def most(spans): return max(sum(a <= t < b for a, b in spans) for t, _ in spans)
+""" + body
+        done = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True, timeout=80)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.splitlines()
+
+    def test_flow_fork_order_and_limits(self):
+        self.hosts(Here={**LINUX, "cores": 6, "jobs": 6})
+        lines = self.flow("""
+a = f.step("raw", ["sh", "-c", "sleep 0.6; tr a-z A-Z < item > out/raw"], at_once=1)
+b = f.step("left", ["sh", "-c", "sleep 0.8; echo left; cat in/raw/raw"], after=a, at_once=2)
+f.step("right", ["sh", "-c", "sleep 0.8; echo right; cat in/raw/raw"], after=[a])
+got = []
+for d in f.run(["one", "two", "three", "four"]):
+    got.append((d, time.time())); print(d.number, d.text("left").split(), d.text("right").split(), d.file("raw", "raw").read_text())
+ds = [d for d, _ in got]
+print(most([span(d, "raw") for d in ds]), most([span(d, "left") for d in ds]) <= 2)
+l, r = span(ds[0], "left"), span(ds[0], "right"); print(max(l[0], r[0]) < min(l[1], r[1]))        # the fork runs side by side
+print(got[0][1] < span(ds[3], "raw")[1])                                                         # the first is handed over while the last is still being made
+""")
+        self.assertEqual(lines, ["0 ['left', 'ONE'] ['right', 'ONE'] ONE", "1 ['left', 'TWO'] ['right', 'TWO'] TWO", "2 ['left', 'THREE'] ['right', 'THREE'] THREE",
+                                 "3 ['left', 'FOUR'] ['right', 'FOUR'] FOUR", "1 True", "True", "True"])
+
+    def test_flow_failure_and_leaving_early(self):
+        lines = self.flow("""
+f.step("check", ["sh", "-c", "grep -v bad item || { echo no good >&2; exit 3; }"], at_once=1)
+try:
+    for d in f.run(["fine", "bad", "never"]): print(d.text("check").strip())
+except FlowError as e: print(e)
+g = Flow("early", by="Tester"); g.step("s", ["sh", "-c", "sleep 1"], at_once=1)
+for d in g.run(range(5)): break
+""" + "del d; import gc; gc.collect()\nprint(sorted({t['state'] for t in g.job.tasks()}))\n")
+        self.assertEqual(lines[:2], ["fine", "check failed for item 1: no good"])
+        self.assertEqual(lines[2], "['canceled', 'finished']")
+
+    def test_needed_program_decides_the_machine(self):
+        (self.top / "tools").mkdir()
+        (self.top / "tools/word").write_text("hello")
+        self.hosts(Without=LINUX, With={**LINUX, "share": {"tools": str(self.top / "tools")}})
+        self.assertEqual(self.flow("""
+f.step("s", ["cat", "/share/tools/word"], needs=["tools"])
+for d in f.run(["x"]): print(d.text("s"), d.facts("s")["host"])
+try: Flow("x").step("s", ["true"], after="nothing")
+except ValueError as e: print(e)
+"""), ["hello With", "s comes after nothing, which is not a step yet"])
+
     def test_switch_on_the_machine_wins(self):
         job = self.submit("--", "sleep", "3")
         self.until(lambda: self.task(job)["state"] == "running")
@@ -258,8 +310,8 @@ print(j.output(3), end=""); t = j.tasks(); print([x["state"] for x in t], max(t[
             heat.write_text("40")
             empty = io.BytesIO()
             tarfile.open(fileobj=empty, mode="w").close()
-            ask = {"command": ["sleep", "2"], "env": {}, "cores": 1, "mem_mb": 200, "seconds": 10, "wall_s": wall, "pause_c": 70, "tar_bytes": len(empty.getvalue())}
-            process = subprocess.Popen([sys.executable, "-I", "-c", source], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=self.env)
+            ask = {"command": ["sleep", "2"], "env": {}, "cores": 1, "mem_mb": 200, "seconds": 10, "wall_s": wall, "pause_c": 70, "resume_c": 62, "tar_bytes": len(empty.getvalue())}
+            process = subprocess.Popen([sys.executable, "-I", "-c", source], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.top / "said", "w"), env=self.env)
             process.stdin.write(json.dumps(ask).encode() + b"\n" + empty.getvalue())
             process.stdin.flush()
             time.sleep(1)
@@ -276,6 +328,7 @@ print(j.output(3), end=""); t = j.tasks(); print([x["state"] for x in t], max(t[
         done = result(process)
         self.assertEqual((done["exit"], done["stopped"]), (0, None))
         self.assertGreater(done["paused"], 1)
+        self.assertEqual((self.top / "said").read_text(), "paused: no CPU temperature readable\ngoing on\n")
         process = start(3)
         heat.write_text("90")   # stays hot
         self.assertIn("on the clock", result(process)["stopped"])

@@ -188,6 +188,22 @@ class GpuArbiterTest(unittest.TestCase):
         self.assertGreaterEqual(waited, 0.05)
         self.assertTrue(arb.release_ticket(tid))
 
+    def test_ticket_releases_slot_if_external_poll_aborts(self):
+        def aborting_busy():
+            raise KeyboardInterrupt("simulated disconnect")
+
+        arb = proxy.GpuArbiter(
+            low_idle_wait_s=0.0,
+            external_busy=aborting_busy,
+            external_poll_s=0.02,
+            external_max_wait_s=1.0,
+        )
+        with self.assertRaises(KeyboardInterrupt):
+            arb.reserve_ticket("high", ttl_s=5.0)
+        self.assertFalse(arb.status()["busy"])
+        with arb.acquire("low"):
+            self.assertEqual(arb.status()["holder"], "low")
+
 
 if __name__ == "__main__":
     unittest.main()

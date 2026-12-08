@@ -54,6 +54,7 @@ class GpuArbiter:
         self._cond = threading.Condition()
         self._busy = False
         self._holder: str | None = None
+        self._slot_gen = 0
         self._ticket: str | None = None
         self._ticket_expires: float = 0.0
         self._high_waiting = 0
@@ -84,6 +85,7 @@ class GpuArbiter:
                 self._high_waiting -= 1
             self._busy = True
             self._holder = "high"
+            self._slot_gen += 1
         else:
             self._low_waiting += 1
             try:
@@ -102,6 +104,7 @@ class GpuArbiter:
                 self._low_waiting -= 1
             self._busy = True
             self._holder = "low"
+            self._slot_gen += 1
 
     def _release_locked(self) -> None:
         self._busy = False
@@ -120,16 +123,25 @@ class GpuArbiter:
         """
         with self._cond:
             self._wait_for_slot_locked(priority)
+            my_gen = self._slot_gen
         if self._external_busy is not None:
-            deadline = self._clock() + self._external_max_wait_s
-            while self._clock() < deadline:
-                try:
-                    if not self._external_busy():
+            try:
+                deadline = self._clock() + self._external_max_wait_s
+                while self._clock() < deadline:
+                    try:
+                        if not self._external_busy():
+                            break
+                    except Exception:
                         break
-                except Exception:
-                    break
-                time.sleep(min(self._external_poll_s, max(0.01, deadline - self._clock())))
+                    time.sleep(min(self._external_poll_s, max(0.01, deadline - self._clock())))
+            except BaseException:
+                with self._cond:
+                    if self._busy and self._slot_gen == my_gen:
+                        self._release_locked()
+                raise
         with self._cond:
+            if not self._busy or self._slot_gen != my_gen:
+                self._wait_for_slot_locked(priority)
             ticket = secrets.token_hex(16)
             self._ticket = ticket
             self._ticket_expires = self._clock() + max(1.0, float(ttl_s))

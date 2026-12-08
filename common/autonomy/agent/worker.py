@@ -229,30 +229,6 @@ def release_gpu_ticket(ticket: str | None, base: str | None, key: str | None) ->
         pass
 
 
-def inference_gpu_free(timeout: float = 2.0) -> bool:
-    """True unless Nexus reports its local GPU/Ollama queue is currently busy.
-
-    Used before claiming pending jobs so senses and voice keep accumulating on
-    disk while another caller holds the RTX 5090, then enter ONE fresh turn the
-    moment the GPU frees up. Fails open on missing /gpu/status or network error.
-    """
-    for b in settings().backends:
-        tier, base = b.get("tier"), b.get("base_url", "")
-        if tier in ("nexus", "local") and base:
-            url = (base[:-3] if base.endswith("/v1") else base).rstrip("/") + "/gpu/status"
-            try:
-                with urllib.request.urlopen(url, timeout=timeout) as response:
-                    if response.status != 200:
-                        return True
-                    data = json.loads(response.read().decode("utf-8"))
-                    if isinstance(data, dict) and (data.get("busy") is True or data.get("ollama_busy") is True):
-                        return False
-                    return True
-            except Exception:
-                return True
-    return True
-
-
 def inference_ready() -> bool:
     """Keep a job pending until her inference can start. A private brain that answers
     but is unhealthy means wait: never fall through to cloud credits for that."""

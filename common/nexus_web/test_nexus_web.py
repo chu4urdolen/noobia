@@ -241,7 +241,7 @@ class ServerTest(unittest.TestCase):
     def test_data_endpoints(self):
         self.assertTrue(json.loads(self.get("/api/v1/host")[2])["fake"])
         nexus = json.loads(self.get("/api/v1/nexus")[2])
-        self.assertEqual(nexus["pages"], ["/", "/ollama", "/argus", "/aigel", "/senses"])
+        self.assertEqual(nexus["pages"], ["/", "/ollama", "/argus", "/projects", "/aigel", "/senses"])
         self.assertTrue(json.loads(self.get("/api/v1/ollama")[2])["fake"])
         self.assertTrue(json.loads(self.get("/api/v1/presence")[2])["fake"])
         self.assertTrue(json.loads(self.get("/api/v1/nexus")[2])["aigel"])

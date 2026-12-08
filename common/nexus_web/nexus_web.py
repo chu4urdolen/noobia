@@ -14,6 +14,8 @@ One port for Nexus's pages instead of one per page:
     /noob/<name>         one page per Noob: tools, senses, and continuity (journal,
                          notes, life story, read live from their machine while online)
     /api/v1/noob/<name>  that page's data (JSON, cached 60 s)
+    /projects, /projects/<name>   Noobia's projects from forge memory: spec, notes, paths
+    /api/v1/projects, /api/v1/projects/<name>   their data (JSON, cached 30 s)
     /api/v1/presence     the hub's Noobs and services (JSON, every 30 s)
     /api/v1/host         the hub's health, ports, boots, disks, work (JSON, every 5 s)
     /api/v1/ollama       the Ollama view's data (JSON, every 2 s)
@@ -57,6 +59,7 @@ import host_stats  # noqa: E402
 import noob_profile  # noqa: E402
 import ollama_stats  # noqa: E402
 import presence  # noqa: E402
+import projects  # noqa: E402
 import wall  # noqa: E402
 
 PAGES = {"/": "hub.html", "/ollama": "ollama.html", "/argus": "argus.html", "/wall": "wall.html"}
@@ -78,7 +81,7 @@ def load_senses():
     return module.SensesGUIHandler
 
 
-def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profiles=None, board=None):
+def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profiles=None, board=None, work=None):
     """aigel: (intake, web, require_signed_agent_replies) or None; senses: handler class or None."""
     bases = []
     web = None
@@ -89,6 +92,7 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
     if senses is not None:
         bases.append(senses)
     has_aigel = aigel is not None
+    work = work or projects.Projects()
     if not bases:
         bases.append(BaseHTTPRequestHandler)
 
@@ -229,6 +233,22 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 else:
                     self._json(200, found)
                 return
+            if re.fullmatch(r"/projects(/[A-Za-z0-9_.-]{1,64})?/?", path):
+                self._reply(200, read_page("projects.html"), "text/html; charset=utf-8")
+                return
+            project_api = re.fullmatch(r"/api/v1/projects(?:/([A-Za-z0-9_.-]{1,64}))?", path)
+            if project_api:
+                name = project_api.group(1)
+                try:
+                    found = work.get(name) if name else work.list()
+                except projects.ProjectsUnavailable as exc:
+                    self._json(503, {"error": str(exc)})
+                    return
+                if found is None:
+                    self._json(404, {"error": f"no project named {name!r}"})
+                else:
+                    self._json(200, found)
+                return
             if path in PAGES:
                 if path == "/argus" and not self._argus_auth():
                     return
@@ -266,7 +286,7 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 return
             if path == "/api/v1/nexus":
                 self._json(200, {"service": "nexus-web", "aigel": has_aigel, "senses": senses is not None,
-                                 "pages": ["/", "/ollama", "/argus"] + (["/aigel"] if has_aigel else [])
+                                 "pages": ["/", "/ollama", "/argus", "/projects"] + (["/aigel"] if has_aigel else [])
                                           + (["/senses"] if senses is not None else [])})
                 return
             if self._dushich("GET", path):

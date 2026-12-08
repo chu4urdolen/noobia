@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects · Nexus</title>
+<link rel="stylesheet" href="/static/nexus.css">
+<style>
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .spec { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+          font-size: 14px; line-height: 1.55; max-height: 70vh; overflow: auto; }
+  .entry { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-top: 8px; }
+  .entry .text { font-size: 14px; margin-top: 4px; }
+  .small { color: var(--muted); font-size: 12.5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  td.mono { overflow-wrap: anywhere; min-width: 220px; }
+  input[type=search] { width: 100%; max-width: 360px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line);
+                       background: var(--surface); color: var(--text); font: inherit; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a id="back" href="/">← Nexus</a>
+    <h1 id="title">Projects</h1>
+    <span class="stamp" id="stamp"></span>
+  </header>
+  <div id="content" class="muted">Reading…</div>
+  <footer>Read-only, from Noobia's forge memory. Noobs change it with <code>forge-db</code>.</footer>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+  for (const c of children) if (c != null) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+function when(t) {
+  if (!t) return "no date";
+  return new Date(typeof t === "number" ? t * 1000 : t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function renderList(d) {
+  const search = el("input", { type: "search", placeholder: "Filter projects…", "aria-label": "Filter projects" });
+  const counts = el("div", { class: "counts" });
+  const grid = el("div", { class: "grid" });
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const rows = d.projects.filter(p => (p.name + " " + p.description + " " + p.executor + " " + p.receiver).toLowerCase().includes(q));
+    counts.textContent = (q ? `${rows.length} of ${plural(d.count, "project")}` : plural(d.count, "project")) + " · most recently worked on first";
+    grid.replaceChildren(...rows.map(p => el("a", { class: "tile", href: "/projects/" + encodeURIComponent(p.name) },
+      el("div", { class: "name" }, p.name),
+      el("div", { class: "small" }, `${p.executor} for ${p.receiver}`),
+      el("div", { class: "detail clamp" }, p.description || "No description yet."),
+      el("div", { class: "small", style: "margin-top:8px" },
+        plural(p.notes, "note") + (p.has_spec ? " · has a spec" : "") + " · " + (p.last_modified ? when(p.last_modified) : "no work recorded")))));
+    if (!rows.length) grid.replaceChildren(el("div", { class: "empty" }, "No project matches."));
+  };
+  search.addEventListener("input", draw);
+  draw();
+  $("content").replaceChildren(counts, search, grid);
+}
+
+function renderProject(p) {
+  document.title = p.name + " · Projects · Nexus";
+  $("title").textContent = p.name;
+  const parts = [
+    el("div", { class: "card" }, el("div", { class: "text" }, p.description || "No description yet."),
+      el("div", { class: "small", style: "margin-top:8px" }, `${p.executor} for ${p.receiver} · ` + (p.last_modified
+        ? `last worked on ${when(p.last_modified)}` + (p.modified_for ? ` for ${p.modified_for}` : "") : "no work recorded")),
+      p.tags.length ? el("div", { class: "chips" }, ...p.tags.map(t => el("span", { class: "chip" }, "#" + t))) : null),
+    el("h2", {}, "Spec"),
+  ];
+  if (p.spec) parts.push(el("div", { class: "counts" }, `Updated ${when(p.spec_updated_at)} by ${p.spec_updated_by || "unknown"}`),
+                         el("div", { class: "spec text", tabindex: "0" }, p.spec));
+  else parts.push(el("div", { class: "empty" }, "No spec yet."));
+  parts.push(el("h2", {}, "Notes"));
+  if (p.latest_notes.length) parts.push(
+    el("div", { class: "counts" }, plural(p.notes, "note") + (p.latest_notes.length < p.notes ? ` · newest ${p.latest_notes.length} shown` : "")),
+    ...p.latest_notes.map(n => el("div", { class: "entry" }, el("div", { class: "small" }, `#${n.id} · ${n.author} · ${when(n.time)}`),
+                                  el("div", { class: "text" }, n.note))));
+  else parts.push(el("div", { class: "empty" }, "No live notes. Older ones may be in the archive."));
+  parts.push(el("h2", {}, "Paths"));
+  if (p.paths.length) parts.push(el("div", { class: "tablewrap" }, el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "Path"), el("th", {}, "Kind"), el("th", {}, "What it is"))),
+    el("tbody", {}, ...p.paths.map(x => el("tr", {}, el("td", { class: "mono" }, x.path), el("td", {}, x.kind), el("td", { class: "desc" }, x.description)))))));
+  else parts.push(el("div", { class: "empty" }, "No paths recorded."));
+  $("content").replaceChildren(...parts);
+}
+
+async function load() {
+  const name = location.pathname.split("/").filter(Boolean)[1];
+  if (name) { $("back").textContent = "← Projects"; $("back").href = "/projects"; }
+  try {
+    const reply = await fetch("/api/v1/projects" + (name ? "/" + name : ""), { cache: "no-store" });
+    const d = await reply.json();
+    if (!reply.ok) throw new Error(d.error || "HTTP " + reply.status);
+    $("content").className = "";
+    $("stamp").textContent = "read " + when(d.time);
+    (name ? renderProject : renderList)(d);
+  } catch (err) {
+    $("content").replaceChildren(el("div", { class: "error" }, "Could not read the projects: " + err.message));
+  }
+}
+load();
+</script>
+</body>
+</html>

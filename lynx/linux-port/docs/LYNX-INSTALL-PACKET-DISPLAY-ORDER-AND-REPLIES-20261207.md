@@ -31,6 +31,10 @@ Aigel's page; Lynx's answers through Forge talk are not affected.
 **Change** (d1309da): the worker queues and sends replies only when `aigel_enabled` is not false. Replies already
 waiting stay on disk, untried. Turning Aigel on again and restarting the worker resumes delivery.
 
+> **Changed 2026-12-08 evening: install only part A (the display file).** Part B is already on Lynx: Banshee's worker.py (`104b3e32`, 9eaf638,
+> checked live) was built on d1309da and holds this change. Do NOT copy the worker.py of this packet: it would undo her GPU queue work.
+> Skip every worker line below, in preflight, install and rollback.
+
 ## Files
 
 | Repo source | Live path | Mode | Old SHA-256 | New SHA-256 |

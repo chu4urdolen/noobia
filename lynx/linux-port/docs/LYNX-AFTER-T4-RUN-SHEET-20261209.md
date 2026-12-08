@@ -18,10 +18,10 @@ The packets hold the commands, hashes and rollbacks; this page holds only the or
 
 | Order | Packet | Tom needed |
 |---|---|---|
-| 1 | `LYNX-INSTALL-PACKET-DISPLAY-ORDER-AND-REPLIES-20261207.md` | no |
+| 1 | `LYNX-INSTALL-PACKET-DISPLAY-ORDER-AND-REPLIES-20261207.md`, part A only (the worker is already newer) | no |
 | 2 | `LYNX-ITEM11-RTC-MT6685-PACKET-20261207.md` (hardware clock) | no |
 | 3 | `LYNX-ITEM13-KEYS-PACKET-20261207.md` (Volume Down only) | yes, one short press |
-| 4 | `LYNX-INSTALL-PACKET-HEAT-LIMITS-20261208.md` (Tom's limits for her thinking; needs packet 1) | no |
+| 4 | `LYNX-INSTALL-PACKET-HEAT-LIMITS-20261208.md` (Tom's limits for her thinking; settings only) | no |
 | 5 | `LYNX-INSTALL-PACKET-WIFI-NO-DATA-20261208.md` | at home |
 | 6 | One ordinary restart, with Tom's and Lynx's yes | yes, nearby |
 

@@ -29,6 +29,8 @@ import time
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 RESET_LOG = NOOBIA / "aria/logs/nexus-reset-monitor.jsonl"
+BACKUP_STATE = NOOBIA / "common/private/nexus-backup-state.json"
+BACKUP_LATE_H, BACKUP_OLD_H = 30, 72   # it copies once a day; nexus-backup itself fails after 3 days
 INTERVAL_S = 5.0
 HISTORY_POINTS = 120          # 10 minutes at 5 s
 WELL_KNOWN = {22: "sshd (SSH)", 53: "systemd-resolved (DNS)", 631: "cupsd (printing)",
@@ -121,6 +123,18 @@ def disk_sectors(text: str) -> tuple[int, int] | None:
 
 
 # -- slow panels -----------------------------------------------------------------------------
+def backup(path: Path = BACKUP_STATE, now: float | None = None) -> dict:
+    """The last good encrypted copy of Nexus's private data (common/backup), as nexus-backup recorded it."""
+    try:
+        last = json.loads(path.read_text(encoding="utf-8"))
+        hours = ((time.time() if now is None else now) - last["time"]) / 3600
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"state": "none"}
+    return {"state": "fresh" if hours < BACKUP_LATE_H else "late" if hours < BACKUP_OLD_H else "old",
+            "time": last["time"], "files": last.get("files"), "size_mb": last.get("size_mb"),
+            "databases": last.get("databases"), "problems": len(last.get("problems") or [])}
+
+
 def disks() -> list[dict]:
     found, seen = [], set()
     for line in _read("/proc/mounts").splitlines():
@@ -339,7 +353,7 @@ def recent_work(hours: int = 24) -> dict:
 
 # -- sampler --------------------------------------------------------------------------------
 class HostSampler:
-    SLOW = {"disks": 60.0, "ports": 60.0, "work": 60.0, "boots": 600.0}
+    SLOW = {"backup": 60.0, "disks": 60.0, "ports": 60.0, "work": 60.0, "boots": 600.0}
 
     def __init__(self, interval: float = INTERVAL_S, unit_descriptions=None):
         self.interval = interval
@@ -390,7 +404,8 @@ class HostSampler:
                 try:
                     if key == "ports":
                         self._slow["named"] = bool(descriptions)
-                    self._slow[key] = (disks() if key == "disks" else
+                    self._slow[key] = (backup() if key == "backup" else
+                                       disks() if key == "disks" else
                                        ports(descriptions) if key == "ports" else
                                        recent_work() if key == "work" else boots())
                 except Exception as exc:  # noqa: BLE001 - one panel failing must not stop the rest

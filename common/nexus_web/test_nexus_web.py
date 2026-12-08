@@ -68,6 +68,17 @@ class ParserTest(unittest.TestCase):
 
 
 class HostStatsTest(unittest.TestCase):
+    def test_backup_state_follows_the_age_of_the_last_good_copy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.json"
+            self.assertEqual(host_stats.backup(path), {"state": "none"})
+            path.write_text(json.dumps({"time": 1000, "files": 5, "size_mb": 2, "databases": 1, "problems": ["x"]}))
+            for hours, state in ((1, "fresh"), (31, "late"), (73, "old")):
+                self.assertEqual(host_stats.backup(path, 1000 + hours * 3600)["state"], state)
+            self.assertEqual(host_stats.backup(path, 1000)["problems"], 1)
+            path.write_text("half a fi")
+            self.assertEqual(host_stats.backup(path), {"state": "none"})
+
     def test_vitals_parsers(self):
         self.assertEqual(host_stats.cpu_times("cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 2 3 4"), (150, 1000))
         mem = host_stats.meminfo("MemTotal: 2097152 kB\nMemAvailable: 1048576 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB")

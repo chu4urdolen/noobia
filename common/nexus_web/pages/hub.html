@@ -65,6 +65,8 @@
     <div>
       <h2>Disks</h2>
       <div id="disks"></div>
+      <h2>Backup of private data</h2>
+      <div id="backup"></div>
     </div>
   </div>
 
@@ -114,13 +116,17 @@ const STATE = {
   inactive:  { label: "stopped",    color: "var(--muted)" },
   clean:     { label: "clean shutdown", color: "var(--good)" },
   unexpected:{ label: "unexpected reset", color: "var(--critical)" },
+  fresh:     { label: "up to date", color: "var(--good)" },
+  late:      { label: "late",       color: "var(--warning)" },
+  old:       { label: "too old",    color: "var(--critical)" },
+  none:      { label: "no good copy", color: "var(--critical)" },
   running:   { label: "running now", color: "var(--accent)" },
   lan:       { label: "LAN",        color: "var(--warning)" },
   local:     { label: "this machine", color: "var(--muted)" },
 };
 const ICON = { online: "●", reachable: "◐", offline: "○", unknown: "?", human: "♥", active: "●",
                activating: "◐", failed: "✕", inactive: "○", clean: "✓", unexpected: "⚡", running: "▶",
-               lan: "⇄", local: "⌂" };
+               fresh: "✓", late: "◐", old: "✕", none: "✕", lan: "⇄", local: "⌂" };
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -221,6 +227,13 @@ async function refreshHost() {
         el("td", {}, `${fmt(k.used_gib, 0)} of ${fmt(k.total_gib, 0)} GiB`),
         el("td", { style: "width:35%" }, `${k.used_pct}%`, el("div", { class: "bar" }, fill)));
     })));
+  }
+  if (d.backup && d.backup.state) {
+    const b = d.backup;
+    document.getElementById("backup").replaceChildren(chip(b.state),
+      el("div", { class: "muted", style: "margin-top:6px" }, b.state === "none" ? "Ask nexus-backup status on Nexus why." :
+        `last good copy ${since(b.time)} on Argus's Pi · ${fmt(b.files)} files, ${fmt(b.size_mb)} MB, ${fmt(b.databases)} databases` +
+        (b.problems ? ` · ${b.problems} could not be copied` : "")));
   }
   if (d.ports && d.ports.ports) {
     const host = location.hostname;

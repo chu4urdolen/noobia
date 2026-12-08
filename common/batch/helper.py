@@ -38,27 +38,23 @@ def receive(connection: socket.socket) -> dict:
 
 def ask(path: Path, text: str, seconds: float, pause_c: float, resume_c: float, start) -> dict:
     """{'data', 'seconds', 'paused'} or {'stopped'} or {'refused'}. `start` starts the helper when none is listening."""
-    end = time.monotonic() + 15
-    started = False
-    while True:
-        connection = socket.socket(socket.AF_UNIX)
-        try:
-            connection.connect(str(path))
-            break
-        except OSError:
-            connection.close()
-            if not started:
+    end, why = time.monotonic() + 15, "nobody is listening"
+    while time.monotonic() < end:
+        with socket.socket(socket.AF_UNIX) as connection:
+            try:
+                connection.connect(str(path))
+            except OSError:
                 start()
-                started = True
-            if time.monotonic() > end:
-                return {"stopped": "the helper does not start"}
-            time.sleep(0.02)
-    with connection:
-        connection.sendall(json.dumps({"text": text, "seconds": seconds, "pause_c": pause_c, "resume_c": resume_c}).encode() + b"\n")
-        try:
-            return receive(connection)
-        except (OSError, ValueError) as error:
-            return {"stopped": f"the helper went away: {error}"}
+                time.sleep(0.02)
+                continue
+            try:
+                connection.sendall(json.dumps({"text": text, "seconds": seconds, "pause_c": pause_c, "resume_c": resume_c}).encode() + b"\n")
+                return receive(connection)
+            except (OSError, ValueError) as error:
+                # A helper answers even when its program crashes. No answer: it was just leaving and never saw this request, so ask a fresh one.
+                why = str(error)
+                time.sleep(0.05)
+    return {"stopped": f"the helper does not answer: {why}"}
 
 
 def work(program: subprocess.Popen, folder: str, request: dict, number: int, gone) -> dict:

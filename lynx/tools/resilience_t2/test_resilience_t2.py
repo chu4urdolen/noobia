@@ -343,6 +343,7 @@ class TestMode5WifiLoss(unittest.TestCase):
                        LYNX_IP_CMD=str(fake_ip),
                        LYNX_UDHCPC_CMD=str(fake_udhcpc),
                        LYNX_WIFI_RECOVER_DISABLE=str(tmp / "disable"),
+                       LYNX_PING_CMD="/bin/true",
                        LYNX_WPA_ALIVE_OVERRIDE="1")
 
             # 1) Healthy -> ok, udhcpc NOT called
@@ -357,6 +358,62 @@ class TestMode5WifiLoss(unittest.TestCase):
             self.assertEqual(p.returncode, 0)
             self.assertIn("RECOVERED", p.stdout)
             self.assertIn("udhcpc", calls.read_text(encoding="utf-8"))
+
+    def _link_env(self, tmp, ping):
+        (tmp / "net/wlan0").mkdir(parents=True)
+        (tmp / "net/wlan0/carrier").write_text("1\n", encoding="utf-8")
+        for name, body in (("ip", "echo '    inet 192.168.100.107/24 brd x scope global wlan0'"),
+                           ("cli", f'echo "cli $*" >> {tmp}/calls; echo OK'), ("dhcp", f"echo dhcp >> {tmp}/calls"),
+                           ("wpa", f"echo wpa >> {tmp}/calls"), ("ping", ping)):
+            (tmp / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+            (tmp / name).chmod(0o755)
+        return dict(os.environ, LYNX_SYS_NET=str(tmp / "net"), LYNX_IP_CMD=str(tmp / "ip"), LYNX_WPA_CLI=str(tmp / "cli"),
+                    LYNX_UDHCPC_CMD=str(tmp / "dhcp"), LYNX_WPA_CMD=str(tmp / "wpa"), LYNX_PING_CMD=str(tmp / "ping"),
+                    LYNX_WIFI_RECOVER_DISABLE=str(tmp / "disable"), LYNX_WPA_ALIVE_OVERRIDE="1")
+
+    def _once(self, ping, disable=False):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = self._link_env(tmp, ping)
+            if disable:
+                (tmp / "disable").touch()
+            p = subprocess.run(["/bin/sh", str(T2_DIR / "lynx_wifi_recover.sh"), "--once"],
+                               env=env, capture_output=True, text=True)
+            calls = tmp / "calls"
+            return p.returncode, p.stdout, calls.read_text(encoding="utf-8") if calls.exists() else ""
+
+    def test_wifi_recover_connected_but_silent_associates_again(self):
+        code, out, calls = self._once("exit 1")
+        self.assertEqual(code, 1)
+        self.assertIn("no answer", out)
+        self.assertEqual(calls, "cli -s /run/lynx -p /run/wpa_supplicant -i wlan0 reassociate\n")
+        self.assertIn("association requested", out)
+
+    def test_wifi_recover_leaves_link_alone(self):
+        router_silent = 'case "$*" in *192.168.100.106) exit 0;; esac; exit 1'
+        for name, ping in (("Nexus answers", router_silent), ("ping cannot run", "exit 2")):
+            with self.subTest(name):
+                self.assertEqual(self._once(ping)[0::2], (0, ""))
+        self.assertEqual(self._once("exit 1", disable=True)[0::2], (0, ""))
+
+    def test_wifi_recover_watch_waits_longer_each_time(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            env = dict(self._link_env(tmp, "exit 1"), LYNX_WIFI_RECOVER_INTERVAL="0.01", LYNX_WIFI_LINK_COOLDOWN_S="1",
+                       LYNX_WIFI_LINK_COOLDOWN_MAX_S="2", LYNX_WIFI_COOLDOWN_S="0")
+            (tmp / "cli").write_text(f"#!/bin/sh\ndate +%s.%N >> {tmp}/calls\n", encoding="utf-8")
+            p = subprocess.Popen(["/bin/sh", str(T2_DIR / "lynx_wifi_recover.sh"), "--watch"], env=env,
+                                 stdout=subprocess.DEVNULL, start_new_session=True)
+            try:
+                time.sleep(6.2)
+            finally:
+                os.killpg(p.pid, 15)
+                p.wait()
+            at = [float(x) for x in (tmp / "calls").read_text(encoding="utf-8").split()]
+            gaps = [b - a for a, b in zip(at, at[1:])]
+            self.assertGreaterEqual(len(gaps), 3)
+            for gap, least in zip(gaps, (1, 2, 2)):
+                self.assertTrue(least <= gap < least + 0.9, gaps)
 
 
 class TestMode6RebootAndPrivateNotesIntegrity(unittest.TestCase):

@@ -75,8 +75,8 @@ def audit(manifest, snapshot=None, now=None):
     snap_parts = (manifest.get("snapshot") or {}).get("components", {})
 
     for tool in manifest["tools"]:
-        if tool["component"] == "*":
-            continue  # aggregate overview tools report every component
+        if tool["component"] == "*" or tool.get("alias_of"):
+            continue  # aggregate overview tools report every component; a second name adds no function
         key = (f"{tool['status_source']}/{tool['component']}"
                if tool["status_source"] else AGENT)
         for target in [key] + list(tool.get("also_components", [])):

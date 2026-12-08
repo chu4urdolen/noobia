@@ -27,7 +27,7 @@ BOOT = "0fe847d2-44d6-4ac1-9000-2c99df1a51d8"
 def catalog_text(source=SOURCE):
     import hashlib
     lines = []
-    for path in sorted(source.glob("lynx_*.*")):
+    for path in sorted(source.glob("*.*")):
         if path.suffix in (".json", ".sh"):
             lines.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}")
     return ("\n".join(lines) + "\n").encode()

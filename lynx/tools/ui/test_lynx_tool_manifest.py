@@ -80,7 +80,18 @@ class SourceAgreementTest(unittest.TestCase):
             self.assertEqual(tool["timeout_s"], spec["timeout"])
             self.assertEqual(tool["nrp_id"], spec.get("nrp_id"))
             self.assertEqual(tool["inputs"],
-                             sorted(spec["inputSchema"].get("properties", {})))
+                             sorted((spec.get("inputSchema") or spec["parameters"]).get("properties", {})))
+
+    def test_renamed_tools_inherit_the_class_of_the_tool_they_run(self):
+        vibrate, pulse = self.by_name["vibrate"], self.by_name["lynx_haptic_pulse"]
+        self.assertEqual(vibrate["alias_of"], "lynx_haptic_pulse")
+        self.assertIsNone(pulse["alias_of"])
+        for key in ("effect", "group", "component", "entry"):
+            self.assertEqual(vibrate[key], pulse[key])
+        line = 'exec /usr/local/share/lynx/agent-tools/lynx_haptic_pulse.sh "$@"'
+        self.assertEqual(m.alias_target("#!/bin/sh\n" + line + "\n"), "lynx_haptic_pulse")
+        for other in ("rm -f x\n" + line, line + " --more", line + "; reboot"):
+            self.assertIsNone(m.alias_target(other), other)
 
     def test_status_source_components_match_the_phone_code(self):
         self.assertEqual(m.SOURCES["platform"][1], lynx_platform_status.COMPONENTS)

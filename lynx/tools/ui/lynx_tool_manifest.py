@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import sys
 
@@ -105,6 +106,7 @@ TOOLS = {
     "lynx_cellular_diag": ("runs_task", "radio", ("platform", "cellular"), False),
     "lynx_net_diag": ("runs_task", "radio", ("platform", "wifi"), False),
     "lynx_netintel": ("read_only", "radio", ("platform", "wifi"), False),
+    "capture_air_traffic": ("runs_task", "radio", ("platform", "wifi"), False),
     "lynx_security_status": ("read_only", "system", None, False),
     "lynx_camera_photo": ("runs_task", "camera", ("hardware", "camera"), False),
     "lynx_display_pose": ("actuates", "display", ("platform", "display"), False),
@@ -124,8 +126,22 @@ ALSO_COMPONENTS = {
 }
 
 
+ALIAS = re.compile(r'exec /usr/local/share/lynx/agent-tools/(\w+)\.sh "\$@"')
+
+
 class ManifestError(Exception):
     pass
+
+
+def alias_target(script):
+    """Name of the tool a wrapper only passes its arguments on to, or None.
+
+    Such a wrapper runs the same program, so it inherits that tool's class
+    instead of being classified a second time."""
+    lines = [line.strip() for line in script.splitlines()]
+    lines = [line for line in lines if line and not line.startswith("#")]
+    match = len(lines) == 1 and ALIAS.fullmatch(lines[0])
+    return match.group(1) if match else None
 
 
 def entry_of(script):
@@ -161,7 +177,14 @@ def source_tools(source_dir=SOURCE_DIR):
             source, _, part = key.partition("/")
             if name not in TOOLS or part not in SOURCES.get(source, ("", ()))[1]:
                 raise ManifestError(f"bad secondary component {key!r} for {name}")
-    unclassified = sorted(set(names) - set(TOOLS))
+    aliases = {}
+    for name in names:
+        target = alias_target((source_dir / f"{name}.sh").read_text(encoding="utf-8"))
+        if target and name not in TOOLS:
+            if target not in TOOLS or target not in names:
+                raise ManifestError(f"{name} passes on to {target}, which is not a classified tool")
+            aliases[name] = target
+    unclassified = sorted(set(names) - set(TOOLS) - set(aliases))
     if unclassified:
         raise ManifestError(f"unclassified tools: {unclassified}")
     stale = sorted(set(TOOLS) - set(names))
@@ -177,14 +200,15 @@ def source_tools(source_dir=SOURCE_DIR):
             raise ManifestError(f"{name}.json is not JSON: {exc}") from None
         if spec.get("name") != name:
             raise ManifestError(f"{name}.json declares name {spec.get('name')!r}")
-        schema = spec.get("inputSchema")
+        schema = spec.get("inputSchema") or spec.get("parameters")  # the agent accepts both
         if not isinstance(schema, dict) or schema.get("type") != "object":
             raise ManifestError(f"{name}.json has no object inputSchema")
         timeout = spec.get("timeout")
         if not isinstance(timeout, (int, float)) or timeout <= 0:
             raise ManifestError(f"{name}.json has no positive timeout")
-        entry = entry_of(raw_sh.decode("utf-8"))
-        effect, group, component, reports = TOOLS[name]
+        target = aliases.get(name, name)
+        entry = entry_of((source_dir / f"{target}.sh").read_text(encoding="utf-8"))
+        effect, group, component, reports = TOOLS[target]
         if component and reports:
             source, part = component
             expected = SOURCES[source][0]
@@ -202,7 +226,8 @@ def source_tools(source_dir=SOURCE_DIR):
             "status_source": component[0] if component else None,
             "component": component[1] if component else None,
             "reports_component_status": reports,
-            "also_components": list(ALSO_COMPONENTS.get(name, ())),
+            "also_components": list(ALSO_COMPONENTS.get(target, ())),
+            "alias_of": aliases.get(name),
             "inputs": sorted(properties),
             "required_inputs": sorted(schema.get("required") or []),
             "timeout_s": timeout,

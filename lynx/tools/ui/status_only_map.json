@@ -55,31 +55,8 @@
       ]
     },
     {
-      "component": "hardware/camera",
-      "priority": 3,
-      "kind": "trial_needed",
-      "owner": "Aria (camera lane)",
-      "existing_routes": [
-        {
-          "route": "NRP 394 CAMERA_STATUS",
-          "source": "lynx/tools/lynx_noob_runtime.py:728"
-        },
-        {
-          "route": "RAM-patched ISP frame capture (trial tool)",
-          "source": "lynx/tools/lynx_camsv_dmabuf_capture.py"
-        }
-      ],
-      "missing_tool": "lynx_camera_capture, only after a guarded cold-boot ISP package and a local disable switch",
-      "companions_needed": "capture must be bounded and need no stop; any preview mode needs a stop",
-      "physical_proof_absent": "main IMX890 and front S5K3P9SP untested; macro and wide produced frames only with a RAM-patched ISP; drivers are not loaded after a reboot",
-      "docs": [
-        "lynx/linux-port/docs/LYNX-CAMERA-FLASHLIGHT-20261102.md",
-        "lynx/linux-port/docs/CURRENT-HANDOFF.md"
-      ]
-    },
-    {
       "component": "hardware/gnss",
-      "priority": 4,
+      "priority": 3,
       "kind": "trial_needed",
       "owner": "Aria, last (Noob deferred)",
       "existing_routes": [
@@ -102,7 +79,7 @@
     },
     {
       "component": "peripheral/nfc",
-      "priority": 5,
+      "priority": 4,
       "kind": "trial_needed",
       "owner": "Aria (live) and Banshee (analysis)",
       "existing_routes": [
@@ -125,7 +102,7 @@
     },
     {
       "component": "platform/usb",
-      "priority": 6,
+      "priority": 5,
       "kind": "trial_needed",
       "owner": "Banshee",
       "existing_routes": [
@@ -148,7 +125,7 @@
     },
     {
       "component": "peripheral/fingerprint",
-      "priority": 7,
+      "priority": 6,
       "kind": "trial_needed",
       "owner": "Banshee (offline analysis)",
       "existing_routes": [
@@ -165,26 +142,8 @@
       ]
     },
     {
-      "component": "platform/cellular",
-      "priority": 8,
-      "kind": "blocked",
-      "owner": "Banshee (analysis) and Aria (live); no live work authorized",
-      "existing_routes": [
-        {
-          "route": "no-write modem preflight",
-          "source": "lynx/tools/lynx_modem_preflight.py"
-        }
-      ],
-      "missing_tool": "none; MD1 power-on is a recorded no-go",
-      "companions_needed": "any future modem start needs a proven RF isolation and abort gate",
-      "physical_proof_absent": "modem start, registration, and RF isolation",
-      "docs": [
-        "lynx/linux-port/docs/LYNX-MODEM-RF-ISOLATION-20261121.md"
-      ]
-    },
-    {
       "component": "platform/sim",
-      "priority": 9,
+      "priority": 7,
       "kind": "blocked",
       "owner": "Aria; Noob inserts a SIM only for a scoped trial",
       "existing_routes": [],
@@ -197,7 +156,7 @@
     },
     {
       "component": "platform/battery",
-      "priority": 10,
+      "priority": 8,
       "kind": "status_is_function",
       "owner": "none needed",
       "existing_routes": [
@@ -213,7 +172,7 @@
     },
     {
       "component": "platform/thermal",
-      "priority": 11,
+      "priority": 9,
       "kind": "status_is_function",
       "owner": "none needed",
       "existing_routes": [
@@ -229,22 +188,11 @@
     },
     {
       "component": "platform/storage",
-      "priority": 12,
+      "priority": 10,
       "kind": "status_is_function",
       "owner": "none needed",
       "existing_routes": [],
       "missing_tool": "none",
-      "companions_needed": "not applicable",
-      "physical_proof_absent": "none for reading",
-      "docs": []
-    },
-    {
-      "component": "platform/wifi",
-      "priority": 13,
-      "kind": "status_is_function",
-      "owner": "none needed",
-      "existing_routes": [],
-      "missing_tool": "none; scanning would be a radio action and is not proposed",
       "companions_needed": "not applicable",
       "physical_proof_absent": "none for reading",
       "docs": []

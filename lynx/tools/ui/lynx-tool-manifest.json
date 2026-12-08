@@ -102,11 +102,11 @@
     }
   ],
   "effects": {
-    "actuates": 5,
-    "read_only": 34,
-    "runs_task": 6,
-    "samples_microphone": 1,
-    "stops": 3
+    "actuates": 11,
+    "read_only": 43,
+    "runs_task": 14,
+    "samples_microphone": 2,
+    "stops": 6
   },
   "entity": "Lynx",
   "install_states": [
@@ -155,9 +155,38 @@
       ]
     }
   },
-  "tool_count": 49,
+  "tool_count": 76,
   "tools": [
     {
+      "alias_of": null,
+      "also_components": [],
+      "attended": [],
+      "component": "wifi",
+      "description": "Entity: Lynx. Capture over-the-air packets across all channels and interfaces into a temporary pcap file for 30s without disrupting the active connection, parse packet records, and sweep all Wi-Fi airspace channels.",
+      "effect": "runs_task",
+      "entry": {
+        "args": [],
+        "command": "inline-python"
+      },
+      "files_sha256": {
+        "json": "5fb714301cc94bc9f54c19e7c5409792d0aebd1c05e9ad44edc3af08ef5a12f9",
+        "sh": "d78949e3952ccfe8fb567952a75fa301e8f864cfbc77e0fc83fa6422ee542310"
+      },
+      "group": "radio",
+      "inputs": [
+        "fork",
+        "interface",
+        "seconds"
+      ],
+      "name": "capture_air_traffic",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "platform",
+      "timeout_s": 65
+    },
+    {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": null,
@@ -181,6 +210,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [
         "speaker-beep-2026-11-21"
@@ -208,6 +238,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "battery",
@@ -233,6 +264,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "bluetooth",
@@ -259,6 +291,34 @@
       "timeout_s": 10
     },
     {
+      "alias_of": "lynx_bluetooth",
+      "also_components": [],
+      "attended": [],
+      "component": "bluetooth",
+      "description": "Entity: Lynx. Check Bluetooth controller (HCI0) readiness and interface validation status.",
+      "effect": "read_only",
+      "entry": {
+        "args": [
+          "tool",
+          "bluetooth"
+        ],
+        "command": "lynx-hardware"
+      },
+      "files_sha256": {
+        "json": "c4a7773e5c22e166b8e37f7a6899fd54e67c281e9ddf275bd7e966696d69b4c6",
+        "sh": "2e90f6b09994f214240319862c42f6ef4f7e717c3b1173717d073f5b0f989490"
+      },
+      "group": "radio",
+      "inputs": [],
+      "name": "lynx_bluetooth_status",
+      "nrp_id": null,
+      "reports_component_status": true,
+      "required_inputs": [],
+      "status_source": "hardware",
+      "timeout_s": 10
+    },
+    {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "camera",
@@ -285,31 +345,86 @@
       "timeout_s": 10
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "camera",
-      "description": "Entity: Lynx. Look with one of your two rear cameras: take one picture and learn what objects you see (detected on Nexus). camera: 'back' (2 MP macro, default) or 'wide' (8 MP ultrawide, wider view, a little slower). Takes a few seconds. Your camera sense also looks once a minute on its own, alternating both.",
+      "description": "Entity: Lynx. Capture pictures with both cameras (front and wide rear) and analyze what objects you see (detected on Nexus).",
       "effect": "runs_task",
       "entry": {
         "args": [],
         "command": "lynx-camera-photo"
       },
       "files_sha256": {
-        "json": "30583363942e4fcf1bb57909d099e4e67f7ef6068b8199f2486d4f1f1e6c0753",
+        "json": "6d0690ab73bf91e259bc367c3bc9b813ab1164d146706ad2150098b8253022b9",
         "sh": "43926412915cec99ae31b46273f74a35ef2e38ef9f36af0f20eda49536d7fce2"
       },
       "group": "camera",
-      "inputs": [
-        "camera"
-      ],
+      "inputs": [],
       "name": "lynx_camera_photo",
       "nrp_id": null,
       "reports_component_status": false,
       "required_inputs": [],
       "status_source": "hardware",
-      "timeout_s": 45
+      "timeout_s": 150
     },
     {
+      "alias_of": "lynx_camera",
+      "also_components": [],
+      "attended": [],
+      "component": "camera",
+      "description": "Entity: Lynx. Check camera hardware readiness and interface validation status without taking a photo.",
+      "effect": "read_only",
+      "entry": {
+        "args": [
+          "tool",
+          "camera"
+        ],
+        "command": "lynx-hardware"
+      },
+      "files_sha256": {
+        "json": "b469f3c1430dbdacf33ec8714e541fa8ebfe80742fe8a1f5d2256e7cc2a6dc5b",
+        "sh": "87d6d730a9aa24327712cc776d55b07a9a5eb53ad7aec522c09b4642f2eba0bf"
+      },
+      "group": "camera",
+      "inputs": [],
+      "name": "lynx_camera_status",
+      "nrp_id": null,
+      "reports_component_status": true,
+      "required_inputs": [],
+      "status_source": "hardware",
+      "timeout_s": 10
+    },
+    {
+      "alias_of": "capture_air_traffic",
+      "also_components": [],
+      "attended": [],
+      "component": "wifi",
+      "description": "Entity: Lynx. Capture over-the-air packets across all channels and interfaces into a temporary pcap file for 30s without disrupting the active connection, parse packet records, and sweep all Wi-Fi airspace channels.",
+      "effect": "runs_task",
+      "entry": {
+        "args": [],
+        "command": "inline-python"
+      },
+      "files_sha256": {
+        "json": "6c8043fa628020b846637ed9d44a98b791d88176dcc1ae2bab407ccc3c660104",
+        "sh": "19ff3d71b05d6459e6935acd14c0910ffa422a89cdd99c77297b40b4a63e5107"
+      },
+      "group": "radio",
+      "inputs": [
+        "fork",
+        "interface",
+        "seconds"
+      ],
+      "name": "lynx_capture_air_traffic",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "platform",
+      "timeout_s": 65
+    },
+    {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "cellular",
@@ -338,6 +453,7 @@
       "timeout_s": 18
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "cellular",
@@ -363,6 +479,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": null,
@@ -392,6 +509,7 @@
       "timeout_s": 180
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "display",
@@ -420,6 +538,7 @@
       "timeout_s": 10
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "display",
@@ -445,6 +564,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "fingerprint",
@@ -470,6 +590,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [
         "rear-led-pulse-2026-11-02"
@@ -498,6 +619,7 @@
       "timeout_s": 10
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [
         "rear-led-pulse-2026-11-02"
@@ -526,6 +648,34 @@
       "timeout_s": 8
     },
     {
+      "alias_of": "lynx_flashlight",
+      "also_components": [],
+      "attended": [],
+      "component": "flashlight",
+      "description": "Entity: Lynx. Check flashlight driver and hardware readiness status without pulsing the LED.",
+      "effect": "read_only",
+      "entry": {
+        "args": [
+          "tool",
+          "flashlight"
+        ],
+        "command": "lynx-hardware"
+      },
+      "files_sha256": {
+        "json": "d837246d82a7ed33d7fb3068d17efb9c774a14503ee05cbae9ea992c2989461c",
+        "sh": "fe4183074b005765f7a32026bc6e5c707a8f85ea749a10df0b9747bd4083c609"
+      },
+      "group": "light",
+      "inputs": [],
+      "name": "lynx_flashlight_status",
+      "nrp_id": null,
+      "reports_component_status": true,
+      "required_inputs": [],
+      "status_source": "hardware",
+      "timeout_s": 10
+    },
+    {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "flashlight",
@@ -551,6 +701,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": null,
@@ -574,6 +725,7 @@
       "timeout_s": 15
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "gnss",
@@ -600,6 +752,34 @@
       "timeout_s": 10
     },
     {
+      "alias_of": "lynx_gnss",
+      "also_components": [],
+      "attended": [],
+      "component": "gnss",
+      "description": "Entity: Lynx. Check GNSS / GPS interface status and receiver readiness.",
+      "effect": "read_only",
+      "entry": {
+        "args": [
+          "tool",
+          "gnss"
+        ],
+        "command": "lynx-hardware"
+      },
+      "files_sha256": {
+        "json": "fcf5cc9ee4159f7d1afa98e312b0851dbf2c30bc1431e2b3b7b4439b18162dca",
+        "sh": "938912bb5784e36f8f49dd6552a10fe20f3b663583a29c158b4d9ef671057546"
+      },
+      "group": "radio",
+      "inputs": [],
+      "name": "lynx_gps_status",
+      "nrp_id": null,
+      "reports_component_status": true,
+      "required_inputs": [],
+      "status_source": "hardware",
+      "timeout_s": 10
+    },
+    {
+      "alias_of": null,
       "also_components": [],
       "attended": [
         "haptic-pulse-2026-11-21"
@@ -627,6 +807,7 @@
       "timeout_s": 6
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [
         "haptic-pulse-2026-11-21"
@@ -654,6 +835,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "haptic",
@@ -679,6 +861,7 @@
       "timeout_s": 6
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "headset",
@@ -704,6 +887,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "sensorhub",
@@ -727,6 +911,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "sensorhub",
@@ -750,6 +935,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [
         "platform/display"
       ],
@@ -777,6 +963,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [
         "platform/display"
       ],
@@ -812,6 +999,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [
         "platform/display"
       ],
@@ -839,6 +1027,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [
         "platform/display"
       ],
@@ -870,6 +1059,34 @@
       "timeout_s": 8
     },
     {
+      "alias_of": "lynx_microphone",
+      "also_components": [],
+      "attended": [],
+      "component": "microphone",
+      "description": "Entity: Lynx. Check microphone hardware readiness and audio interface status without recording.",
+      "effect": "read_only",
+      "entry": {
+        "args": [
+          "tool",
+          "microphone"
+        ],
+        "command": "lynx-hardware"
+      },
+      "files_sha256": {
+        "json": "6234193ec53261fc28f8aee5d794a337385f86bdb543986a39065b085491d0e8",
+        "sh": "57c5597c74be299d858702af48d37f10889e62b2a7edafe2f212ad6db72aa11f"
+      },
+      "group": "sound",
+      "inputs": [],
+      "name": "lynx_mic_status",
+      "nrp_id": null,
+      "reports_component_status": true,
+      "required_inputs": [],
+      "status_source": "hardware",
+      "timeout_s": 10
+    },
+    {
+      "alias_of": null,
       "also_components": [],
       "attended": [
         "microphone-clap-2026-10-29"
@@ -898,6 +1115,7 @@
       "timeout_s": 10
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "microphone",
@@ -924,6 +1142,7 @@
       "timeout_s": 10
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "sensorhub",
@@ -951,6 +1170,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "wifi",
@@ -986,6 +1206,7 @@
       "timeout_s": 20
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "wifi",
@@ -1014,6 +1235,7 @@
       "timeout_s": 30
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "nfc",
@@ -1039,6 +1261,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": null,
@@ -1069,6 +1292,7 @@
       "timeout_s": 15
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "*",
@@ -1094,6 +1318,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "*",
@@ -1119,6 +1344,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "sensorhub",
@@ -1142,6 +1368,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": null,
@@ -1165,6 +1392,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": null,
@@ -1197,6 +1425,34 @@
       "timeout_s": 15
     },
     {
+      "alias_of": "lynx_microphone_level",
+      "also_components": [],
+      "attended": [],
+      "component": "microphone",
+      "description": "Entity: Lynx. Sample microphone audio RMS and peak loudness levels for 1 second without storing any audio.",
+      "effect": "samples_microphone",
+      "entry": {
+        "args": [
+          "tool",
+          "microphone_level"
+        ],
+        "command": "lynx-hardware"
+      },
+      "files_sha256": {
+        "json": "c8b4c7b27e9799a82bfd9cad6362b93bfd173ad4ef9acaf66925400c06273098",
+        "sh": "342dd060b7ac92720051101bb831bc82d93b2b19220f7f1128abbcf8b68e690c"
+      },
+      "group": "sound",
+      "inputs": [],
+      "name": "lynx_sample_audio_level",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "hardware",
+      "timeout_s": 10
+    },
+    {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": null,
@@ -1220,6 +1476,7 @@
       "timeout_s": 20
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "sensorhub",
@@ -1245,6 +1502,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "sim",
@@ -1270,6 +1528,35 @@
       "timeout_s": 8
     },
     {
+      "alias_of": "lynx_speech",
+      "also_components": [],
+      "attended": [],
+      "component": "audio",
+      "description": "Entity: Lynx. Speak aloud using your physical speaker: synthesize and say words in your own voice, also showing your thought on screen.",
+      "effect": "actuates",
+      "entry": {
+        "args": [],
+        "command": "lynx-speech"
+      },
+      "files_sha256": {
+        "json": "9ada73858620aec40a550aa08c53fb55e9bb8391544512f9600d0717aefb74cd",
+        "sh": "fbd8e1b97030c464d52069d00ad25b2d38580ba1581e3364ef85dfbdf5d7e620"
+      },
+      "group": "sound",
+      "inputs": [
+        "text"
+      ],
+      "name": "lynx_speak",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [
+        "text"
+      ],
+      "status_source": "platform",
+      "timeout_s": 60
+    },
+    {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "audio",
@@ -1280,7 +1567,7 @@
         "command": "lynx-speech"
       },
       "files_sha256": {
-        "json": "24242878e2876f243fb59ef95e6d5f79ab176d7fb429aa94ddb0bba99133e44a",
+        "json": "26ad563b96fe7d7a34ae9528c52e69943694b3ecdcabf01de5f1a07a6b8a4c3c",
         "sh": "10a19cbe03ee3a2ac7fa9fd98b19a4aa281ce0813febf9b80a158248fd6fba26"
       },
       "group": "sound",
@@ -1294,9 +1581,10 @@
         "text"
       ],
       "status_source": "platform",
-      "timeout_s": 15
+      "timeout_s": 60
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "storage",
@@ -1322,6 +1610,33 @@
       "timeout_s": 8
     },
     {
+      "alias_of": "lynx_camera_photo",
+      "also_components": [],
+      "attended": [],
+      "component": "camera",
+      "description": "Entity: Lynx. Capture a photo using your camera and analyze visible objects and scene description via Florence-2 vision model.",
+      "effect": "runs_task",
+      "entry": {
+        "args": [],
+        "command": "lynx-camera-photo"
+      },
+      "files_sha256": {
+        "json": "b1b2e8dd03570aa939eabb6f98bd47bb60071f0f442a8b43d769a765314410c3",
+        "sh": "df180432d705e25c392756f209b5816ef8decfab2d96e32c28d0179bf7040564"
+      },
+      "group": "camera",
+      "inputs": [
+        "camera"
+      ],
+      "name": "lynx_take_photo",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "hardware",
+      "timeout_s": 45
+    },
+    {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "thermal",
@@ -1347,6 +1662,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "touch",
@@ -1370,6 +1686,7 @@
       "timeout_s": 5
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "touch",
@@ -1395,6 +1712,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [
         "usb-acm-2026-11-21"
@@ -1422,6 +1740,7 @@
       "timeout_s": 8
     },
     {
+      "alias_of": null,
       "also_components": [],
       "attended": [],
       "component": "wifi",
@@ -1445,6 +1764,489 @@
       "required_inputs": [],
       "status_source": "platform",
       "timeout_s": 8
+    },
+    {
+      "alias_of": "lynx_reflex",
+      "also_components": [],
+      "attended": [],
+      "component": null,
+      "description": "Entity: Lynx. Inspect, create, enable, or disable autonomous reflex rules that trigger instant reactions to sensory patterns.",
+      "effect": "runs_task",
+      "entry": {
+        "args": [],
+        "command": "lynx-reflex"
+      },
+      "files_sha256": {
+        "json": "fece51497ee1dbc8d43634d5fc15b658bb2db56dd37dc9608a88eb945f52c46e",
+        "sh": "b76389af7c2b6b4c05ccc8c677f82e08c472bb30d77ab27a3e30c9a579e2b4c5"
+      },
+      "group": "agent",
+      "inputs": [
+        "action",
+        "command",
+        "description",
+        "event",
+        "id",
+        "pattern"
+      ],
+      "name": "manage_reflexes",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [
+        "action"
+      ],
+      "status_source": null,
+      "timeout_s": 15
+    },
+    {
+      "alias_of": "lynx_media_play",
+      "also_components": [
+        "platform/display"
+      ],
+      "attended": [],
+      "component": "audio",
+      "description": "Entity: Lynx. Play a sound (beep, chime, double_beep) or display an image from your catalog.",
+      "effect": "actuates",
+      "entry": {
+        "args": [
+          "play"
+        ],
+        "command": "lynx-agent-media"
+      },
+      "files_sha256": {
+        "json": "c09747db811efe1ea61f7adc1ccbac51381a4ed7be8fc7eeb3f00b9609b11e18",
+        "sh": "c8cbc80599e285a6b4a45d2ddde545a1e42f5c8c8e8284e938c872bbe46a0538"
+      },
+      "group": "sound",
+      "inputs": [
+        "item",
+        "kind"
+      ],
+      "name": "play_sound",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [
+        "item",
+        "kind"
+      ],
+      "status_source": "platform",
+      "timeout_s": 8
+    },
+    {
+      "alias_of": "lynx_magnetometer_read",
+      "also_components": [],
+      "attended": [],
+      "component": "sensorhub",
+      "description": "Entity: Lynx. Sample the magnetometer compass sensor (AK09918) to measure magnetic fields.",
+      "effect": "read_only",
+      "entry": {
+        "args": [],
+        "command": "lynx-magnetometer-read"
+      },
+      "files_sha256": {
+        "json": "f056df260d14a33abbb48bb8ed25bb81a8b7e734989947a9bc4e007ef675a8a1",
+        "sh": "b4f1cedce77a3356e09f608cadd07c7a4a312a44c8ae0625347a6472a2a37154"
+      },
+      "group": "sensors",
+      "inputs": [],
+      "name": "read_compass_sensor",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "platform",
+      "timeout_s": 5
+    },
+    {
+      "alias_of": "lynx_light_read",
+      "also_components": [],
+      "attended": [],
+      "component": "sensorhub",
+      "description": "Entity: Lynx. Sample the ambient optical light sensor (TCS3408) to measure surrounding brightness.",
+      "effect": "read_only",
+      "entry": {
+        "args": [],
+        "command": "lynx-light-read"
+      },
+      "files_sha256": {
+        "json": "ae0e2afb2c817eb971773096b50ed5d16f388376993035dd66899396a72533b5",
+        "sh": "30687da5f3d965cfdc3c2c1060534158b6fb7e20d982ac515acbc7bd9a9aef89"
+      },
+      "group": "sensors",
+      "inputs": [],
+      "name": "read_light_sensor",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "platform",
+      "timeout_s": 5
+    },
+    {
+      "alias_of": "lynx_motion_read",
+      "also_components": [],
+      "attended": [],
+      "component": "sensorhub",
+      "description": "Entity: Lynx. Sample motion sensors (accelerometer or gyroscope) to detect movement, orientation, or tilt.",
+      "effect": "read_only",
+      "entry": {
+        "args": [],
+        "command": "lynx-motion-read"
+      },
+      "files_sha256": {
+        "json": "fddc4a304bec09cc6b5e1419209731e18fb2102f55fa84eefe93d65902ad1be5",
+        "sh": "50dd802b95d4a07961a0614763b9b5fbc11e3f76c56dfbe347ee60c60cabfc22"
+      },
+      "group": "sensors",
+      "inputs": [
+        "choice"
+      ],
+      "name": "read_motion_sensors",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [
+        "choice"
+      ],
+      "status_source": "platform",
+      "timeout_s": 5
+    },
+    {
+      "alias_of": "lynx_proximity_read",
+      "also_components": [],
+      "attended": [],
+      "component": "sensorhub",
+      "description": "Entity: Lynx. Sample the optical proximity sensor (TCS3701) to detect nearby objects.",
+      "effect": "read_only",
+      "entry": {
+        "args": [],
+        "command": "lynx-proximity-read"
+      },
+      "files_sha256": {
+        "json": "9311f5368465a1f27a8ef823fbf844887b70bcce266e1174501a3f8927423cb4",
+        "sh": "21b66c62192790d97e93cb558f100575f89ac76ecb5fb0609e646d0f5d57ebe5"
+      },
+      "group": "sensors",
+      "inputs": [],
+      "name": "read_proximity_sensor",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "platform",
+      "timeout_s": 5
+    },
+    {
+      "alias_of": "lynx_note",
+      "also_components": [],
+      "attended": [],
+      "component": null,
+      "description": "Entity: Lynx. Save a personal thought, observation, or memory note to your persistent memory database.",
+      "effect": "runs_task",
+      "entry": {
+        "args": [],
+        "command": "lynx-note"
+      },
+      "files_sha256": {
+        "json": "45a1360e8ff88ca95a8986543ed43f341fe02e10d944ba5c741b040d32bced5e",
+        "sh": "53fc99b2716a795780dcb4bd6ae24e9ee9430da33ff3dbc1e8dccea13c7723e1"
+      },
+      "group": "agent",
+      "inputs": [
+        "action",
+        "tags",
+        "text"
+      ],
+      "name": "save_memory_note",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [
+        "action",
+        "text"
+      ],
+      "status_source": null,
+      "timeout_s": 15
+    },
+    {
+      "alias_of": "lynx_cellular_diag",
+      "also_components": [],
+      "attended": [],
+      "component": "cellular",
+      "description": "Entity: Lynx. Perform cellular modem and 5G diagnostics (sim-check, 5g-bands, ccci-trace).",
+      "effect": "runs_task",
+      "entry": {
+        "args": [],
+        "command": "inline-python"
+      },
+      "files_sha256": {
+        "json": "82a8869f5c85f5e6f4bdc2b792efb193c480286a0425ae278d7d98d992b70384",
+        "sh": "435fb7ec2fdfd856226171a1d71b71a65b105038001874250643e1c3eec5db58"
+      },
+      "group": "radio",
+      "inputs": [
+        "action",
+        "fork"
+      ],
+      "name": "scan_cellular",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [
+        "action"
+      ],
+      "status_source": "platform",
+      "timeout_s": 18
+    },
+    {
+      "alias_of": "lynx_net_diag",
+      "also_components": [],
+      "attended": [],
+      "component": "wifi",
+      "description": "Entity: Lynx. Perform network diagnostics and scans (net-ifaces, lan-sweep, ping, port-scan, traceroute).",
+      "effect": "runs_task",
+      "entry": {
+        "args": [],
+        "command": "inline-python"
+      },
+      "files_sha256": {
+        "json": "b80744dfd8d174f39bc87e540eb353fbb7484fb463d14eb457465763e07cd96b",
+        "sh": "86b2832a9a7994706cda765bb12adf583fb81d6b972fb8b0d01c7486a5ab0645"
+      },
+      "group": "radio",
+      "inputs": [
+        "action",
+        "count",
+        "domain",
+        "fork",
+        "host",
+        "iface",
+        "port",
+        "ports",
+        "target"
+      ],
+      "name": "scan_network",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [
+        "action"
+      ],
+      "status_source": "platform",
+      "timeout_s": 20
+    },
+    {
+      "alias_of": "lynx_display_pose",
+      "also_components": [],
+      "attended": [],
+      "component": "display",
+      "description": "Entity: Lynx. Set or change your display expression, pose, or portrait animation on the screen.",
+      "effect": "actuates",
+      "entry": {
+        "args": [],
+        "command": "lynx-display-pose-tool"
+      },
+      "files_sha256": {
+        "json": "a1213af5af3a057e656f65c96318c5b3ba9470d8b6d40f00c7eb6186f6351d4b",
+        "sh": "e31e56f904582cba77c506c87142e076c6585f63cdd531ddd0b800d732003e72"
+      },
+      "group": "display",
+      "inputs": [
+        "action",
+        "pose"
+      ],
+      "name": "set_display_pose",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [
+        "action"
+      ],
+      "status_source": "platform",
+      "timeout_s": 10
+    },
+    {
+      "alias_of": "lynx_speech",
+      "also_components": [],
+      "attended": [],
+      "component": "audio",
+      "description": "Entity: Lynx. Speak aloud using your physical speaker: synthesize and say words in your own voice, also showing your thought on screen. Keep speech short (1-2 sentences).",
+      "effect": "actuates",
+      "entry": {
+        "args": [],
+        "command": "lynx-speech"
+      },
+      "files_sha256": {
+        "json": "f3380bb544aa4aa8565b46b248c48d130c500e0a755a38baa3bdb68770538974",
+        "sh": "fbd8e1b97030c464d52069d00ad25b2d38580ba1581e3364ef85dfbdf5d7e620"
+      },
+      "group": "sound",
+      "inputs": [
+        "text"
+      ],
+      "name": "speak",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [
+        "text"
+      ],
+      "status_source": "platform",
+      "timeout_s": 60
+    },
+    {
+      "alias_of": "lynx_media_stop",
+      "also_components": [
+        "platform/display"
+      ],
+      "attended": [],
+      "component": "audio",
+      "description": "Entity: Lynx. Stop playing the current sound or clear the active image.",
+      "effect": "stops",
+      "entry": {
+        "args": [
+          "stop"
+        ],
+        "command": "lynx-agent-media"
+      },
+      "files_sha256": {
+        "json": "44dbc2022efa143e5f6abc6dafcbeac07ea5e403faf6efb07d4097b6ecffe3c2",
+        "sh": "2fc316d1278490c5687f3dd85ec67165953c2a58235fc5f34ab517bd9f4c363f"
+      },
+      "group": "sound",
+      "inputs": [
+        "kind"
+      ],
+      "name": "stop_sound",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [
+        "kind"
+      ],
+      "status_source": "platform",
+      "timeout_s": 8
+    },
+    {
+      "alias_of": "lynx_haptic_stop",
+      "also_components": [],
+      "attended": [],
+      "component": "haptic",
+      "description": "Entity: Lynx. Stop the vibration motor immediately.",
+      "effect": "stops",
+      "entry": {
+        "args": [
+          "stop"
+        ],
+        "command": "lynx-agent-haptic"
+      },
+      "files_sha256": {
+        "json": "453e68362e0e6f9f79e525e03f7464b97a309d6b97a828c66311c7564db3f01d",
+        "sh": "2bdec42532212a4fda1c38b8f7ef89f10580aaeddf42970a8cadb82bbf4671af"
+      },
+      "group": "haptic",
+      "inputs": [],
+      "name": "stop_vibration",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "platform",
+      "timeout_s": 6
+    },
+    {
+      "alias_of": "lynx_camera_photo",
+      "also_components": [],
+      "attended": [],
+      "component": "camera",
+      "description": "Entity: Lynx. Capture photos using your cameras (default 'both' front and rear) and analyze visible objects and scene description via vision models.",
+      "effect": "runs_task",
+      "entry": {
+        "args": [],
+        "command": "lynx-camera-photo"
+      },
+      "files_sha256": {
+        "json": "b7dc411f842f91657d05fa51d179c96c70d040b6ab8916fb63a48e3068b382b9",
+        "sh": "df180432d705e25c392756f209b5816ef8decfab2d96e32c28d0179bf7040564"
+      },
+      "group": "camera",
+      "inputs": [
+        "camera"
+      ],
+      "name": "take_photo",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "hardware",
+      "timeout_s": 75
+    },
+    {
+      "alias_of": "lynx_flashlight_stop",
+      "also_components": [],
+      "attended": [],
+      "component": "flashlight",
+      "description": "Entity: Lynx. Turn off the rear flashlight LED and verify it is stopped.",
+      "effect": "stops",
+      "entry": {
+        "args": [
+          "--off"
+        ],
+        "command": "lynx-flashlight-pulse"
+      },
+      "files_sha256": {
+        "json": "f633a3c035438673b3237e3c771f6b432af771179fd1f5d2a639934d494f2aa4",
+        "sh": "e74b1bf873479117e993ea400874a7e2cfabf6fe699b0b0c9fb64795bea0b6a2"
+      },
+      "group": "light",
+      "inputs": [],
+      "name": "turn_off_flashlight",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "hardware",
+      "timeout_s": 5
+    },
+    {
+      "alias_of": "lynx_flashlight_pulse",
+      "also_components": [],
+      "attended": [],
+      "component": "flashlight",
+      "description": "Entity: Lynx. Turn on the rear flashlight LED for a short pulse (100 ms).",
+      "effect": "actuates",
+      "entry": {
+        "args": [
+          "--duration-ms",
+          "100"
+        ],
+        "command": "lynx-flashlight-pulse"
+      },
+      "files_sha256": {
+        "json": "f996f24017e2ad3a0fec803941b7bc7cee220bb502a89053f4058e5daa958add",
+        "sh": "3f4ea05ecdf498c144f426a560bba64ceb03e4bc8f86804256ae4d2a8d8f067b"
+      },
+      "group": "light",
+      "inputs": [],
+      "name": "turn_on_flashlight",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "hardware",
+      "timeout_s": 8
+    },
+    {
+      "alias_of": "lynx_haptic_pulse",
+      "also_components": [],
+      "attended": [],
+      "component": "haptic",
+      "description": "Entity: Lynx. Trigger a tactile haptic vibration pulse (80 ms) through the vibration motor.",
+      "effect": "actuates",
+      "entry": {
+        "args": [
+          "pulse"
+        ],
+        "command": "lynx-agent-haptic"
+      },
+      "files_sha256": {
+        "json": "de78b430ea25156ce154ca8bab5aadfe8b68781f4f80a1055691c87af9111b38",
+        "sh": "9a6eac3fcfde870c154867c941eda337513be8ed6df97e66c44347eb1a4be413"
+      },
+      "group": "haptic",
+      "inputs": [],
+      "name": "vibrate",
+      "nrp_id": null,
+      "reports_component_status": false,
+      "required_inputs": [],
+      "status_source": "platform",
+      "timeout_s": 6
     }
   ],
   "validation_states": [

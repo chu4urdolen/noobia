@@ -55,7 +55,8 @@ class CoverageTest(unittest.TestCase):
             for key in ("status_tools", "read_tools", "action_tools", "stop_tools"):
                 listed.update(entry[key])
         aggregates = {"lynx_platform_status", "lynx_peripheral_status"}
-        self.assertEqual(listed | aggregates, {t["name"] for t in self.manifest["tools"]})
+        self.assertEqual(listed | aggregates,
+                         {t["name"] for t in self.manifest["tools"] if not t["alias_of"]})
         self.assertEqual(report["gaps"]["components_without_tools"], [])
 
     def test_component_with_no_tool_is_reported(self):
@@ -70,18 +71,23 @@ class CoverageTest(unittest.TestCase):
         report = cov.audit(self.manifest)
         by_tool = {c["tool"]: c for c in report["action_companions"]}
         self.assertEqual(set(by_tool), {"lynx_media_play", "lynx_haptic_pulse",
-                                        "lynx_flashlight_pulse", "lynx_codex"})
+                                        "lynx_flashlight_pulse", "lynx_codex", "lynx_speech",
+                                        "lynx_display_pose", "lynx_camera_photo", "lynx_note",
+                                        "lynx_reflex", "lynx_net_diag", "lynx_cellular_diag",
+                                        "capture_air_traffic"})
         self.assertEqual(by_tool["lynx_haptic_pulse"]["missing"], [])
         self.assertEqual(by_tool["lynx_flashlight_pulse"]["stop_tools"],
                          ["lynx_flashlight_stop"])
         self.assertEqual(by_tool["lynx_codex"]["missing"], ["stop"])
-        self.assertEqual([c["tool"] for c in report["gaps"]["actions_missing_companions"]],
-                         ["lynx_codex"])
+        # These tasks end by themselves; everything that keeps acting on her body has a stop.
+        self.assertEqual({c["tool"] for c in report["gaps"]["actions_missing_companions"]},
+                         {"lynx_codex", "lynx_camera_photo", "lynx_note", "lynx_reflex",
+                          "lynx_net_diag", "lynx_cellular_diag", "capture_air_traffic"})
 
     def test_media_image_actions_cover_the_display(self):
         report = cov.audit(self.manifest)
         display = report["components"]["platform/display"]
-        self.assertEqual(display["action_tools"], ["lynx_media_play"])
+        self.assertEqual(display["action_tools"], ["lynx_display_pose", "lynx_media_play"])
         self.assertEqual(display["stop_tools"], ["lynx_media_stop"])
         self.assertEqual(display["status_tools"], ["lynx_display_status"])
         self.assertIn("lynx_media_status", display["read_tools"])

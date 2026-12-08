@@ -70,9 +70,7 @@ class MapTest(unittest.TestCase):
     def test_driver_absence_is_separate_from_missing_tool(self):
         result = smap.build(cov.audit(self.manifest, live_like_snapshot()), self.entries)
         rows = {r["component"]: r for r in result["components"]}
-        camera = rows["hardware/camera"]
-        self.assertEqual(camera["gap"], "trial_needed")
-        self.assertFalse(camera["driver_loaded_this_boot"])
+        self.assertNotIn("hardware/camera", rows)                          # she takes photos now
         self.assertEqual(rows["platform/usb"]["gap"], "trial_needed")      # no driver flags at all
         self.assertIsNone(rows["platform/usb"]["driver_loaded_this_boot"])
         self.assertNotIn("platform/touch", rows)                           # touch gained a read tool (#296)

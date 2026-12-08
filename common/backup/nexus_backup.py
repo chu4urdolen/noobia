@@ -2,6 +2,7 @@
 """nexus-backup: an encrypted copy of what only Nexus has, kept on Argus's Pi (restic over SSH).
 
     nexus-backup run       back up the private data now, prove it restores, drop old snapshots (nightly)
+    nexus-backup run-if-due  the same, but only when the last good copy is older than 20 hours (hourly timer)
     nexus-backup run-lynx  back up lynx/backups (large: by hand, best over a cable); unchanged files are not sent again
     nexus-backup status    the last good backup and its age (exit 1 when older than 3 days)
     nexus-backup list      the snapshots on the Pi
@@ -40,6 +41,7 @@ KEEP = ["--keep-daily", "7", "--keep-weekly", "5", "--keep-monthly", "6"]
 KEEP_LYNX = ["--keep-last", "3"]
 LYNX = NOOBIA / "lynx/backups"
 STALE_S = 3 * 86400
+DUE_S = 20 * 3600
 OFFLINE = ("no route to host", "connection timed out", "connection refused", "could not resolve", "host is down",
            "network is unreachable")
 
@@ -174,6 +176,14 @@ def status() -> dict:
     return {**last, "ok": age < STALE_S, "age_hours": round(age / 3600, 1)}
 
 
+def run_if_due() -> dict:
+    """The timer asks every hour, so a Wi-Fi drop or a switched-off Pi costs an hour, not a day."""
+    last = status()
+    if "time" in last and time.time() - last["time"] < DUE_S:
+        return {"ok": True, "skipped": "not due yet", "last_good_hours": last["age_hours"]}
+    return run()
+
+
 def init() -> dict:
     PRIVATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not KEY.exists():
@@ -190,13 +200,13 @@ def main() -> int:
         if command == "list":
             print(restic("snapshots", "--compact", timeout=300))
             return 0
-        if command not in ("run", "run-lynx", "status", "init"):
+        if command not in ("run", "run-if-due", "run-lynx", "status", "init"):
             print(__doc__)
             return 2
-        result = {"run": run, "run-lynx": run_lynx, "status": status, "init": init}[command]()
+        result = {"run": run, "run-if-due": run_if_due, "run-lynx": run_lynx, "status": status, "init": init}[command]()
     except BackupError as exc:
         result = {"ok": False, "error": str(exc)}
-        if command == "run" and any(text in str(exc).lower() for text in OFFLINE):
+        if command in ("run", "run-if-due") and any(text in str(exc).lower() for text in OFFLINE):
             last = status()
             # The Pi may be off for a night. That only counts as a failure when the last good copy is getting old.
             result = {"ok": last["ok"], "skipped": "Argus's Pi is not reachable", "last_good_hours": last.get("age_hours")}

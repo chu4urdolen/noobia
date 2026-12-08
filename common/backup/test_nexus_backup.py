@@ -76,6 +76,16 @@ class NexusBackupTest(unittest.TestCase):
         self.assertEqual(self.call("run-lynx")[0], 0)
         self.assertEqual(self.call("run")[0], 0)  # still finds its own newest snapshot
 
+    def test_run_if_due(self):
+        self.call("init")
+        code, first = self.call("run-if-due")
+        self.assertEqual((code, "snapshot" in first), (0, True), first)
+        self.assertEqual(self.call("run-if-due")[1]["skipped"], "not due yet")
+        state = self.root / "common/private/nexus-backup-state.json"
+        old = json.loads(state.read_text())
+        state.write_text(json.dumps({**old, "time": old["time"] - 21 * 3600}))
+        self.assertIn("snapshot", self.call("run-if-due")[1])
+
     def test_failures_are_reported(self):
         self.call("init")
         code, result = self.call("run", NEXUS_BACKUP_REPO=str(Path(self.tmp.name) / "missing"))

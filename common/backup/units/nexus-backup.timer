@@ -1,8 +1,8 @@
 [Unit]
-Description=Daily encrypted copy of Nexus's private data (20:30)
+Description=Encrypted copy of Nexus's private data, once a day (asks every hour)
 
 [Timer]
-OnCalendar=*-*-* 20:30:00
+OnCalendar=hourly
 RandomizedDelaySec=5min
 Persistent=true
 

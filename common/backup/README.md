@@ -5,7 +5,7 @@ An encrypted copy of what only Nexus has, on Argus's Pi (`/noobia/argus/nexus-ba
 
 | Job | What | When |
 | --- | --- | --- |
-| `nexus-backup run` | every `*/private` folder, forge memory, Forge talk | daily at 20:30 (user timer `nexus-backup.timer`; catches up after Nexus was off) |
+| `nexus-backup run` | every `*/private` folder, forge memory, Forge talk | once a day: `nexus-backup.timer` asks every hour and copies when the last good copy is older than 20 hours, so a Wi-Fi drop or a switched-off Pi only delays it |
 | `nexus-backup run-lynx` | `lynx/backups` (about 8 GB) | by hand after a new Lynx backup, best over a cable: the Wi-Fi manages about 0.4 MB/s |
 | `nexus-backup status` | last good nightly copy; exit 1 when it is older than 3 days | any time |
 

@@ -168,6 +168,26 @@ class GpuArbiterTest(unittest.TestCase):
         with arb2.acquire("low"):
             self.assertEqual(arb2.status()["holder"], "low")
 
+    def test_ticket_waits_for_external_direct_ollama_busy(self):
+        checks = {"n": 0}
+
+        def ext_busy():
+            checks["n"] += 1
+            return checks["n"] < 3  # busy for first 2 polls, then free
+
+        arb = proxy.GpuArbiter(
+            low_idle_wait_s=0.0,
+            external_busy=ext_busy,
+            external_poll_s=0.03,
+            external_max_wait_s=2.0,
+        )
+        t0 = time.monotonic()
+        tid = arb.reserve_ticket("high", ttl_s=5.0)
+        waited = time.monotonic() - t0
+        self.assertGreaterEqual(checks["n"], 3)
+        self.assertGreaterEqual(waited, 0.05)
+        self.assertTrue(arb.release_ticket(tid))
+
 
 if __name__ == "__main__":
     unittest.main()

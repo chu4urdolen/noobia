@@ -3724,7 +3724,7 @@ static int run(const char *action, unsigned int seconds)
 			if (sketch_active && sketch_mtime != shown_sketch_mtime) {
 				if (!lit && set_brightness(250) >= 0)
 					lit = true;
-				lit_until = now_ms + 15000U;
+				lit_until = now_ms + 35000U;
 				sketch_refresh = true;
 			} else if (sketch_active != shown_sketch_active) {
 				sketch_refresh = true;

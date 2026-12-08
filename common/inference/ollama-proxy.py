@@ -43,9 +43,14 @@ class GpuArbiter:
     """
 
     def __init__(self, low_idle_wait_s: float = LOW_PRIORITY_IDLE_WAIT_S,
-                 clock=time.monotonic) -> None:
+                 clock=time.monotonic, external_busy=None,
+                 external_poll_s: float = 1.0,
+                 external_max_wait_s: float = 60.0) -> None:
         self.low_idle_wait_s = float(low_idle_wait_s)
         self._clock = clock
+        self._external_busy = external_busy
+        self._external_poll_s = max(0.01, float(external_poll_s))
+        self._external_max_wait_s = max(0.0, float(external_max_wait_s))
         self._cond = threading.Condition()
         self._busy = False
         self._holder: str | None = None
@@ -107,9 +112,24 @@ class GpuArbiter:
         self._cond.notify_all()
 
     def reserve_ticket(self, priority: str = "high", ttl_s: float = DEFAULT_TICKET_TTL_S) -> str:
-        """Wait in the priority or secondary queue, then reserve the GPU slot with a one-use ticket."""
+        """Wait in the priority or secondary queue, then reserve the GPU slot with a one-use ticket.
+
+        If an external_busy probe is configured (e.g. direct-11434 Ollama check), hold the
+        internal arbiter slot so secondary callers cannot jump ahead while waiting briefly for
+        any direct-11434 caller to finish before issuing the ticket.
+        """
         with self._cond:
             self._wait_for_slot_locked(priority)
+        if self._external_busy is not None:
+            deadline = self._clock() + self._external_max_wait_s
+            while self._clock() < deadline:
+                try:
+                    if not self._external_busy():
+                        break
+                except Exception:
+                    break
+                time.sleep(min(self._external_poll_s, max(0.01, deadline - self._clock())))
+        with self._cond:
             ticket = secrets.token_hex(16)
             self._ticket = ticket
             self._ticket_expires = self._clock() + max(1.0, float(ttl_s))
@@ -178,10 +198,10 @@ class GpuArbiter:
 _OLLAMA_CACHE = {"at": 0.0, "busy": False, "queue": 0}
 
 
-def _ollama_queue_state() -> tuple[bool, int]:
-    """Check if Ollama on 127.0.0.1:11434 has any active/queued request (cached 1.5s)."""
+def _ollama_queue_state(max_age_s: float = 1.5) -> tuple[bool, int]:
+    """Check if Ollama on 127.0.0.1:11434 has any active/queued request."""
     now = time.monotonic()
-    if now - _OLLAMA_CACHE["at"] < 1.5:
+    if now - _OLLAMA_CACHE["at"] < max_age_s:
         return bool(_OLLAMA_CACHE["busy"]), int(_OLLAMA_CACHE["queue"])
     busy, qlen = False, 0
     try:
@@ -200,7 +220,7 @@ def _ollama_queue_state() -> tuple[bool, int]:
     return busy, qlen
 
 
-ARBITER = GpuArbiter()
+ARBITER = GpuArbiter(external_busy=lambda: _ollama_queue_state(max_age_s=0.5)[0])
 
 
 def _model_of(body: bytes) -> str:

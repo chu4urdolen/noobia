@@ -1,0 +1,10 @@
+[Unit]
+Description=Encrypted copy of Nexus's private data to Argus's Pi
+
+[Service]
+Type=oneshot
+Environment=NOOBIA=/noobia
+ExecStart=/noobia/common/backup/nexus_backup.py run
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=3h

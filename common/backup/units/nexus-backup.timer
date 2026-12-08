@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily encrypted copy of Nexus's private data (20:30)
+
+[Timer]
+OnCalendar=*-*-* 20:30:00
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

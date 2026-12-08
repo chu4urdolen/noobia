@@ -554,6 +554,7 @@ python3 /noobia/lynx/tools/lynx_remote.py result --glob 'v53-bt-after-alpine-*'
 
 - `run COMMAND`: prints `exit=N`, clipped stdout, and a stderr snippet; exits with the remote exit code (124 on timeout). Replaces the `ssh_command(...)` + `argv[-2:-2] = ['-p', '2222']` boilerplate; supports `--ip`, `--port`, `--timeout`, `--max-output`.
 - `result`: newest-first compact digest (state, boot_id, watchdog_mode, health-sample count and pass flag, nexus state, final steps); `--glob` narrows the `lynx/logs` directory pattern, `--limit` prints more than one.
+- `run` refuses recursive searches (`grep -r`, `rg`, `find` without `-maxdepth` 3 or less, `ls -R`, `du`) and sends nothing: they overheat or hard-reset Lynx. Use it instead of plain SSH for this reason.
 - Never contacts Lynx unless `run` is explicitly invoked; offline tests live in `lynx/tools/test_lynx_remote.py`.
 
 ### Forge memory (`forge-db`)

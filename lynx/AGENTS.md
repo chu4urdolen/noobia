@@ -22,7 +22,10 @@ exact cause inside `/usr/local` is unknown: no mounts, device nodes, FIFOs,
 sockets, or system symlinks were found there. So:
 - **never run recursive commands on Lynx** (`grep -r`, `find` with `-exec`
   reads, `du`, `tar` or `cp -r` of whole trees). Search the repository copy
-  on Nexus, or read single named files;
+  on Nexus, or read single named files. `lynx_remote.py run` refuses
+  `grep -r`, `rg`, `find` without `-maxdepth` 3 or less, `ls -R` and `du`
+  (2026-12-08, after a search heated her to 84 C); plain SSH does not, so the
+  rule still needs you;
 - **never reproduce a crash or reboot** without an attended trial packet
   (Aria and Noob present, a recovery route, a written plan).
 See `lynx/linux-port/docs/LYNX-INCIDENT-B38-20261121.md` and forge lynx

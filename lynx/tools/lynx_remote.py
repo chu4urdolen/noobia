@@ -6,12 +6,17 @@ Replaces the repeated `ssh_command(...)` + `-p 2222` boilerplate and the
 
   lynx_remote.py run "printf 'BATTERY\\n'; /usr/local/bin/lynx-status" [--timeout 20]
   lynx_remote.py result [--glob 'v53-bt-after-alpine-*'] [--limit 2]
+
+`run` refuses recursive searches (grep -r, rg, find without -maxdepth, ls -R, du) before it contacts
+Lynx: they have hard-reset her twice and heated her to 84 C on 2026-12-08 (lynx/AGENTS.md). It catches
+accidents and is not a security barrier: a script or another SSH route can still do it.
 """
 
 import argparse
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -25,6 +30,36 @@ LOGS = ROOT / "logs"
 DEFAULT_IP = "192.168.100.107"
 DEFAULT_PORT = 2222
 DEFAULT_MAX_OUTPUT = 12000
+MAX_FIND_DEPTH = 3
+REFUSED = 2
+
+# One shell word, quoted parts included, so a "-r" inside a quoted pattern is not read as an option.
+_WORD = r"""(?:'[^']*'|"[^"]*"|[^\s;|&'"])+"""
+# Where a command name can stand: line start, after a separator or quote, or after a wrapper.
+_START = (r"""(?:^|[;|&(`{!\n'"]|\b(?:then|do|else|busybox|sudo|nice|time|exec|xargs|timeout\s+\S+)\s)"""
+          r"""\s*(?:/\S*/)?""")
+_GREP = re.compile(r"\b[ef]?grep(?:\s+" + _WORD + r")*?\s+(?:-[A-Za-z]*[rR][A-Za-z]*|--(?:dereference-)?recursive)(?![\w-])")
+_RG = re.compile(_START + r"rg\s")
+_FIND = re.compile(_START + r"find\s([^;|&\n]*)")
+_LS = re.compile(_START + r"ls(?:\s+" + _WORD + r")*?\s+(?:-[A-Za-z1]*R[A-Za-z1]*|--recursive)(?![\w-])")
+_DU = re.compile(_START + r"du(?:\s|$)")
+
+
+def recursive_search(command):
+    """Name the recursive search in a shell command, or return None when there is none."""
+    if _GREP.search(command):
+        return "grep -r"
+    if _RG.search(command):
+        return "rg"
+    for match in _FIND.finditer(command):
+        depth = re.search(r"-maxdepth\s+(\d+)", match.group(1))
+        if not depth or int(depth.group(1)) > MAX_FIND_DEPTH:
+            return f"find without -maxdepth {MAX_FIND_DEPTH} or less"
+    if _LS.search(command):
+        return "ls -R"
+    if _DU.search(command):
+        return "du"
+    return None
 
 
 def _clip(text, limit):
@@ -36,6 +71,13 @@ def _clip(text, limit):
 
 def cmd_run(args):
     """Run one command on Lynx over the pinned Alpine SSH link (port 2222 by default)."""
+    found = None if getattr(args, "allow_recursive", False) else recursive_search(args.command)
+    if found:
+        print(f"refused: {found}. Nothing was sent to Lynx. Recursive searches have hard-reset her twice and "
+              "overheated her (lynx/AGENTS.md, 'Commands on Lynx'). Search the repository copy on Nexus, "
+              f"or read named files; find works with -maxdepth {MAX_FIND_DEPTH} or less. "
+              "--allow-recursive is only for an attended trial that Tom agreed to.")
+        return REFUSED
     argv = ssh_command(args.ip, args.command)
     argv[-2:-2] = ["-p", str(args.port)]
     try:
@@ -101,6 +143,8 @@ def main(argv=None):
     run.add_argument("--port", type=int, default=DEFAULT_PORT)
     run.add_argument("--timeout", type=int, default=20)
     run.add_argument("--max-output", type=int, default=DEFAULT_MAX_OUTPUT)
+    run.add_argument("--allow-recursive", action="store_true",
+                     help="skip the recursive-search check (attended trial with Tom's yes only)")
     run.set_defaults(func=cmd_run)
     res = sub.add_parser("result", help="digest the newest trial result.json under lynx/logs")
     res.add_argument("--glob", default="*", help="directory glob under lynx/logs (default: all)")

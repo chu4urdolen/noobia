@@ -92,5 +92,50 @@ class RunCommandTests(unittest.TestCase):
             lynx_remote.subprocess.run = argv0
 
 
+class RecursiveSearchTests(unittest.TestCase):
+    REFUSED = [
+        'grep -rls "sketchbook_popup" /var/lib /home /usr/local /root 2>/dev/null | head',
+        "grep -R foo /etc", "grep foo -r /usr/local", "grep -n -i -rE 'a b' /var/lib", "grep --recursive x /",
+        "/bin/busybox grep -r x /etc", "sh -c 'grep -r x /etc'", "echo a; egrep -ir x /root",
+        'grep --include="*.c" -r x /var/lib', "rg foo /etc", "timeout 5 find /var/lib -name x",
+        'find / -xdev -name "*.c" -newermt "2026-12-08 00:00" 2>/dev/null | head', "find /etc -maxdepth 9 -name x",
+        "for d in a; do find $d -type f; done", "echo $(find /etc)", "ls -laR /var/lib", "ls /etc -R", "du -sh /var/lib",
+        "date\nfind /etc -name x",
+    ]
+    ALLOWED = [
+        "/usr/local/bin/lynx-status", "grep -n 'foo -r bar' /etc/lynx/guards.conf", 'grep -i -E "error|fail" /var/log/messages',
+        "ps -o pid,args | grep -E '[g]rep -r|[f]ind /'", "find /etc/lynx -maxdepth 1 -name '*.conf'", "ls -lart /run/lynx",
+        "ls -t /var/log/lynx | sort -r | head", "grep foo /etc/a | sort -r", "rm -r /run/lynx/x", "df -h /", "echo found during",
+        "rc-status -a | grep -E started", "cut -d: -f1 /etc/passwd",
+    ]
+
+    def test_refuses_recursive_searches(self):
+        for command in self.REFUSED:
+            with self.subTest(command=command):
+                self.assertIsNotNone(lynx_remote.recursive_search(command))
+
+    def test_allows_ordinary_commands(self):
+        for command in self.ALLOWED:
+            with self.subTest(command=command):
+                self.assertIsNone(lynx_remote.recursive_search(command))
+
+    def test_refusal_contacts_nobody_and_override_works(self):
+        calls = []
+
+        def fake(argv, **kwargs):
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, b"ok", b"")
+
+        original = lynx_remote.subprocess.run
+        lynx_remote.subprocess.run = fake
+        try:
+            self.assertEqual(lynx_remote.main(["run", "grep -r x /etc"]), lynx_remote.REFUSED)
+            self.assertEqual(calls, [])
+            self.assertEqual(lynx_remote.main(["run", "grep -r x /etc", "--allow-recursive"]), 0)
+            self.assertEqual(len(calls), 1)
+        finally:
+            lynx_remote.subprocess.run = original
+
+
 if __name__ == "__main__":
     unittest.main()

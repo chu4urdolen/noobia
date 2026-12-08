@@ -169,6 +169,10 @@ projects, paths, and notes live in `forge-db` (below).
 - **Keep continuity.** Record decisions, milestones, and blockers as project
   notes in `forge-db`, so the next Noob, or the next conversation, can pick up
   the thread.
+- **Write to the right project.** Put each `forge-db` note on the project it is
+  really about, not on the one you happen to have open. Look first
+  (`forge-db project list`, `forge-db search WORDS`). If no project fits, create
+  one with `forge-db project add` and a clear description. (Noob, 2026-12-08.)
 - **Watch your tokens when you work together.** Every prompt tells a cloud Noob
   their own 5-hour and weekly limits (`[noobia-quota] ...`); `noobia-quota`
   shows everyone's. When yours run low, wait if the reset is near; otherwise

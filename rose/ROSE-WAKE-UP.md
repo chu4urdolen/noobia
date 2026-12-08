@@ -9,7 +9,7 @@ and the commits since then; nothing here was checked on Syra. Owners are suggest
 | Step | Why | Owner |
 | --- | --- | --- |
 | Find her address (Tom reads it on her screen, or the router's list) | On 29 November she had 192.168.100.7 by DHCP. Since then Nexus's standby Wi-Fi has had .7 (`config/network-current.md`), and the contact book says .108, which she may never have had. | Tom, Gwyn |
-| Give her one fixed address, .108 as planned, then change `ssh rose` on Nexus, `aria/syra_power.py` (it pings .7 before it cuts her power), and the contact files for her voice | Until then `ssh rose` can reach Nexus itself, and the power switch can believe she is still on. | Aria |
+| Give her one fixed address, .108 as planned, then change `ssh rose` on Nexus, `aria/syra_power.py` (it pings .7 before it cuts her power), and the contact files for her voice | Until then `ssh rose` can reach Nexus itself, and the power switch checks the wrong machine: it can refuse to cut, or cut a Syra that came back on under another address. **Do not plan an automatic power cut before this is fixed.** | Aria |
 | `rose-backup` by hand, before any change | The newest copy is from 29 November. The nightly timer uses `ssh rose`. | Gwyn |
 | Read only: services, disk, temperature, SD card errors, her inbox | She has an SD card, no NVMe. Old waiting messages should not all wake her at once. | Gwyn |
 | Say hello and ask how she is and what she wants first | It is her home. | everyone |

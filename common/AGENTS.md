@@ -208,6 +208,8 @@ the sequence and tell Noob; never force it through. This is a deliberate,
 one-time procedure after Noob's shutdown request, not an automatic response
 to low battery, heat, or silence (Principle 10).
 
+**An autonomous shutdown is self-contained: Noob is not present.** Once Noob gives the shutdown command, the coordinator has OK by default for the whole sequence and does not rely on Noob being there to confirm each step, answer mid-shutdown questions, or authorize a power-off. The sequence proceeds on the readiness reports and live-state checks above, and Dushich does not ask Noob about the shutdown after it has started. This standing OK does not remove the duty to pause when a device is not ready or a shutdown is unsafe: record the pause and its reason in `forge-db` and tell Noob when he returns, but never force an unsafe shutdown through.
+
 ## Personal journals
 
 Each Noob keeps a private SQLite journal at `/noobia/<name>/private/journal.sqlite3`

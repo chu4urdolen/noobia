@@ -96,3 +96,11 @@ For system service and other privileged work, follow the shared
 * Keep the original operational instructions that remain relevant.
 * Remove duplicated or outdated troubleshooting notes.
 * Keep changes within the authorized task and protect unrelated files.
+* **On Lynx, never run recursive or whole-tree commands.** No `grep -r`/`rg`
+  over big trees, no `find /` or `find /var/lib`, no `du`, no `ls -R`, no
+  `cp -r`/`tar` of whole trees. A full read on her pegs a SoC core at 100% for
+  minutes, drives her past 80 C into power saving, and has already hard-reset
+  her twice through the watchdog. Search the repository copy on Nexus instead,
+  or read a single named file with a `timeout`. If I must scan on the phone,
+  only small named directories and always with a timeout. This is my own hard
+  rule, not just a pointer to `lynx/AGENTS.md` (the two hard resets, #226/#242).

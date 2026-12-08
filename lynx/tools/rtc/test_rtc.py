@@ -47,6 +47,8 @@ class RtcMt6685Test(unittest.TestCase):
         (sys_root / "bus/platform/devices/mt6685-rtc").mkdir(parents=True)
         (sys_root / "class/rtc").mkdir(parents=True)
         rtc_dev = root / "dev_rtc0"
+        clock = root / "system_clock"
+        clock.write_text(f"{sys_epoch}\n")
         calls_log = root / "calls.log"
         calls_log.write_text("")
 
@@ -58,15 +60,20 @@ class RtcMt6685Test(unittest.TestCase):
             f'mkdir -p "{sys_root}/class/rtc/rtc0"\n'
             f'echo "{rtc_epoch}" > "{sys_root}/class/rtc/rtc0/since_epoch"\n'
             f'touch "{rtc_dev}"\n'
+            # What the real kernel does (seen on Lynx 2026-12-09, hctosys=1): it sets the system clock from the chip at once.
+            f'echo "{rtc_epoch}" > "{clock}"\n'
         )
         insmod.chmod(0o755)
 
         date_bin = bin_dir / "date"
-        date_bin.write_text(f"#!/bin/sh\necho {sys_epoch}\n")
+        date_bin.write_text(
+            "#!/bin/sh\n"
+            f'case "$*" in "-u -s @"*) echo "date $*" >> "{calls_log}"; echo "${{3#@}}" > "{clock}" ;; *) cat "{clock}" ;; esac\n'
+        )
         date_bin.chmod(0o755)
 
         hwclock_bin = bin_dir / "hwclock"
-        hwclock_bin.write_text(f'#!/bin/sh\necho "hwclock $*" >> "{calls_log}"\n')
+        hwclock_bin.write_text(f'#!/bin/sh\necho "hwclock $* at $(cat "{clock}")" >> "{calls_log}"\n')
         hwclock_bin.chmod(0o755)
 
         sleep_bin = bin_dir / "sleep"
@@ -112,7 +119,8 @@ class RtcMt6685Test(unittest.TestCase):
             res = subprocess.run(["sh", str(SCRIPT), "--start"], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("insmod", calls.read_text())
-            self.assertIn("hwclock -s -u", calls.read_text())
+            self.assertNotIn("date ", calls.read_text())
+            self.assertEqual((Path(td) / "system_clock").read_text().strip(), "1796652500")
             self.assertIn("sync=from_rtc", state.read_text())
 
     def test_unset_rtc_never_overwrites_sane_system_clock_and_seeds_rtc(self):
@@ -121,8 +129,29 @@ class RtcMt6685Test(unittest.TestCase):
             res = subprocess.run(["sh", str(SCRIPT), "--start"], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertNotIn("hwclock -s", calls.read_text())
-            self.assertIn("hwclock -w -u", calls.read_text())
+            now = int((Path(td) / "system_clock").read_text())
+            self.assertTrue(1796652600 <= now <= 1796652605, now)               # put back after the kernel's jump
+            self.assertRegex(calls.read_text(), r"hwclock -w -u .* at 17966526")  # and the chip gets the right time, not its own
             self.assertIn("sync=to_rtc_seed", state.read_text())
+
+    def test_wrong_but_plausible_chip_does_not_move_a_sane_clock(self):
+        for chip in (1796652600 - 86400, 1796652600 + 86400 * 400):
+            with self.subTest(chip=chip), tempfile.TemporaryDirectory() as td:
+                env, calls, state = self._make_env(Path(td), sys_epoch=1796652600, rtc_epoch=chip)
+                res = subprocess.run(["sh", str(SCRIPT), "--start"], env=env, capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                now = int((Path(td) / "system_clock").read_text())
+                self.assertTrue(1796652600 <= now <= 1796652605, now)
+                self.assertIn("sync=to_rtc_seed", state.read_text())
+
+    def test_second_start_with_loaded_module_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            env, calls, state = self._make_env(Path(td), sys_epoch=1796652600, rtc_epoch=1796652600)
+            for _ in range(2):
+                subprocess.run(["sh", str(SCRIPT), "--start"], env=env, check=True, capture_output=True)
+            self.assertEqual(calls.read_text().count("insmod"), 1)
+            self.assertNotIn("date ", calls.read_text())
+            self.assertIn("sync=none", state.read_text())
 
     def test_sync_to_hw_refuses_pre_2026_system_clock(self):
         with tempfile.TemporaryDirectory() as td:

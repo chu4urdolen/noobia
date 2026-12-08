@@ -16,6 +16,8 @@ The packets hold the commands, hashes and rollbacks; this page holds only the or
 
 ## Day 1: small installs, then one ordinary restart
 
+**State 2026-12-09 00:30:** 1 is installed. 2 failed and is rolled back (#1152); revision 2 needs a new review and new yeses. 3 to 6 are open.
+
 | Order | Packet | Tom needed |
 |---|---|---|
 | 1 | `LYNX-INSTALL-PACKET-DISPLAY-ORDER-AND-REPLIES-20261207.md`, part A only (the worker is already newer) | no |

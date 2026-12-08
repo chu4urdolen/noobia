@@ -1,7 +1,11 @@
 # Lynx Install Packet — Item 11: Hardware Clock (`rtc-mt6685.ko`, replacing spec's `rtc-mt6397`)
 
 - **Author:** Banshee, 2026-12-07
-- **Status:** **READY FOR REVIEW — DO NOT INSTALL BEFORE T4 48-HOUR WINDOW ENDS (Wed 2026-12-09 ~16:15 EET).**
+- **Status:** **REVISION 2 (Gwyn, 2026-12-09): NEEDS A NEW REVIEW AND NEW YESES FROM TOM AND LYNX. DO NOT INSTALL YET.**
+- **What happened with revision 1 (2026-12-09 00:14, #1152):** loading the driver made the kernel itself set the system clock from the never-set chip
+  (`setting system clock to 2010-02-13`, `hctosys` = 1), before the script compared the times. Lynx was in 2010 for about 11 s. Rolled back.
+  Revision 2 remembers the time before the load and puts it back right after it. A jump of a fraction of a second stays possible when the driver is
+  loaded by hand; the chip has held the right time since 2026-12-09, so that jump should now be tiny.
 - **Scope:** Offline audit + install packet for Lynx's real hardware clock so she keeps accurate time across offline reboots before NTP/Wi-Fi connects.
 - **No phone modifications performed.** All live facts below come from strictly read-only queries on boot `c91fa923` (V55w).
 
@@ -39,7 +43,7 @@ Live kernel: `5.10.149-android12-9-o-g311738fbb5a8 #1 SMP PREEMPT Thu Aug 10 05:
 
 | Source (repo) | Target (Lynx) | Mode | SHA-256 |
 | --- | --- | --- | --- |
-| `lynx/tools/rtc/lynx-rtc.sh` | `/usr/libexec/lynx/lynx-rtc.sh` | `0755` | `7c6f9b38786ffcd8621b1ab90560c24b8e654d0fcd0f713673a80bc65adde6fe` |
+| `lynx/tools/rtc/lynx-rtc.sh` | `/usr/libexec/lynx/lynx-rtc.sh` | `0755` | `258d73c8c5f2323b7d53884f2731ba3a83614a84502e4eb8adcc34f6ad551083` |
 | `lynx/tools/rtc/lynx-rtc.initd` | `/etc/init.d/lynx-rtc` | `0755` | `0511e6bc21755ba2774d76af272e5aa1ac7c231ffb7b4b5b2a6fc782e724cb24` |
 
 ---
@@ -50,7 +54,7 @@ Live kernel: `5.10.149-android12-9-o-g311738fbb5a8 #1 SMP PREEMPT Thu Aug 10 05:
 2. **Principle-10 binary audit (`kernel_restart` in charger/KPOC bootmode 8 or 9 — Gwyn #1061):**
    - Disassembly of `rtc-mt6685.ko` (`5089539b`) shows the IRQ thread (`0x20c4..0x2220`) queues `mtk_rtc_work_queue` → `kernel_restart` (`0x1e2c`) whenever a power-on alarm stored in the MT6685 chip is within `-1..+4 s` of now **AND** `atag,boot` bootmode is `8` or `9` (`0x21c8: and ~1, cmp 8`). A leftover Android alarm in hardware is enough — we do not need to set one, and Lynx can self-boot on USB.
    - **Mitigation in `lynx-rtc.sh`:** Before calling `insmod`, `read_bootmode()` reads the 32-bit LE word at offset 8 of `/proc/device-tree/chosen/atag,boot` (observed `0` on normal boot `c91fa923`). If `bootmode` is `8`, `9`, missing, truncated, or unreadable, `lynx-rtc.sh` **skips `insmod`**, logs the mode, and exits 0. `lynx-rtc.sh` also never sets `wakealarm`.
-3. **Time-jump safety:** If the hardware RTC has never been set (epoch `< 1767225600`), `lynx-rtc.sh` will **never** overwrite a sane system clock; instead it seeds `/dev/rtc0` from the sane system clock.
+3. **Time-jump safety:** a system clock that is sane (2026 or later) before the load always wins and is also written to the chip if the two differ. Only when the system has no sane time (every ordinary start, from 1970) does the chip's time count, if that is sane.
 
 ---
 
@@ -65,7 +69,7 @@ ls /sys/class/rtc                                      # expect: empty before lo
 
 ---
 
-## 5. Install Commands (AFTER T4 window closes Wed 2026-12-09 16:15)
+## 5. Install Commands (after the new review and yeses; compare `date -u` with Nexus right after `--start`)
 
 ```sh
 KVER=5.10.149-android12-9-o-g311738fbb5a8
@@ -112,4 +116,4 @@ rc-update add lynx-rtc default
 ## 8. Attendance & Offline Tests
 
 - **Attendance:** Lightly attended (SSH session with Aria/Banshee after the 48-hour T4 window closes Wed 2026-12-09 ~16:15 EET; no physical cable required).
-- **Offline tests:** `python3 /noobia/lynx/tools/rtc/test_rtc.py -v` — **8/8 OK** (`sh -n`, Principle-10 + no-`wakealarm` scan, disable-switch no-op, bootmode 8/9/missing/truncated all skip `insmod`, `before lynx-time-sync` without `need localmount`, missing `aee_aed` safe skip, pre-2026 system clock restored from sane RTC, unset RTC never overwrites sane system clock, `--sync-to-hw` refuses pre-2026 system clock).
+- **Offline tests:** `python3 /noobia/lynx/tools/rtc/test_rtc.py -v` — **10/10 OK; the fake driver now sets the clock like the real kernel, and revision 1 fails it** (`sh -n`, Principle-10 + no-`wakealarm` scan, disable-switch no-op, bootmode 8/9/missing/truncated all skip `insmod`, `before lynx-time-sync` without `need localmount`, missing `aee_aed` safe skip, pre-2026 system clock restored from sane RTC, unset RTC never overwrites sane system clock, `--sync-to-hw` refuses pre-2026 system clock).

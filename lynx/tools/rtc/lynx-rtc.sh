@@ -35,6 +35,16 @@ bounded_insmod() {
     fi
 }
 
+epoch_now() {
+    now=$(date +%s 2>/dev/null || echo 0)
+    case "$now" in ''|*[!0-9]*) now=0 ;; esac
+    printf '%s\n' "$now"
+}
+
+uptime_s() {
+    cut -d. -f1 /proc/uptime
+}
+
 read_bootmode() {
     # Word at byte offset 8 (32-bit LE uint) of /proc/device-tree/chosen/atag,boot.
     # Modes 8 and 9 are charger/KPOC boot; rtc-mt6685.ko calls kernel_restart if a
@@ -85,6 +95,11 @@ do_start() {
         return 0
     fi
 
+    # The kernel sets the system clock from the chip the moment the driver loads
+    # (hctosys; on 2026-12-09 that put Lynx in 2010 for 11 s). Remember the time first.
+    before=$(epoch_now)
+    up_before=$(uptime_s)
+
     if ! grep -q '^rtc_mt6685 ' "$PROC_MODULES" 2>/dev/null; then
         if [ ! -r "$MOD_DIR/rtc-mt6685.ko" ]; then
             write_state "status=skipped reason=module_missing"
@@ -94,8 +109,30 @@ do_start() {
         bounded_insmod "$MOD_DIR/rtc-mt6685.ko" || {
             write_state "status=failed reason=insmod_failed"
             log "rtc-mt6685.ko insmod failed"
-            return 0
+            insmod_failed=1
         }
+    fi
+
+    # A clock that was sane before wins over whatever the kernel took from the chip.
+    # This runs before anything else, also when insmod failed or timed out.
+    restored=no
+    if [ "$before" -ge "$MIN_SANE_EPOCH" ]; then
+        expected=$((before + $(uptime_s) - up_before))
+        off=$(($(epoch_now) - expected))
+        if [ "$off" -gt 2 ] || [ "$off" -lt -2 ]; then
+            if date -u -s "@$expected" >/dev/null 2>&1; then
+                restored=yes
+                log "the kernel moved the clock by $off s; put back to $expected"
+            else
+                restored=failed
+                log "the kernel moved the clock by $off s and it could NOT be put back"
+            fi
+        fi
+    fi
+    [ "${insmod_failed:-0}" = 0 ] || return 0
+    if [ "$restored" = failed ]; then
+        write_state "status=failed reason=clock_not_restored"
+        return 0
     fi
 
     ready=0
@@ -112,24 +149,27 @@ do_start() {
         return 0
     fi
 
-    sys_epoch=$(date +%s 2>/dev/null || echo 0)
+    sys_epoch=$(epoch_now)
     rtc_epoch=$(cat "$RTC_EPOCH_SYS" 2>/dev/null || echo 0)
-    case "$sys_epoch" in ''|*[!0-9]*) sys_epoch=0 ;; esac
     case "$rtc_epoch" in ''|*[!0-9]*) rtc_epoch=0 ;; esac
+    diff=$((sys_epoch - rtc_epoch))
 
     synced=none
-    if [ "$sys_epoch" -lt "$MIN_SANE_EPOCH" ] && [ "$rtc_epoch" -ge "$MIN_SANE_EPOCH" ]; then
-        if hwclock -s -u -f "$RTC_DEV" 2>/dev/null; then
+    if [ "$before" -ge "$MIN_SANE_EPOCH" ]; then
+        # The system clock was right already: give the chip the same time if it differs.
+        if [ "$diff" -gt 2 ] || [ "$diff" -lt -2 ]; then
+            if hwclock -w -u -f "$RTC_DEV" 2>/dev/null; then
+                synced=to_rtc_seed
+            else
+                synced=hwclock_w_failed
+            fi
+        fi
+    elif [ "$rtc_epoch" -ge "$MIN_SANE_EPOCH" ]; then
+        # An ordinary start without a clock: the chip's time is the better one. Usually the kernel has set it already.
+        if [ "$diff" -le 2 ] && [ "$diff" -ge -2 ] || hwclock -s -u -f "$RTC_DEV" 2>/dev/null; then
             synced=from_rtc
         else
             synced=hwclock_s_failed
-        fi
-    elif [ "$sys_epoch" -ge "$MIN_SANE_EPOCH" ] && [ "$rtc_epoch" -lt "$MIN_SANE_EPOCH" ]; then
-        # System clock is already sane (e.g. NTP) while RTC is unset: seed RTC safely.
-        if hwclock -w -u -f "$RTC_DEV" 2>/dev/null; then
-            synced=to_rtc_seed
-        else
-            synced=hwclock_w_failed
         fi
     fi
 

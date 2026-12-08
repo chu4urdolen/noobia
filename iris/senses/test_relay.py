@@ -5,7 +5,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from relay import ack, capture, connect, export, ingest, poll_journal
+import subprocess
+
+from relay import ack, capture, connect, export, ingest, neo_is_offline, poll_journal
 
 
 class RelayTest(unittest.TestCase):
@@ -32,6 +34,16 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(output.getvalue(), "")
             neo.close()
             nexus.close()
+
+    def test_only_an_unreachable_neo_counts_as_offline(self):
+        def failed(code, stderr):
+            return subprocess.CalledProcessError(code, ["ssh"], stderr=stderr)
+        self.assertTrue(neo_is_offline(failed(255, "ssh: connect to host 10.42.77.28 port 22: Connection timed out")))
+        self.assertTrue(neo_is_offline(failed(255, "ssh: connect to host x port 22: No route to host")))
+        self.assertFalse(neo_is_offline(failed(255, "noob@x: Permission denied (publickey).")))
+        self.assertFalse(neo_is_offline(failed(255, "Host key verification failed.")))
+        self.assertFalse(neo_is_offline(failed(1, "Connection refused")))
+        self.assertFalse(neo_is_offline(ValueError("bad event envelope")))
 
     def test_bad_envelope_rolls_back(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -25,6 +25,8 @@ MAX_LINE = 4096
 JOURNAL_UNITS = {"noob-neod.service", "noob-gpio-init.service",
                  "noob-ir-protocols.service", "iris-senses-neo.service",
                  "iris-gif-oled.service", "noob-display.service"}
+NEO_OFFLINE = ("connection timed out", "no route to host", "connection refused", "network is unreachable",
+               "host is down", "operation timed out")
 JOURNAL_TAGS = {"neo-reverse-ssh", "irisctl-usb", "noob-neod",
                 "iris-senses"}
 
@@ -180,6 +182,12 @@ def sync(db: sqlite3.Connection, remote: str, key: str, remote_script: str,
     return len(ids)
 
 
+def neo_is_offline(exc: Exception) -> bool:
+    """True when SSH could not reach Neo at all; a refused key or a failing script on Neo stays an error."""
+    return (isinstance(exc, subprocess.CalledProcessError) and exc.returncode == 255
+            and any(text in (exc.stderr or "").lower() for text in NEO_OFFLINE))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path)
@@ -229,6 +237,10 @@ def main() -> int:
                               "db_bytes": db_path.stat().st_size}))
         return 0
     except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error) as exc:
+        if args.command == "sync" and neo_is_offline(exc):
+            # Events wait on Neo until it is back, so a switched-off Neo is not a failure.
+            print(json.dumps({"received": 0, "neo": "offline"}))
+            return 0
         print(f"iris senses: {exc}", file=sys.stderr)
         return 1
     finally:

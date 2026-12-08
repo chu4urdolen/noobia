@@ -568,6 +568,24 @@ def _context_for(prompt):
     return prompt
 
 
+def _drain_fresh_senses() -> str | None:
+    """Absorb any new SENSE events that arrived while a tool was running."""
+    jobs_dir = os.environ.get('NOOBIA_AGENT_JOBS_DIR')
+    if not jobs_dir:
+        return None
+    try:
+        try:
+            from .jobqueue import JobQueue
+        except ImportError:
+            from jobqueue import JobQueue  # type: ignore
+        merged, _ = JobQueue(jobs_dir).drain_pending_sense(
+            into_job_id=os.environ.get('NOOBIA_AGENT_JOB_ID') or None
+        )
+        return merged
+    except Exception:
+        return None
+
+
 def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     if is_power_saving():
         raise RuntimeError('power saving quiescence active')
@@ -624,6 +642,13 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     first_round = True
     ever_spoke = False
     for round_idx in range(max_rounds):
+        if round_idx > 0:
+            fresh = _drain_fresh_senses()
+            if fresh:
+                turn.append({
+                    'role': 'user',
+                    'content': f'New events arrived while your tool was running — respond to these too: {fresh}',
+                })
         is_last = round_idx == max_rounds - 1
         payload = {'model': model, 'instructions': instructions, 'input': turn,
                    'tools': catalog.definitions(exclude, notes), 'parallel_tool_calls': True,

@@ -86,16 +86,44 @@ class GpuArbiter:
                 self._cond.notify_all()
 
     def status(self) -> dict:
+        obusy, oqlen = _ollama_queue_state()
         with self._cond:
             idle_s = 0.0 if self._busy else max(0.0, self._clock() - self._last_free_at)
             return {
                 "busy": self._busy,
+                "ollama_busy": bool(self._busy or obusy),
+                "ollama_queue": oqlen,
                 "holder": self._holder,
                 "high_waiting": self._high_waiting,
                 "low_waiting": self._low_waiting,
                 "idle_s": round(idle_s, 3),
                 "low_idle_wait_s": self.low_idle_wait_s,
             }
+
+
+_OLLAMA_CACHE = {"at": 0.0, "busy": False, "queue": 0}
+
+
+def _ollama_queue_state() -> tuple[bool, int]:
+    """Check if Ollama on 127.0.0.1:11434 has any active/queued request (cached 1.5s)."""
+    now = time.monotonic()
+    if now - _OLLAMA_CACHE["at"] < 1.5:
+        return bool(_OLLAMA_CACHE["busy"]), int(_OLLAMA_CACHE["queue"])
+    busy, qlen = False, 0
+    try:
+        import subprocess
+        r = subprocess.run(
+            ["/noobia/common/bin/dushich-status", "--json"],
+            capture_output=True, text=True, timeout=2.0, check=False,
+        )
+        if r.returncode == 0 and r.stdout.strip():
+            line = json.loads(r.stdout).get("line") or []
+            qlen = len(line)
+            busy = qlen > 0
+    except Exception:
+        pass
+    _OLLAMA_CACHE.update({"at": now, "busy": busy, "queue": qlen})
+    return busy, qlen
 
 
 ARBITER = GpuArbiter()

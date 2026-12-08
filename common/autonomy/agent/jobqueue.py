@@ -265,6 +265,63 @@ class JobQueue:
             self._sync_dir()
             return first_path.stem, first_prompt
 
+    def drain_pending_sense(self, into_job_id: Optional[str] = None) -> Tuple[Optional[str], List[str]]:
+        """Atomically absorb all ready pending SENSE jobs into an in-flight turn.
+
+        Used right before a Round 2+ inference so events that arrived while a slow
+        tool (e.g. take_photo) was running enter the same turn instead of waiting
+        for a separate stale turn. Non-sense (CHAT) jobs are left untouched.
+        """
+        with self._locked():
+            pending = sorted(self.root.glob("*.pending"),
+                             key=lambda p: (p.lstat().st_mtime_ns, p.name))
+            now_ns = time.time_ns()
+            sense_batch: List[Tuple[Path, dict, str]] = []
+            for path in pending:
+                if not self._regular(path):
+                    continue
+                try:
+                    with path.open("r", encoding="utf-8") as stream:
+                        payload = json.load(stream)
+                except Exception:
+                    continue
+                prompt = payload.get("prompt")
+                if not isinstance(prompt, str) or not _is_sense_prompt(prompt):
+                    continue
+                if int(payload.get("not_before_ns", 0)) > now_ns:
+                    continue
+                sense_batch.append((path, payload, prompt))
+            if not sense_batch:
+                return None, []
+            merged_prompt = merge_sense_prompts([item[2] for item in sense_batch])
+            merged_eids: List[str] = []
+            seen_eids: set[str] = set()
+            for _, pl, _ in sense_batch:
+                for eid in (pl.get("event_ids") or []):
+                    if eid not in seen_eids:
+                        seen_eids.add(eid)
+                        merged_eids.append(eid)
+            if into_job_id and merged_eids:
+                try:
+                    running = self._path(self._id(into_job_id), "running")
+                    if self._regular(running):
+                        with running.open("r", encoding="utf-8") as stream:
+                            rdata = json.load(stream)
+                        existing = list(rdata.get("event_ids") or [])
+                        es = set(existing)
+                        for eid in merged_eids:
+                            if eid not in es:
+                                es.add(eid)
+                                existing.append(eid)
+                        rdata["event_ids"] = existing
+                        self._write(running, rdata)
+                except Exception:
+                    pass
+            for path, _, _ in sense_batch:
+                path.unlink(missing_ok=True)
+            self._sync_dir()
+            return merged_prompt, merged_eids
+
     def retry(self, job_id: str, delay_s: float = 30.0) -> None:
         """Return a failed running job to the durable queue after a bounded delay."""
         if not 0 <= delay_s <= 3600:

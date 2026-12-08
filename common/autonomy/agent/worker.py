@@ -186,6 +186,30 @@ def read_key(path) -> str:
     return key
 
 
+def inference_gpu_free(timeout: float = 2.0) -> bool:
+    """True unless Nexus reports its local GPU/Ollama queue is currently busy.
+
+    Used before claiming pending jobs so senses and voice keep accumulating on
+    disk while another caller holds the RTX 5090, then enter ONE fresh turn the
+    moment the GPU frees up. Fails open on missing /gpu/status or network error.
+    """
+    for b in settings().backends:
+        tier, base = b.get("tier"), b.get("base_url", "")
+        if tier in ("nexus", "local") and base:
+            url = (base[:-3] if base.endswith("/v1") else base).rstrip("/") + "/gpu/status"
+            try:
+                with urllib.request.urlopen(url, timeout=timeout) as response:
+                    if response.status != 200:
+                        return True
+                    data = json.loads(response.read().decode("utf-8"))
+                    if isinstance(data, dict) and (data.get("busy") is True or data.get("ollama_busy") is True):
+                        return False
+                    return True
+            except Exception:
+                return True
+    return True
+
+
 def inference_ready() -> bool:
     """Keep a job pending until her inference can start. A private brain that answers
     but is unhealthy means wait: never fall through to cloud credits for that."""
@@ -271,8 +295,11 @@ def run_job(queue, job_id, prompt):
             queue.finish(job_id, False, "Agent stopped")
             return
         try:
+            env = os.environ.copy()
+            env["NOOBIA_AGENT_JOBS_DIR"] = str(queue.root)
+            env["NOOBIA_AGENT_JOB_ID"] = str(job_id)
             current = subprocess.Popen(agent_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, start_new_session=True, **agent_privileges())
+                                       stderr=subprocess.PIPE, start_new_session=True, env=env, **agent_privileges())
         except (OSError, KeyError, ValueError, subprocess.SubprocessError):
             queue.finish(job_id, False, "Agent executable unavailable")
             print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": False,
@@ -387,19 +414,31 @@ def main():
         except QueueError:
             print(json.dumps({"event": "orphan_recovery_failed", "job_id": orphan.stem}), flush=True)
     next_reply_attempt = 0.0
+    gpu_wait_since = None
     while not stopping:
         if time.monotonic() >= next_reply_attempt:
             deliver_replies(queue)
             next_reply_attempt = time.monotonic() + 30
         if s.stop_file.exists() or not any(s.jobs.glob("*.pending")):
+            gpu_wait_since = None
             time.sleep(2)
             continue
         if is_power_saving() or not ready():
+            gpu_wait_since = None
             time.sleep(5)
             continue
         if not inference_ready():
+            gpu_wait_since = None
             time.sleep(10)
             continue
+        if not inference_gpu_free():
+            now_m = time.monotonic()
+            if gpu_wait_since is None:
+                gpu_wait_since = now_m
+            if now_m - gpu_wait_since < 120.0:
+                time.sleep(2)
+                continue
+        gpu_wait_since = None
         job = queue.claim_next()
         if job is None:
             time.sleep(2)

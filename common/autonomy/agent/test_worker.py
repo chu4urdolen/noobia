@@ -476,5 +476,26 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(queue.get_event_ids(sid), ['e1', 'e2'])
             self.assertIsNone(queue.claim_next())
 
+    def test_drain_pending_sense_absorbs_new_senses_and_preserves_chat(self):
+        with tempfile.TemporaryDirectory() as directory:
+            queue = JobQueue(Path(directory) / 'jobs')
+            running_id = queue.create_job('SENSE: Initial look.', event_ids=['e0'])
+            self.assertEqual(queue.claim_next()[0], running_id)
+
+            # While running_id is executing a slow tool, new senses + a CHAT arrive.
+            queue.create_job('SENSE: Spectrum alert: new SSID: A1.', event_ids=['e1'])
+            queue.create_job('SENSE: You heard someone say: "Hey Lynx!".', event_ids=['e2'])
+            chat_id = queue.create_job('CHAT: direct message')
+
+            merged, eids = queue.drain_pending_sense(into_job_id=running_id)
+            self.assertIsNotNone(merged)
+            self.assertTrue(merged.startswith('SENSE: You heard someone say: "Hey Lynx!".'))
+            self.assertIn('Spectrum alert: new SSID: A1.', merged)
+            self.assertEqual(eids, ['e1', 'e2'])
+            self.assertEqual(queue.get_event_ids(running_id), ['e0', 'e1', 'e2'])
+            # CHAT was preserved untouched; no SENSE jobs remain pending.
+            self.assertEqual(queue.claim_next(), (chat_id, 'CHAT: direct message'))
+            self.assertIsNone(queue.claim_next())
+
 if __name__ == '__main__':
     unittest.main()

@@ -301,6 +301,10 @@ t = time.time(); g, = go("six"); print(g[1], g[0] != e[0], time.time() - t < 4)
         self.assertEqual(lines[2], "four True")
         self.assertIn("over its time limit (1 s)", lines[3])
         self.assertEqual(lines[4:], ["five True", "six True True"])
+        path = self.top / "state/helper-Here-echo"
+        before = path.stat().st_ino
+        second = subprocess.run([sys.executable, HERE / "helper.py", "Here", "echo", path], env=self.env, capture_output=True, timeout=3)
+        self.assertEqual((second.returncode, path.stat().st_ino), (0, before))          # a second one leaves at once and takes nothing away
         self.until(lambda: not (self.top / "state/helper-Here-echo").exists(), 10)      # leaves when nobody needs it
         self.assertEqual(subprocess.run(["pgrep", "-f", f"helper.py Here echo {self.top}"], capture_output=True).returncode, 1)
 

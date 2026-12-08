@@ -98,7 +98,10 @@ def main(host_name: str, name: str, path: str) -> None:
     cores = sorted(os.sched_getaffinity(0))[-host["cores"]:]
     os.sched_setaffinity(0, cores)
     server = socket.socket(socket.AF_UNIX)
-    Path(path).unlink(missing_ok=True)      # batch.py holds the lock: no other helper is listening here
+    with socket.socket(socket.AF_UNIX) as probe:
+        if probe.connect_ex(path) == 0:
+            return      # another helper is already here, for example one that took long to start
+    Path(path).unlink(missing_ok=True)      # left behind by one that was killed
     with tempfile.TemporaryDirectory(prefix="noobia-batch-", dir="/var/tmp") as folder:
         os.mkdir(folder + "/out")
         share = {n: host["share"][n] for n in me["needs"]}

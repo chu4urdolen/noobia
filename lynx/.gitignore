@@ -13,6 +13,7 @@
 !/senses/
 !/autonomy/
 !/coder/
+!/device/
 /tools/*
 !/tools/*.py
 !/tools/*.c

@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Local queue and stop controls for Lynx's supervised agent."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from lynx_agent_queue import JobQueue, QueueError
+
+ROOT = Path('/var/lib/lynx-agent/jobs')
+STOP = Path('/var/lib/lynx-agent/stop')
+SERVICE = 'lynx-agent-worker'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', choices=('submit', 'status', 'result', 'cancel', 'stop', 'start'))
+    parser.add_argument('job_id', nargs='?')
+    args = parser.parse_args()
+    try:
+        if args.command in ('stop', 'start'):
+            if args.job_id:
+                parser.error('job ID is not used with stop or start')
+            STOP.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if args.command == 'stop':
+                fd = os.open(STOP, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+                os.close(fd)
+            else:
+                STOP.unlink(missing_ok=True)
+            subprocess.run(['/sbin/rc-service', SERVICE, args.command], check=True)
+            print(json.dumps({'state': args.command + 'ped' if args.command == 'stop' else 'started'}))
+            return 0
+        queue = JobQueue(ROOT)
+        if args.command == 'submit':
+            if args.job_id:
+                parser.error('submit reads a prompt from stdin')
+            prompt = sys.stdin.read(8001)
+            print(json.dumps({'job_id': queue.create_job(prompt), 'status': 'pending'}))
+        else:
+            if not args.job_id:
+                parser.error('job ID is required')
+            if args.command == 'status':
+                print(json.dumps(queue.status(args.job_id)))
+            elif args.command == 'cancel':
+                print(json.dumps({'cancelled': queue.cancel(args.job_id)}))
+            else:
+                state = queue.status(args.job_id)
+                if state['status'] != 'finished':
+                    raise QueueError('job is not finished')
+                path = queue._path(args.job_id, 'done')
+                if path.is_symlink():
+                    raise QueueError('invalid result file')
+                print(path.read_text().strip())
+        return 0
+    except (OSError, ValueError, QueueError, subprocess.CalledProcessError) as exc:
+        print(json.dumps({'error': str(exc)}), file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

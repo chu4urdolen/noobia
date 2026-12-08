@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+description="MediaTek MT6983 MD1 Cellular Baseband Service"
+
+depend() {
+    need localmount
+    after lynx-watchers-swap
+}
+
+start() {
+    ebegin "Starting Lynx Cellular Baseband"
+    /var/lib/noobia/ccci/bringup.py >/var/log/lynx_cellular_bringup.log 2>&1 &
+    eend 0
+}
+
+stop() {
+    ebegin "Stopping Lynx Cellular Baseband"
+    killall ccci_mdinit ccci_rpcd 2>/dev/null || true
+    eend $?
+}

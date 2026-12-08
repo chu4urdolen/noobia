@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+description="Lynx verified MT6983 ALSA stack"
+
+depend() {
+    need lynx-display
+    after lynx-haptic
+}
+
+start() {
+    ebegin "Loading Lynx audio card"
+    /usr/local/bin/lynx-audio-bootstrap > /var/log/lynx-audio-bootstrap.log 2>&1
+    eend $?
+}
+
+stop() {
+    ebegin "Muting Lynx speakers"
+    if grep -q mt6983mt6338 /proc/asound/cards; then
+        amixer -c0 cset name=Speaker_L_Mute_Switch On >/dev/null
+        amixer -c0 cset name=Speaker_R_Mute_Switch On >/dev/null
+    fi
+    eend $?
+}

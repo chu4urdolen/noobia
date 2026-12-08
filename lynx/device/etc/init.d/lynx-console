@@ -1,0 +1,24 @@
+#!/sbin/openrc-run
+description="Unprivileged local shell for Lynx's touch console"
+
+command="/usr/bin/python3"
+command_args="/usr/local/bin/lynx-console --serve"
+command_user="lynx-console:nogroup"
+command_background="yes"
+pidfile="/run/lynx-console/daemon.pid"
+output_log="/var/log/lynx-console.log"
+error_log="/var/log/lynx-console.log"
+
+depend() {
+    need localmount
+    after lynx-health
+}
+
+start_pre() {
+    id -u lynx-console >/dev/null 2>&1 || return 1
+    install -d -o lynx-console -g nogroup -m 0700 /run/lynx-console
+    install -d -o lynx-console -g nogroup -m 0700 /var/lib/lynx-console
+    touch /var/log/lynx-console.log
+    chown lynx-console:nogroup /var/log/lynx-console.log
+    chmod 0600 /var/log/lynx-console.log
+}

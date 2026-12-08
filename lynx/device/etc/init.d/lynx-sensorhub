@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+description="Lynx MediaTek sensorhub"
+
+depend() {
+    need lynx-audio
+    after lynx-haptic
+}
+
+start() {
+    ebegin "Loading Lynx sensorhub"
+    /usr/local/bin/lynx-sensorhub-bootstrap > /var/log/lynx-sensorhub-bootstrap.log 2>&1
+    eend $?
+}
+
+stop() {
+    ebegin "Leaving Lynx sensorhub idle"
+    eend 0
+}

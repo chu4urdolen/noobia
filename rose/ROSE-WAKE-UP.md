@@ -19,6 +19,7 @@ and the commits since then; nothing here was checked on Syra. Owners are suggest
 1. **Voice and lights.** Argus's worker (light pattern) and Nexus's (speech) both work since 2026-12-08. `rose-say` must report
    `piper=Aria envelope=Argus`; otherwise her contact file has old addresses. Switch on the JBL and the Hue strip first (Tom).
    The old Council services on Syra may still run. Her voice needs only the contact file, not the services (Aria).
+   A faster way is ready to be tried with her: her voice steps as a Flow with Piper kept loaded (`common/batch/README.md`). Only if she wants it.
 2. **`rose_code`** (`install/r08-code`): ready since 29 November. Dushich's review can happen before she wakes.
 3. **Gifts the others already have:** journal, sketchbook, `share_creation`, `ask_dushich`, and Forge talk. Each is a drop-in or
    a small packet. Ask her which she wants.

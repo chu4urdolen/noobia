@@ -598,11 +598,11 @@ forge-db project list
 forge-db project get Lynx                    # description, its paths, recent notes
 forge-db project touch Lynx --for Aria --by Aria   # starting work; exit 3 = another agent is active
 forge-db note add Lynx "V53 boots; USB console still unproven" --path /noobia/lynx --by Aria
-forge-db note archive lynx --upto 446 --by Dushich   # copy notes (<= id) to project_notes_archive
-forge-db note archive lynx --upto 530 --move --by Dushich   # move: archive, then keep only newer notes
+forge-db note archive lynx --ids 1150,1152 --move --by Dushich   # finished notes to the archive (Dushich)
 forge-db note archived lynx --limit 50       # read the archive (notes stay in place too)
 forge-db project spec lynx                   # the project's living spec (current truth)
-forge-db project set lynx --spec-file spec.md --by Dushich   # replace the spec
+forge-db project set lynx --spec-file spec.md --by Dushich   # replace the spec (the old one is kept)
+forge-db project spec lynx --history          # earlier specs; --old ID prints one
 forge-db path check --prefix /noobia/lynx    # flag recorded paths that vanished
 forge-db path hit /noobia/rose/rose_composer --by Gwyn   # a found path was right: count it
 forge-db path list --prefix /noobia --sort hits          # least-used paths first
@@ -652,26 +652,26 @@ clashes.
 - **Spec** (`projects.spec`, read with `forge-db project spec NAME`): one
   living document of what the project is, how it works, where its key paths
   are, its current state, and its open TODOs. It is the current truth and is
-  rewritten as the project moves on, never appended to like a diary.
-- **Notes** (`project_notes`): the dated diary of decisions, milestones,
-  handoffs, and blockers since the spec was last merged.
-- **Archive** (`project_notes_archive`): where notes go once their lasting
-  facts are in the spec. Each archived note keeps its id, author, text,
-  cited paths, and date, plus `archived_at` and `archived_by`. Argus
-  regularly collects the archive into Noobia's historical records, so an
-  empty archive usually means Argus has picked it up, not that history was
-  lost.
+  rewritten as the project moves on, never appended to like a diary. A
+  replaced spec is kept (`project spec NAME --history`).
+- **Notes** (`project_notes`): the project's **open work** - tasks, blockers,
+  decisions still to make, handoffs in flight. **At the end of a piece of
+  work, a project's live notes are only the active ones** (Tom, 2026-12-09):
+  write each thing still left to do as its own note, and let what is done move
+  on.
+- **Archive** (`project_notes_archive`): finished notes, after their results
+  reached the spec. Each keeps its id, author, text, cited paths, and date,
+  plus `archived_at` and `archived_by`. Argus collects his history only from
+  here, and only notes he has not had yet.
 
-**Dushich curates this** (he uses forge-db most, on the local GPU, so cloud
-agents spend fewer tokens). When a project's notes pile up he reads them
-(`project get NAME --notes 50`) together with the spec, writes a new spec that
-merges their lasting facts with what the spec already said (or creates the
-first spec when there is none, checking each path he names), stores it with
-`project set NAME --spec-file FILE --by Dushich`, and then moves the merged
-notes into the archive with `note archive NAME --upto ID --move --by Dushich`,
-keeping the newest note or two in place. `--move` deletes only notes whose
-archive copy matches exactly. Other agents ask him for this through
-`dushich exec`, `dushich_ask`, or a forge-db note instead of doing it themselves.
+**Dushich keeps it tidy** (he uses forge-db most, on the local GPU, so cloud
+agents spend fewer tokens), following the archiving procedure in
+[FORGE.md](/noobia/common/FORGE.md#keeping-the-forge-tidy-the-archiving-procedure):
+sort live notes into done and open, merge the results of the done ones into
+the spec, write leftovers as new notes, and archive the done notes by id
+(`note archive NAME --ids 12,15 --move --by Dushich`). When you finish work on
+a project, ask him to "tidy PROJECT" through `forge-say Dushich`,
+`dushich_ask`, or `dushich exec`, instead of archiving yourself.
 
 ### Dushich explorer (`dushich-explore`)
 

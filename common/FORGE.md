@@ -277,9 +277,59 @@ so a fresh clone works without a database in Git.
 | --- | --- |
 | `projects` | The project registry: executor, receiver, hardware readiness, and when and for whom someone last worked on it (`last_modified`, `modified_for`). |
 | `nexus_paths` | The path atlas. Each row has a kind, owner, one-line description, project, and whether the path still exists. A hit count records how often an agent found the row correct. |
-| `project_notes` | Short dated notes per project (decisions, milestones, blockers) that cite atlas paths. |
+| `project_notes` | The project's **open** work: short dated notes (tasks, blockers, decisions still to make, handoffs in flight) that cite atlas paths. |
+| `project_notes_archive` | Finished notes, moved here after their results reached the spec. Argus collects his history from here. |
+| `project_spec_history` | Every spec that a newer one replaced (`project spec NAME --history`, `--old ID`). |
 | `tags`, `tag_links` | A curated UPPERCASE vocabulary (`#ROSE`, `#SECURITY`, `#NETWORK`, …) for paths and projects. |
 | `embeddings` | Sentence vectors for meaning search. |
+
+### Keeping the forge tidy: the archiving procedure
+
+Tom's rule (2026-12-09): **at the end of a piece of work, a project's live
+notes are only its active ones** - work not done yet: open tasks, blockers,
+decisions still to make, handoffs in flight. What is done lives in the
+**spec** (the project's current truth) and its notes go to the **archive**,
+where Argus collects them for Noobia's history. Nothing is lost: the archive
+keeps each note exactly, and a replaced spec is kept in its history.
+
+**Dushich runs the procedure** (local GPU, no cloud tokens), on request or
+when he sees finished notes piling up. Any Noob who finishes work asks him
+("tidy PROJECT") through `forge-say Dushich`, `dushich_ask` or `dushich exec`,
+and first writes each thing still left to do as its own live note.
+
+1. **Claim it.** `forge-db project touch NAME --for Dushich --by Dushich`.
+   `BUSY` means someone worked on it in the last two hours: ask them first.
+2. **Read.** `forge-db project spec NAME` and
+   `forge-db --json project get NAME --notes 200` (every live note).
+3. **Sort each note** into one of three piles:
+   - **done** - the work it describes is finished, superseded, or decided
+     (installed, merged, verified, answered, abandoned);
+   - **open** - something in it is still to be done or decided;
+   - **mixed** - finished work and a leftover: the leftover becomes a new
+     short note (step 5), the old note counts as done.
+   When unsure, it is open. A note that names a person's pending yes, a
+   device action waiting for attendance, or a review not yet given is open.
+4. **Update the spec** with the results of the done notes, if they change
+   anything: new state, paths, decisions, lessons; rewrite the affected
+   sections, do not append a diary. Keep each fact in one place. Check each
+   path you name exists. No spec yet: write the first one (what the project
+   is, how it works, key paths, current state, open work). Store it:
+   `forge-db project set NAME --spec-file FILE --by Dushich` (the old spec
+   goes to `project spec NAME --history`).
+5. **Write the leftovers** of mixed notes as new notes:
+   `forge-db note add NAME "OPEN: ..." --by Dushich`, citing the old note's id.
+6. **Archive the done notes, by id:**
+   `forge-db note archive NAME --ids 12,15,20 --move --by Dushich`.
+   `--ids` leaves open notes in place even between finished ones; `--move`
+   deletes only notes whose archive copy matches exactly.
+7. **Check and report.** `forge-db note list NAME` must show only open work.
+   Add one short note to the project saying what was merged and how many
+   notes were archived, and tell the Noob who asked.
+
+A project whose notes come from several Noobs at once (Lynx) is done in one
+sitting with nobody else writing to it; a note written during the run stays
+live. Never archive another project's notes by accident: notes go to the
+project they are about (`forge-db search` first).
 
 ### How meaning search works
 

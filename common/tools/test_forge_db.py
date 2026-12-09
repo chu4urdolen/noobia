@@ -182,6 +182,28 @@ class ForgeDbTest(unittest.TestCase):
         _, out = run("--json", "stats")
         self.assertEqual((json.loads(out)["tags"], json.loads(out)["tag_links"]), (1, 0))
 
+    def test_archive_chosen_ids_keeps_open_notes_live(self):
+        for text in ("done one", "still open", "done two"):
+            run("note", "add", "Rose", text, "--by", "Gwyn")
+        code, out = run("--json", "note", "archive", "Rose", "--ids", "1,3", "--move", "--by", "Dushich")
+        self.assertEqual((code, json.loads(out)["moved"]), (0, 2))
+        _, live = run("--json", "note", "list", "Rose")
+        self.assertEqual([n["note"] for n in json.loads(live)], ["still open"])
+        _, arch = run("--json", "note", "archived", "Rose")
+        self.assertEqual([n["note"] for n in json.loads(arch)], ["done one", "done two"])
+        self.assertNotEqual(run("note", "archive", "Rose", "--ids", "99", "--by", "Dushich")[0], 0)  # not Rose's live note
+
+    def test_replaced_spec_is_kept_in_history(self):
+        run("project", "set", "Rose", "--spec", "first truth", "--by", "Dushich")
+        run("project", "set", "Rose", "--spec", "second truth", "--by", "Dushich")
+        _, hist = run("--json", "project", "spec", "Rose", "--history")
+        rows = json.loads(hist)
+        self.assertEqual(len(rows), 1)
+        _, old = run("project", "spec", "Rose", "--old", str(rows[0]["id"]))
+        self.assertIn("first truth", old)
+        _, now_spec = run("project", "spec", "Rose")
+        self.assertIn("second truth", now_spec)
+
     def test_archive_feed_has_archived_notes_only(self):
         for text in ("first", "second", "third"):
             self.assertEqual(run("note", "add", "Rose", text, "--by", "Gwyn")[0], 0)

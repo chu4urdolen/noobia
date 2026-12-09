@@ -94,6 +94,14 @@ CREATE TABLE IF NOT EXISTS project_notes_archive (
     archived_at TEXT NOT NULL,
     archived_by TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS project_notes_archive_project ON project_notes_archive(project_name, id);
+CREATE TABLE IF NOT EXISTS project_spec_history (
+    id INTEGER PRIMARY KEY,
+    project_name TEXT NOT NULL,
+    spec TEXT NOT NULL,
+    updated_at TEXT,
+    updated_by TEXT,
+    replaced_at TEXT NOT NULL,
+    replaced_by TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tags (
     name TEXT PRIMARY KEY,
     description TEXT NOT NULL,
@@ -569,7 +577,8 @@ def note_add(db, project, text, paths, by, agent=None) -> dict:
     return {**note, "warning": activity["message"]} if activity["conflict"] else note
 
 
-def note_archive(db, project: str, upto: int | None, by: str, move: bool = False) -> dict:
+def note_archive(db, project: str, upto: int | None, by: str, move: bool = False,
+                 ids: list[int] | None = None) -> dict:
     """Copy a project's notes (up to note id `upto`) into project_notes_archive.
 
     A copy by default (Tom, 2026-11-25): the notes stay where they are. Each
@@ -579,24 +588,42 @@ def note_archive(db, project: str, upto: int | None, by: str, move: bool = False
     the same transaction then deletes from project_notes exactly the notes whose
     archived copy matches them field for field, plus their search vectors.
     Nothing is deleted that is not safely in the archive.
+
+    With ids (Tom, 2026-12-09: "notes already finished go to the archive"), only those
+    notes, so an open note can stay live between finished ones. Each id must belong
+    to the project.
     """
     if not db.execute("SELECT 1 FROM projects WHERE project_name=?", (project,)).fetchone():
         raise ValueError(f"Unknown project: {project}")
     by = require(by, "--by", 80)
     limit = upto if upto is not None else 2 ** 62
+    if ids is not None:
+        ids = sorted(set(ids))
+        if not ids:
+            raise ValueError("--ids needs at least one note id")
+        if upto is not None:
+            raise ValueError("give --upto or --ids, not both")
+        marks = ",".join("?" * len(ids))
+        found = {r[0] for r in db.execute(
+            f"SELECT id FROM project_notes WHERE project_name=? AND id IN ({marks})", (project, *ids))}
+        stray = [i for i in ids if i not in found]
+        if stray:
+            raise ValueError(f"not live notes of {project}: {', '.join(map(str, stray))}")
+    chosen = "id<=?" if ids is None else f"id IN ({','.join('?' * len(ids))})"
+    chosen_args = (limit,) if ids is None else tuple(ids)
     cursor = db.execute(
         "INSERT OR IGNORE INTO project_notes_archive "
         "(id, project_name, author, note, paths, created_at, archived_at, archived_by) "
         "SELECT id, project_name, author, note, paths, created_at, ?, ? FROM project_notes "
-        "WHERE project_name=? AND id<=?", (now(), by, project, limit))
+        f"WHERE project_name=? AND {chosen}", (now(), by, project, *chosen_args))
     copied = cursor.rowcount
     moved = 0
     if move:
         ids = [r[0] for r in db.execute(
             "SELECT n.id FROM project_notes n JOIN project_notes_archive a ON a.id=n.id "
-            "WHERE n.project_name=? AND n.id<=? AND a.project_name=n.project_name "
+            f"WHERE n.project_name=? AND n.{chosen} AND a.project_name=n.project_name "
             "AND a.author IS n.author AND a.note IS n.note AND a.paths IS n.paths "
-            "AND a.created_at IS n.created_at", (project, limit))]
+            "AND a.created_at IS n.created_at", (project, *chosen_args))]
         for i in range(0, len(ids), 500):
             chunk = ids[i:i + 500]
             marks = ",".join("?" * len(chunk))
@@ -742,6 +769,8 @@ def main(argv: list[str] | None = None) -> int:
     js.add_argument("--by", required=True)
     jsp = ja.add_parser("spec", help="print a project's spec")
     jsp.add_argument("name")
+    jsp.add_argument("--history", action="store_true", help="list the earlier specs this one replaced")
+    jsp.add_argument("--old", type=int, metavar="ID", help="print an earlier spec from --history")
     jt = ja.add_parser("touch", help="record that you are working on a project for an agent; "
                                      f"exit 3 if another agent worked on it in the last {ACTIVE_HOURS} h")
     jt.add_argument("name")
@@ -785,6 +814,7 @@ def main(argv: list[str] | None = None) -> int:
     nx = na.add_parser("archive", help="copy a project's notes (up to --upto ID) into the archive table")
     nx.add_argument("project")
     nx.add_argument("--upto", type=int, help="last note id to copy (default: all)")
+    nx.add_argument("--ids", help="only these note ids, comma-separated (the finished ones)")
     nx.add_argument("--move", action="store_true",
                     help="also remove the archived notes from the project (only exact copies)")
     nx.add_argument("--by", required=True)
@@ -919,11 +949,28 @@ def main(argv: list[str] | None = None) -> int:
                 db.execute("UPDATE projects SET description=? WHERE project_name=?",
                            (require(args.description, "--description"), args.name))
             if spec is not None:
+                # Keep the spec being replaced, so a bad merge can be undone (project spec --history).
+                db.execute("INSERT INTO project_spec_history (project_name, spec, updated_at, updated_by, "
+                           "replaced_at, replaced_by) SELECT project_name, spec, spec_updated_at, "
+                           "spec_updated_by, ?, ? FROM projects WHERE project_name=? AND spec IS NOT NULL "
+                           "AND spec<>''", (now(), args.by, args.name))
                 db.execute("UPDATE projects SET spec=?, spec_updated_at=?, spec_updated_by=? "
                            "WHERE project_name=?", (require(spec, "--spec", 60000), now(), args.by, args.name))
             db.commit()
             refresh_embeddings(db, [("project", args.name)])
             result = project_view(db, args.name, 0)
+        elif args.cmd == "project" and args.action == "spec" and (args.history or args.old):
+            rows = [dict(r) for r in db.execute(
+                "SELECT id, updated_at, updated_by, replaced_at, replaced_by, length(spec) AS chars"
+                + (", spec" if args.old else "") + " FROM project_spec_history WHERE project_name=?"
+                + (" AND id=?" if args.old else "") + " ORDER BY id DESC",
+                (args.name, args.old) if args.old else (args.name,))]
+            if args.old and not rows:
+                raise ValueError(f"{args.name} has no earlier spec {args.old}")
+            result = (rows if args.json else rows[0]["spec"] if args.old else
+                      "\n".join(f"{r['id']}: written {r['updated_at']} by {r['updated_by']}, replaced "
+                                f"{r['replaced_at']} by {r['replaced_by']} ({r['chars']} chars)" for r in rows)
+                      or f"{args.name} has no earlier specs")
         elif args.cmd == "project" and args.action == "spec":
             row = db.execute("SELECT spec, spec_updated_at, spec_updated_by FROM projects "
                              "WHERE project_name=?", (args.name,)).fetchone()
@@ -1007,7 +1054,13 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "note" and args.action == "add":
             result = note_add(db, args.project, args.text, args.path, args.by, args.agent)
         elif args.cmd == "note" and args.action == "archive":
-            result = note_archive(db, args.project, args.upto, args.by, move=args.move)
+            ids = None
+            if args.ids is not None:
+                try:
+                    ids = [int(x) for x in args.ids.replace(" ", "").split(",") if x]
+                except ValueError:
+                    raise ValueError("--ids takes note ids like 12,15,20") from None
+            result = note_archive(db, args.project, args.upto, args.by, move=args.move, ids=ids)
         elif args.cmd == "note" and args.action == "archived":
             result = [dict(r) for r in db.execute(
                 "SELECT * FROM (SELECT * FROM project_notes_archive WHERE project_name=? "

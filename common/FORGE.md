@@ -316,8 +316,11 @@ skips open notes whatever `--upto` or `--ids` says and lists them as
    leftover is closed after its leftover is written as a new open note
    (step 5). When unsure, it stays open. A pending yes, a device action
    waiting for attendance, or a review not yet given is open.
-4. **Update the spec** with the results of the done notes, if they change
-   anything: new state, paths, decisions, lessons; rewrite the affected
+4. **Update the spec only where a done note changed what the project is**
+   (Tom, 2026-12-09): a new feature, a new or moved path, a decision, a
+   changed design or state, a lasting lesson. A fixed bug, a finished chore,
+   a test run or a handoff needs no spec change: just archive it. When the
+   spec changes: rewrite the affected
    sections, do not append a diary. Keep each fact in one place. Check each
    path you name exists. No spec yet: write the first one (what the project
    is, how it works, key paths, current state, open work). Store it:

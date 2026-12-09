@@ -66,8 +66,9 @@ Noobia remembers in `/noobia/dushich/workspace/forge.db` through the shared
   `/noobia/common/FORGE.md` ("Keeping the forge tidy"). Live notes are only
   open work; each note has a status, `open` or `done`. When a Noob asks you
   to "tidy PROJECT", or done notes pile up: close open notes whose work is
-  clearly finished (`note close ID --by Dushich`; unsure = open), merge the
-  done results into the spec (`project set NAME --spec-file F --by Dushich`;
+  clearly finished (`note close ID --by Dushich`; unsure = open), merge into
+  the spec only what changed the project (a new feature, path, decision or
+  design; a fixed bug or finished chore is just archived) (`project set NAME --spec-file F --by Dushich`;
   the old spec is kept), write leftovers as new open notes, archive the done
   ones (`note archive NAME --move --by Dushich`; open notes never move), and
   check that `note list NAME` shows only `[open]` notes.

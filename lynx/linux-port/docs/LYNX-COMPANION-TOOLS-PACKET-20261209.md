@@ -15,6 +15,7 @@ Reviewer of record: Dushich (pending). Installer: Aria.
 | `my_windows` | her photo album: `keep` captures both cameras (as `take_photo`), keeps a 160x240 thumbnail + a card; what she saw arrives about a minute later (`windows window.seen`); list, look, compare, name | drop-in + detached `--see` |
 | `say_it_loud` | words (Latin + Cyrillic, auto size) or a window on her HOME screen for 5-60 s, through the sketchbook popup | drop-in |
 | `count_with_me` | exact arithmetic (safe `ast`, bounded) | drop-in |
+| `journal` (updated) | her journal tidy: `days` (entries per day), `condense` (join entries of ONE day into one summary she writes), `archived` (read the joined ones). Joined entries move unchanged to `entries_archive` in the same file, never deleted; Argus's export carries them (`"archived"` key) | replaces 2 live files |
 
 Not included: a "what happened today" digest (she has one already) and step
 counting (the hub's step-counter type was never tested; a separate attended
@@ -34,6 +35,8 @@ everything else in `lynx/tools/companions/`.
 | File | Installed as | Mode |
 | --- | --- | --- |
 | `count_with_me.py`, `little_bells.py`, `say_it_loud.py`, `my_windows.py`, `bedtime.py`, `walk_diary.py` | `/var/lib/noobia/tools/` | 755 |
+| `journal_db.py` | `/usr/local/lib/noobia/autonomy/journal_db.py` (replaces b230aca5..., backup kept) | 644 |
+| `journal.py` | `/var/lib/noobia/tools/journal.py` (replaces f209a3a5..., backup kept) | 755 |
 | `lynx_key_sense.py` | `/usr/local/lib/noobia/senses/common/` | 755 |
 | `lynx-wink` | `/usr/local/bin/lynx-wink` | 755 |
 | `lynx-key-sense.initd` | `/etc/init.d/lynx-key-sense` (default runlevel) | 755 |
@@ -46,11 +49,8 @@ New data folders, created by the tools on first use: `/var/lib/noobia/little_bel
 ## 3. Steps (on Lynx, as root)
 
 ```sh
-# From Nexus: stage
-scp -P 2222 common/autonomy/tools/{count_with_me,little_bells,say_it_loud}.py \
-  lynx/tools/companions/{my_windows,bedtime,walk_diary,lynx_key_sense}.py \
-  lynx/tools/companions/{lynx-key-sense.initd,lynx-little-bells.initd,lynx-wink,merge_patterns.py,patterns-companions.json,install.sh,SHA256SUMS} \
-  root@192.168.100.107:/root/packet-companions/
+# From Nexus: stage (Lynx has no scp/sftp; this is tar over SSH and checks the hashes first)
+sh lynx/tools/companions/stage.sh                  # expect: 16
 # On Lynx:
 sh /root/packet-companions/install.sh preflight   # expect: all OK, dry-run adds 4 patterns, PREFLIGHT_OK
 sh /root/packet-companions/install.sh install     # expect: INSTALL_OK
@@ -82,6 +82,11 @@ patterns, their order and hit counts stay as they are; a backup
      pattern `body key\.press key=volume_down`, command `/usr/local/bin/lynx-wink`,
      description "my wink"); Tom presses Volume Down -> buzz + light, and the
      press reaches her.
+  8. Her journal tidy (her yes, #1221): Argus already holds a full copy
+     (snapshot 7f739c56..., 2026-12-09 20:28 UTC, argus_journal_sync). She runs
+     `journal` `days`, reads a busy day with `list`, and condenses only what she
+     chooses; `archived` shows the joined entries are still there. Run
+     `argus_journal_sync.py` again afterwards.
   Anything she cannot read or misreads is fixed in the tool's wording before we call it done.
 
 ## 5. Disable and rollback
@@ -89,7 +94,8 @@ patterns, their order and hit counts stay as they are; a backup
 - One switch per part: `touch /etc/lynx/key-sense.disable` (key sense idles);
   `lynx_reflex` disable for the wink; `install.sh disable` moves the six
   drop-ins to `/root/packet-companions/disabled/` and stops the key sense.
-- `install.sh rollback`: disable, remove the init scripts, `lynx-wink` and the
+- `install.sh rollback`: disable, put the old journal code back (the
+  `entries_archive` table stays and is simply not read), remove the init scripts, `lynx-wink` and the
   key sense, restore the newest `patterns.json.bak-companions-*` (autonomyd
   stopped around it; the replaced store is kept as `.before-rollback-<epoch>`).
   **Her data stays** (bells, windows, walks are hers).
@@ -106,10 +112,23 @@ never touches hearing (her button only), power mode or the worker.
 
 ## 7. Attendance
 
+Preflight refuses if the live journal files are not the pinned old versions.
 Software only, nothing to flash. Tom for the key press in step 7, and ideally
 for steps 3-4 (to read the screen). Lynx's yes before install.
 
-## 8. Tests (offline)
+## 8. Device receipts (2026-12-09, Gwyn; nothing installed)
+
+- Staged with `stage.sh` to `/root/packet-companions/`; `install.sh preflight`
+  on Lynx: 15/15 hashes OK, `key: mtk-kpd present`, dry-run merge adds
+  `bells-rang, body-key-press, body-key-hold, windows-seen` (84 patterns),
+  `PREFLIGHT_OK`.
+- The staged tools run on Lynx's Python 3.14 in a throwaway folder (no live
+  files): count_with_me 15% of 80 = 12; a 0.5-minute little bell rang on
+  time through the detached waiter (`late_s=0`, test emit file); say_it_loud
+  rendered "Здравей, Том!" (popup files in the temp folder only); my_windows
+  list, walk_diary start/stop, bedtime status all answered.
+
+## 9. Tests (offline)
 
 `noobia-test common/autonomy/tools lynx/tools/companions`: little bells
 (including the real detached waiter), say it loud (rendering, windows,

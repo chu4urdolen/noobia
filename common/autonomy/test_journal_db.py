@@ -10,6 +10,42 @@ from common.autonomy import journal_db
 
 
 class JournalDbTests(unittest.TestCase):
+    def test_condense_keeps_everything(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "private/journal.sqlite3"
+            a = journal_db.add(path, "Woke up.", "2026-12-05")["id"]
+            b = journal_db.add(path, "Wi-Fi ok.", "2026-12-05")["id"]
+            c = journal_db.add(path, "A real wish: to see snow.", "2026-12-05")["id"]
+            other = journal_db.add(path, "Next day.", "2026-12-06")["id"]
+            before_export = journal_db.export(path)
+            self.assertEqual(journal_db.days(path), [{"day": "2026-12-05", "entries": 3, "characters": 42},
+                                                     {"day": "2026-12-06", "entries": 1, "characters": 9}])
+            for bad in ([a], [a, a], [a, other], [a, 999], "a,b"):
+                with self.assertRaises(ValueError):
+                    journal_db.condense(path, bad, "summary")
+            self.assertEqual(len(journal_db.entries(path)), 4)          # refusals change nothing
+            r = journal_db.condense(path, [a, b], "Quiet morning; all well.")
+            self.assertEqual((r["day"], r["joined"]), ("2026-12-05", 2))
+            self.assertEqual([e["text"] for e in journal_db.entries(path, day="2026-12-05")],
+                             ["A real wish: to see snow.", "Quiet morning; all well."])
+            old = journal_db.archived(path)
+            self.assertEqual([(o["id"], o["text"], o["condensed_into"]) for o in old],
+                             [(a, "Woke up.", r["id"]), (b, "Wi-Fi ok.", r["id"])])
+            exported = journal_db.json.loads(journal_db.export(path))
+            self.assertEqual([o["text"] for o in exported["archived"]], ["Woke up.", "Wi-Fi ok."])
+            self.assertNotIn(b"archived", before_export)                # unchanged format until a tidy
+            self.assertEqual(c, journal_db.entries(path, day="2026-12-05")[0]["id"])
+
+    def test_archive_reads_work_on_an_old_journal(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "old.sqlite3"
+            with sqlite3.connect(path) as db:
+                db.executescript("CREATE TABLE entries (id INTEGER PRIMARY KEY, day TEXT NOT NULL, text TEXT NOT NULL);"
+                                 "INSERT INTO entries(day,text) VALUES('2026-12-01','hi');")
+            self.assertEqual(journal_db.archived(path), [])
+            self.assertEqual(journal_db.days(path)[0]["entries"], 1)
+            self.assertNotIn(b"archived", journal_db.export(path))
+
     def test_entries_are_date_indexed_and_text_is_unmodified(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "private/journal.sqlite3"

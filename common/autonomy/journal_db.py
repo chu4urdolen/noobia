@@ -27,7 +27,15 @@ CREATE TABLE IF NOT EXISTS entries (
     text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS entries_day_idx ON entries(day);
+CREATE TABLE IF NOT EXISTS entries_archive (
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    text TEXT NOT NULL,
+    condensed_into INTEGER NOT NULL,
+    archived_at TEXT NOT NULL
+);
 """
+MAX_CONDENSE = 200
 
 
 def valid_day(value: str) -> str:
@@ -104,10 +112,74 @@ def entries(path: Path, *, day: str | None = None) -> list[dict]:
         return [dict(row) for row in rows]
 
 
+def _has_archive(db: sqlite3.Connection) -> bool:
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='entries_archive'").fetchone() is not None
+
+
+def archived(path: Path, *, day: str | None = None) -> list[dict]:
+    """Entries that were joined into a summary: kept forever, readable here."""
+    if day is not None:
+        day = valid_day(day)
+    with closing(connect(path, readonly=True)) as db:
+        if not _has_archive(db):
+            return []
+        query = "SELECT id,day,text,condensed_into FROM entries_archive"
+        rows = db.execute(query + (" WHERE day=?" if day else "") + " ORDER BY day,id",
+                          (day,) if day else ())
+        return [dict(row) for row in rows]
+
+
+def days(path: Path) -> list[dict]:
+    """Per day: how many entries and how long they are, to find the busy days."""
+    with closing(connect(path, readonly=True)) as db:
+        rows = db.execute("SELECT day, COUNT(*) AS entries, SUM(LENGTH(text)) AS characters "
+                          "FROM entries GROUP BY day ORDER BY day")
+        return [dict(row) for row in rows]
+
+
+def condense(path: Path, ids: list[int], text: str) -> dict:
+    """Join entries of ONE day into one summary written by the journal's owner.
+
+    Nothing is deleted: the joined entries move, unchanged and with their ids,
+    to entries_archive (condensed_into = the summary's id), all in one
+    transaction; ``archived`` still reads them and ``export`` still carries them.
+    """
+    if not isinstance(ids, list) or not 2 <= len(ids) <= MAX_CONDENSE or \
+            not all(type(i) is int for i in ids) or len(set(ids)) != len(ids):
+        raise ValueError(f"condense needs 2..{MAX_CONDENSE} different entry ids")
+    if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > MAX_TEXT:
+        raise ValueError("the summary must contain 1..100000 UTF-8 bytes")
+    with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        marks = ",".join("?" * len(ids))
+        rows = db.execute(f"SELECT id,day,text FROM entries WHERE id IN ({marks}) ORDER BY id", ids).fetchall()
+        if len(rows) != len(ids):
+            missing = sorted(set(ids) - {r["id"] for r in rows})
+            raise ValueError(f"no such entries: {missing}")
+        dayset = {r["day"] for r in rows}
+        if len(dayset) != 1:
+            raise ValueError("condense joins entries of one day; these are from " + ", ".join(sorted(dayset)))
+        day = dayset.pop()
+        new_id = db.execute("INSERT INTO entries(day,text) VALUES(?,?)", (day, text)).lastrowid
+        now = datetime.now(ZoneInfo("Europe/Sofia")).isoformat(timespec="seconds")
+        db.executemany("INSERT INTO entries_archive(id,day,text,condensed_into,archived_at) VALUES(?,?,?,?,?)",
+                       [(r["id"], r["day"], r["text"], new_id, now) for r in rows])
+        db.execute(f"DELETE FROM entries WHERE id IN ({marks})", ids)
+    return {"id": new_id, "day": day, "joined": len(rows),
+            "note": "the joined entries are kept in your archive (action 'archived')"}
+
+
 def export(path: Path) -> bytes:
-    """Stable snapshot for Argus; a read transaction excludes half-written entries."""
-    return (json.dumps({"format": "noobia-journal-v1", "entries": entries(path)},
-                       ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    """Stable snapshot for Argus; a read transaction excludes half-written entries.
+
+    Joined entries are exported too (key "archived", only when there are any),
+    so Argus never loses one.
+    """
+    doc = {"format": "noobia-journal-v1", "entries": entries(path)}
+    old = archived(path)
+    if old:
+        doc["archived"] = old
+    return (json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
 def import_markdown(path: Path, source: Path) -> dict:

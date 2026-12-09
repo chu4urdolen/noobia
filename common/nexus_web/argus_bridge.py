@@ -49,11 +49,11 @@ def memories(query=""):
 
 
 def new_conversation():
-    return call("argus_web_chat.py", "--new", timeout=195)
+    return call("argus_web_chat.py", "--new", timeout=615)
 
 
 def chat(message):
-    return call("argus_web_chat.py", payload=json.dumps({"message": message}).encode(), timeout=195)
+    return call("argus_web_chat.py", payload=json.dumps({"message": message}).encode(), timeout=615)
 
 
 def heartbeat():

@@ -66,6 +66,8 @@ GPU placement and Ollama reported a 17 GB model size. Dushich and LAN clients
 share one runner and queue when it is busy. This is an allocation and
 short-response check, not a sustained long-prompt or thermal test.
 
+**Codex clients on the LAN.** Lynx's coder (`lynx/coder/config.toml`) and Argus's Codex on his Pi (`~/.codex/config.toml` there, key inside it, mode 0600) use a `nexus` model provider: `base_url = "http://192.168.100.106:8080/v1"`, `wire_api = "responses"`, model `qwen3.8-27b`. Argus thinks only on local Qwen (Tom, 2026-12-09); his ChatGPT login is disabled because it was Aria's account. A Codex turn carries about 80k tokens of Codex's own overhead.
+
 From another machine, copy the example client and API key through a trusted channel, then set `NOOBIA_INFERENCE_API_KEY` or pass `--key-file`, and add `--url http://192.168.100.106:8080`. The client keeps conversation history in memory and supports `/reset` and `/quit`.
 
 The 2026-11-06 proxy test returned HTTP 200 from `/health` on localhost and the

@@ -542,7 +542,7 @@ def deliver_lynx(sender: str, message: str) -> str:
 
 
 def argus_chat_job(msg_id: int) -> int:
-    """Background worker: one turn of Argus's page chat with the logged message (takes up to 3 min)."""
+    """Background worker: one turn of Argus's page chat with the logged message (takes up to 10 min: Argus thinks on local Qwen)."""
     with db() as conn:
         row = conn.execute("SELECT text FROM messages WHERE id = ?", (msg_id,)).fetchone()
     if not row:

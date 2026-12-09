@@ -23,7 +23,7 @@ import time
 
 DB = Path(os.environ.get("NOOBIA", "/noobia")) / "common" / "inference" / "state" / "usage.sqlite3"
 TAIL = 65536  # usage sits at the end of a reply or in the last stream event
-NAMES = {"192.168.100.107": "Lynx", "127.0.0.1": "Nexus"}
+NAMES = {"192.168.100.107": "Lynx", "192.168.100.105": "Argus", "127.0.0.1": "Nexus"}
 _PAIRS = (("input_tokens", "output_tokens"), ("prompt_tokens", "completion_tokens"),
           ("prompt_eval_count", "eval_count"))
 

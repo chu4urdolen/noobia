@@ -101,9 +101,9 @@ def run_turn(session, message):
                    "-c", 'approval_policy="never"', "-C", str(NOOBIA / "argus"), "-"]
     try:
         run = subprocess.run(command, input=message, text=True, capture_output=True,
-                             timeout=180, check=False)
+                             timeout=600, check=False)  # local Qwen may queue behind other work
     except subprocess.TimeoutExpired as exc:
-        raise ValueError("Argus did not answer within three minutes") from exc
+        raise ValueError("Argus did not answer within ten minutes") from exc
     reply = ""
     failure = ""
     for line in run.stdout.splitlines():

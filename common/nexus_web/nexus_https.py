@@ -36,7 +36,7 @@ class MixedHTTPServer(ThreadingHTTPServer):
             prefix = request.recv(3, socket.MSG_PEEK)
             if prefix.startswith(b"\x16\x03"):
                 request = self.context.wrap_socket(request, server_side=True)
-            request.settimeout(225)
+            request.settimeout(645)
             self.finish_request(request, client_address)
         except (OSError, ssl.SSLError):
             pass
@@ -105,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
         body = self.rfile.read(size) if size else None
         conn = HTTPConnection("127.0.0.1", self.server.backend_port,
-                              timeout=220 if path in ("/api/v1/argus/chat", "/api/v1/argus/new") else 30)
+                              timeout=640 if path in ("/api/v1/argus/chat", "/api/v1/argus/new") else 30)
         try:
             headers = {"Host": "127.0.0.1:18112"}
             for name in ("Content-Type", "Authorization", "Accept", "X-Noobia-Signature"):

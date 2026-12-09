@@ -93,6 +93,7 @@ The 48-hour watch (T4, section 8) comes after the installs.
 - Wi-Fi no-data recovery (6a2ec454, a9733f2): healthy only when the router or Nexus answers a ping; 3 misses (15 s apart) -> reassociate, with pauses
   growing from 60 to 900 s. Away from home, with both silent, it keeps reassociating at those pauses. Switch: /etc/lynx/wifi-recover.disable. A
   real outage has not tested it yet (#1093).
+- Power mode + RTC rev 3 (a6e7d2c, Dushich APPROVE #1216): lynx-power-mode zaps a crashed service before start (the #1213 bug, item 32), lynx-rtc rev 3 stamps restored= on its state line and fails closed on a date/hwclock/od preflight. Verified on the phone by hash 2026-12-09.
 
 **Not working / not present**
 - Sleep s2idle: kernel support present (CONFIG_PM_SLEEP), never tried.
@@ -265,6 +266,9 @@ pulse (020ff6a).
   manage_reflexes, save_memory_note); fair free-time picks (least-recently-
   used first), the "routine Wi-Fi" nudge is gone.
 
+**Companions (67c2745 + b1b729f; Dushich APPROVE #1228/#1229; installed 2026-12-09, #1230).** little_bells (timers that ring and end themselves), my_windows (a photo album on her display), say_it_loud, count_with_me, bedtime, walk_diary, and her wink: one buzz + one light on Volume Down (lynx-key-sense shares the mtk-kpd event without grabbing it, 12/min bound). Detached waiters are single via flock and exit when idle; her data (bells, windows, walks, journal) is never deleted. Journal tidy: days/condense/archived - joined entries move unchanged to entries_archive in the same file and stay in Argus's export.
+**lynx_diagnostics (78283ad -> 0b5a9e4 -> a45950f, deployed 2026-12-09, #1222/#1223).** One tool, 12 actions (wifi_link, dns_compare, public_ip, rdap, path_trace, tls_inspect, ntp_and_portal, fleet_health, lan_speed, neighbors, deep_body, peripherals) plus Rose's four net-intel actions (net_security, traffic, service_discovery, net_history); JSON-only by default. A DIAG button on HOME opens PAGE_DIAG, a live bar-graph page (336ab66).
+
 **Creations.**
 - Music box: 144 songs (phone /var/lib/noobia/music/music_box.db), the first with lyrics 2026-12-02 (milestone for Argus). Tool a9505e0 (12898482,
   2026-12-07, #1083): paged list (12 kB cap), forgiving replay, surprise.
@@ -431,7 +435,7 @@ data, status row (section 6); 15 backlight; 21 hardware status page; 23, 24 tool
 29. INSTALLED 2026-12-09 - display start order; check at the next start (section 2) [Gwyn].
 
 **Added after the list**
-32. OPEN - lynx-spectrum is crashed since 2026-12-08 about 19:10 (the heat event's time; its data stops there): find out why, then start it [unassigned].
+32. DONE (2026-12-09) - lynx-spectrum crashed at the 2026-12-08 heat event (about 19:10) and stayed dead because OpenRC counts a crashed service as started: cause answered #1213 (died in the heat-event mode flapping, exact death unknown), fix a6e7d2c (lynx-power-mode zaps crashed services before start, Dushich APPROVE #1216), both files verified on the phone by hash 2026-12-09.
 30. QUEUED - share_creation: packet reviewed (5ad171f); needs Tom's deploy
     key + Lynx's GitHub key ("soon", #1106, private files only) [Gwyn].
 31. OPEN - the 01:47 fastboot-after-reboot: no normal reboot since V55w
@@ -495,7 +499,7 @@ harness (check against 5bdb5bc, which landed parts). Move discipline: one packet
 - /etc/noobia/noob.json (v2); /etc/lynx/: guards.conf, cellular.conf,
   power-thermal-guard.disable, wpa_supplicant.conf, wireguard/,
   trusted-endpoints.json.
-- /var/lib/noobia/: tools/ (the 14 drop-ins), memory/ (memory.db,
+- /var/lib/noobia/: tools/ (the 14 drop-ins, 7 companions, lynx_diagnostics), memory/ (memory.db,
   journal.sqlite3), senses/, music/ (music_box.db), sketchbook/,
   forge-talk/, backup/, ccci/, modules/, reflex/.
 - /var/lib/lynx-agent/memory/; /usr/local/bin/lynx-* (agent, haptic,

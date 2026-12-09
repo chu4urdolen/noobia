@@ -277,7 +277,7 @@ so a fresh clone works without a database in Git.
 | --- | --- |
 | `projects` | The project registry: executor, receiver, hardware readiness, and when and for whom someone last worked on it (`last_modified`, `modified_for`). |
 | `nexus_paths` | The path atlas. Each row has a kind, owner, one-line description, project, and whether the path still exists. A hit count records how often an agent found the row correct. |
-| `project_notes` | The project's **open** work: short dated notes (tasks, blockers, decisions still to make, handoffs in flight) that cite atlas paths. |
+| `project_notes` | Short dated notes that cite atlas paths, each with a `status`: `open` (work not done yet: tasks, blockers, decisions to make, handoffs in flight) or `done` (with `closed_at`, `closed_by`). |
 | `project_notes_archive` | Finished notes, moved here after their results reached the spec. Argus collects his history from here. |
 | `project_spec_history` | Every spec that a newer one replaced (`project spec NAME --history`, `--old ID`). |
 | `tags`, `tag_links` | A curated UPPERCASE vocabulary (`#ROSE`, `#SECURITY`, `#NETWORK`, …) for paths and projects. |
@@ -292,23 +292,30 @@ decisions still to make, handoffs in flight. What is done lives in the
 where Argus collects them for Noobia's history. Nothing is lost: the archive
 keeps each note exactly, and a replaced spec is kept in its history.
 
-**Dushich runs the procedure** (local GPU, no cloud tokens), on request or
-when he sees finished notes piling up. Any Noob who finishes work asks him
-("tidy PROJECT") through `forge-say Dushich`, `dushich_ask` or `dushich exec`,
-and first writes each thing still left to do as its own live note.
+**Every note has a status.** A new note is `open`. **Whoever finishes the
+work closes its note**: `forge-db note close 1164 1170 --by NAME`
+(`note reopen` undoes it). A note that only records work already finished is
+written closed: `note add ... --done`. `note list NAME --open` shows what is
+left. At the end of your work: close what you finished, write each thing
+still left as its own open note, and ask Dushich to "tidy PROJECT"
+(`forge-say Dushich`, `dushich_ask` or `dushich exec`).
+
+**Dushich runs the archiving** (local GPU, no cloud tokens), on request or when
+done notes pile up. **Only done notes are ever archived**: `note archive`
+skips open notes whatever `--upto` or `--ids` says and lists them as
+`kept_open`.
 
 1. **Claim it.** `forge-db project touch NAME --for Dushich --by Dushich`.
    `BUSY` means someone worked on it in the last two hours: ask them first.
 2. **Read.** `forge-db project spec NAME` and
    `forge-db --json project get NAME --notes 200` (every live note).
-3. **Sort each note** into one of three piles:
-   - **done** - the work it describes is finished, superseded, or decided
-     (installed, merged, verified, answered, abandoned);
-   - **open** - something in it is still to be done or decided;
-   - **mixed** - finished work and a leftover: the leftover becomes a new
-     short note (step 5), the old note counts as done.
-   When unsure, it is open. A note that names a person's pending yes, a
-   device action waiting for attendance, or a review not yet given is open.
+3. **Look at the status.** Notes already `done` are ready. For notes still
+   `open`, check whether the work is in fact finished (installed, merged,
+   verified, answered, superseded, abandoned): if it clearly is, close it
+   (`note close ID --by Dushich`); a note with a finished part and a
+   leftover is closed after its leftover is written as a new open note
+   (step 5). When unsure, it stays open. A pending yes, a device action
+   waiting for attendance, or a review not yet given is open.
 4. **Update the spec** with the results of the done notes, if they change
    anything: new state, paths, decisions, lessons; rewrite the affected
    sections, do not append a diary. Keep each fact in one place. Check each
@@ -318,11 +325,11 @@ and first writes each thing still left to do as its own live note.
    goes to `project spec NAME --history`).
 5. **Write the leftovers** of mixed notes as new notes:
    `forge-db note add NAME "OPEN: ..." --by Dushich`, citing the old note's id.
-6. **Archive the done notes, by id:**
-   `forge-db note archive NAME --ids 12,15,20 --move --by Dushich`.
-   `--ids` leaves open notes in place even between finished ones; `--move`
-   deletes only notes whose archive copy matches exactly.
-7. **Check and report.** `forge-db note list NAME` must show only open work.
+6. **Archive the done notes:**
+   `forge-db note archive NAME --move --by Dushich` (all done notes; open
+   ones stay), or `--ids 12,15,20` for some of them. `--move` deletes only
+   notes whose archive copy matches exactly; the copy keeps who closed it.
+7. **Check and report.** `forge-db note list NAME` must show only `[open]` notes.
    Add one short note to the project saying what was merged and how many
    notes were archived, and tell the Noob who asked.
 

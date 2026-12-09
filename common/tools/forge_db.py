@@ -146,6 +146,11 @@ def now() -> str:
 ADDED_COLUMNS = {  # columns newer than the first atlases; added in place
     "nexus_paths": (("hit_count", "INTEGER NOT NULL DEFAULT 0"), ("last_hit_at", "TEXT"),
                     ("last_hit_by", "TEXT")),
+    # A note is open work until whoever finished it closes it (Tom, 2026-12-09);
+    # only done notes are archived.
+    "project_notes": (("status", "TEXT NOT NULL DEFAULT 'open'"), ("closed_at", "TEXT"),
+                      ("closed_by", "TEXT")),
+    "project_notes_archive": (("closed_at", "TEXT"), ("closed_by", "TEXT")),
     "projects": (("last_modified", "TEXT"), ("modified_for", "TEXT"),
                  ("spec", "TEXT"), ("spec_updated_at", "TEXT"), ("spec_updated_by", "TEXT")),
 }
@@ -559,7 +564,7 @@ def lock_list(db, prefix: str | None) -> list[dict]:
     return [{**r, "left": _left(r["expires_at"])} for r in rows]
 
 
-def note_add(db, project, text, paths, by, agent=None) -> dict:
+def note_add(db, project, text, paths, by, agent=None, done=False) -> dict:
     if not db.execute("SELECT 1 FROM projects WHERE project_name=?", (project,)).fetchone():
         raise ValueError(f"Unknown project: {project} (add it with `project add`)")
     cited = [clean_path(p) for p in paths]
@@ -567,6 +572,9 @@ def note_add(db, project, text, paths, by, agent=None) -> dict:
                         "VALUES (?, ?, ?, ?, ?)",
                         (project, require(by, "--by", 80), require(text, "note", 6000),
                          json.dumps(cited), now()))
+    if done:   # a record of work already finished: nothing left open
+        db.execute("UPDATE project_notes SET status='done', closed_at=created_at, closed_by=author "
+                   "WHERE id=?", (cursor.lastrowid,))
     # A note is work on the project: record it, and warn if another agent is active.
     activity = project_touch(db, project, agent or by)
     if activity["conflict"]:
@@ -575,6 +583,26 @@ def note_add(db, project, text, paths, by, agent=None) -> dict:
     refresh_embeddings(db, [("note", str(cursor.lastrowid))])
     note = dict(db.execute("SELECT * FROM project_notes WHERE id=?", (cursor.lastrowid,)).fetchone())
     return {**note, "warning": activity["message"]} if activity["conflict"] else note
+
+
+def note_close(db, ids: list[int], by: str, reopen: bool = False) -> dict:
+    """Mark live notes done (the work they describe is finished) or open again."""
+    by = require(by, "--by", 80)
+    ids = sorted(set(ids))
+    if not ids:
+        raise ValueError("give at least one note id")
+    marks = ",".join("?" * len(ids))
+    found = {r[0] for r in db.execute(f"SELECT id FROM project_notes WHERE id IN ({marks})", ids)}
+    missing = [i for i in ids if i not in found]
+    if missing:
+        raise ValueError(f"not live notes: {', '.join(map(str, missing))} (archived notes are already done)")
+    if reopen:
+        db.execute(f"UPDATE project_notes SET status='open', closed_at=NULL, closed_by=NULL WHERE id IN ({marks})", ids)
+    else:
+        db.execute(f"UPDATE project_notes SET status='done', closed_at=?, closed_by=? "
+                   f"WHERE id IN ({marks}) AND status<>'done'", (now(), by, *ids))
+    db.commit()
+    return {"status": "open" if reopen else "done", "ids": ids}
 
 
 def note_archive(db, project: str, upto: int | None, by: str, move: bool = False,
@@ -589,9 +617,10 @@ def note_archive(db, project: str, upto: int | None, by: str, move: bool = False
     archived copy matches them field for field, plus their search vectors.
     Nothing is deleted that is not safely in the archive.
 
-    With ids (Tom, 2026-12-09: "notes already finished go to the archive"), only those
-    notes, so an open note can stay live between finished ones. Each id must belong
-    to the project.
+    With ids, only those notes. Each id must belong to the project.
+
+    Only notes marked done are ever archived (Tom, 2026-12-09): an open note stays
+    live whatever --upto or --ids says, and the result lists it under kept_open.
     """
     if not db.execute("SELECT 1 FROM projects WHERE project_name=?", (project,)).fetchone():
         raise ValueError(f"Unknown project: {project}")
@@ -615,7 +644,7 @@ def note_archive(db, project: str, upto: int | None, by: str, move: bool = False
         "INSERT OR IGNORE INTO project_notes_archive "
         "(id, project_name, author, note, paths, created_at, archived_at, archived_by) "
         "SELECT id, project_name, author, note, paths, created_at, ?, ? FROM project_notes "
-        f"WHERE project_name=? AND {chosen}", (now(), by, project, *chosen_args))
+        f"WHERE project_name=? AND {chosen} AND status='done'", (now(), by, project, *chosen_args))
     copied = cursor.rowcount
     moved = 0
     if move:
@@ -623,7 +652,14 @@ def note_archive(db, project: str, upto: int | None, by: str, move: bool = False
             "SELECT n.id FROM project_notes n JOIN project_notes_archive a ON a.id=n.id "
             f"WHERE n.project_name=? AND n.{chosen} AND a.project_name=n.project_name "
             "AND a.author IS n.author AND a.note IS n.note AND a.paths IS n.paths "
-            "AND a.created_at IS n.created_at", (project, *chosen_args))]
+            "AND a.created_at IS n.created_at AND n.status='done'", (project, *chosen_args))]
+        # Carry who closed it and when into the archive copy before the live note goes.
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            db.execute(f"UPDATE project_notes_archive SET (closed_at, closed_by) = "
+                       f"(SELECT closed_at, closed_by FROM project_notes n WHERE n.id=project_notes_archive.id) "
+                       f"WHERE id IN ({marks})", chunk)
         for i in range(0, len(ids), 500):
             chunk = ids[i:i + 500]
             marks = ",".join("?" * len(chunk))
@@ -635,8 +671,11 @@ def note_archive(db, project: str, upto: int | None, by: str, move: bool = False
     total = db.execute("SELECT COUNT(*), MIN(id), MAX(id) FROM project_notes_archive WHERE project_name=?",
                        (project,)).fetchone()
     left = db.execute("SELECT COUNT(*) FROM project_notes WHERE project_name=?", (project,)).fetchone()[0]
+    kept_open = [r[0] for r in db.execute(
+        f"SELECT id FROM project_notes WHERE project_name=? AND {chosen} AND status<>'done' ORDER BY id",
+        (project, *chosen_args))]
     return {"project": project, "copied": copied, "moved": moved, "upto": upto,
-            "archived_total": total[0], "first_id": total[1], "last_id": total[2],
+            "kept_open": kept_open, "archived_total": total[0], "first_id": total[1], "last_id": total[2],
             "notes_left": left}
 
 
@@ -681,7 +720,8 @@ def render(value) -> str:
         return f"{value['path']}{mark} [{meta}] {value['description']}{marks}"
     if "note" in value:
         cited = json.loads(value["paths"]) if isinstance(value["paths"], str) else value["paths"]
-        return (f"#{value['id']} {value['created_at'][:16]} {value['author']}: {value['note']}"
+        mark = " [done]" if value.get("status") == "done" else " [open]" if value.get("status") == "open" else ""
+        return (f"#{value['id']}{mark} {value['created_at'][:16]} {value['author']}: {value['note']}"
                 + (f"\n    paths: {', '.join(cited)}" if cited else "")
                 + (f"\nWARNING: {value['warning']}" if value.get("warning") else ""))
     if "project_name" in value:
@@ -808,9 +848,18 @@ def main(argv: list[str] | None = None) -> int:
     nn.add_argument("--path", action="append", default=[])
     nn.add_argument("--for", dest="agent", help="the agent the work was for (default: --by)")
     nn.add_argument("--by", required=True)
+    nn.add_argument("--done", action="store_true", help="a record of work already finished (default: open)")
+    nc = na.add_parser("close", help="mark notes done: the work they describe is finished")
+    nc.add_argument("ids", nargs="+", type=int)
+    nc.add_argument("--by", required=True)
+    nr = na.add_parser("reopen", help="mark done notes open again")
+    nr.add_argument("ids", nargs="+", type=int)
+    nr.add_argument("--by", required=True)
     nl = na.add_parser("list")
     nl.add_argument("project")
     nl.add_argument("--limit", type=int, default=20)
+    nl.add_argument("--open", dest="only", action="store_const", const="open", help="open notes only")
+    nl.add_argument("--done", dest="only", action="store_const", const="done", help="done notes only")
     nx = na.add_parser("archive", help="copy a project's notes (up to --upto ID) into the archive table")
     nx.add_argument("project")
     nx.add_argument("--upto", type=int, help="last note id to copy (default: all)")
@@ -1052,7 +1101,9 @@ def main(argv: list[str] | None = None) -> int:
             refresh_embeddings(db)
             result = f"removed tag #{name} ({removed} definition, {links} link(s))"
         elif args.cmd == "note" and args.action == "add":
-            result = note_add(db, args.project, args.text, args.path, args.by, args.agent)
+            result = note_add(db, args.project, args.text, args.path, args.by, args.agent, done=args.done)
+        elif args.cmd == "note" and args.action in ("close", "reopen"):
+            result = note_close(db, args.ids, args.by, reopen=args.action == "reopen")
         elif args.cmd == "note" and args.action == "archive":
             ids = None
             if args.ids is not None:
@@ -1067,8 +1118,8 @@ def main(argv: list[str] | None = None) -> int:
                 "ORDER BY id DESC LIMIT ?) ORDER BY id", (args.project, args.limit))]
         elif args.cmd == "note" and args.action == "list":
             result = [dict(r) for r in db.execute(
-                "SELECT * FROM (SELECT * FROM project_notes WHERE project_name=? ORDER BY id DESC LIMIT ?) "
-                "ORDER BY id", (args.project, args.limit))]
+                "SELECT * FROM (SELECT * FROM project_notes WHERE project_name=? AND status LIKE ? "
+                "ORDER BY id DESC LIMIT ?) ORDER BY id", (args.project, args.only or "%", args.limit))]
         elif args.cmd == "changes":
             notes = [dict(r) for r in db.execute(
                 "SELECT * FROM project_notes WHERE created_at>=? ORDER BY id", (args.since,))]

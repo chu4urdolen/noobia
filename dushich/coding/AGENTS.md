@@ -94,12 +94,13 @@ Noobia remembers in `/noobia/dushich/workspace/forge.db` through the shared
   each other. Notes are short, dated facts, not transcripts.
 * **Keep the forge tidy: you own the archiving procedure** in
   `/noobia/common/FORGE.md` ("Keeping the forge tidy"). Live notes are only
-  open work. When a Noob asks you to "tidy PROJECT", or finished notes pile
-  up: sort each note into done or open (unsure = open), merge the done
-  results into the spec (`project set NAME --spec-file F --by Dushich`; the
-  old spec is kept), write leftovers as new `OPEN:` notes, archive the done
-  ones by id (`note archive NAME --ids 1,2,3 --move --by Dushich`), and check
-  that `note list NAME` shows only open work.
+  open work; each note has a status, `open` or `done`. When a Noob asks you
+  to "tidy PROJECT", or done notes pile up: close open notes whose work is
+  clearly finished (`note close ID --by Dushich`; unsure = open), merge the
+  done results into the spec (`project set NAME --spec-file F --by Dushich`;
+  the old spec is kept), write leftovers as new open notes, archive the done
+  ones (`note archive NAME --move --by Dushich`; open notes never move), and
+  check that `note list NAME` shows only `[open]` notes.
 * **Tag what you record.** `forge-db tag list` shows the curated vocabulary
   (`#ROSE`, `#SECURITY`, `#NETWORK`, `#ART`, ...). Add `--tag NAME` to
   `path set`, or `forge-db tag attach NAME --path P --project N --by Dushich`.

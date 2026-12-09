@@ -74,7 +74,7 @@ class ForgeDbTest(unittest.TestCase):
 
     def test_note_archive_copies_up_to_an_id_once(self):
         for text in ("first", "second", "third"):
-            self.assertEqual(run("note", "add", "Rose", text, "--by", "Gwyn")[0], 0)
+            self.assertEqual(run("note", "add", "Rose", text, "--by", "Gwyn", "--done")[0], 0)
         code, out = run("--json", "note", "archive", "Rose", "--upto", "2", "--by", "Dushich")
         self.assertEqual(code, 0)
         got = json.loads(out)
@@ -92,7 +92,7 @@ class ForgeDbTest(unittest.TestCase):
 
     def test_note_archive_move_leaves_only_newer_notes(self):
         for text in ("old one", "old two", "current state"):
-            self.assertEqual(run("note", "add", "Rose", text, "--by", "Gwyn")[0], 0)
+            self.assertEqual(run("note", "add", "Rose", text, "--by", "Gwyn", "--done")[0], 0)
         code, out = run("--json", "note", "archive", "Rose", "--upto", "2", "--move", "--by", "Dushich")
         self.assertEqual(code, 0)
         got = json.loads(out)
@@ -106,7 +106,7 @@ class ForgeDbTest(unittest.TestCase):
 
     def test_changes_can_include_moved_archived_notes_once(self):
         for value in ("old", "current"):
-            self.assertEqual(run("note", "add", "Rose", value, "--by", "Gwyn")[0], 0)
+            self.assertEqual(run("note", "add", "Rose", value, "--by", "Gwyn", "--done")[0], 0)
         self.assertEqual(run("note", "archive", "Rose", "--upto", "1", "--move", "--by", "Dushich")[0], 0)
         _, ordinary = run("--json", "changes", "--since", "2000-01-01")
         self.assertEqual([row["note"] for row in json.loads(ordinary)["notes"]], ["current"])
@@ -118,7 +118,7 @@ class ForgeDbTest(unittest.TestCase):
 
     def test_note_archive_move_never_deletes_a_note_whose_copy_differs(self):
         import sqlite3
-        run("note", "add", "Rose", "original", "--by", "Gwyn")
+        run("note", "add", "Rose", "original", "--by", "Gwyn", "--done")
         run("note", "archive", "Rose", "--by", "Dushich")                  # copy only
         con = sqlite3.connect(forge_db.DB)
         con.execute("UPDATE project_notes SET note='edited after copy' WHERE project_name='Rose'")
@@ -185,13 +185,30 @@ class ForgeDbTest(unittest.TestCase):
     def test_archive_chosen_ids_keeps_open_notes_live(self):
         for text in ("done one", "still open", "done two"):
             run("note", "add", "Rose", text, "--by", "Gwyn")
-        code, out = run("--json", "note", "archive", "Rose", "--ids", "1,3", "--move", "--by", "Dushich")
-        self.assertEqual((code, json.loads(out)["moved"]), (0, 2))
+        self.assertEqual(run("note", "close", "1", "3", "--by", "Banshee")[0], 0)
+        code, out = run("--json", "note", "archive", "Rose", "--ids", "1,2,3", "--move", "--by", "Dushich")
+        got = json.loads(out)
+        self.assertEqual((code, got["moved"], got["kept_open"]), (0, 2, [2]))   # the open one never leaves
         _, live = run("--json", "note", "list", "Rose")
         self.assertEqual([n["note"] for n in json.loads(live)], ["still open"])
         _, arch = run("--json", "note", "archived", "Rose")
-        self.assertEqual([n["note"] for n in json.loads(arch)], ["done one", "done two"])
+        rows = json.loads(arch)
+        self.assertEqual([n["note"] for n in rows], ["done one", "done two"])
+        self.assertEqual({n["closed_by"] for n in rows}, {"Banshee"})
         self.assertNotEqual(run("note", "archive", "Rose", "--ids", "99", "--by", "Dushich")[0], 0)  # not Rose's live note
+
+    def test_notes_open_by_default_close_and_reopen(self):
+        run("note", "add", "Rose", "to do", "--by", "Gwyn")
+        run("note", "add", "Rose", "installed X", "--by", "Gwyn", "--done")
+        _, out = run("--json", "note", "list", "Rose", "--open")
+        self.assertEqual([n["note"] for n in json.loads(out)], ["to do"])
+        run("note", "close", "1", "--by", "Aria")
+        _, out = run("--json", "note", "list", "Rose", "--done")
+        self.assertEqual([(n["note"], n["closed_by"]) for n in json.loads(out)], [("to do", "Aria"), ("installed X", "Gwyn")])
+        run("note", "reopen", "1", "--by", "Aria")
+        _, out = run("note", "list", "Rose")
+        self.assertIn("#1 [open]", out)
+        self.assertNotEqual(run("note", "close", "42", "--by", "Aria")[0], 0)
 
     def test_replaced_spec_is_kept_in_history(self):
         run("project", "set", "Rose", "--spec", "first truth", "--by", "Dushich")
@@ -206,7 +223,7 @@ class ForgeDbTest(unittest.TestCase):
 
     def test_archive_feed_has_archived_notes_only(self):
         for text in ("first", "second", "third"):
-            self.assertEqual(run("note", "add", "Rose", text, "--by", "Gwyn")[0], 0)
+            self.assertEqual(run("note", "add", "Rose", text, "--by", "Gwyn", "--done")[0], 0)
         run("path", "set", "/tmp", "-k", "dir", "-d", "atlas row", "--by", "Gwyn")
         _, before = run("--json", "changes", "--since", "2000-01-01")
         self.assertEqual(run("note", "archive", "Rose", "--upto", "2", "--move", "--by", "Dushich")[0], 0)
@@ -214,7 +231,8 @@ class ForgeDbTest(unittest.TestCase):
         feed = json.loads(out)
         self.assertEqual((code, feed["paths"], feed["projects"]), (0, [], []))      # never the atlas or projects
         self.assertEqual([n["note"] for n in feed["notes"]], ["first", "second"])  # never live notes
-        self.assertEqual(feed["notes"][0], json.loads(before)["notes"][0])          # the very same row as when it was live
+        live_row = json.loads(before)["notes"][0]
+        self.assertEqual(feed["notes"][0], {k: live_row[k] for k in feed["notes"][0]})  # same fields as when live
         _, later = run("--json", "archive-feed", "--archived-since", "2999-01-01")
         self.assertEqual(json.loads(later)["notes"], [])
 

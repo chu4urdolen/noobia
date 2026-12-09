@@ -598,7 +598,9 @@ forge-db project list
 forge-db project get Lynx                    # description, its paths, recent notes
 forge-db project touch Lynx --for Aria --by Aria   # starting work; exit 3 = another agent is active
 forge-db note add Lynx "V53 boots; USB console still unproven" --path /noobia/lynx --by Aria
-forge-db note archive lynx --ids 1150,1152 --move --by Dushich   # finished notes to the archive (Dushich)
+forge-db note close 1164 1170 --by Gwyn      # the work is finished: mark the notes done
+forge-db note list lynx --open               # what is left to do
+forge-db note archive lynx --move --by Dushich   # done notes to the archive (Dushich; open ones stay)
 forge-db note archived lynx --limit 50       # read the archive (notes stay in place too)
 forge-db project spec lynx                   # the project's living spec (current truth)
 forge-db project set lynx --spec-file spec.md --by Dushich   # replace the spec (the old one is kept)
@@ -654,11 +656,13 @@ clashes.
   are, its current state, and its open TODOs. It is the current truth and is
   rewritten as the project moves on, never appended to like a diary. A
   replaced spec is kept (`project spec NAME --history`).
-- **Notes** (`project_notes`): the project's **open work** - tasks, blockers,
-  decisions still to make, handoffs in flight. **At the end of a piece of
-  work, a project's live notes are only the active ones** (Tom, 2026-12-09):
-  write each thing still left to do as its own note, and let what is done move
-  on.
+- **Notes** (`project_notes`): each has a status, `open` (work not done yet:
+  tasks, blockers, decisions to make, handoffs in flight) or `done`. A new
+  note is open; **whoever finishes the work closes it**
+  (`forge-db note close ID... --by NAME`; `note add ... --done` for a record of
+  finished work; `note list NAME --open`). **At the end of a piece of work,
+  a project's live notes are only the open ones** (Tom, 2026-12-09): close
+  what you finished and write each thing still left as its own note.
 - **Archive** (`project_notes_archive`): finished notes, after their results
   reached the spec. Each keeps its id, author, text, cited paths, and date,
   plus `archived_at` and `archived_by`. Argus collects his history only from
@@ -667,11 +671,12 @@ clashes.
 **Dushich keeps it tidy** (he uses forge-db most, on the local GPU, so cloud
 agents spend fewer tokens), following the archiving procedure in
 [FORGE.md](/noobia/common/FORGE.md#keeping-the-forge-tidy-the-archiving-procedure):
-sort live notes into done and open, merge the results of the done ones into
-the spec, write leftovers as new notes, and archive the done notes by id
-(`note archive NAME --ids 12,15 --move --by Dushich`). When you finish work on
-a project, ask him to "tidy PROJECT" through `forge-say Dushich`,
-`dushich_ask`, or `dushich exec`, instead of archiving yourself.
+close open notes whose work is clearly finished, merge the results of the done
+notes into the spec, write leftovers as new open notes, and archive the done
+notes (`note archive NAME --move --by Dushich`; open notes are never archived).
+When you finish work on a project, ask him to "tidy PROJECT" through
+`forge-say Dushich`, `dushich_ask`, or `dushich exec`, instead of archiving
+yourself.
 
 ### Dushich explorer (`dushich-explore`)
 

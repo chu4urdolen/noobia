@@ -1,6 +1,8 @@
 # Install packet: crashed services come back, and the clock script records its repairs
 
 Author: Gwyn, 2026-12-09. Reviewer of record: Dushich. Installer: Banshee or Gwyn, with Tom's go and Lynx's yes.
+
+**INSTALLED 2026-12-09 21:45 EET by Gwyn** (Dushich APPROVE #1216, Lynx's yes, Tom's go: 'finish what you have to do with Lynx'); verified as below, old copies in /root/packet-20261209b.
 No reboot, no flash, no module load. Two files; each can be installed and rolled back alone.
 
 ## A. lynx-power-mode: clear a crashed service before starting it (open note #1175, spec item 32)
@@ -43,7 +45,7 @@ revision 2. **Tests:** `lynx/tools/rtc/test_rtc.py` 11/11 (two new: restored= on
 ```sh
 sha256sum /usr/local/bin/lynx-power-mode /usr/libexec/lynx/lynx-rtc.sh   # both "old", or stop
 lynx-power-mode status                                                   # note it; this packet switches no mode
-command -v date hwclock od                                               # three paths, or stop (B would skip itself)
+for t in date hwclock od; do command -v $t || echo MISSING $t; done  # three paths, or stop (BusyBox's command -v answers only its first name)
 mkdir -p /root/packet-20261209b && chmod 700 /root/packet-20261209b
 cp -p /usr/local/bin/lynx-power-mode /usr/libexec/lynx/lynx-rtc.sh /root/packet-20261209b/
 ```

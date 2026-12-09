@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# OpenRC wrapper for Lynx NFC (Item 17: NXP SN110T via oplus_nfc + nfc_i2c).
+# Never enabled at boot on trial day; disable via /etc/lynx/nfc.disable.
+
+description="Lynx NXP SN110T NFC controller (oplus_nfc + nfc_i2c)"
+
+depend() {
+    need localmount
+}
+
+start() {
+    ebegin "Starting Lynx NFC"
+    /usr/libexec/lynx/lynx-nfc.sh --start
+    eend $?
+}
+
+status() {
+    /usr/libexec/lynx/lynx-nfc.sh --status
+}

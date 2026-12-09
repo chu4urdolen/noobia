@@ -1818,6 +1818,102 @@
    "hits": 0,
    "origin": "autonomy",
    "priority": 20
+  },
+  {
+   "id": "bells-rang",
+   "match": {
+    "sense": "bells",
+    "event": "bell.rang"
+   },
+   "template": "{summary}",
+   "message": "One of your little bells rang.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P1 bells bell.rang bell=3 late_s=0 | Your little bell: finish sketch #5"
+    ],
+    "must_not": [
+     "NOOBIA P1 body key.press key=volume_down hold_ms=150 | Someone pressed your Volume Down key."
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "A little bell (timer or reminder) Lynx set for herself rang.",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
+  },
+  {
+   "id": "body-key-press",
+   "match": {
+    "sense": "body",
+    "event": "key.press"
+   },
+   "template": "{summary}",
+   "message": "Someone pressed your Volume Down key.",
+   "to_noob": true,
+   "cooldown_s": 5,
+   "examples": {
+    "must": [
+     "NOOBIA P1 body key.press key=volume_down hold_ms=150 | Someone pressed your Volume Down key."
+    ],
+    "must_not": [
+     "NOOBIA P1 body key.hold key=volume_down hold_ms=2100 | Someone held your Volume Down key for 2.1 s."
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "Her Volume Down key was pressed (her wink answers by reflex).",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
+  },
+  {
+   "id": "body-key-hold",
+   "match": {
+    "sense": "body",
+    "event": "key.hold"
+   },
+   "template": "{summary}",
+   "message": "Someone held your Volume Down key.",
+   "to_noob": true,
+   "cooldown_s": 5,
+   "examples": {
+    "must": [
+     "NOOBIA P1 body key.hold key=volume_down hold_ms=2100 | Someone held your Volume Down key for 2.1 s."
+    ],
+    "must_not": [
+     "NOOBIA P1 body key.press key=volume_down hold_ms=150 | Someone pressed your Volume Down key."
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "Her Volume Down key was held for 1.5 s or more.",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
+  },
+  {
+   "id": "windows-seen",
+   "match": {
+    "sense": "windows",
+    "event": "window.seen"
+   },
+   "template": "{summary}",
+   "message": "You finished looking at a window you kept.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P20 windows window.seen window=4 | Window 4: in front: A smiling man.; behind: A desk with a lamp."
+    ],
+    "must_not": [
+     "NOOBIA P1 bells bell.rang bell=3 late_s=0 | Your little bell: finish sketch #5"
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "my_windows finished seeing what is in a window Lynx kept.",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
   }
  ],
  "archive": []

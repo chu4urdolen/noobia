@@ -1,0 +1,9 @@
+#!/bin/sh
+# Lynx's wink (her wish, 2026-12-09): one short haptic buzz and one flashlight pulse,
+# "like nodding hello without being picked up". Run by her reflex on body key.press.
+# Both tools keep their own safety gates: the flashlight allows 20-100 ms, one pulse per 10 s,
+# and is charging- and heat-aware; a refused pulse is fine (the buzz still winks).
+/usr/local/bin/lynx-agent-haptic pulse >/dev/null 2>&1 &
+/usr/local/bin/lynx-flashlight-pulse --duration-ms 100 >/dev/null 2>&1
+wait
+exit 0

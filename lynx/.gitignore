@@ -423,3 +423,5 @@
 !/tools/resilience_t2/*.initd
 !/tools/resilience_t2/*.py
 !/tools/resilience_t2/PACKET.md
+!/tools/companions/
+/tools/companions/__pycache__/

@@ -411,6 +411,11 @@ PATTERNS = [
       ['NOOBIA P0 power status.sample cap=94 current_ma=-243 soc=37238 | sample'], to_noob=False),
 ]
 
+# Lynx's companion tools (little bells, her Volume Down wink; Gwyn 2026-12-09).
+sys.path.insert(0, str(HERE.parent / "tools" / "companions"))
+from make_companion_patterns import COMPANION_PATTERNS  # noqa: E402
+PATTERNS += COMPANION_PATTERNS
+
 P4_PIDS = {"touch-tap", "touch-hold", "compass-heading", "motion-position", "light-bright", "light-dark", "camera-dark"}
 for _p in PATTERNS:
     _p["priority"] = 4 if _p["id"] in P4_PIDS else 20

@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+# Lynx's Volume Down key as a sense (body key.press / key.hold); her wink is a reflex on it.
+# Source of record: lynx/tools/companions/lynx_key_sense.py (Gwyn, 2026-12-09).
+# Disable: touch /etc/lynx/key-sense.disable (or rc-update del lynx-key-sense).
+
+name="lynx-key-sense"
+description="Lynx Volume Down key sense"
+supervisor="supervise-daemon"
+command="/usr/bin/python3"
+command_args="/usr/local/lib/noobia/senses/common/lynx_key_sense.py"
+pidfile="/run/lynx/lynx-key-sense.pid"
+output_log="/var/log/lynx-key-sense.log"
+error_log="/var/log/lynx-key-sense.log"
+respawn_delay=10
+respawn_max=3
+respawn_period=600
+
+depend() {
+	need lynx-local-logs
+	after lynx-keys lynx-senses
+}

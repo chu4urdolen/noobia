@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# After a restart, wake Lynx's little bells waiter if any bell is waiting
+# (late bells then ring at once and say how late they are). One-shot: the
+# waiter runs detached and ends by itself when no bell waits.
+# Source of record: common/autonomy/tools/little_bells.py (Gwyn, 2026-12-09).
+
+description="Lynx little bells (timers and reminders) after boot"
+
+depend() {
+	need localmount lynx-local-logs
+	after noobia-autonomyd lynx-time-sync lynx-rtc
+}
+
+start() {
+	ebegin "Waking Lynx's little bells"
+	/usr/bin/python3 /var/lib/noobia/tools/little_bells.py --boot </dev/null >>/var/log/lynx-little-bells.log 2>&1
+	eend $?
+}

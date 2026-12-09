@@ -104,22 +104,27 @@ def run_turn(session, message):
                              timeout=180, check=False)
     except subprocess.TimeoutExpired as exc:
         raise ValueError("Argus did not answer within three minutes") from exc
-    if run.returncode:
-        raise ValueError("Argus chat failed: " + run.stderr.strip()[-300:])
     reply = ""
+    failure = ""
     for line in run.stdout.splitlines():
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if event.get("type") == "error":
+            failure = str(event.get("message") or failure)
+        if event.get("type") == "turn.failed":
+            failure = str((event.get("error") or {}).get("message") or failure)
         if event.get("type") == "thread.started" and not session:
             session = event.get("thread_id")
         if event.get("type") == "item.completed":
             item = event.get("item") or {}
             if item.get("type") == "agent_message":
                 reply = item.get("text", "")
-    if not reply:
-        raise ValueError("Argus returned no message")
+    if run.returncode or not reply:
+        # Codex reports a failed turn (such as a spent usage limit) on stdout, not stderr.
+        why = failure or run.stderr.strip()[-300:] or "Argus returned no message"
+        raise ValueError("Argus chat failed: " + why[:300])
     return session, reply
 
 

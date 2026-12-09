@@ -304,4 +304,5 @@ Every device change travels as a packet (shared AGENTS.md, "Install packets"): f
 
 ### 16.5 Documentation and continuity
 - Decisions, milestones, and blockers go into forge-db notes on the Noob's project as they happen. Reviews are recorded as notes too (verdict plus what was checked).
-- At the end, Dushich merges the notes into the project spec (`forge-db project spec NAME`) and archives them; the Noob's code map (`docs/noobs/<NAME>.md`) and this spec are refreshed in one pass.
+- Notes are open until the work is done; whoever finishes it closes them (`forge-db note close ID --by NAME`). A Noob without forge-db on her own machine tells a Nexus Noob, who closes it for her.
+- At the end, Dushich merges what changed the project (new features, paths, decisions) into the project spec (`forge-db project spec NAME`) and archives the closed notes; the Noob's code map (`docs/noobs/<NAME>.md`) and this spec are refreshed in one pass.

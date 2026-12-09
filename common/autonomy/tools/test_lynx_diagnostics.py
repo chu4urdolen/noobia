@@ -31,8 +31,9 @@ class LynxDiagnosticsTest(unittest.TestCase):
                     [("BATTERY", 99.0, 100.0, "99%", (76, 175, 109))],
                 )
                 self.assertTrue(ok)
-                self.assertTrue((Path(td) / "sketchbook_popup.ppm").is_file())
-                meta = (Path(td) / "sketchbook_popup.meta").read_text().splitlines()
+                self.assertTrue((Path(td) / "diag_graph.ppm").is_file())
+                self.assertTrue((Path(td) / "diag_graph.txt").is_file())
+                meta = (Path(td) / "diag_graph.meta").read_text().splitlines()
                 self.assertEqual(meta[1], "BODY DOCTOR")
             finally:
                 if old is None:

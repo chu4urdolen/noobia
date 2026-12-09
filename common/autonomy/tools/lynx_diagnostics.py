@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"All-in-one read-only LAN, Internet, deep-body & hardware diagnostic suite with live 30s graph popups on your phone screen. Use autonomously whenever curious about Wi-Fi quality, Internet routing/DNS/TLS, remote IPs, Noobia fleet health, power/thermals/UFS flash wear, audio/OpenRC services, or peripherals. Actions: wifi_link (iw link/station/survey + Nexus mtr + graph), dns_compare (local vs 1.1.1.1/8.8.8.8/9.9.9.9 latency graph), public_ip (public IPv4/IPv6), rdap (remote IP or domain owner/ISP/country via RDAP), path_trace (mtr hop graph + 1500B MTU check), tls_inspect (HTTPS cert, expiry & DNS/TCP/TLS timing), ntp_and_portal (SNTP clock offset + captive-portal check), fleet_health (Noobia router/Nexus/Argus RTT graph), lan_speed (Nexus HTTP + optional 3s iperf3), neighbors (ARP + passive mDNS), deep_body (battery mA, CPU clocks, thermal graph, speaker mute, UFS flash wear, OpenRC crashed/stuck services), peripherals (Volume Down mtk-kpd IRQs, NFC SN110T, USB, BT, GNSS).","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["wifi_link","dns_compare","public_ip","rdap","path_trace","tls_inspect","ntp_and_portal","fleet_health","lan_speed","neighbors","deep_body","peripherals"]},"target":{"type":"string","description":"IP or hostname for rdap, dns_compare, path_trace, tls_inspect, wifi_link, or lan_speed."},"port":{"type":"integer","description":"TCP port for tls_inspect (default 443)."},"record":{"type":"string","enum":["A","AAAA","MX","TXT","CNAME","NS"],"description":"DNS record type for dns_compare (default A)."},"iface":{"type":"string","description":"Wi-Fi interface for wifi_link (default wlan0)."},"show_graph":{"type":"boolean","description":"Pop a 30s visual bar-graph card on your HOME screen for graphable actions (default true)."}},"required":["action"],"additionalProperties":false},"timeout":25}
+# NOOBIA_TOOL: {"description":"All-in-one read-only LAN, Internet, deep-body & hardware diagnostic suite returning clean JSON data. Use autonomously whenever curious about Wi-Fi quality, Internet routing/DNS/TLS, remote IPs, Noobia fleet health, power/thermals/UFS flash wear, audio/OpenRC services, or peripherals. Actions: wifi_link (iw link/station/survey + Nexus mtr), dns_compare (local vs 1.1.1.1/8.8.8.8/9.9.9.9 latency), public_ip (public IPv4/IPv6), rdap (remote IP or domain owner/ISP/country via RDAP), path_trace (mtr hops + 1500B MTU check), tls_inspect (HTTPS cert, expiry & DNS/TCP/TLS timing), ntp_and_portal (SNTP clock offset + captive-portal check), fleet_health (Noobia router/Nexus/Argus RTT), lan_speed (Nexus HTTP + optional 3s iperf3), neighbors (ARP + passive mDNS), deep_body (battery mA, CPU clocks, thermals, speaker mute, UFS flash wear, OpenRC services), peripherals (Volume Down mtk-kpd IRQs, NFC SN110T, USB, BT, GNSS).","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["wifi_link","dns_compare","public_ip","rdap","path_trace","tls_inspect","ntp_and_portal","fleet_health","lan_speed","neighbors","deep_body","peripherals"]},"target":{"type":"string","description":"IP or hostname for rdap, dns_compare, path_trace, tls_inspect, wifi_link, or lan_speed."},"port":{"type":"integer","description":"TCP port for tls_inspect (default 443)."},"record":{"type":"string","enum":["A","AAAA","MX","TXT","CNAME","NS"],"description":"DNS record type for dns_compare (default A)."},"iface":{"type":"string","description":"Wi-Fi interface for wifi_link (default wlan0)."}},"required":["action"],"additionalProperties":false},"timeout":25}
 """Unified read-only diagnostics + 200x200 P6 PPM live graph popup for Lynx.
 
 Replaces the 4 separate drop-ins (net_doctor, body_doctor, hardware_probes,
@@ -110,15 +110,18 @@ def render_bar_chart_ppm(title: str, subtitle: str, rows: list[tuple[str, float,
     return header + bytes(buf)
 
 
-def publish_graph(title: str, subtitle: str, rows: list[tuple[str, float, float, str, tuple[int, int, int]]]) -> bool:
+def publish_graph(title: str, subtitle: str, rows: list[tuple[str, float, float, str, tuple[int, int, int]]],
+                  summary_lines: list[str] | None = None) -> bool:
     try:
         ddir = _display_dir()
         if not ddir.is_dir():
             return False
         ppm = render_bar_chart_ppm(title, subtitle, rows)
+        txt = "\n".join((summary_lines or [f"{r[0]}: {r[3]}" for r in rows])[:10]) + "\n"
         for name, data in (
-            ("sketchbook_popup.ppm", ppm),
-            ("sketchbook_popup.meta", f"{int(time.time()) + POPUP_DURATION_S}\n{title[:40]}\n".encode("utf-8")),
+            ("diag_graph.ppm", ppm),
+            ("diag_graph.txt", txt.encode("utf-8")),
+            ("diag_graph.meta", f"{int(time.time())}\n{title[:40]}\n".encode("utf-8")),
         ):
             target = ddir / name
             tmp = ddir / ("." + name + ".tmp")
@@ -215,7 +218,7 @@ def _load_mod(name: str):
 def dispatch(req: dict) -> dict:
     # Lazy-import helper modules (_*.py on Lynx so ToolRegistry exposes only lynx_diagnostics)
     action = str(req.get("action") or "").strip()
-    show_graph = req.get("show_graph", True) is not False
+    show_graph = req.get("show_graph", False) is True
 
     if action in ("wifi_link", "lan_speed", "neighbors"):
         res = _load_mod("net_doctor").dispatch(req)

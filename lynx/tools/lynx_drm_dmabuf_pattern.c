@@ -36,6 +36,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <sys/time.h>
 #include <sys/un.h>
 #include <time.h>
@@ -71,6 +72,15 @@
 #endif
 #ifndef SKETCH_PPM_FILE
 #define SKETCH_PPM_FILE "/run/lynx/sketchbook_popup.ppm"
+#endif
+#ifndef DIAG_META_FILE
+#define DIAG_META_FILE "/run/lynx/diag_graph.meta"
+#endif
+#ifndef DIAG_PPM_FILE
+#define DIAG_PPM_FILE "/run/lynx/diag_graph.ppm"
+#endif
+#ifndef DIAG_TXT_FILE
+#define DIAG_TXT_FILE "/run/lynx/diag_graph.txt"
 #endif
 #define AIGEL_MODE_FILE "/var/lib/noobia/aigel_mode.txt"
 /* Shutdown button: armed until this monotonic time (ms), 0 = not armed. */
@@ -549,7 +559,8 @@ enum lynx_page {
 	PAGE_CONSOLE,
 	PAGE_POWER,	/* power saving: one START button (Tom, 2026-11-23) */
 	PAGE_RADIO,	/* radios: Wi-Fi, traffic, network, cellular, Bluetooth (LNX-37) */
-	PAGE_DEBUG	/* debug: AI stopped, tool catalog, args runner, service output toggle (Banshee, 2026-11-25) */
+	PAGE_DEBUG,	/* debug: AI stopped, tool catalog, args runner, service output toggle (Banshee, 2026-11-25) */
+	PAGE_DIAG	/* diagnostics: interactive LAN/Internet/Body graph runner (Banshee, 2026-12-09) */
 };
 static char console_input[161];
 static size_t console_input_length;
@@ -1398,6 +1409,192 @@ static void paint_sketch_popup(uint32_t *pixels)
 	draw_text(pixels, title, tx, ty, tscale, white);
 }
 
+static pid_t diag_child_pid = -1;
+static char diag_running_label[24];
+
+static void diag_reap_child(void)
+{
+	if (diag_child_pid > 0) {
+		int status = 0;
+		pid_t r = waitpid(diag_child_pid, &status, WNOHANG);
+		if (r == diag_child_pid || r < 0) {
+			diag_child_pid = -1;
+			diag_running_label[0] = '\0';
+		}
+	}
+}
+
+static void diag_start_action(const char *action, const char *label)
+{
+	diag_reap_child();
+	if (diag_child_pid > 0)
+		return;
+	snprintf(diag_running_label, sizeof(diag_running_label), "%s", label);
+	pid_t pid = fork();
+	if (pid == 0) {
+		int devnull = open("/dev/null", O_RDWR);
+		if (devnull >= 0) {
+			dup2(devnull, STDOUT_FILENO);
+			dup2(devnull, STDERR_FILENO);
+			if (devnull > 2)
+				close(devnull);
+		}
+		char cmd[256];
+		snprintf(cmd, sizeof(cmd),
+			 "printf '{\"action\":\"%s\",\"show_graph\":true}\\n' | /usr/bin/python3 /var/lib/noobia/tools/lynx_diagnostics.py",
+			 action);
+		execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+		_exit(127);
+	}
+	if (pid > 0)
+		diag_child_pid = pid;
+	else
+		diag_running_label[0] = '\0';
+}
+
+static void paint_diag_page(uint32_t *pixels)
+{
+	const uint32_t dark = 0x00121c29, white = 0x00f5f8fa;
+	const uint32_t teal = 0x0009dcc4, amber = 0x00edb961;
+	const uint32_t btn_bg = 0x001b2d42, btn_bd = 0x00345273;
+	const uint32_t card_bg = 0x000e1320;
+
+	diag_reap_child();
+
+	for (size_t i = 0; i < (size_t)WIDTH * HEIGHT; i++)
+		pixels[i] = dark;
+	rectangle(pixels, 0, 0, WIDTH, 28, teal);
+	draw_text(pixels, "DIAGNOSTICS", 60, 120, 10, white);
+	draw_text(pixels, "TAP A TEST TO RUN & WATCH LIVE GRAPH", 60, 210, 3, teal);
+	rectangle(pixels, 50, 255, 1140, 4, teal);
+
+	static const struct {
+		unsigned int x;
+		unsigned int w;
+		const char *label;
+		unsigned int lx;
+	} dbtns[] = {
+		{ 50,  212, "WIFI",  102 },
+		{ 282, 212, "FLEET", 316 },
+		{ 514, 212, "DNS",   578 },
+		{ 746, 212, "BODY",  798 },
+		{ 978, 212, "PATH",  1030 },
+	};
+	for (size_t i = 0; i < sizeof(dbtns) / sizeof(dbtns[0]); i++) {
+		bool running = (diag_child_pid > 0 && strcmp(diag_running_label, dbtns[i].label) == 0);
+		uint32_t bg = running ? amber : btn_bg;
+		uint32_t tc = running ? 0x000b141d : white;
+		uint32_t bc = running ? amber : btn_bd;
+		rectangle(pixels, dbtns[i].x, 290, dbtns[i].w, 125, bg);
+		rectangle(pixels, dbtns[i].x, 290, dbtns[i].w, 3, bc);
+		rectangle(pixels, dbtns[i].x, 412, dbtns[i].w, 3, bc);
+		rectangle(pixels, dbtns[i].x, 290, 3, 125, bc);
+		rectangle(pixels, dbtns[i].x + dbtns[i].w - 3, 290, 3, 125, bc);
+		draw_text(pixels, dbtns[i].label, dbtns[i].lx, 336, 4, tc);
+	}
+
+	/* Graph card frame: 1000x1000 centered at x=120, y=455 (5x scale of 200x200 PPM) */
+	const unsigned int gx = 120U, gy = 455U, gw = 1000U, gh = 1000U;
+	rectangle(pixels, gx - 4U, gy - 4U, gw + 8U, gh + 8U, teal);
+	rectangle(pixels, gx, gy, gw, gh, card_bg);
+
+	bool painted_ppm = false;
+	FILE *fp = fopen(DIAG_PPM_FILE, "rb");
+	if (fp) {
+		char magic[4] = {0};
+		unsigned int w = 0, h = 0, maxval = 0;
+		if (fscanf(fp, "%2s %u %u %u", magic, &w, &h, &maxval) == 4 &&
+		    strcmp(magic, "P6") == 0 && w == 200U && h == 200U && maxval == 255U &&
+		    fgetc(fp) != EOF) {
+			size_t nbytes = (size_t)w * (size_t)h * 3U;
+			uint8_t *rgb = malloc(nbytes);
+			if (rgb) {
+				if (fread(rgb, 1, nbytes, fp) == nbytes) {
+					const unsigned int scale = 5U;
+					for (unsigned int sy = 0; sy < h; sy++) {
+						for (unsigned int sx = 0; sx < w; sx++) {
+							size_t idx = ((size_t)sy * w + sx) * 3U;
+							uint32_t col = ((uint32_t)rgb[idx] << 16) |
+								       ((uint32_t)rgb[idx + 1U] << 8) |
+								       (uint32_t)rgb[idx + 2U];
+							rectangle(pixels, gx + sx * scale, gy + sy * scale,
+								  scale, scale, col);
+						}
+					}
+					painted_ppm = true;
+				}
+				free(rgb);
+			}
+		}
+		fclose(fp);
+	}
+	if (!painted_ppm) {
+		draw_text(pixels, "TAP ANY TEST ABOVE", 290, 900, 5, 0x007d94a5);
+		draw_text(pixels, "LIVE GRAPH APPEARS HERE", 250, 970, 4, 0x00506478);
+	}
+	if (diag_child_pid > 0) {
+		char banner[64];
+		snprintf(banner, sizeof(banner), "RUNNING %s...", diag_running_label);
+		rectangle(pixels, gx + 180U, gy + 450U, 640U, 100U, 0x00121c29);
+		rectangle(pixels, gx + 180U, gy + 450U, 640U, 4U, amber);
+		rectangle(pixels, gx + 180U, gy + 546U, 640U, 4U, amber);
+		draw_text(pixels, banner, gx + 230U, gy + 485U, 5, amber);
+	}
+
+	/* Live summary text lines below graph (y=1495..2510) */
+	rectangle(pixels, 50, 1495, 1140, 1010, 0x000e1722);
+	rectangle(pixels, 50, 1495, 1140, 3, btn_bd);
+	draw_text(pixels, "LATEST READOUT", 75, 1520, 4, amber);
+	FILE *tfp = fopen(DIAG_TXT_FILE, "r");
+	if (tfp) {
+		char line[96];
+		unsigned int ly = 1585;
+		int count = 0;
+		while (count < 11 && fgets(line, sizeof(line), tfp)) {
+			size_t len = strlen(line);
+			while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+				line[--len] = '\0';
+			if (len > 48)
+				line[48] = '\0';
+			draw_text(pixels, line, 75, ly, 3, white);
+			ly += 68;
+			count++;
+		}
+		fclose(tfp);
+	} else {
+		draw_text(pixels, "NO OUTPUT YET - TAP A BUTTON ABOVE", 75, 1595, 3, 0x007d94a5);
+	}
+
+	nav_buttons(pixels, PAGE_DIAG);
+}
+
+static void diag_touch(int x, int y, bool *page_changed)
+{
+	if (y >= 280 && y < 430) {
+		if (x >= 50 && x < 262) {
+			haptic_tick(35);
+			diag_start_action("wifi_link", "WIFI");
+			*page_changed = true;
+		} else if (x >= 282 && x < 494) {
+			haptic_tick(35);
+			diag_start_action("fleet_health", "FLEET");
+			*page_changed = true;
+		} else if (x >= 514 && x < 726) {
+			haptic_tick(35);
+			diag_start_action("dns_compare", "DNS");
+			*page_changed = true;
+		} else if (x >= 746 && x < 958) {
+			haptic_tick(35);
+			diag_start_action("deep_body", "BODY");
+			*page_changed = true;
+		} else if (x >= 978 && x < 1190) {
+			haptic_tick(35);
+			diag_start_action("path_trace", "PATH");
+			*page_changed = true;
+		}
+	}
+}
+
 static void paint_compact_buttons(uint32_t *pixels)
 {
 	int on = read_hearing_enabled();
@@ -1405,29 +1602,33 @@ static void paint_compact_buttons(uint32_t *pixels)
 	const uint32_t h_border = on ? 0x002aa860 : 0x00455566;
 	const uint32_t c_bg = 0x00183b54;
 	const uint32_t c_border = 0x0009dcc4;
+	const uint32_t d_bg = 0x002b2416;
+	const uint32_t d_border = 0x00edb961;
 	const uint32_t white = 0x00f5f8fa;
 
-	/* Hearing button: x=50..605, y=2360..2490 (width 555, height 130) */
-	rectangle(pixels, 50, 2360, 555, 130, h_bg);
-	rectangle(pixels, 50, 2360, 555, 4, h_border);
-	rectangle(pixels, 50, 2486, 555, 4, h_border);
+	/* Hearing button: x=50..410, y=2360..2490 (width 360, height 130) */
+	rectangle(pixels, 50, 2360, 360, 130, h_bg);
+	rectangle(pixels, 50, 2360, 360, 4, h_border);
+	rectangle(pixels, 50, 2486, 360, 4, h_border);
 	rectangle(pixels, 50, 2360, 4, 130, h_border);
-	rectangle(pixels, 601, 2360, 4, 130, h_border);
+	rectangle(pixels, 406, 2360, 4, 130, h_border);
+	draw_text(pixels, on ? "HEAR: ON" : "HEAR: OFF", on ? 120 : 108, 2407, 5, white);
 
-	if (on) {
-		draw_text(pixels, "HEARING: ON", 162, 2407, 5, white);
-	} else {
-		draw_text(pixels, "HEARING: OFF", 147, 2407, 5, white);
-	}
+	/* Chat button: x=440..800, y=2360..2490 (width 360, height 130) */
+	rectangle(pixels, 440, 2360, 360, 130, c_bg);
+	rectangle(pixels, 440, 2360, 360, 4, c_border);
+	rectangle(pixels, 440, 2486, 360, 4, c_border);
+	rectangle(pixels, 440, 2360, 4, 130, c_border);
+	rectangle(pixels, 796, 2360, 4, 130, c_border);
+	draw_text(pixels, "CHAT", 552, 2407, 5, white);
 
-	/* Chat button: x=635..1190, y=2360..2490 (width 555, height 130) */
-	rectangle(pixels, 635, 2360, 555, 130, c_bg);
-	rectangle(pixels, 635, 2360, 555, 4, c_border);
-	rectangle(pixels, 635, 2486, 555, 4, c_border);
-	rectangle(pixels, 635, 2360, 4, 130, c_border);
-	rectangle(pixels, 1186, 2360, 4, 130, c_border);
-
-	draw_text(pixels, "CHAT WITH LYNX", 702, 2407, 5, white);
+	/* Diag button: x=830..1190, y=2360..2490 (width 360, height 130) */
+	rectangle(pixels, 830, 2360, 360, 130, d_bg);
+	rectangle(pixels, 830, 2360, 360, 4, d_border);
+	rectangle(pixels, 830, 2486, 360, 4, d_border);
+	rectangle(pixels, 830, 2360, 4, 130, d_border);
+	rectangle(pixels, 1186, 2360, 4, 130, d_border);
+	draw_text(pixels, "DIAG", 942, 2407, 5, white);
 }
 
 static int chat_send(void)
@@ -2691,6 +2892,10 @@ static int paint_lynx_page(uint32_t *pixels, enum lynx_page page,
 		paint_debug(pixels);
 		return 0;
 	}
+	if (page == PAGE_DIAG) {
+		paint_diag_page(pixels);
+		return 0;
+	}
 	if (page == PAGE_POWER) {
 		paint_power_page(pixels, capacity);
 		return 0;
@@ -3511,13 +3716,16 @@ static int run(const char *action, unsigned int seconds)
 								target = PAGE_DEBUG;
 						} else if (page == PAGE_HOME &&
 							   y >= 2320 && y < 2520) {
-							if (x >= 50 && x < 605) {
+							if (x >= 50 && x < 410) {
 								toggle_hearing();
 								page_changed = true;
 								printf("hearing_toggled\n");
 								fflush(stdout);
-							} else if (x >= 635 && x < 1190) {
+							} else if (x >= 440 && x < 800) {
 								target = PAGE_CHAT;
+							} else if (x >= 830 && x < 1190) {
+								haptic_tick(35);
+								target = PAGE_DIAG;
 							}
 						} else if (page == PAGE_STATUS &&
 							   y >= 2380 && y < 2525 && x >= 50 && x < 340) {
@@ -3563,6 +3771,8 @@ static int run(const char *action, unsigned int seconds)
 							page_changed = true;
 						} else if (page == PAGE_DEBUG && y < 2550) {
 							debug_touch(x, y, &target, &page_changed);
+						} else if (page == PAGE_DIAG && y < 2550) {
+							diag_touch(x, y, &page_changed);
 						} else if (page == PAGE_HOME && y < 2320) {
 							/* Tapped on portrait: trigger tactile tick and emit instant P1 sense (throttled to >= 5s) */
 							haptic_tick(25);
@@ -3694,7 +3904,7 @@ static int run(const char *action, unsigned int seconds)
 					next_frame = ((now_ms - scene_started) / 500U) %
 						     scene.count;
 			}
-			bool status_refresh = portrait && (page == PAGE_STATUS || page == PAGE_INPUTS || page == PAGE_OUTPUTS || page == PAGE_POWER || page == PAGE_RADIO || page == PAGE_DEBUG) && lit &&
+			bool status_refresh = portrait && (page == PAGE_STATUS || page == PAGE_INPUTS || page == PAGE_OUTPUTS || page == PAGE_POWER || page == PAGE_RADIO || page == PAGE_DEBUG || page == PAGE_DIAG) && lit &&
 				now_ms - last_page_refresh >= 1000U;
 			unsigned int console_seq = page == PAGE_CONSOLE ?
 				console_sequence() : 0;
@@ -3771,7 +3981,7 @@ static int run(const char *action, unsigned int seconds)
 			shown_sketch_active = sketch_active;
 			shown_sketch_mtime = sketch_mtime;
 			page_changed = false;
-			if (page == PAGE_STATUS || page == PAGE_INPUTS || page == PAGE_OUTPUTS || page == PAGE_DEBUG)
+			if (page == PAGE_STATUS || page == PAGE_INPUTS || page == PAGE_OUTPUTS || page == PAGE_DEBUG || page == PAGE_DIAG)
 				last_page_refresh = now_ms;
 			if (page == PAGE_CONSOLE)
 				shown_console_sequence = console_seq;

@@ -476,5 +476,29 @@ class ConnectionsClose(unittest.TestCase):
                 ft.STATE_DIR, ft.TALK_DB = old
 
 
+
+class CannotAnswer(unittest.TestCase):
+    """The newest block above the input box decides whether a Noob can answer (Aria out of tokens, 2026-12-09)."""
+    BOX = "\u2500" * 40 + "\n\u203a Ask Codex to do anything\n" + "\u2500" * 40 + "\n  GPT-6-Sol default \u00b7 /noobia\n"
+    LIMIT = ("\u25a0 You\u2019ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro),\n"
+             "visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec\n10th, 2026 6:51 PM.\n")
+
+    def test_limit_is_newest(self):
+        why = ft.cannot_answer("\u203a Lynx: hello\n" + self.LIMIT + self.BOX)
+        self.assertEqual(why, "out of tokens until Dec 10th, 2026 6:51 PM (the usage-limit notice is the newest thing on the screen)")
+
+    def test_answered_after_the_limit(self):
+        screen = "\u203a Lynx: hello\n" + self.LIMIT + "\u203a Tom: are you back?\n\n\u2022 Yes, I am back.\n\n" + self.BOX
+        self.assertIsNone(ft.cannot_answer(screen))
+
+    def test_words_in_a_message_or_answer_do_not_count(self):
+        self.assertIsNone(ft.cannot_answer("\u203a Tom: what is your usage limit?\n\n" + self.BOX))
+        self.assertIsNone(ft.cannot_answer("\u2022 My usage limit resets at noon.\n\n" + self.BOX))
+
+    def test_claude_style_and_no_box(self):
+        claude = "\u23fa 5-hour limit reached \u2219 resets 4am\n\n" + "\u2500" * 30 + "\n\u276f \n" + "\u2500" * 30 + "\n"
+        self.assertTrue(ft.cannot_answer(claude).startswith("out of tokens until 4am"))
+        self.assertIsNone(ft.cannot_answer(self.LIMIT))
+
 if __name__ == "__main__":
     unittest.main()

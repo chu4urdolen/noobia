@@ -26,6 +26,7 @@ from __future__ import annotations
 import fcntl
 import glob
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -85,6 +86,10 @@ def codex(codex_home: Path) -> dict:
             f.seek(max(0, f.tell() - 3_000_000))
             lines = f.read().decode("utf-8", "replace").splitlines()
         for line in reversed(lines):
+            if '"usage_limit_exceeded"' in line:      # her newest turn was refused: nothing left until the given time
+                out = limited(line)
+                if out:
+                    return out
             if '"rate_limits"' not in line:
                 continue
             try:
@@ -93,8 +98,8 @@ def codex(codex_home: Path) -> dict:
                 continue
             p = d.get("payload") or {}
             rl = p.get("rate_limits") or (p.get("info") or {}).get("rate_limits")
-            if not isinstance(rl, dict):
-                continue
+            if not isinstance(rl, dict) or not (rl.get("primary") or rl.get("secondary")):
+                continue          # a record without windows (Codex writes one when the limit is hit)
             now = time.time()
             out = []
             for key in ("primary", "secondary"):
@@ -109,6 +114,29 @@ def codex(codex_home: Path) -> dict:
             return {"source": f"Codex rate_limits in {Path(path).name} ({d.get('timestamp', '')[:19]}Z)",
                     "plan": rl.get("plan_type"), "windows": out}
     raise LookupError("no rate_limits recorded by Codex yet")
+
+
+def limited(line: str) -> dict | None:
+    """A Codex turn that ended with usage_limit_exceeded: 0 % left until "try again at Dec 10th, 2026 6:51 PM" (local time)."""
+    from datetime import datetime
+    try:
+        d = json.loads(line)
+        err = (d.get("payload") or {}).get("error") or {}
+    except ValueError:
+        return None
+    if err.get("codex_error_info") != "usage_limit_exceeded":
+        return None
+    m = re.search(r"try again at (\w+ \d+)(?:st|nd|rd|th)?, (\d{4}) (\d+:\d+ [AP]M)", err.get("message", ""))
+    at = None
+    if m:
+        try:
+            at = datetime.strptime(f"{m.group(1)} {m.group(2)} {m.group(3)}", "%b %d %Y %I:%M %p").timestamp()
+        except ValueError:
+            at = None
+    if at is not None and at < time.time():
+        return None               # that limit is over; older records decide
+    return {"source": f"Codex usage limit reached ({d.get('timestamp', '')[:19]}Z)", "plan": None,
+            "windows": [window("limit", 0.0, at)]}
 
 
 def antigravity() -> dict:

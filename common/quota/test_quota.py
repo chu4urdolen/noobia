@@ -14,6 +14,26 @@ import quota  # noqa: E402
 
 
 class Sources(unittest.TestCase):
+    def test_codex_usage_limit_reached(self):
+        """Aria, 2026-12-09: Codex writes a record without windows and a turn ending in usage_limit_exceeded."""
+        from datetime import datetime
+        def turn_refused(day):
+            return {"timestamp": "2026-12-09T17:57:19Z", "type": "event_msg", "payload": {"type": "task_complete", "error": {
+                "message": f"You\u2019ve hit your usage limit. Upgrade to Pro, visit the usage page or try again at {day} 6:51 PM.",
+                "codex_error_info": "usage_limit_exceeded"}}}
+        empty = {"timestamp": "2026-12-09T17:57:18Z", "payload": {"rate_limits": {"primary": None, "secondary": None}}}
+        old = {"timestamp": "2026-12-06T20:00:00Z", "payload": {"rate_limits": {
+            "primary": {"used_percent": 40.0, "window_minutes": 300, "resets_at": time.time() + 3600}}}}
+        for day, expect in (("Dec 10th, 2099", 0), ("Dec 10th, 2020", 60)):
+            with self.subTest(day=day), tempfile.TemporaryDirectory() as home:
+                path = Path(home, "sessions/2026/12/09/rollout-x.jsonl")
+                path.parent.mkdir(parents=True)
+                path.write_text("".join(json.dumps(x) + "\n" for x in (old, empty, turn_refused(day))))
+                got = quota.codex(Path(home))
+                self.assertEqual(got["windows"][0]["remaining_pct"], expect)
+                if expect == 0:
+                    self.assertEqual(got["windows"][0]["resets_at"], datetime(2099, 12, 10, 18, 51).timestamp())
+
     def test_codex_rate_limits_and_reset_windows(self):
         with tempfile.TemporaryDirectory() as tmp:
             day = Path(tmp) / "sessions/2026/12/03"

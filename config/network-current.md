@@ -12,6 +12,9 @@ their own `.1` (MTEL `18:d2:76:d6:40:64`, 1F6C `48:ad:08:d8:1f:6c`), so add
 `--interface`/`-I` when you mean the 1F6C one. `UPSTREAM` in
 `common/services/noobia_wifi_guard.py` names what the router repeats.
 
+**Standby checked 2026-12-09:** the 1F6C profile had a wrong password (`psk mismatch` every minute); Tom gave the
+right one, it is in the NetworkManager profile only, and the uplink got `.7` with internet.
+
 **Fallback AP (2026-12-07, Tom's request).** When the Noobia router stops
 beaconing for about a minute or two, `noobia_wifi_guard.service`
 (`common/services/noobia_wifi_guard.py`) turns the LAN adapter into the `Noobia`

@@ -372,6 +372,39 @@ def input_line(screen: str) -> str | None:
     return None
 
 
+OUT_OF_TOKENS = re.compile(r"usage limit|limit reached|quota (?:exceeded|exhausted)|RESOURCE_EXHAUSTED|out of credits", re.I)
+# The CLIs' own wording, which an answer is unlikely to use (Codex's error lines start with \u25a0 instead).
+BANNER = re.compile(r"hit your usage limit|limit reached\s*[\u2219\u00b7|]|RESOURCE_EXHAUSTED", re.I)
+TRY_AGAIN = re.compile(r"(?:try again|resets?)(?: at| in)?\s+(.+?)(?:\.\s*$|$)", re.I | re.S)
+
+
+def cannot_answer(screen: str) -> str | None:
+    """Why the CLI on this screen cannot answer, or None. The newest block above the input box decides:
+    a usage-limit banner there means every message typed now would only get the banner back (Aria, 2026-12-09)."""
+    lines = [ANSI.sub("", raw).replace("\xa0", " ").rstrip() for raw in screen.rstrip("\n").split("\n")]
+    box = None
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].strip().startswith(PROMPT_MARKS) and i >= len(lines) - 20:
+            box = i
+            break
+    if box is None:
+        return None
+    block, i = [], box - 1
+    while i >= 0 and (not lines[i].strip() or set(lines[i].strip()) <= set("\u2500-\u2501\u2550 ")):
+        i -= 1                    # blank lines and the frame of the input box
+    while i >= 0 and lines[i].strip():
+        block.insert(0, lines[i].strip())
+        if lines[i].strip()[:1] in "\u25a0\u2022\u203a\u276f\u25cf\u23fa":   # where an entry starts
+            break
+        i -= 1
+    text = " ".join(block)
+    notice = block and ((block[0][:1] == "\u25a0" and OUT_OF_TOKENS.search(text)) or BANNER.search(text))
+    if notice:
+        when = TRY_AGAIN.search(text)
+        return "out of tokens" + (f" until {when.group(1).strip()}" if when else "") + " (the usage-limit notice is the newest thing on the screen)"
+    return None
+
+
 def pane_ready(found: dict, ssh=None) -> tuple[bool, str]:
     """True when the input box is empty and nobody has typed into the terminal for KEYBOARD_IDLE_S."""
     pane = found["pane"]
@@ -548,6 +581,9 @@ def deliver_terminal(noob: Noob, found: dict, text: str, wait_s: float = 12) -> 
             time.sleep(1.0)
         if not ready:
             return "waiting", why
+        why_not = cannot_answer(_tmux(found, "capture-pane", "-e", "-p", "-t", found["pane"], ssh=ssh).stdout)
+        if why_not:
+            raise LookupError(f"{noob.name} cannot answer right now: {why_not}. Message not sent.")
         path = None if ssh else transcript_for(noob, found)
         start, needle = size_of(path), needle_of(text)
         type_into_pane(found, text, ssh=ssh)
@@ -581,7 +617,12 @@ def deliver_waiting(detect_fn=None) -> list[tuple[int, str]]:
             if not (found.get("online") and found.get("conversation_id") and found.get("route") in ("tmux", "argus-tmux")):
                 blocked.add(target)
                 continue
-            status, detail = deliver_terminal(noob, found, text, wait_s=0)
+            try:
+                status, detail = deliver_terminal(noob, found, text, wait_s=0)
+            except LookupError as exc:
+                update_message(msg_id, "refused", str(exc))
+                done.append((msg_id, "refused"))
+                continue
             if status == "waiting":
                 blocked.add(target)
                 continue

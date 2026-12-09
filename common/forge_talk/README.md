@@ -65,6 +65,9 @@ Forge tmux session (`probe.py`):
 | Argus | Codex on his Pi | interactive Codex in tmux there, else his chat page's heartbeat `argus/data/web_chat_open.json` (`{"session_id", "heartbeat"}`, renewed while the page is open) | heartbeat under 90 s old; until the page writes it, a page-chat turn in the last 15 min |
 
 A new, empty conversation on screen is **not** a conversation: messages are refused.
+A conversation whose newest entry is the CLI's usage-limit notice cannot answer: messages are refused too,
+with the reset time (Aria, 2026-12-09: Lynx's messages got only "You've hit your usage limit"). The check
+(`cannot_answer`) runs again just before typing, also for queued messages.
 
 Steadiness: a new ID is committed after two consecutive sightings; a lost one is
 dropped only after 6 s (local) or 75 s (remote), shown meanwhile as `stale`; a

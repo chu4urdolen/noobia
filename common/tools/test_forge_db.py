@@ -182,6 +182,20 @@ class ForgeDbTest(unittest.TestCase):
         _, out = run("--json", "stats")
         self.assertEqual((json.loads(out)["tags"], json.loads(out)["tag_links"]), (1, 0))
 
+    def test_archive_feed_has_archived_notes_only(self):
+        for text in ("first", "second", "third"):
+            self.assertEqual(run("note", "add", "Rose", text, "--by", "Gwyn")[0], 0)
+        run("path", "set", "/tmp", "-k", "dir", "-d", "atlas row", "--by", "Gwyn")
+        _, before = run("--json", "changes", "--since", "2000-01-01")
+        self.assertEqual(run("note", "archive", "Rose", "--upto", "2", "--move", "--by", "Dushich")[0], 0)
+        code, out = run("--json", "archive-feed")
+        feed = json.loads(out)
+        self.assertEqual((code, feed["paths"], feed["projects"]), (0, [], []))      # never the atlas or projects
+        self.assertEqual([n["note"] for n in feed["notes"]], ["first", "second"])  # never live notes
+        self.assertEqual(feed["notes"][0], json.loads(before)["notes"][0])          # the very same row as when it was live
+        _, later = run("--json", "archive-feed", "--archived-since", "2999-01-01")
+        self.assertEqual(json.loads(later)["notes"], [])
+
     def test_check_marks_missing_and_changes_since(self):
         gone = os.path.join(self.folder.name, "gone")
         run("path", "set", gone, "-d", "will vanish", "--by", "Gwyn")

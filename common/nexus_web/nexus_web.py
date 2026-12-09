@@ -193,6 +193,14 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 except argus_bridge.ArgusUnavailable as exc:
                     self._json(502, {"error": str(exc)})
                 return
+            if path == "/api/v1/argus/ledgers":
+                if not self._argus_auth():
+                    return
+                try:
+                    self._json(200, argus_bridge.ledgers())
+                except argus_bridge.ArgusUnavailable as exc:
+                    self._json(502, {"error": str(exc)})
+                return
             if path == "/api/v1/argus/memories":
                 if not self._argus_auth():
                     return

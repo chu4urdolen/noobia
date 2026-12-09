@@ -45,6 +45,10 @@
 <div id="memory-status" class="counts">Loading memories…</div>
 <div id="memories"></div>
 
+<h2>Daily ledgers</h2>
+<div id="ledger-status" class="counts">Loading ledgers…</div>
+<div id="ledgers"></div>
+
 <h2 id="records-title">Historian records</h2>
 <div class="controls"><input id="search" type="search" maxlength="120" placeholder="Search kind, date, author, project, or text" aria-label="Search records"><button id="search-button">Search</button></div>
 <div id="records-status" class="counts">Loading records…</div>
@@ -161,6 +165,22 @@ async function loadMemories() {
     $('memory-status').textContent = count ? count + (count === 1 ? ' memory' : ' memories') + (query ? ' found' : '') : 'No memory found.';
   } catch (error) { $('memory-status').textContent = error.message; }
 }
+async function loadLedgers() {
+  try {
+    const reply = await fetch('/api/v1/argus/ledgers', {cache:'no-store'});
+    const data = await reply.json(); if (!reply.ok) throw new Error(data.error || 'HTTP ' + reply.status);
+    $('ledgers').replaceChildren(...data.items.map(item => {
+      const box = document.createElement('details'); box.className = 'memory';
+      const summary = document.createElement('summary'); summary.textContent = item.date + ' · version ' + item.version;
+      const text = document.createElement('div'); text.className = 'text'; text.append(withCitations(item.markdown));
+      const hash = document.createElement('div'); hash.className = 'muted'; hash.textContent = 'sources ' + item.sha256;
+      box.append(summary, text, hash); return box;
+    }));
+    const count = data.items.length;
+    $('ledger-status').textContent = count ? 'All ' + count + (count === 1 ? ' day' : ' days') + ', newest version of each' : 'No ledger yet.';
+  } catch (error) { $('ledger-status').textContent = error.message; }
+}
+loadLedgers();
 $('memory-button').onclick = loadMemories;
 $('memory-search').addEventListener('keydown', event => { if (event.key === 'Enter') loadMemories(); });
 $('new').onclick = async () => {

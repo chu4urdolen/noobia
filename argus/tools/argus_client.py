@@ -97,9 +97,12 @@ def call(action, *, date=None, job_id=None, query=None, project=None, actor=None
         journals = sync_journals()
         archive = remote("jobs", "enqueue", "archive-import")
         ledger = remote("jobs", "enqueue", "ledger-day", "--date", date)
+        # Newly archived notes belong to earlier days too: their ledgers get a new version.
+        others = {day: remote("jobs", "enqueue", "ledger-day", "--date", day)
+                  for day in exported.get("days", []) if day != date}
         return {"date": date, "forge": exported, "journals": journals,
                 "archive_job": archive,
-                "job": ledger}
+                "job": ledger, "other_ledger_jobs": others}
     if action == "ledger":
         return remote("history", "ledger", valid_date(date))
     if action == "memories":

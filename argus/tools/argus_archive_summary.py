@@ -129,20 +129,19 @@ def capture(connection, data):
     ).fetchone()
     if export is None:
         raise ValueError("matching Forge export has not reached Argus")
+    # Since 2026-12-09 each export holds only the notes Argus had not received yet, so a note
+    # may have come in any earlier export: look for the exact version among all he holds.
     available = {}
     for source_id, sha, raw in connection.execute(
-        "SELECT f.source_id,f.content_sha256,f.raw_json FROM forge_export_records x "
-        "JOIN forge_records f ON f.stable_key=x.stable_key "
-        "AND f.content_sha256=x.content_sha256 "
-        "WHERE x.export_id=? AND f.kind='note'", (export[0],)
+        "SELECT source_id,content_sha256,raw_json FROM forge_records WHERE kind='note'"
     ):
-        available[int(source_id)] = (sha, json.loads(raw))
+        available[(int(source_id), sha)] = json.loads(raw)
     rows = []
     for entry in manifest["archived"]:
-        found = available.get(entry["id"])
-        if found is None or found[0] != entry["sha256"]:
+        found = available.get((entry["id"], entry["sha256"]))
+        if found is None:
             raise ValueError(f"archived note {entry['id']} is missing or changed on Argus")
-        rows.append(found[1])
+        rows.append(found)
     existing = connection.execute(
         "SELECT summary_id FROM forge_archive_summaries WHERE source_digest=?",
         (digest,),

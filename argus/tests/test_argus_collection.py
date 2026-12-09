@@ -89,41 +89,55 @@ class CollectionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing or changed"):
                 argus_archive_summary.capture(connection, altered)
 
-    def test_forge_sync_identifies_archived_notes_without_removing_sources(self):
+    def test_forge_sync_sends_only_archived_notes_not_yet_sent(self):
         first = {"id": 1, "project_name": "lynx", "author": "Aria",
-                 "created_at": "2026-11-20T12:00:00+00:00",
-                 "note": "An active note", "paths": "[]"}
-        second = dict(first, id=2, note="An archived note")
-        inclusive = json.dumps({"paths": [], "projects": [],
-                                "notes": [first, second]}).encode()
-        active = json.dumps({"paths": [], "projects": [], "notes": [first]}).encode()
-        inclusive_sha, records = parse_feed(inclusive)
-        archived_sha = next(row["content_sha256"] for row in records
-                            if row["stable_key"] == "note:2")
-        seen_manifest = []
+                 "created_at": "2026-11-20T23:30:00+00:00", "note": "Archived first", "paths": "[]"}
+        second = dict(first, id=2, note="Archived later", created_at="2026-11-21T12:00:00+00:00")
+        archive = {"notes": [first]}
+        sent_feeds, manifests, calls = [], [], []
 
         def fake_run(command, **kwargs):
+            calls.append(command)
             if command[0] == str(argus_forge_sync.FORGE_DB):
-                return SimpleNamespace(returncode=0, stdout=inclusive if
-                                       "--include-archived" in command else active,
-                                       stderr=b"")
+                self.assertEqual(command[1:], ["--json", "archive-feed"])        # never live notes or the atlas
+                body = json.dumps({"paths": [], "projects": [], "notes": archive["notes"]}).encode()
+                return SimpleNamespace(returncode=0, stdout=body, stderr=b"")
             if command[-1] == "capture":
-                manifest = json.loads(kwargs["input"])
-                seen_manifest.append(manifest)
-                archived = manifest["archived"]
-                digest = hashlib.sha256(json.dumps(archived, sort_keys=True,
-                                  separators=(",", ":")).encode()).hexdigest()
-                result = {"note_count": len(archived), "source_digest": digest}
+                manifest = json.loads(kwargs["input"]); manifests.append(manifest)
+                digest = hashlib.sha256(json.dumps(manifest["archived"], sort_keys=True,
+                                        separators=(",", ":")).encode()).hexdigest()
+                result = {"note_count": len(manifest["archived"]), "source_digest": digest}
             else:
-                result = {"sha256": inclusive_sha}
-            return SimpleNamespace(returncode=0, stdout=json.dumps(result).encode(),
-                                   stderr=b"")
+                sent_feeds.append(json.loads(kwargs["input"]))
+                result = {"sha256": hashlib.sha256(kwargs["input"]).hexdigest()}
+            return SimpleNamespace(returncode=0, stdout=json.dumps(result).encode(), stderr=b"")
 
+        sent = self.root / "sent.json"
         with patch.object(argus_forge_sync.subprocess, "run", side_effect=fake_run):
-            result = argus_forge_sync.sync("1970-01-01T00:00:00+00:00")
-        self.assertEqual(seen_manifest[0]["archived"],
-                         [{"id": 2, "sha256": archived_sha}])
-        self.assertEqual(result["archive_summary"]["note_count"], 1)
+            one = argus_forge_sync.sync(sent_path=sent)
+            self.assertEqual(([n["id"] for n in sent_feeds[0]["notes"]], sent_feeds[0]["paths"]), ([1], []))
+            self.assertEqual(one["days"], ["2026-11-21"])                       # Sofia day, not UTC
+            calls.clear()
+            again = argus_forge_sync.sync(sent_path=sent)
+            self.assertEqual((again["new_notes"], len(calls)), (0, 1))          # nothing new: no SSH at all
+            archive["notes"] = [first, second]
+            argus_forge_sync.sync(sent_path=sent)
+        self.assertEqual([n["id"] for n in sent_feeds[-1]["notes"]], [2])       # only the unread one
+        self.assertEqual([a["id"] for a in manifests[-1]["archived"]], [1, 2])  # overview still whole
+
+    def test_archive_summary_finds_notes_from_earlier_exports(self):
+        notes = [{"id": n, "project_name": "lynx", "author": "Gwyn", "note": f"note {n}",
+                  "paths": "[]", "created_at": "2026-11-20T12:00:00+00:00"} for n in (1, 2)]
+        feeds = [json.dumps({"paths": [], "projects": [], "notes": [n]}).encode() for n in notes]
+        with argus_archive_summary.connect(self.db_path) as connection:
+            for feed in feeds:
+                capture_forge(connection, feed, "1970-01-01T00:00:00+00:00")
+            export_sha, records = parse_feed(feeds[1])
+            archived = [{"id": 1, "sha256": parse_feed(feeds[0])[1][0]["content_sha256"]},
+                        {"id": 2, "sha256": records[0]["content_sha256"]}]
+            result = argus_archive_summary.capture(
+                connection, json.dumps({"export_sha256": export_sha, "archived": archived}).encode())
+            self.assertEqual(result["note_count"], 2)
 
 
 if __name__ == "__main__":

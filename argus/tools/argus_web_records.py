@@ -59,6 +59,20 @@ def list_records(db=DB, offset=0, limit=50, query=""):
         connection.close()
 
 
+def list_ledgers(db=DB):
+    """Every day's daily ledger, its newest version, whole, newest day first (no page limit)."""
+    connection = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+    try:
+        rows = connection.execute(
+            "SELECT l.local_date,l.version,l.created_at,l.markdown,l.source_digest FROM daily_ledgers l "
+            "WHERE l.version=(SELECT max(version) FROM daily_ledgers m WHERE m.local_date=l.local_date) "
+            "ORDER BY l.local_date DESC").fetchall()
+        return {"items": [dict(zip(("date", "version", "created_at", "markdown", "sha256"), row))
+                          for row in rows]}
+    finally:
+        connection.close()
+
+
 def list_memories(db=DB, query="", limit=50):
     """Argus's authored memories that he allows to be shown, newest first, whole."""
     if len(query) > 120:
@@ -85,9 +99,10 @@ def main():
     parser.add_argument("--limit", type=int, default=50)
     parser.add_argument("--query", default="")
     parser.add_argument("--memories", action="store_true", help="Argus's shown memories instead of the records")
+    parser.add_argument("--ledgers", action="store_true", help="every day's newest daily ledger")
     args = parser.parse_args()
     try:
-        result = (list_memories(query=args.query) if args.memories else
+        result = (list_ledgers() if args.ledgers else list_memories(query=args.query) if args.memories else
                   list_records(offset=args.offset, limit=args.limit, query=args.query))
         print(json.dumps(result, ensure_ascii=False))
     except (sqlite3.Error, ValueError, OSError) as exc:

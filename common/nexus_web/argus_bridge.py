@@ -40,6 +40,10 @@ def records(offset=0, query=""):
     return call("argus_web_records.py", "--offset", offset, "--query", query)
 
 
+def ledgers():
+    return call("argus_web_records.py", "--ledgers")
+
+
 def memories(query=""):
     return call("argus_web_records.py", "--memories", "--query", query)
 

@@ -796,6 +796,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--since", required=True)
     c.add_argument("--include-archived", action="store_true",
                    help="include notes moved to the archive, preserving their original fields")
+    af = sub.add_parser("archive-feed", help="archived notes only, with their original fields (what Argus collects)")
+    af.add_argument("--archived-since", default="", help="only notes archived at or after this UTC ISO time")
     k = sub.add_parser("lock", help="claim files or directories while you edit them")
     ka = k.add_subparsers(dest="action", required=True)
     kt = ka.add_parser("take", help="lock paths (or renew your own); exit 3 if someone else holds one")
@@ -1030,6 +1032,13 @@ def main(argv: list[str] | None = None) -> int:
                       "notes": notes}
             if not args.json:
                 result = result["projects"] + result["paths"] + result["notes"]
+        elif args.cmd == "archive-feed":
+            # Argus's history takes notes only once their facts are in a spec (Tom, 2026-12-09):
+            # never live notes, the atlas or the project rows. Same fields as in project_notes.
+            notes = [dict(r) for r in db.execute(
+                "SELECT id,project_name,author,note,paths,created_at FROM project_notes_archive "
+                "WHERE archived_at>=? ORDER BY id", (args.archived_since,))]
+            result = {"paths": [], "projects": [], "notes": notes} if args.json else notes
         elif args.cmd == "embed":
             changed = refresh_embeddings(db)
             result = (f"refreshed {changed} vector(s) with {active_model()}" if active_model()

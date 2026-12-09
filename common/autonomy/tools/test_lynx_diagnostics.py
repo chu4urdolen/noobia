@@ -47,6 +47,35 @@ class LynxDiagnosticsTest(unittest.TestCase):
         self.assertEqual(res["action"], "peripherals")
         self.assertFalse(lynx_diagnostics.dispatch({"action": "bogus"})["ok"])
 
+    def test_rose_net_intel_parsers_and_baseline(self):
+        import _rose_net_intel as rni
+        dev_txt = (
+            "Inter-|   Receive | Transmit\n"
+            " face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed\n"
+            "    lo: 100 1 0 0 0 0 0 0 100 1 0 0 0 0 0 0\n"
+            " wlan0: 2048 10 1 2 0 0 0 0 4096 20 0 3 0 0 0 0\n"
+        )
+        devs = rni.parse_proc_net_dev(dev_txt)
+        self.assertNotIn("lo", devs)
+        self.assertEqual(devs["wlan0"]["rx_bytes"], 2048)
+        self.assertEqual(devs["wlan0"]["tx_drop"], 3)
+
+        snmp_txt = (
+            "Tcp: RtoAlgorithm RtoMin RtoMax MaxConn ActiveOpens PassiveOpens AttemptFails EstabResets CurrEstab InSegs OutSegs RetransSegs InErrs OutRsts\n"
+            "Tcp: 1 200 120000 -1 50 10 2 1 5 1000 500 5 0 1\n"
+        )
+        tcp = rni.parse_proc_net_snmp_tcp(snmp_txt)
+        self.assertEqual(tcp["RetransSegs"], 5)
+        self.assertEqual(tcp["AttemptFails"], 2)
+
+        base = {"ssid": "Noobia", "bssid": "aa:bb:cc:dd:ee:01", "gateway_ip": "192.168.100.1",
+                "gateway_mac": "11:22:33:44:55:66", "dns_servers": ["192.168.100.1"]}
+        changed = dict(base, gateway_mac="ff:ee:dd:cc:bb:aa", dns_servers=["8.8.8.8"])
+        alerts = rni.compare_security_baseline(changed, base)
+        self.assertEqual(len(alerts), 2)
+        self.assertTrue(any("gateway_mac_changed" in a for a in alerts))
+        self.assertTrue(any("dns_changed" in a for a in alerts))
+
 
 if __name__ == "__main__":
     unittest.main()

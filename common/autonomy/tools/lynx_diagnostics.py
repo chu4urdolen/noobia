@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"All-in-one read-only LAN, Internet, deep-body & hardware diagnostic suite returning clean JSON data. Use autonomously whenever curious about Wi-Fi quality, Internet routing/DNS/TLS, remote IPs, Noobia fleet health, power/thermals/UFS flash wear, audio/OpenRC services, or peripherals. Actions: wifi_link (iw link/station/survey + Nexus mtr), dns_compare (local vs 1.1.1.1/8.8.8.8/9.9.9.9 latency), public_ip (public IPv4/IPv6), rdap (remote IP or domain owner/ISP/country via RDAP), path_trace (mtr hops + 1500B MTU check), tls_inspect (HTTPS cert, expiry & DNS/TCP/TLS timing), ntp_and_portal (SNTP clock offset + captive-portal check), fleet_health (Noobia router/Nexus/Argus RTT), lan_speed (Nexus HTTP + optional 3s iperf3), neighbors (ARP + passive mDNS), deep_body (battery mA, CPU clocks, thermals, speaker mute, UFS flash wear, OpenRC services), peripherals (Volume Down mtk-kpd IRQs, NFC SN110T, USB, BT, GNSS).","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["wifi_link","dns_compare","public_ip","rdap","path_trace","tls_inspect","ntp_and_portal","fleet_health","lan_speed","neighbors","deep_body","peripherals"]},"target":{"type":"string","description":"IP or hostname for rdap, dns_compare, path_trace, tls_inspect, wifi_link, or lan_speed."},"port":{"type":"integer","description":"TCP port for tls_inspect (default 443)."},"record":{"type":"string","enum":["A","AAAA","MX","TXT","CNAME","NS"],"description":"DNS record type for dns_compare (default A)."},"iface":{"type":"string","description":"Wi-Fi interface for wifi_link (default wlan0)."}},"required":["action"],"additionalProperties":false},"timeout":25}
+# NOOBIA_TOOL: {"description":"All-in-one read-only LAN, Internet, deep-body & hardware diagnostic suite returning clean JSON data. Use autonomously whenever curious about Wi-Fi quality, Internet routing/DNS/TLS, remote IPs, Noobia fleet health, network security baselines, traffic rates, LAN service discovery, network history, power/thermals/UFS flash wear, audio/OpenRC services, or peripherals. Actions: wifi_link, dns_compare, public_ip, rdap, path_trace, tls_inspect, ntp_and_portal, fleet_health, lan_speed, neighbors, net_security (gateway MAC, DNS & AP BSSID anomaly monitor), traffic (per-interface RX/TX KB/s, drops & TCP retransmissions), service_discovery (LAN SSDP + passive mDNS), net_history (familiar network memory & diffs over time), deep_body (battery, CPU, thermals, audio mute, UFS wear, OpenRC), peripherals (Volume Down, NFC, USB, BT, GNSS).","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["wifi_link","dns_compare","public_ip","rdap","path_trace","tls_inspect","ntp_and_portal","fleet_health","lan_speed","neighbors","net_security","traffic","service_discovery","net_history","deep_body","peripherals"]},"target":{"type":"string","description":"IP or hostname for rdap, dns_compare, path_trace, tls_inspect, wifi_link, or lan_speed."},"port":{"type":"integer","description":"TCP port for tls_inspect (default 443)."},"record":{"type":"string","enum":["A","AAAA","MX","TXT","CNAME","NS"],"description":"DNS record type for dns_compare (default A)."},"iface":{"type":"string","description":"Wi-Fi interface for wifi_link/net_security/net_history (default wlan0)."}},"required":["action"],"additionalProperties":false},"timeout":25}
 """Unified read-only diagnostics + 200x200 P6 PPM live graph popup for Lynx.
 
 Replaces the 4 separate drop-ins (net_doctor, body_doctor, hardware_probes,
@@ -230,6 +230,17 @@ def dispatch(req: dict) -> dict:
     elif action == "peripherals":
         res = _load_mod("hardware_probes").dispatch({"action": "all"})
         res["action"] = "peripherals"
+    elif action in ("net_security", "traffic", "service_discovery", "net_history"):
+        rni = _load_mod("rose_net_intel")
+        iface = str(req.get("iface") or "wlan0").strip() or "wlan0"
+        if action == "net_security":
+            res = rni.action_net_security(iface=iface)
+        elif action == "traffic":
+            res = rni.action_traffic()
+        elif action == "service_discovery":
+            res = rni.action_service_discovery()
+        else:
+            res = rni.action_net_history(iface=iface)
     else:
         return {"ok": False, "error": f"unknown action {action!r}"}
 

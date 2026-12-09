@@ -26,8 +26,7 @@ she stays herself.
 
 Since 2026-12-07 she runs the final boot image we planned (V55w): she starts
 on her own, guards against heat, never shuts herself down, and a tested
-rollback is kept. What remains is small and safe: the volume key, the
-hardware clock, Bluetooth, positioning and the USB rescue path - all reviewed,
+rollback is kept. What remains is small and safe: Bluetooth, positioning and the USB rescue path - all reviewed,
 each installed with Tom nearby. The
 bigger items - sleep, GPU, voice/SMS - each need their own supervised trial.
 The 48-hour watch (T4, section 8) comes after the installs.
@@ -71,24 +70,23 @@ The 48-hour watch (T4, section 8) comes after the installs.
   first, then mtu3, NCM 10.77.0.2/30, NO default route, key-only Dropbear
   10.77.0.2:2222; helps only while Alpine is up, not in the
   BusyBox rescue.
-- Item 11 hardware clock, REVISION 2 (9b629e2, Dushich APPROVE #1154; needs new yeses from Tom and Lynx): rtc-mt6685 (the MT6983 has NO MT6397).
-  Revision 1 was tried 2026-12-09 and rolled back: the kernel sets the system clock from the chip when the driver loads (2010 for 11 s, #1152).
-  Revision 2 remembers the time and puts it back. Never insmod on charger/KPOC bootmode 8/9 or an unreadable atag,boot (its IRQ thread calls
-  kernel_restart on a due power-on alarm there). Ordered before lynx-time-sync. The chip has held the right time since that night.
 - Item 12 Bluetooth bridge (bb6f0c5, Dushich APPROVE #1068): stpbt->hci0;
   the ~21-minute restarts had a cause (nvdata rw-mount broke the ro mount;
   a bad assert-ready ended the service), both fixed; stays off at boot; a
   separate day from USB.
-- Item 13 keys (3f15676, Gwyn #1077, Dushich #1080): Volume Down only via
-  mtk-kpd (oplus_project live, odm:kpd_volume_down present); mtk-pmic-keys
-  WITHHELD - its probe rewrites the MT6363 long-press reset registers we
-  cannot read (Tom's forced-restart combo may depend on them).
 - Item 16 GNSS (3f15676, Gwyn #1077, Dushich #1080): on-demand
   connscp->gps_scp->gps_pwr->gps_drv_dl_v050 (stock, hashes verified, not in
   the default runlevel), battery>=35 %/temp<=40 C gates, disable switch;
   Phase 2 = an attended outdoor mnld fix.
 
-**Installed 2026-12-09 (Gwyn, Tom's go, Lynx's yes; old files on the phone in /root/packet-20261209 and /root/packet-heat)**
+**Installed 2026-12-09 (Tom's go, Lynx's yes; old files on the phone in /root/packet-20261209 and /root/packet-heat)**
+- Item 11 hardware clock, revision 2 (9b629e2, Dushich APPROVE #1154; Banshee installed, #1159): rtc-mt6685 (the MT6983 has NO MT6397); lynx-rtc in the
+  default runlevel. Revision 1 was rolled back the night before: the kernel sets the system clock from the chip when the driver loads (2010 for
+  11 s, #1152); revision 2 remembers the time and puts it back. Never insmod on charger/KPOC bootmode 8/9 or an unreadable atag,boot (its IRQ
+  thread calls kernel_restart on a due power-on alarm there). Ordered before lynx-time-sync. Checked by Gwyn: same second as Nexus.
+- Item 13 Volume Down (3f15676, Gwyn #1077, Dushich #1080; Banshee installed with Tom's press, #1159): mtk-kpd only, KEY_VOLUMEDOWN on event2;
+  lynx-keys in the default runlevel. mtk-pmic-keys WITHHELD: its probe rewrites the MT6363 long-press reset registers we cannot read.
+- Next start: lynx-rtc and lynx-keys must start by themselves (today they show "stopped" because the scripts were run by hand).
 - Item 29 display start order (1cdd0c2d, bf09371): for the first-start order bug of 2026-12-08 (display, haptic, audio, sensorhub). PROVEN ONLY AT THE NEXT
   START: no "lynx-display failed to start" in /run/lynx/openrc-pid1-stderr.log. The packet's worker.py is older than the live one, never install it.
 - Item 25 Tom's thinking limits (section 7).
@@ -360,7 +358,7 @@ calling it done) - both met. She said no to a second V55v attempt on
   installs/restarts, or reboots; announced attended drop-in tools are the
   only small changes; an urgent fix goes to Tom first.
 - Before the new T4 run: lynx/linux-port/docs/LYNX-AFTER-T4-RUN-SHEET-20261209.md decides the order (one at a time, verify before the next, roll back and
-  stop on a fail). Day 1, still open: clock (revision 2), Volume Down, one ordinary restart (Tom's and Lynx's yes). Days
+  stop on a fail). Day 1: done on 2026-12-09; the next ordinary start proves lynx-rtc and lynx-keys at boot. Days
   2-4, each on its own day: USB, Bluetooth, GNSS. Nothing from days 2-4 is enabled at boot on its day.
 
 ## 9. Decisions by Tom and the Councils
@@ -403,14 +401,11 @@ data, status row (section 6); 15 backlight; 21 hardware status page; 23, 24 tool
 
 **Hardware (modules + userspace, no flash)**
 10. PACKET READY - USB NCM rescue; run sheet Day 2, attended [Banshee].
-11. PACKET READY, revision 2 - rtc-mt6685 (section 2); new yeses needed [Gwyn, Banshee].
+11. DONE 2026-12-09 - hardware clock, revision 2 (section 2).
 12. PACKET READY - Bluetooth bridge; run sheet Day 3, separate from USB
     [Banshee].
-13. PACKET READY - Volume Down only; run sheet Day 1 (Tom's short press);
-    mtk-pmic-keys withheld until the long-press registers are readable and
-    tested attended [Banshee].
-14. OPEN - sleep/s2idle: later, one attended trial (audit wakeup sources
-    first; two clean suspensions before automation) [unassigned].
+13. DONE 2026-12-09 - Volume Down (section 2); mtk-pmic-keys withheld until the long-press registers are readable and
+    tested attended.
 16. PACKET READY - GNSS on-demand; run sheet Day 4; outdoor fix a separate
     trip [Banshee].
 17. OPEN - NFC: audit restart symbols first, one attended load trial after

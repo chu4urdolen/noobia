@@ -16,8 +16,8 @@ The packets hold the commands, hashes and rollbacks; this page holds only the or
 
 ## Day 1: small installs, then one ordinary restart
 
-**State 2026-12-09 00:30:** 1, 4 and 5 are installed and checked (1 is proven only at the next start). 2 failed and is rolled back (#1152); revision 2 is approved
-(#1154) and needs new yeses from Tom and Lynx. 3 and 6 are open.
+**State 2026-12-09 20:20: Day 1 done.** 1, 4, 5 on the night of the 8th; the restart (6) at 19:35 proved the display script; 2 (clock, revision 2)
+and 3 (Volume Down) by Banshee at 20:13 (#1159). The next ordinary start proves lynx-rtc and lynx-keys at boot. Then the T4 run.
 
 | Order | Packet | Tom needed |
 |---|---|---|

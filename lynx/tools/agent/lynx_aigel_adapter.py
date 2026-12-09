@@ -129,16 +129,21 @@ class AgentBusy(RuntimeError):
 
 
 class LynxAdapter(agent_link.Adapter):
-    def __init__(self, state_dir=STATE, *, jobs=JOBS, stop=STOP, max_pending=1, **kwargs):
+    def __init__(self, state_dir=STATE, *, jobs=JOBS, stop=STOP, max_pending=8, **kwargs):
         self.jobs, self.stop, self.max_pending = Path(jobs), Path(stop), max_pending
         super().__init__(state_dir, **kwargs)
         self.state_dir = self.state
 
     def is_busy(self) -> bool:
-        """True if worker is currently executing or queueing for inference."""
+        """True only while a job is actively running (*.running).
+
+        Do NOT return True for *.pending: while worker.py waits on a Priority /gpu/ticket,
+        fresh senses (especially P20 hearing-speech) must land in *.pending so
+        claim_next_coalesced() merges them into the same turn the instant the GPU frees.
+        """
         if not self.jobs.is_dir():
             return False
-        return bool(list(self.jobs.glob("*.running")) or list(self.jobs.glob("*.pending")))
+        return bool(list(self.jobs.glob("*.running")))
 
     def _is_redundant_with_running(self, message):
         """Check if message matches what is currently executing in *.running."""

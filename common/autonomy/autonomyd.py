@@ -406,9 +406,11 @@ class Daemon:
 
         t = config.get("trigger", {})
         adapter_busy = getattr(adapter, "is_busy", lambda: False)
-        gpu_busy = _make_gpu_busy_checker(t.get("gpu_status_url"))
         council_hold = _make_council_hold_checker(t.get("council_hold_file", COUNCIL_PRESENCE_FILE))
-        is_busy = lambda: bool(adapter_busy()) or bool(gpu_busy()) or bool(council_hold())
+        # Do NOT hold chunks on Nexus gpu_busy: worker.py reserves a Priority /gpu/ticket
+        # BEFORE claiming .pending jobs, so flushing .pending while Secondary holds the GPU
+        # is what puts Lynx into high_waiting to preempt Dushich!
+        is_busy = lambda: bool(adapter_busy()) or bool(council_hold())
         chunker = trigger.Chunker(
             window_s=float(t.get("window_s", 60)), max_lines=int(t.get("max_lines", 15)),
             volume_resets_priority=bool(t.get("volume_resets_priority", True)),

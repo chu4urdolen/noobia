@@ -19,14 +19,14 @@ The packets hold the commands, hashes and rollbacks; this page holds only the or
 **State 2026-12-09 20:20: Day 1 done.** 1, 4, 5 on the night of the 8th; the restart (6) at 19:35 proved the display script; 2 (clock, revision 2)
 and 3 (Volume Down) by Banshee at 20:13 (#1159). The next ordinary start proves lynx-rtc and lynx-keys at boot. Then the T4 run.
 
-| Order | Packet | Tom needed |
-|---|---|---|
-| 1 | `LYNX-INSTALL-PACKET-DISPLAY-ORDER-AND-REPLIES-20261207.md`, part A only (the worker is already newer) | no |
-| 2 | `LYNX-ITEM11-RTC-MT6685-PACKET-20261207.md` (hardware clock) | no |
-| 3 | `LYNX-ITEM13-KEYS-PACKET-20261207.md` (Volume Down only) | yes, one short press |
-| 4 | `LYNX-INSTALL-PACKET-HEAT-LIMITS-20261208.md` (Tom's limits for her thinking; settings only) | no |
-| 5 | `LYNX-INSTALL-PACKET-WIFI-NO-DATA-20261208.md` | at home |
-| 6 | One ordinary restart, with Tom's and Lynx's yes | yes, nearby |
+| Order | Packet | Tom needed | State |
+|---|---|---|---|
+| 1 | `archive/LYNX-INSTALL-PACKET-DISPLAY-ORDER-AND-REPLIES-20261207.md`, part A only (the worker is already newer) | no | INSTALLED night of the 8th; the 19:35 restart proved the display script |
+| 2 | `archive/LYNX-ITEM11-RTC-MT6685-PACKET-20261207.md` (hardware clock, revision 2) | no | INSTALLED 20:13 (#1159), clock = Nexus to the second |
+| 3 | `archive/LYNX-ITEM13-KEYS-PACKET-20261207.md` (Volume Down only) | yes, one short press | INSTALLED 20:13 (#1159) with Tom's press |
+| 4 | `archive/LYNX-INSTALL-PACKET-HEAT-LIMITS-20261208.md` (Tom's limits for her thinking; settings only) | no | INSTALLED night of the 8th |
+| 5 | `archive/LYNX-INSTALL-PACKET-WIFI-NO-DATA-20261208.md` | at home | INSTALLED night of the 8th |
+| 6 | One ordinary restart, with Tom's and Lynx's yes | yes, nearby | **REMAINS** - the next ordinary start proves lynx-rtc and lynx-keys at boot |
 
 After the restart, check: V55w hash; Alpine within 10 minutes; no "lynx-display failed to start" in
 `/run/lynx/openrc-pid1-stderr.log`; `/run/lynx/rtc.state` (a skip with `charger_bootmode` is correct, not a fault);

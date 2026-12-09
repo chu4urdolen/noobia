@@ -89,6 +89,16 @@ do_start() {
         fi
     done
 
+    # Without date the kernel's clock jump could not be undone; without hwclock or od
+    # the sync and the bootmode guard cannot work. Load nothing then (Dushich #1154).
+    for tool in date hwclock od; do
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            write_state "status=skipped reason=missing_tool_${tool}"
+            log "$tool not found; skipping rtc-mt6685"
+            return 0
+        fi
+    done
+
     if [ ! -e "$RTC_PLAT_DEV" ]; then
         write_state "status=skipped reason=mt6685_rtc_device_absent"
         log "platform device $RTC_PLAT_DEV absent; skipping"
@@ -129,7 +139,10 @@ do_start() {
             fi
         fi
     fi
-    [ "${insmod_failed:-0}" = 0 ] || return 0
+    if [ "${insmod_failed:-0}" != 0 ]; then
+        write_state "status=failed reason=insmod_failed restored=$restored"
+        return 0
+    fi
     if [ "$restored" = failed ]; then
         write_state "status=failed reason=clock_not_restored"
         return 0
@@ -144,7 +157,7 @@ do_start() {
         sleep 1
     done
     if [ "$ready" != 1 ]; then
-        write_state "status=no_rtc0 module=loaded"
+        write_state "status=no_rtc0 module=loaded restored=$restored"
         log "rtc0 did not appear after rtc-mt6685 load"
         return 0
     fi
@@ -173,7 +186,7 @@ do_start() {
         fi
     fi
 
-    write_state "status=ready module=loaded bootmode=$bootmode rtc_epoch=$rtc_epoch sys_epoch=$sys_epoch sync=$synced"
+    write_state "status=ready module=loaded bootmode=$bootmode rtc_epoch=$rtc_epoch sys_epoch=$sys_epoch sync=$synced restored=$restored"
     log "ready: bootmode=$bootmode rtc_epoch=$rtc_epoch sys_epoch=$sys_epoch sync=$synced"
 }
 

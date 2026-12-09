@@ -21,6 +21,16 @@ SERVICES="lynx-bluetooth lynx-agent-worker noobia-autonomyd lynx-senses lynx-cam
 ALWAYS="lynx-mixer lynx-media lynx-noobd lynx-haptic lynx-flashlight"
 
 say() { echo "LYNX_POWER_MODE $*"; /bin/busybox logger -t lynx-power-mode "$*" 2>/dev/null || true; }
+# OpenRC counts a crashed service as started, so a plain "start" does nothing and
+# it stays dead until the next boot (lynx-spectrum, heat event 2026-12-08 19:10).
+# Clear the crashed state first; a running or stopped service is left as it is.
+start_svc() {
+    if rc-service "$1" status 2>&1 | grep -q crashed; then
+        say "$1 had crashed: clearing it before start"
+        rc-service "$1" zap >/dev/null 2>&1 || true
+    fi
+    rc-service "$1" start >/dev/null 2>&1 || say "could not start $1"
+}
 
 current() { cat "$MODE_FILE" 2>/dev/null || echo "saving unknown"; }
 
@@ -60,7 +70,7 @@ case "${1:-status}" in
         fi
         say "ACTIVE: starting $SERVICES"
         for s in $ALWAYS $SERVICES; do
-            rc-service "$s" start >/dev/null 2>&1 || say "could not start $s"
+            start_svc "$s"
         done
         say "ACTIVE: done" ;;
     debug)
@@ -71,7 +81,7 @@ case "${1:-status}" in
             rc-service "$s" stop >/dev/null 2>&1 || say "could not stop $s"
         done
         for s in $ALWAYS lynx-bluetooth lynx-senses lynx-camera-sense lynx-radio lynx-rssi lynx-spectrum lynx-dushich-helper; do
-            rc-service "$s" start >/dev/null 2>&1 || say "could not start $s"
+            start_svc "$s"
         done
         if [ -x /usr/local/bin/lynx-debug-helper ]; then
             if ! [ -s /run/lynx/debug-helper.pid ] || ! kill -0 "$(cat /run/lynx/debug-helper.pid 2>/dev/null)" 2>/dev/null; then

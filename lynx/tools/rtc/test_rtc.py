@@ -122,6 +122,7 @@ class RtcMt6685Test(unittest.TestCase):
             self.assertNotIn("date ", calls.read_text())
             self.assertEqual((Path(td) / "system_clock").read_text().strip(), "1796652500")
             self.assertIn("sync=from_rtc", state.read_text())
+            self.assertIn("restored=no", state.read_text())            # nothing sane to put back
 
     def test_unset_rtc_never_overwrites_sane_system_clock_and_seeds_rtc(self):
         with tempfile.TemporaryDirectory() as td:
@@ -143,6 +144,17 @@ class RtcMt6685Test(unittest.TestCase):
                 now = int((Path(td) / "system_clock").read_text())
                 self.assertTrue(1796652600 <= now <= 1796652605, now)
                 self.assertIn("sync=to_rtc_seed", state.read_text())
+                self.assertIn("restored=yes", state.read_text())       # the undone jump is on record
+
+    def test_missing_hwclock_loads_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            env, calls, state = self._make_env(Path(td), sys_epoch=1796652600, rtc_epoch=100)
+            (Path(td) / "bin" / "hwclock").unlink()
+            env["PATH"] = f"{Path(td) / 'bin'}:/usr/bin:/bin"          # no sbin: no real hwclock either
+            res = subprocess.run(["sh", str(SCRIPT), "--start"], env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertNotIn("insmod", calls.read_text() if calls.exists() else "")
+            self.assertIn("reason=missing_tool_hwclock", state.read_text())
 
     def test_second_start_with_loaded_module_changes_nothing(self):
         with tempfile.TemporaryDirectory() as td:

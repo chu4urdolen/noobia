@@ -194,7 +194,7 @@ def detect_bayer(detector, raw: bytes, width: int, height: int, phase: str = "rg
         # labels count (0.55 produced "kite" for a person at a desk).
         best, dropped = dark_filter(best, sources)
         if dropped:
-            logging.info("dark frame: dropped %s", ", ".join(dropped))
+            print(f"dark frame: dropped {', '.join(dropped)}", flush=True)
     objects = [{"label": k, "confidence": round(v, 4)}
                for k, v in sorted(best.items(), key=lambda kv: -kv[1])]
     return 200, {"objects": objects, "variants": len(variants), "caption": caption, "dark": was_dark,

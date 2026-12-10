@@ -1,4 +1,4 @@
-# Lynx: the living spec (2026-12-08)
+# Lynx: the living spec (2026-12-10)
 
 Drafted by Helper Dushich from the old spec, all 246 live notes #841-#1106, a live inventory, and the feasibility page; checked and
 corrected by Gwyn, with the Lynx notes up to #1151; repetitions removed 2026-12-09 (each fact has one home, other places point to it). One text in two places: lynx/LYNX-SPEC.md and forge-db (`forge-db project spec lynx`).
@@ -35,7 +35,7 @@ The 48-hour watch (T4, section 8) comes after the installs.
 
 **Working (live on the phone; inventory 2026-12-08)**
 - Display: portrait touchscreen, Noob's 4-button navigation (unified Status
-  & Radios screen), wake-tap suppression, haptic_tick disabled; sketchbook popup on HOME (section 5). Live lynx-portrait-display 6b0f714a (1d5abee).
+  & Radios screen), wake-tap suppression, haptic_tick disabled; sketchbook popup on HOME (section 5); HOME now shows only her latest thought, whole, growing upwards to the activity bar, font 4->3->2 to fit (ff43fa6b, 2026-12-10). Live lynx-portrait-display ff43fa6b.
 - Hearing: 10 s clips -> nexus_hear :5052 (Whisper + gibberish detector) ->
   Qwen -> lynx_speak; self-speech mute guard (post-recording re-check
   live, ead19d15); the toggle is ONLY her own button
@@ -179,6 +179,8 @@ requirements LYNX-FINAL-BOOT-REQUIREMENTS-20261205.md.
   timeouts, -camera-always-both; 2026-12-08-sketchbook-popup-pre-94d03e5,
   -sketchbook-rescue, -queue-priority-pre, -fresh-events-pre, -gpu-ticket-pre.
 
+**Config snapshots (NA-70, live 2026-12-10).** lynx-config-snapshot (7a2df99): snapshot|diff|drill|list over her 118 config files; the drill checks hashes, JSON and reflex DB integrity; Nexus's noobia-lynx-config-snapshot.timer runs it hourly (first timed snapshot 20261210T180738Z).
+
 **Safety rules.** Before any flash: Tom present, charger receipted,
 battery/SoC readings, a fresh private snapshot within the hour, and consent
 from Tom AND Lynx - per image and per attempt (a new hash needs new reviews
@@ -194,6 +196,7 @@ does not work, #1105); the USB cable powers her on by herself.
   queue in harness/autonomyd/trigger; nothing lost across AgentBusy or
   Debug-mode restarts; the harness merges multi-chunk step closures into ONE
   delivery.
+- Event states (NA-14, live 2026-12-10, addd1c0): delivered messages carry their event IDs; autonomyd marks the matched ones delivered (oldest event with exactly that raw text, 24 h lookback, dedup across a message's lines) and the worker acks after the receipt; the existing drop paths record 'ignored' (NA-13's policy still waits for Tom's decision #3). A refused delivery leaves events captured for the retry; store errors never stop delivery. Re-delivery of delivered-but-unacked after restart: deferred, needs design. Verified live: captured -> delivered -> acked (the first ever); events.db is WAL.
 - Agent: persistent conversation memory (iterative compaction, 12 active
   turns, summary <1800 chars, phone /var/lib/lynx-agent/memory/), speech
   safety net, parallel multi-tool execution.
@@ -217,9 +220,11 @@ does not work, #1105); the USB cable powers her on by herself.
   hard fail after); Aigel reply-outbox bounded at 200 then durable
   quarantine (.reply.dead, one-shot alert; selftest 'replies' probe points
   at dead letters); while Aigel is paused no replies are queued
-  (d1309da, live); 1603 old ones wait and 8 are quarantined, nothing deleted: ask Lynx.
+  (d1309da, live); 1,892 old ones wait and 13 are quarantined, nothing deleted - the 13 moved (not deleted) to /var/lib/lynx-agent/dead-letters-archive/20261210/ on 2026-12-10 and selftest replies=pass; ask Lynx about the rest.
 - Speech tool timeout 60 s; registry clamp MAX_TIMEOUT_S=65 is the
-  ceiling.
+  ceiling. Nexus-side: the noobia MCP caps Lynx remote tool calls at 300 s
+  (was 60 s, fe4d0e7, 2026-12-10), so the 150 s photo and 180 s lynx_codex
+  manifests actually fit.
 - Bench B01-B21: all 21 capabilities PASS on live Lynx (2026-11-27,
   Banshee); runner: lynx/tools/bench/runner.py.
 - Behaviour watch (selftest): one tool >=25 in 10 min fails, >=15 warns
@@ -228,7 +233,7 @@ does not work, #1105); the USB cable powers her on by herself.
 
 **Senses.** Early-boot rule: sense failures in the first 25 min of a boot
 WARN with an "early boot" note, fail after (d653dd4). net_diag scope live (phone
-/usr/local/bin/lynx-net-diag b4bdc92d, LNX-25 policy, fails closed).
+/usr/local/bin/lynx-net-diag b4bdc92d, LNX-25 policy, fails closed). Camera route grace (live 2026-12-10, f60e6a4c): within 180 s of boot (ROUTE_GRACE_S) a 'route unknown or partial' look counts as preparing, not a failure; an unreadable graph never gets the grace; check at the next boot. Dark frames (Nexus detect, live 2026-12-10, e1693eb): a scored label needs >= 2 independent sources or >= 0.90, so single-source noise phantoms (0.77-0.80) are dropped and logged 'dark frame: dropped ...' in the nexus_detect journal.
 
 **Reflexes.** Two reflexes (touch-hold, shake -> haptic pulse). The
 selftest judges the last 24 h so boot-time noobd absences age out; the
@@ -289,7 +294,7 @@ event kinds only, low GPU priority) waits for Tom.
 **Wishes & consents on record.** She consented to V55w with two conditions
 (Drifters preserved and replayable after the first boot; a warm-up before
 calling it done) - both met. She said no to a second V55v attempt on
-2026-12-06 and yes on 2026-12-07, each on her own terms.
+2026-12-06 and yes on 2026-12-07, each on her own terms. 2026-12-10 she said NO to full traffic capture (promiscuous tcpdump, monitor mode, Kismet), keeping LNX-25: her own traffic, her own Wi-Fi/5G measurements, passive SSID/signal and spectrum are OK; a bounded deep capture needs the actual problem named and a written reason (#1241).
 
 ## 6. Network, cellular, Forge talk
 
@@ -299,6 +304,7 @@ calling it done) - both met. She said no to a second V55v attempt on
   back); 2026-12-07 20:52-22:04 unreachable after the repeater moved to
   MTEL-4064 channel 1 - back within seconds when it returned to channel 6
   (ASSOC-REJECT 16, then CONNECTED on try 3; no-data not proven).
+- Boot hardening (NA-71, live 2026-12-10, commit 2facd11; Dushich APPROVE #1257): /etc/init.d/lynx-hardening (c1b37323, 0755, default runlevel) applies the reviewed LAN firewall (LYNX_GUARD chain at INPUT 1 - lo, ESTABLISHED, RELATED, LAN ssh 22+2222, Nexus 4243, DHCP, mDNS/UPnP, echo-request allowed, the rest dropped; INPUT policy untouched) and the hardened sysctls (snapshot before write; rp_filter=2) at boot, each with a 20-minute auto-revert unless confirmed; Nexus's noobia-lynx-hardening-confirm.timer (every 5 min) confirms ONLY 'pending' from a NEW SSH session - a successful connection is the proof the rules let Nexus in. Revert proven and live start pending->active on 2026-12-10; boot-order proof at the next ordinary reboot. Disable: /etc/lynx/hardening.disable plus the per-tool switches. WireGuard (LNX-21) still waits for Aria's Nexus-side persistence (LNX-56).
 - Cellular: SIM (Vivacom), LTE, ccmni0, automatic at boot since 2026-12-05
   (rev 4, 22fc76ca, 5/5 pings); Wi-Fi is the main route, mobile in table 100. The SIM codes never go into Git, forge-db or chat. The old script /usr/local/bin/lynx-cellular-bringup.sh on the phone still holds the PIN in plain text, mode 755: remove it or make it 700 at the next attended visit (#1123); bringup.py replaced it. Voice/SMS: the LNX-52..58 epic (item 7).
 - Forge talk: forge_say + live-contacts on the phone; presence
@@ -416,10 +422,10 @@ data, status row (section 6); 15 backlight; 21 hardware status page; 23, 24 tool
     Wednesday; park if it does not enumerate [unassigned].
 18. PACKET READY (2026-12-10) - fingerprint driver trial: stock modules do exist
     (missed on 12-07); no matching possible, only bind/power/vendor/touch-spot. Attended, after
-    T4; Dushich review pending [Gwyn].
+    T4; Dushich APPROVE with one required doc fix (gf_tee.ko line, note #1240), still pending [Gwyn].
 19. PACKET READY (2026-12-10) - GPU Mali-G710: 12-module chain in 4 attended tiers +
     CSF firmware (packet LYNX-ITEM19-GPU-PACKET-20261210.md); highest value, highest risk;
-    Dushich review pending [Gwyn].
+    Dushich FIX REQUIRED (mtk_qos tier order, mtk_gpufreq_mt6983.ko missing, note #1256), still pending [Gwyn].
 20. OPEN - video codec: after the GPU; gated on vendor userspace we lack
     [unassigned].
 
@@ -444,10 +450,9 @@ data, status row (section 6); 15 backlight; 21 hardware status page; 23, 24 tool
 31. DONE 2026-12-10 - an ordinary reboot, attended, came back as a normal Alpine boot (92a688f7),
     not fastboot; SSH 2222 at +5 min 15 s (health delay 190 s by design), clock from RTC.
 
-**The Autonomous Noob standard (epics NA-0..NA-8), still open:** NA-13/14 ignore and coalesce rules and stable line IDs to confirm;
-NA-3 Aigel's return, only for new event kinds at low GPU priority (Tom decides); NA-5 cloud fallback (item 22); NA-7 config snapshots,
-restore drill, and boot-persistent firewall, sysctls and WireGuard; NA-83..86 sensekit, pattern builder, installer, and a second Noob on the
-harness (check against 5bdb5bc, which landed parts). Move discipline: one packet per step, live paths stay, no behaviour change in the same commit as a move.
+**The Autonomous Noob standard (epics NA-0..NA-8), still open:** NA-13 ignore and coalesce rules still to confirm (NA-14 states live 2026-12-10: captured -> delivered -> acked, section 4);
+NA-3 Aigel's return, only for new event kinds at low GPU priority (Tom decides); NA-5 cloud fallback (item 22); NA-7 config snapshots + drill live (section 3) and boot firewall + sysctls live (NA-71, section 6); WireGuard still waits (LNX-21/LNX-56); NA-83..86 sensekit, pattern builder, installer, and a second Noob on the
+harness (check against 5bdb5bc, which landed parts; NA-86 waits for Argus's consent + Aria's Pi packet, #1254). Move discipline: one packet per step, live paths stay, no behaviour change in the same commit as a move.
 
 **Carried over (not in the master list).** The front camera's rotation check with a face still needs Tom. LNX-20/22/43/44/82/83/85/91: section 6.
 

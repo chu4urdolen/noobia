@@ -52,10 +52,11 @@
   #mid { grid-area: conv; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
   #conv { flex: 1 1 0; min-height: 0; }
   #conv pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 10.5px; line-height: 1.28; }
-  #ups { flex: 0 0 112px; }
-  #ups .body { display: flex; flex-direction: column; }
-  #ups canvas { width: 100%; flex: 1 1 auto; min-height: 36px; height: 0; display: block; margin: 2px 0; }
-  #upsevent { color: var(--dim); font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #powerrow { flex: 0 0 116px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; min-height: 0; }
+  #ups, #gpu { min-width: 0; }
+  #ups .body, #gpu .body { display: flex; flex-direction: column; }
+  #ups canvas, #gpu canvas { width: 100%; flex: 1 1 auto; min-height: 36px; height: 0; display: block; margin: 2px 0; }
+  #upsevent, #gpufoot { color: var(--dim); font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tabs { display: flex; gap: 4px; margin-left: 10px; }
   .tab { padding: 0 5px; border-radius: 3px; color: var(--dim); text-transform: none; letter-spacing: 0; }
   .tab.active { background: #1e293b; color: #fff; }
@@ -87,12 +88,22 @@
       <div id="cycle"></div>
       <div class="body" id="convbody"><pre id="convtext"></pre></div>
     </div>
-    <div id="ups" class="panel">
-      <div class="head">ups <b id="upsmodel">Turbo-X EA902PRO</b><span class="right" id="upsstate">…</span></div>
-      <div class="body">
-        <div class="kv" id="upskv"><span class="dim">waiting for UPS telemetry…</span></div>
-        <canvas id="upschart"></canvas>
-        <div id="upsevent"></div>
+    <div id="powerrow">
+      <div id="ups" class="panel">
+        <div class="head">ups <b id="upsmodel">EA902PRO</b><span class="right" id="upsstate">…</span></div>
+        <div class="body">
+          <div class="kv" id="upskv"><span class="dim">waiting for UPS…</span></div>
+          <canvas id="upschart"></canvas>
+          <div id="upsevent"></div>
+        </div>
+      </div>
+      <div id="gpu" class="panel">
+        <div class="head">gpu <b id="gpuname">RTX 5090</b><span class="right" id="gpustate">…</span></div>
+        <div class="body">
+          <div class="kv" id="gpukv"><span class="dim">waiting for GPU…</span></div>
+          <canvas id="gpuchart"></canvas>
+          <div id="gpufoot"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -349,18 +360,17 @@ function renderUps() {
   const u = wrap.ups, h = wrap.history || {};
   $("upsmodel").textContent = u.model ? u.model.replace(/\s+\d+VA\/\d+W$/, "") : "UPS";
   const badge = u.low_battery ? '<span class="hot">LOW BAT</span>'
-    : u.on_battery ? '<span class="warn">ON BATTERY</span>'
-    : u.online ? '<span class="ok">ONLINE</span>'
+    : u.on_battery ? '<span class="warn">ON BAT</span>'
+    : u.online ? '<span class="ok">OL</span>'
     : `<span class="dim">${esc(u.status)}</span>`;
-  st.innerHTML = `${badge} <span class="dim">${u.power_nominal_va || 2000}VA/${u.realpower_nominal_w || 1800}W</span>`;
+  st.innerHTML = `${badge} <span class="dim">${u.realpower_nominal_w || 1800}W</span>`;
   const inCls = u.input_v != null && (u.input_v < 205 || u.input_v > 248) ? "warn" : "";
   const ldCls = u.load_pct != null && u.load_pct >= 80 ? "hot" : u.load_pct >= 60 ? "warn" : "";
   kv.innerHTML =
-    `<span class="${inCls}">in <b>${u.input_v != null ? u.input_v.toFixed(1) + "V" : "?"}</b></span>` +
-    `<span>out <b>${u.output_v != null ? u.output_v.toFixed(1) + "V" : "?"}</b></span>` +
-    `<span><b>${u.input_freq != null ? u.input_freq.toFixed(1) + "Hz" : "?"}</b></span>` +
-    `<span class="${ldCls}">load <b>${u.load_pct != null ? Math.round(u.load_pct) + "%" : "?"}</b>${u.est_watts != null ? ` (~${u.est_watts}W)` : ""}</span>` +
-    `<span>bat <b>${u.bat_pct != null ? Math.round(u.bat_pct) + "%" : "?"}</b>${u.bat_v != null ? ` (${u.bat_v.toFixed(2)}V/c)` : ""}</span>` +
+    `<span class="${inCls}">in <b>${u.input_v != null ? u.input_v.toFixed(0) + "V" : "?"}</b></span>` +
+    `<span>out <b>${u.output_v != null ? u.output_v.toFixed(0) + "V" : "?"}</b></span>` +
+    `<span class="${ldCls}">load <b>${u.load_pct != null ? Math.round(u.load_pct) + "%" : "?"}</b>${u.est_watts != null ? ` (${u.est_watts}W)` : ""}</span>` +
+    `<span>bat <b>${u.bat_pct != null ? Math.round(u.bat_pct) + "%" : "?"}</b></span>` +
     `<span><b>${u.temp_c != null ? Math.round(u.temp_c) + "°C" : "?"}</b></span>`;
   spark(cv, [
     { values: h.in_v || [], max: 260, color: "#22d3ee" },
@@ -372,8 +382,38 @@ function renderUps() {
     const last = evs[evs.length - 1];
     evEl.innerHTML = `<span class="${last.kind === "critical" || last.kind === "error" ? "hot" : last.kind === "warning" ? "warn" : "ok"}">${esc(last.message)}</span> · ${ago(last.time)}`;
   } else {
-    evEl.innerHTML = '<span class="dim">in(cyan) out(green) load(amber) · mains steady</span>';
+    evEl.innerHTML = '<span class="dim">in(cyan) out(green) load(amber)</span>';
   }
+}
+
+function renderGpu() {
+  const wrap = data && data.gpu;
+  const g = wrap && wrap.gpu;
+  const st = $("gpustate"), kv = $("gpukv"), ft = $("gpufoot"), cv = $("gpuchart");
+  if (!g) { st.innerHTML = '<span class="dim">offline</span>'; kv.innerHTML = '<span class="dim">no GPU data</span>'; ft.textContent = ""; return; }
+  $("gpuname").textContent = (g.name || "GPU").replace(/^NVIDIA GeForce\s+/i, "");
+  const pwr = g.power_w != null ? Math.round(g.power_w) : null;
+  const lim = g.power_limit_w != null ? Math.round(g.power_limit_w) : 400;
+  const pCls = pwr != null && pwr >= lim * 0.92 ? "warn" : "ok";
+  st.innerHTML = `<span class="${pCls}">${pwr ?? "?"}W</span><span class="dim">/${lim}W</span>`;
+  const tCls = g.temp_c != null && g.temp_c >= 80 ? "hot" : g.temp_c >= 70 ? "warn" : "";
+  const vUsed = g.mem_used_mib != null ? (g.mem_used_mib / 1024).toFixed(1) : "?";
+  const vTot = g.mem_total_mib != null ? (g.mem_total_mib / 1024).toFixed(0) : "?";
+  kv.innerHTML =
+    `<span>util <b>${g.util_pct != null ? Math.round(g.util_pct) + "%" : "?"}</b></span>` +
+    `<span class="${tCls}"><b>${g.temp_c != null ? Math.round(g.temp_c) + "°C" : "?"}</b></span>` +
+    `<span>fan <b>${g.fan_pct != null ? Math.round(g.fan_pct) + "%" : "?"}</b></span>` +
+    `<span>vram <b>${vUsed}/${vTot}G</b></span>` +
+    `<span><b>${g.sm_clock_mhz != null ? Math.round(g.sm_clock_mhz) + "MHz" : ""}</b></span>`;
+  const h = wrap.history || {};
+  spark(cv, [
+    { values: (h.power || []).slice(-120), max: Math.max(lim, 400), color: "#22d3ee" },
+    { values: (h.util || []).slice(-120), max: 100, color: "#a78bfa" },
+    { values: (h.temp || []).slice(-120), max: 100, color: "#f87171" },
+  ]);
+  const q = (wrap.line || []).length;
+  const loaded = (wrap.loaded || []).join(", ");
+  ft.innerHTML = `<span class="dim">pwr(cyan) util(violet) temp(red)${q ? ` · ${q} queued` : loaded ? ` · ${esc(loaded)}` : ""}</span>`;
 }
 
 // ---- loop -------------------------------------------------------------------------------------
@@ -382,7 +422,7 @@ async function poll() {
     const r = await fetch("/api/v1/wall", {cache: "no-store"});
     if (!r.ok) throw new Error(r.status === 403 ? "this screen is only for Argus's Pi and Nexus" : `HTTP ${r.status}`);
     data = await r.json();
-    renderTop(); renderMachines(); renderConv(false); renderUps(); renderTalk();
+    renderTop(); renderMachines(); renderConv(false); renderUps(); renderGpu(); renderTalk();
     if (!$("memoriestitle").textContent) nextMemory();
   } catch (e) {
     $("gpuline").innerHTML = `<span class="hot">${esc(e.message)}</span>`;

@@ -271,6 +271,16 @@ class FrameTest(unittest.TestCase):
         self.assertIn("route unknown or partial", r["error"])
         self.assertNotIn("not prepared", r["error"])
 
+    def test_unreadable_graph_is_never_called_preparing(self):
+        run, route, calls = self.graph_run(start=None)
+        def broken(argv, **kw):
+            if argv[0].endswith("media-ctl"):
+                raise OSError("media-ctl gone")
+            return run(argv, **kw)
+        r = frame.look(run=broken, opener=opener_for({}), camera="wide")
+        self.assertFalse(r["ok"])
+        self.assertNotIn("not prepared", r["error"])
+
     def test_two_routes_are_never_called_preparing(self):
         run, route, calls = self.graph_run()
         real = run

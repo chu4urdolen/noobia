@@ -417,8 +417,9 @@ data, status row (section 6); 15 backlight; 21 hardware status page; 23, 24 tool
 18. PACKET READY (2026-12-10) - fingerprint driver trial: stock modules do exist
     (missed on 12-07); no matching possible, only bind/power/vendor/touch-spot. Attended, after
     T4; Dushich review pending [Gwyn].
-19. OPEN - GPU Mali: first attended trial after sleep; highest value,
-    highest risk [unassigned].
+19. PACKET READY (2026-12-10) - GPU Mali-G710: 12-module chain in 4 attended tiers +
+    CSF firmware (packet LYNX-ITEM19-GPU-PACKET-20261210.md); highest value, highest risk;
+    Dushich review pending [Gwyn].
 20. OPEN - video codec: after the GPU; gated on vendor userspace we lack
     [unassigned].
 

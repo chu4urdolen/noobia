@@ -426,3 +426,7 @@
 !/tools/resilience_t2/PACKET.md
 !/tools/companions/
 /tools/companions/__pycache__/
+!/tools/gpu/
+/tools/gpu/*
+!/tools/gpu/*.py
+!/tools/gpu/*.sh

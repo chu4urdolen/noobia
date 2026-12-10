@@ -77,6 +77,10 @@ except ImportError:
 LYNX_HOST = "192.168.100.107"
 LYNX_PORT = 4243
 LYNX_SSH_PORT = 2222
+# A Lynx tool may ask for this much time in its manifest. Two-camera photos
+# take ~70-90 s (two captures plus ~30 s of Nexus detection each) and her
+# coder up to 180 s; the old 60 s cap cut them off while they kept running.
+LYNX_REMOTE_TIMEOUT_MAX_S = 300
 LYNX_KEY_PATH = ROOT / "lynx" / "private" / "nrp-nexus.key"
 
 
@@ -753,7 +757,7 @@ class NoobMCPServer:
             if not script or not script.is_file():
                 return json.dumps({"ok": False, "error": "No remote script found for tool"})
             remote_cmd = cls._extract_remote_command(script)
-            timeout = min(60, max(1, int(meta.get("timeout", 10))))
+            timeout = min(LYNX_REMOTE_TIMEOUT_MAX_S, max(1, int(meta.get("timeout", 10))))
 
             # Formulate pinned SSH command
             try:

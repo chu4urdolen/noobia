@@ -127,6 +127,18 @@ class TestLynxRemoteRouting(unittest.TestCase):
         finally:
             tmp_path.unlink()
 
+    def test_lynx_remote_script_handler_honours_long_manifest_timeout(self):
+        """A two-camera photo asks for 150 s; it must not be cut at 60 s."""
+        with tempfile.TemporaryDirectory() as td:
+            sh_file = Path(td) / "lynx_camera_photo.sh"
+            sh_file.write_text("#!/bin/sh\nexec /usr/bin/python3 /usr/local/bin/lynx-camera-photo\n")
+            mock_res = MagicMock(returncode=0, stdout='{"ok": true}\n', stderr="")
+            for asked, expected in ((150, 150), (180, 180), (10_000, 300)):
+                handler = NoobMCPServer._make_lynx_remote_script_handler(sh_file, {"timeout": asked})
+                with patch("subprocess.run", return_value=mock_res) as mock_run:
+                    handler({})
+                    self.assertEqual(mock_run.call_args.kwargs["timeout"], expected + 3)
+
     def test_lynx_remote_script_handler_success(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td)

@@ -239,14 +239,14 @@ From Rose's backlog and the spec's open issues, excluding cellular and tools:
 | LNX-46 remote failover | decision | NA-51 |
 | LNX-47 reflex priority | measured; Tom: no model change for now | NA-40 removes most of the need |
 | LNX-82 per-Noob NRP identity | design | with NA-80 profiles |
-| LNX-83 replay protection | partly done via LNX-84 | check NRP side |
+| LNX-83 replay protection | done on Lynx (2026-12-10) | NRP/BLE: challenge + sequence + HMAC; outbound bearer HTTP to Nexus needs WireGuard (LNX-56) |
 | LNX-85 DoT | proof passed, not live | persistent resolver packet |
 | LNX-91 security sync with Argus | waits for Argus | with NA-64 |
 | Spec #1 reaction latency | open | Ollama single slot; NA-40 reflexes take the fast path |
 | Spec #4 net_diag scope | open | limit targets to Noobia; ask before packet capture |
 | Spec #5 front camera | done | Dual-camera capture (both front S5K3P9SP & rear) deployed to `lynx_camera_photo` |
 | Spec #6 recursive grep/find watchdog | lore | get a reproducible receipt |
-| `lynx-bluetooth` restarts every ~21 min | open | find the cause |
+| `lynx-bluetooth` restarts every ~21 min | answered 2026-12-10 | second mount of nvdata refused; fix in the Day 3 Bluetooth packet (2026-12-07) |
 | `capture_air_traffic` tool | done | Deployed `capture_air_traffic` (wi-fi & cellular packet capture + multi-channel sweep) |
 
 ## 6. Decisions for Tom

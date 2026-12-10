@@ -49,16 +49,20 @@ not enumerate, park it.
 
 ## 18 — Fingerprint
 
-**What she gains.** Practically nothing for her current life: Lynx has no lock
-screen to unlock.
+**Correction (Gwyn, 2026-12-10).** The search below missed
+`wifi-reference/vendor-dlkm-unpacked/`: the stock modules exist there
+(`uff_fp_driver.ko`, `oplus_fp_common.ko`, `gf_tee.ko`), as Banshee's
+`LYNX-FINGERPRINT-PREFLIGHT-20261121.md` already recorded. Symbol audit is clean.
+Matching stays impossible (TEE trustlet + Android HAL), but the driver trial is small
+and low-risk: packet `LYNX-ITEM18-FINGERPRINT-PACKET-20261210.md`.
 
-**What we have.** Nothing. No fingerprint module in either stock set (searched
-`fpc`, `fingerprint`, `stf_`, `fts`, `goodix`, `ftr`: zero hits).
+~~What we have. Nothing. No fingerprint module in either stock set (searched
+`fpc`, `fingerprint`, `stf_`, `fts`, `goodix`, `ftr`: zero hits).~~
 
-**Main risk.** Not a risk — a wall. It would mean finding a closed-source driver
-we do not have.
+**What she gains.** No unlocking (no lock screen, no TEE matcher). At most: proof the
+sensor powers and binds, its vendor, and possibly a touch-on-the-spot sense.
 
-**Recommendation: drop.** Revisit only if a stock module appears.
+**Recommendation (revised):** one attended driver trial after T4, low priority.
 
 ## 19 — GPU (Mali, MT6983)
 
@@ -125,5 +129,5 @@ read-only USSD/registration info) before any voice attempt.
 ## Order, if Tom says go
 
 14 sleep → 19 GPU → 17 NFC → 20 video → 7 modem userspace (scoped as an epic) → 18
-fingerprint (drop). Each, when it comes: audit (symbols, deps, disable switch) → one
+fingerprint (packet ready 2026-12-10, low priority). Each, when it comes: audit (symbols, deps, disable switch) → one
 attended trial after Wed 2026-12-09 16:15 → receipts before the next.

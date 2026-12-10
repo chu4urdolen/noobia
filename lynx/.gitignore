@@ -73,6 +73,7 @@
 /tools/fingerprint/*
 !/tools/fingerprint/*.py
 !/tools/fingerprint/README.md
+!/tools/fingerprint/*.sh
 !/tools/fingerprint/fixtures/
 /tools/fingerprint/fixtures/*
 !/tools/fingerprint/fixtures/*.json

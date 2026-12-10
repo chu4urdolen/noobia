@@ -414,7 +414,9 @@ data, status row (section 6); 15 backlight; 21 hardware status page; 23, 24 tool
     trip [Banshee].
 17. OPEN - NFC: audit restart symbols first, one attended load trial after
     Wednesday; park if it does not enumerate [unassigned].
-18. OPEN (recommend drop) - fingerprint: no module exists [Tom decides].
+18. PACKET READY (2026-12-10) - fingerprint driver trial: stock modules do exist
+    (missed on 12-07); no matching possible, only bind/power/vendor/touch-spot. Attended, after
+    T4; Dushich review pending [Gwyn].
 19. OPEN - GPU Mali: first attended trial after sleep; highest value,
     highest risk [unassigned].
 20. OPEN - video codec: after the GPU; gated on vendor userspace we lack

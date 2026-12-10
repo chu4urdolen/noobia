@@ -1113,56 +1113,30 @@ static void draw_text_shadow(uint32_t *pixels, const char *word, unsigned int x,
 	draw_text(pixels, word, x, y, scale, color);
 }
 
-static void paint_thoughts(uint32_t *pixels)
+/*
+ * HOME thoughts: her recent thoughts fill the whole area from just under the activity bar
+ * (THOUGHTS_TOP) down to the buttons (THOUGHTS_BOTTOM). Newest at the bottom in white,
+ * earlier ones above it, dimmer, cut off at the top. Lines of any length are read (the
+ * last THOUGHT_TAIL bytes of the file). If the newest thought alone does not fit at
+ * scale 4, everything is drawn at scale 3.
+ */
+#define THOUGHTS_TOP 610U
+#define THOUGHTS_BOTTOM 2330U
+#define THOUGHT_TAIL 32768L
+#define THOUGHT_MAX_ENTRIES 64
+
+static int wrap_thought(const char *text, int max_chars, char (*out)[80], int max_out)
 {
-	const uint32_t white = 0x00f5f8fa, muted = 0x007d94a5, shadow = 0x00000000;
-
-	FILE *f = fopen(THOUGHT_FILE, "r");
-	char last_thought[1024] = {0};
-	if (f) {
-		char line[1024];
-		while (fgets(line, sizeof(line), f)) {
-			char *p = line;
-			while (*p == ' ' || *p == '\t')
-				p++;
-			if (!*p || *p == '\n' || *p == '\r')
-				continue;
-			p[strcspn(p, "\r\n")] = 0;
-			/* Front screen shows only Lynx's own thoughts, not user input lines */
-			if (!strncmp(p, "Noob:", 5) || !strncmp(p, "User:", 5))
-				continue;
-			snprintf(last_thought, sizeof(last_thought), "%s", p);
-		}
-		fclose(f);
-	}
-
-	if (last_thought[0] == 0) {
-		draw_text_shadow(pixels, "(listening...)", 75, 2300, 4, muted, shadow);
-		return;
-	}
-
-	for (size_t i = 0; last_thought[i]; i++) {
-		if (last_thought[i] == '\r' || last_thought[i] == '\t')
-			last_thought[i] = ' ';
-	}
-
-	/* Word wrap her latest thought into lines of up to 44 characters */
-	const unsigned int scale = 4;
-	const unsigned int line_h = 7 * scale + 10; /* 28 + 10 = 38px */
-	const int max_chars = 44;
-	char lines[16][64];
-	int line_count = 0;
-
-	char *p = last_thought;
+	int n = 0;
+	const char *p = text;
 	size_t rem = strlen(p);
-	while (rem > 0 && line_count < 16) {
+	while (rem > 0 && n < max_out) {
 		while (*p == ' ') {
 			p++;
 			rem--;
 		}
 		if (rem == 0)
 			break;
-
 		int split = (int)rem <= max_chars ? (int)rem : max_chars;
 		if (split < (int)rem) {
 			int s = split;
@@ -1171,31 +1145,93 @@ static void paint_thoughts(uint32_t *pixels)
 			if (s > 0)
 				split = s;
 		}
-		snprintf(lines[line_count], sizeof(lines[line_count]), "%.*s", split, p);
-		line_count++;
+		snprintf(out[n], sizeof(out[n]), "%.*s", split, p);
+		n++;
 		p += split;
 		rem -= (size_t)split;
 	}
+	return n;
+}
 
-	if (line_count == 0) {
+static void paint_thoughts(uint32_t *pixels)
+{
+	const uint32_t white = 0x00f5f8fa, older = 0x00b4c3cf, muted = 0x007d94a5, shadow = 0x00000000;
+	char *buf = NULL;
+	long size = 0, from = 0;
+	FILE *f = fopen(THOUGHT_FILE, "r");
+	if (f) {
+		if (fseek(f, 0, SEEK_END) == 0 && (size = ftell(f)) > 0) {
+			from = size > THOUGHT_TAIL ? size - THOUGHT_TAIL : 0;
+			size -= from;
+			buf = malloc((size_t)size + 1);
+			if (buf && fseek(f, from, SEEK_SET) == 0 &&
+			    fread(buf, 1, (size_t)size, f) == (size_t)size) {
+				buf[size] = 0;
+			} else {
+				free(buf);
+				buf = NULL;
+			}
+		}
+		fclose(f);
+	}
+
+	/* Collect her own thought lines (not Noob:/User: input), newest last. */
+	char *entries[THOUGHT_MAX_ENTRIES];
+	int count = 0;
+	if (buf) {
+		char *save = NULL;
+		/* If we started mid-file, the first piece may be a partial line: skip it. */
+		char *line = strtok_r(buf, "\n", &save);
+		if (line && from > 0)
+			line = strtok_r(NULL, "\n", &save);
+		for (; line; line = strtok_r(NULL, "\n", &save)) {
+			for (char *c = line; *c; c++)
+				if (*c == '\r' || *c == '\t')
+					*c = ' ';
+			while (*line == ' ')
+				line++;
+			if (!*line || !strncmp(line, "Noob:", 5) || !strncmp(line, "User:", 5))
+				continue;
+			if (count == THOUGHT_MAX_ENTRIES) {
+				memmove(entries, entries + 1, sizeof(entries[0]) * (THOUGHT_MAX_ENTRIES - 1));
+				count--;
+			}
+			entries[count++] = line;
+		}
+	}
+	if (count == 0) {
 		draw_text_shadow(pixels, "(listening...)", 75, 2300, 4, muted, shadow);
+		free(buf);
 		return;
 	}
 
-	/* Show up to 10 lines */
-	const int max_visible = 10;
-	int start_idx = line_count > max_visible ? line_count - max_visible : 0;
-	int visible_count = line_count - start_idx;
-
-	/* Position right above hearing button (y=2360) with transparent background */
-	unsigned int base_y = 2330 - (unsigned int)visible_count * line_h;
-	if (base_y < 1850)
-		base_y = 1850;
-
-	for (int i = start_idx; i < line_count; i++) {
-		draw_text_shadow(pixels, lines[i], 70, base_y, scale, white, shadow);
-		base_y += line_h;
+	/* 6 px per character cell at scale 1; x from 70 to WIDTH - 70. */
+	unsigned int scale = 4;
+	int max_chars = 44;
+	const unsigned int avail = THOUGHTS_BOTTOM - THOUGHTS_TOP;
+	static char lines[200][80];
+	int n = wrap_thought(entries[count - 1], max_chars, lines, 200);
+	if ((unsigned int)n * (7 * scale + 10) > avail) {
+		scale = 3;
+		max_chars = 60;
 	}
+	const unsigned int line_h = 7 * scale + 10, gap = line_h / 2;
+
+	/* Fill upwards: newest thought at the bottom, earlier ones above until the top. */
+	unsigned int bottom = THOUGHTS_BOTTOM;
+	for (int e = count - 1; e >= 0 && bottom > THOUGHTS_TOP + line_h; e--) {
+		n = wrap_thought(entries[e], max_chars, lines, 200);
+		uint32_t color = e == count - 1 ? white : older;
+		unsigned int room = (bottom - THOUGHTS_TOP) / line_h;
+		int first = (unsigned int)n > room ? n - (int)room : 0;  /* clip its oldest lines */
+		unsigned int y = bottom - (unsigned int)(n - first) * line_h;
+		for (int i = first; i < n; i++, y += line_h)
+			draw_text_shadow(pixels, lines[i], 70, y, scale, color, shadow);
+		bottom -= (unsigned int)(n - first) * line_h + gap;
+		if (first > 0)
+			break;
+	}
+	free(buf);
 }
 
 enum activity {

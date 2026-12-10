@@ -423,9 +423,11 @@ data, status row (section 6); 15 backlight; 21 hardware status page; 23, 24 tool
 18. PACKET READY (2026-12-10) - fingerprint driver trial: stock modules do exist
     (missed on 12-07); no matching possible, only bind/power/vendor/touch-spot. Attended, after
     T4; Dushich APPROVE with one required doc fix (gf_tee.ko line, note #1240), still pending [Gwyn].
-19. PACKET READY (2026-12-10) - GPU Mali-G710: 12-module chain in 4 attended tiers +
+19. PACKET READY (2026-12-10) - GPU Mali-G710: 13-module chain in 4 attended tiers +
     CSF firmware (packet LYNX-ITEM19-GPU-PACKET-20261210.md); highest value, highest risk;
-    Dushich FIX REQUIRED (mtk_qos tier order, mtk_gpufreq_mt6983.ko missing, note #1256), still pending [Gwyn].
+    Dushich APPROVE (both #1256 fixes verified in 0d298a0, re-check #1280: mt6983's
+    mtk_fh_set_rate/aee_get_mode come from stock-boot modules clk_common + aee_aed) -
+    attended trial after T4, Tom's go + Lynx's yes [Gwyn].
 20. OPEN - video codec: after the GPU; gated on vendor userspace we lack
     [unassigned].
 

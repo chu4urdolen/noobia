@@ -1,0 +1,18 @@
+[Unit]
+Description=Lynx config snapshot: keep a private copy of her configuration when it changed (NA-70)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+SyslogIdentifier=lynx-config-snapshot
+User=aria
+Group=aria
+Environment=NOOBIA=/noobia
+WorkingDirectory=/noobia/lynx/tools/config_snapshot
+ExecStart=/usr/bin/python3 /noobia/lynx/tools/config_snapshot/lynx_config_snapshot.py snapshot
+TimeoutStartSec=120
+# Lynx offline is a result, not a unit failure.
+SuccessExitStatus=1
+StandardOutput=journal
+StandardError=journal

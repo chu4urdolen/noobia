@@ -1,0 +1,11 @@
+[Unit]
+Description=Snapshot Lynx's configuration every hour, kept only when it changed (NA-70)
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+RandomizedDelaySec=120
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -430,3 +430,6 @@
 /tools/gpu/*
 !/tools/gpu/*.py
 !/tools/gpu/*.sh
+!/tools/config_snapshot/
+/tools/config_snapshot/*
+!/tools/config_snapshot/*.py

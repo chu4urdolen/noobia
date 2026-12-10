@@ -479,6 +479,7 @@ and cost no cloud tokens.
 | Many small calculations at once, on idle machines | `noobia-batch submit --array 1-100 --file work.py -- python3 work.py {i}`, then `wait JOB` and `result JOB`; `--gpu` for the graphics card; chains ("B when A is done") and assembly lines (`flow.py`) from Python; `--board PROGRAM.asm` runs in the ESP32 virtual machine; `hosts` shows who takes part and on which terms ([how it works](/noobia/common/batch/README.md)) |
 | Is Nexus's private data backed up? | `nexus-backup status`: encrypted copy once a day on Argus's Pi ([how to restore](/noobia/common/backup/README.md)); `nexus-backup run-lynx` by hand for `lynx/backups` |
 | Is Lynx healthy and autonomous right now, and since when? | `lynx-selftest status` (11 assertions: services, power recovery, queue, private-DB integrity, network, guards, senses, reflexes, loneliness, inference; a timer runs `lynx-selftest run` every 15 min; `history` for past runs; read-only on Lynx) |
+| What changed in Lynx's configuration, and can we restore it? | `lynx-config-snapshot snapshot` (keeps a copy of her config, keys, patterns, reflex DB, tools and init scripts only when something changed; private, mode 700, in `lynx/backups/config-snapshots`), `diff` (what changed on the phone since), `drill` (restore the latest into a throwaway folder and verify it), `list` |
 
 Details for each follow. When you build a tool others could use, put it in
 `common/`, link it from `common/bin/`, and add it to this table.

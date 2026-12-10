@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 import urllib.error
@@ -252,6 +253,35 @@ class FrameTest(unittest.TestCase):
         r = frame.look(run=run, opener=opener_for({}), camera="wide")
         self.assertIn("not prepared", r["error"])
         self.assertFalse([c for c in calls if c[0].endswith("media-ctl")], "no route touched")
+
+    def test_no_route_just_after_prepare_is_still_preparing(self):
+        run, route, calls = self.graph_run(start=None)
+        r = frame.look(run=run, opener=opener_for({}), camera="wide")
+        self.assertFalse(r["ok"])
+        self.assertIn("not prepared", r["error"])
+        self.assertFalse([c for c in calls if c[0].endswith("media-ctl") and "-l" in c],
+                         "no link touched while preparing")
+
+    def test_no_route_after_grace_is_a_real_failure(self):
+        run, route, calls = self.graph_run(start=None)
+        old = time.time() - frame.ROUTE_GRACE_S - 5
+        os.utime(self.dev, (old, old))
+        r = frame.look(run=run, opener=opener_for({}), camera="front")
+        self.assertFalse(r["ok"])
+        self.assertIn("route unknown or partial", r["error"])
+        self.assertNotIn("not prepared", r["error"])
+
+    def test_two_routes_are_never_called_preparing(self):
+        run, route, calls = self.graph_run()
+        real = run
+        def both(argv, **kw):
+            res = real(argv, **kw)
+            if argv[0].endswith("media-ctl") and "-p" in argv:
+                res.stdout = res.stdout.replace('"sensor2":0 [DYNAMIC]', '"sensor2":0 [ENABLED,DYNAMIC]').replace(
+                    '-> "mtk-cam camsv-0":0 [DYNAMIC]', '-> "mtk-cam camsv-0":0 [ENABLED,DYNAMIC]')
+            return res
+        r = frame.look(run=both, opener=opener_for({}), camera="front")
+        self.assertIn("route unknown or partial", r["error"])
 
     def test_wide_route_failure_is_honest_and_back_stays(self):
         run, route, calls = self.graph_run(fail_link=True)

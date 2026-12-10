@@ -51,6 +51,7 @@ FW_PATH = Path(os.environ.get("LYNX_FIRMWARE_PATH_PARAM", "/sys/module/firmware_
 FW_DEFAULT = "/vendor/firmware"
 V4L2_CTL = os.environ.get("LYNX_V4L2_CTL", "/usr/bin/v4l2-ctl")
 SETTLE_MS = 750
+ROUTE_GRACE_S = 180.0              # after the node appears, no route yet = still preparing
 CAPTURE_TIMEOUT_S = 20.0            # helper waits at most 9 s for the frame
 DETECT_TIMEOUT_S = 60.0           # strong models (YOLO11x + Florence-2) take ~25-35 s on CPU (queued up to ~55 s)
 CAMERA = "back"
@@ -77,8 +78,8 @@ def _link(link, enabled: bool) -> str:
     return f"{src}:{sp}->{sink}:{kp}[{5 if enabled else 4}]"   # DYNAMIC bit required
 
 
-def current_route(run=subprocess.run) -> str | None:
-    """The one routed camera ('back', 'wide', 'front') or None (unknown/partial)."""
+def routed_cameras(run=subprocess.run) -> list[str] | None:
+    """Every camera fully linked to camsv-0, or None if the graph is unreadable."""
     try:
         g = run([MEDIA_CTL, "-d", MEDIA, "-p"], capture_output=True, text=True, timeout=10).stdout
     except (OSError, subprocess.SubprocessError):
@@ -91,8 +92,22 @@ def current_route(run=subprocess.run) -> str | None:
         block = block[1].split("\n- entity ", 1)[0]
         return (f'"sensor{cam["sensor"]}":0 [ENABLED,DYNAMIC]' in block and
                 '"mtk-cam camsv-0":0 [ENABLED,DYNAMIC]' in block)
-    on = [name for name in CAMERAS if active(name)]
-    return on[0] if len(on) == 1 else None   # exactly one camera routed, else unknown
+    return [name for name in CAMERAS if active(name)]
+
+
+def current_route(run=subprocess.run) -> str | None:
+    """The one routed camera ('back', 'wide', 'front') or None (unknown/partial)."""
+    on = routed_cameras(run)
+    return on[0] if on and len(on) == 1 else None   # exactly one camera routed, else unknown
+
+
+def device_age_s(now: float | None = None) -> float | None:
+    """Seconds since the CAMSV video node appeared (its devtmpfs mtime), or None."""
+    try:
+        made = DEVICE.stat().st_mtime
+    except OSError:
+        return None
+    return (time.time() if now is None else now) - made
 
 
 def select_route(target: str, run=subprocess.run) -> str | None:
@@ -213,6 +228,14 @@ def capture(run=subprocess.run, camera: str = "back") -> tuple[bytes | None, str
         return None, f"{DEVICE} absent: camera stack not prepared for this boot"
     if camera == "back":
         return _capture(run, CAMERAS["back"])
+    if routed_cameras(run) == []:
+        age = device_age_s()
+        if age is not None and age < ROUTE_GRACE_S:
+            # The keeper loads the modules (the node appears) and links the
+            # route a little later; a look in between is "still preparing",
+            # not a failure. After the grace, no route is a real fault.
+            return None, (f"{DEVICE} present {age:.0f} s, route not linked yet: "
+                          "camera stack not prepared for this boot (still preparing)")
     why = select_route(camera, run)
     if why:
         select_route("back", run)

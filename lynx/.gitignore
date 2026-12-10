@@ -433,3 +433,8 @@
 !/tools/config_snapshot/
 /tools/config_snapshot/*
 !/tools/config_snapshot/*.py
+!/tools/hardening/
+/tools/hardening/*
+!/tools/hardening/*.py
+!/tools/hardening/*.md
+!/tools/hardening/*.initd

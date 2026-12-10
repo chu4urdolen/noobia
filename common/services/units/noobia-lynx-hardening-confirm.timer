@@ -1,0 +1,11 @@
+[Unit]
+Description=Every 5 minutes: confirm Lynx's pending boot hardening (it reverts after 20 min unconfirmed) (NA-71)
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30
+Persistent=false
+
+[Install]
+WantedBy=timers.target

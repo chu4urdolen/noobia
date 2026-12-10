@@ -1,0 +1,40 @@
+#!/sbin/openrc-run
+# NA-71: load Lynx's reviewed runtime hardening at boot (LNX-79 sysctls, LNX-65 firewall).
+# Each piece arms its own auto-revert (LYNX_HARDENING_DELAY seconds); Nexus confirms it from
+# a NEW SSH session (noobia-lynx-hardening-confirm). No confirmation = it reverts by itself,
+# so a broken rule can never lock Nexus out for longer than the delay.
+# Disable all: touch /etc/lynx/hardening.disable. One piece: /etc/lynx/hardening-firewall.disable,
+# /etc/lynx/hardening-sysctl.disable. Never reboots, never touches OUTPUT/FORWARD or policies.
+
+description="Lynx boot hardening: sysctls + LAN firewall, confirmed from Nexus or reverted"
+
+depend() {
+    need localmount
+    after lynx-wifi lynx-dropbear net
+}
+
+start() {
+    DELAY="${LYNX_HARDENING_DELAY:-1200}"
+    if [ -e /etc/lynx/hardening.disable ]; then
+        einfo "lynx-hardening disabled by /etc/lynx/hardening.disable"
+        return 0
+    fi
+    rc=0
+    if [ ! -e /etc/lynx/hardening-sysctl.disable ]; then
+        ebegin "Loading kernel hardening (auto-revert ${DELAY}s unless confirmed)"
+        LYNX_SYSCTL_DELAY="$DELAY" /usr/local/sbin/lynx-sysctl-trial enable
+        eend $? || rc=1
+    fi
+    if [ ! -e /etc/lynx/hardening-firewall.disable ]; then
+        ebegin "Loading LAN firewall (auto-revert ${DELAY}s unless confirmed)"
+        LYNX_FIREWALL_DELAY="$DELAY" /usr/local/sbin/lynx-firewall-legacy enable
+        eend $? || rc=1
+    fi
+    # A failed piece already removed itself; the service still counts as started.
+    return 0
+}
+
+status() {
+    printf 'sysctl: '; /usr/local/sbin/lynx-sysctl-trial status 2>&1 | head -1
+    printf 'firewall: '; /usr/local/sbin/lynx-firewall-legacy status 2>&1 | head -1
+}

@@ -1,0 +1,16 @@
+[Unit]
+Description=Confirm Lynx's boot hardening from a new SSH session, or let it revert (NA-71)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+SyslogIdentifier=lynx-hardening-confirm
+User=aria
+Group=aria
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/lynx/tools/hardening/lynx_hardening_confirm.py
+TimeoutStartSec=60
+SuccessExitStatus=1
+StandardOutput=journal
+StandardError=journal

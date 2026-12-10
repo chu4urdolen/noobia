@@ -294,6 +294,27 @@ class ReflexRunner:
             self.log(f"autonomyd reflex error: {type(exc).__name__}: {str(exc)[:160]}")
 
 
+class _EventHooks:
+    """NA-13/14 (Gwyn 2026-12-10): the harness tells the event store which captured lines
+    it dropped on purpose (ignored + reason) and which went to the Noob (delivered, with the
+    message ID as batch). The worker then acks the job's event IDs. Lookups only look back
+    LOOKBACK_S, so an old identical line is never mistaken for a new one."""
+
+    LOOKBACK_S = 86400.0
+
+    def __init__(self, store, log):
+        self.store, self.log = store, log
+
+    def ignored(self, raw, reason):
+        self.store.ignore_raw(raw, reason, time.time() - self.LOOKBACK_S)
+
+    def ids_for(self, raw_lines):
+        return self.store.captured_ids_for(list(raw_lines), time.time() - self.LOOKBACK_S)
+
+    def delivered(self, event_ids, message_id):
+        self.store.mark_delivered(list(event_ids), message_id)
+
+
 def make_reflex_runner(config, kill_switch: Path, log):
     """A ReflexRunner when the Noob has a reflex database, else None (with the reason logged)."""
     rc = config.get("reflex", {})
@@ -421,6 +442,7 @@ class Daemon:
             disabled=kill.exists,
             is_busy=is_busy)
         h = config.get("harness", {})
+        hooks = _EventHooks(self.event_store, self.log) if self.event_store is not None else None
         self.harness = harness_mod.Harness(
             host=config["host"], read_new=self._read_new_and_capture, chunker=chunker,
             client=client, adapter=adapter, ranker=self.ranker, emit=self.emit, log=self.log,
@@ -430,6 +452,7 @@ class Daemon:
             silence_s=float(h.get("silence_s", 900)),
             max_per_hour=int(h.get("max_per_hour", 30)), queue_max=int(h.get("queue_max", 20)),
             extra_heartbeat_fields=self._heartbeat_fields, disabled=kill.exists,
+            event_hooks=hooks,
             combine=bool(h.get("combine", False)),
             aigel_enabled=bool(config["aigel"].get("enabled", True)),
             async_aigel=bool(h.get("async_aigel", False)))

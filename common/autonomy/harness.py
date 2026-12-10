@@ -50,8 +50,14 @@ class Harness:
                  clock=time.monotonic, heartbeat_s=300.0, silence_s=900.0,
                  min_interval_s=1.0, max_per_hour=30, queue_max=20,
                  extra_heartbeat_fields=None, disabled=None, combine=False,
-                 aigel_enabled=True, async_aigel=False):
+                 aigel_enabled=True, async_aigel=False, event_hooks=None):
         self.host, self.read_new, self.chunker = host, read_new, chunker
+        # NA-13/14 (Gwyn 2026-12-10): optional link to the durable event store.
+        # event_hooks.ignored(raw, reason): a line this harness drops on purpose.
+        # event_hooks.ids_for(raw_lines) -> [event_id]: IDs of the lines a message carries.
+        # event_hooks.delivered(ids, message_id): the adapter accepted that message.
+        # Without hooks the harness behaves exactly as before.
+        self.event_hooks = event_hooks
         # combine (Tom 2026-11-23): every chunk, whatever closed it, goes
         # through the pattern DB, and all its unique sentences reach the Noob
         # as ONE observation ("You see laptop. You are now lying flat. ...").
@@ -118,11 +124,14 @@ class Harness:
                     continue  # liveness only: a heartbeat must never wake Aigel by itself
                 # Stripped from log if matches an ignore pattern in the ranker
                 if self.ranker and hasattr(self.ranker, "is_ignored") and self.ranker.is_ignored(parsed):
+                    self._event_ignored(line, "ranker_ignore_pattern")
                     continue
                 # Built-in null perception stripping: "see nothing" / "hear nothing"
                 if parsed.get("sense") == "camera" and parsed.get("event") == "frame.analyzed" and (parsed.get("fields") or {}).get("objects") == "0":
+                    self._event_ignored(line, "camera_no_objects")
                     continue
                 if parsed.get("sense") == "hearing" and parsed.get("event") == "status.sample":
+                    self._event_ignored(line, "hearing_status_sample")
                     continue
             closed += self.chunker.feed(line, now)
         closed += self.chunker.tick(now)
@@ -419,17 +428,38 @@ class Harness:
                 break
         return delivered
 
+    def _event_ignored(self, raw, reason):
+        hooks = self.event_hooks
+        if hooks is not None:
+            try:
+                hooks.ignored(raw, reason)
+            except Exception as exc:  # the event store must never stop the senses
+                self.log(f"harness event ignore failed: {type(exc).__name__}: {str(exc)[:120]}")
+
     def _deliver(self, source, text, evidence, pattern_id, requeue_on_fail=True):
+        lines = [e for e in evidence if e][:MAX_EVIDENCE]
+        event_ids = []
+        if self.event_hooks is not None:
+            try:
+                event_ids = list(self.event_hooks.ids_for(lines) or [])
+            except Exception as exc:
+                self.log(f"harness event lookup failed: {type(exc).__name__}: {str(exc)[:120]}")
+                event_ids = []
         try:
             message = agent_link.make_message(self.host, source, "observation",
                                               str(text)[:agent_link.MAX_TEXT_CHARS].replace("\n", " "),
-                                              [e for e in evidence if e][:MAX_EVIDENCE], pattern_id)
+                                              lines, pattern_id, event_ids=event_ids or None)
         except agent_link.MessageError as exc:
             self.log(f"harness message invalid: {exc}")
             return -1 if not requeue_on_fail else 0
         receipt = self.adapter.deliver(message)
         status = receipt.get("status")
         if status == "delivered":
+            if event_ids:
+                try:
+                    self.event_hooks.delivered(event_ids, message["id"])
+                except Exception as exc:
+                    self.log(f"harness event delivered-mark failed: {type(exc).__name__}: {str(exc)[:120]}")
             return 1
         if status == "duplicate":
             return -1 if not requeue_on_fail else 0

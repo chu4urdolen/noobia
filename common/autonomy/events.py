@@ -171,6 +171,34 @@ class EventStore:
                 for r in rows
             ]
 
+    def captured_ids_for(self, raw_lines: List[str], since: float) -> List[str]:
+        """NA-14: for each raw line, the oldest still-'captured' event with exactly that text
+        since ``since`` (epoch seconds). Each ID is returned at most once, so two identical
+        lines map to two events. Marking them delivered takes them out of later lookups."""
+        found: List[str] = []
+        with self._get_connection() as conn:
+            for raw in raw_lines:
+                placeholders = ",".join("?" * len(found))
+                exclude = f" AND event_id NOT IN ({placeholders})" if found else ""
+                row = conn.execute(
+                    "SELECT event_id FROM events WHERE state = 'captured' AND raw_text = ? "
+                    f"AND timestamp >= ?{exclude} ORDER BY rowid ASC LIMIT 1;",
+                    (raw, since, *found)).fetchone()
+                if row:
+                    found.append(row[0])
+        return found
+
+    def ignore_raw(self, raw: str, reason: str, since: float) -> Optional[str]:
+        """NA-13: mark the newest still-'captured' event with exactly this text as ignored."""
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT event_id FROM events WHERE state = 'captured' AND raw_text = ? AND timestamp >= ? "
+                "ORDER BY rowid DESC LIMIT 1;", (raw, since)).fetchone()
+            if not row:
+                return None
+            conn.execute("UPDATE events SET state = 'ignored', reason = ? WHERE event_id = ?;", (reason, row[0]))
+            return row[0]
+
     def prune(self, older_than: float) -> int:
         """Delete events created before ``older_than`` (epoch seconds). Opt-in
         retention: autonomyd calls it only when ``events.retain_days`` is set."""

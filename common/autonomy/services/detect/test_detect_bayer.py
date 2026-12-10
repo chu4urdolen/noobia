@@ -136,8 +136,35 @@ class DetectBayerTest(unittest.TestCase):
             self.assertEqual(img.size, (1200, 1600))
         code, body = self.post("/detect_bayer", raw)
         self.assertEqual(code, 200)
-        self.assertEqual(body["objects"][0]["label"], "cat")
+        if body["dark"]:
+            # The fake's "cat" (0.83) comes from one source only: a dark-frame phantom.
+            self.assertEqual(body["objects"], [])
+        else:
+            self.assertEqual(body["objects"][0]["label"], "cat")
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DarkFilterTest(unittest.TestCase):
+    def test_single_source_phantom_dropped(self):
+        kept, dropped = service.dark_filter({"person": 0.78}, {"person": {"fast"}})
+        self.assertEqual(kept, {})
+        self.assertEqual(dropped, ["person(0.78/1)"])
+
+    def test_two_sources_kept(self):
+        kept, _ = service.dark_filter({"person": 0.78}, {"person": {"fast", "strong"}})
+        self.assertEqual(kept, {"person": 0.78})
+
+    def test_very_sure_single_source_kept(self):
+        kept, _ = service.dark_filter({"tv": 0.93}, {"tv": {"strong"}})
+        self.assertEqual(kept, {"tv": 0.93})
+
+    def test_low_confidence_dropped_even_with_agreement(self):
+        kept, _ = service.dark_filter({"kite": 0.55}, {"kite": {"fast", "zoom"}})
+        self.assertEqual(kept, {})
+
+    def test_unscored_florence_label_kept(self):
+        kept, _ = service.dark_filter({"mobile_phone": 0.5}, {"mobile_phone": {"strong"}})
+        self.assertEqual(kept, {"mobile_phone": 0.5})

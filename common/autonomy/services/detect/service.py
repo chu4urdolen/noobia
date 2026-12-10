@@ -40,6 +40,13 @@ def _c1():
 VISION_URL = "http://127.0.0.1:5051/analyze"
 DARK_MEAN = 60.0      # 0..255; Lynx's raw sensors have a fixed exposure and no AE
 DARK_MIN_CONF = 0.70  # scored labels in brightened (dark) frames must be at least this sure
+# ...and found by at least DARK_MIN_SOURCES of the independent sources (fast
+# YOLOv8n variants, YOLO11x zoom tiles, strong models), unless at least
+# DARK_SURE_CONF. Amplified night noise made single-source phantoms at
+# 0.77-0.80 ("person", "umbrella", "sports ball") that Lynx greeted as
+# real (Gwyn, 2026-12-10).
+DARK_MIN_SOURCES = 2
+DARK_SURE_CONF = 0.90
 
 
 def brighten_if_dark(png: bytes) -> bytes:
@@ -155,10 +162,12 @@ def detect_bayer(detector, raw: bytes, width: int, height: int, phase: str = "rg
     # pixels at 640 px; a 2x centre crop through YOLO11x finds them.
     zoom_future = pool.submit(_zoom_tiles, upright)
     best: dict[str, float] = {}
+    sources: dict[str, set] = {}
     for _name, image in variants:
         for obj in detector.detect_raw(image) or []:
             label = c1.normalize_coco_label(str(obj.get("label", "unknown")))
             conf = float(obj.get("confidence", 0.0))
+            sources.setdefault(label, set()).add("fast")
             if conf > best.get(label, -1.0):
                 best[label] = conf
     strong, strong_note = strong_future.result()
@@ -166,6 +175,7 @@ def detect_bayer(detector, raw: bytes, width: int, height: int, phase: str = "rg
     for obj in (zoom or {}).get("objects", []):
         lb = c1.normalize_coco_label(str(obj.get("label", "unknown")))
         conf = float(obj.get("confidence", 0.0))
+        sources.setdefault(lb, set()).add("zoom")
         if conf > best.get(lb, -1.0):
             best[lb] = conf
     pool.shutdown(wait=False)
@@ -174,6 +184,7 @@ def detect_bayer(detector, raw: bytes, width: int, height: int, phase: str = "rg
         for obj in strong.get("objects", []):
             lb = c1.normalize_coco_label(str(obj.get("label", "unknown")))
             conf = float(obj.get("confidence", 0.0))
+            sources.setdefault(lb, set()).add("strong")
             if conf > best.get(lb, -1.0):
                 best[lb] = conf
         caption = str(strong.get("caption", ""))[:300]
@@ -181,13 +192,30 @@ def detect_bayer(detector, raw: bytes, width: int, height: int, phase: str = "rg
     if was_dark:
         # A brightened night frame is mostly amplified noise: only very sure
         # labels count (0.55 produced "kite" for a person at a desk).
-        best = {k: v for k, v in best.items() if v >= DARK_MIN_CONF or abs(v - 0.5) < 1e-6}
+        best, dropped = dark_filter(best, sources)
+        if dropped:
+            logging.info("dark frame: dropped %s", ", ".join(dropped))
     objects = [{"label": k, "confidence": round(v, 4)}
                for k, v in sorted(best.items(), key=lambda kv: -kv[1])]
     return 200, {"objects": objects, "variants": len(variants), "caption": caption, "dark": was_dark,
                  "strong_models": strong_note,
                  "model_loaded": bool(getattr(detector, "model_loaded", False)),
                  "decode_ms": int((t1 - t0) * 1000), "detect_ms": int((t2 - t1) * 1000)}
+
+
+def dark_filter(best: dict[str, float], sources: dict[str, set]) -> tuple[dict[str, float], list[str]]:
+    """(kept labels, dropped 'label(conf/sources)') for a brightened night frame.
+
+    Unscored Florence-2 labels (exactly 0.5) are kept as before; scored labels
+    need DARK_MIN_CONF and agreement of DARK_MIN_SOURCES sources, or DARK_SURE_CONF."""
+    kept, dropped = {}, []
+    for k, v in best.items():
+        n = len(sources.get(k, ()))
+        if abs(v - 0.5) < 1e-6 or v >= DARK_SURE_CONF or (v >= DARK_MIN_CONF and n >= DARK_MIN_SOURCES):
+            kept[k] = v
+        else:
+            dropped.append(f"{k}({v:.2f}/{n})")
+    return kept, dropped
 
 
 class DetectRequestHandler(BaseHTTPRequestHandler):

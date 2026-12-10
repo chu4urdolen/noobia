@@ -57,6 +57,12 @@
   <div class="tiles" id="vitals"></div>
   <div class="charts" id="host-charts" style="margin-top:12px"></div>
 
+  <h2>UPS · Power protection</h2>
+  <div class="counts" id="ups-meta"></div>
+  <div class="tiles" id="ups-tiles"></div>
+  <div class="charts" id="ups-charts" style="margin-top:12px"></div>
+  <div id="ups-events" class="muted" style="margin-top:8px;font-size:12.5px"></div>
+
   <div class="two">
     <div>
       <h2>Boots and resets, last week</h2>
@@ -319,10 +325,58 @@ async function refreshLines() {
   } catch (err) { document.getElementById("aigel-live").textContent = "Aigel is not part of this server"; }
 }
 
-refreshPresence(); refreshLines(); refreshHost();
+const upsCharts = {};
+const UPS_CHART_SPECS = [
+  { id: "voltage", title: "Mains vs UPS output", unit: " V", digits: 1, max: v => Math.max(250, ...v),
+    series: [{ key: "in_v", label: "Mains in", color: "var(--series)" },
+             { key: "out_v", label: "UPS out", color: "var(--series-2)" }] },
+  { id: "load", title: "UPS load", unit: "%", digits: 0, max: () => 100,
+    series: [{ key: "load", label: "Load", color: "var(--series)" }] },
+];
+for (const spec of UPS_CHART_SPECS) upsCharts[spec.id] = new NexusChart(document.getElementById("ups-charts"), spec);
+
+async function refreshUps() {
+  let d;
+  try { d = await getJSON("/api/v1/ups"); } catch (err) { return; }
+  const meta = document.getElementById("ups-meta");
+  const tiles = document.getElementById("ups-tiles");
+  const evEl = document.getElementById("ups-events");
+  if (!d || !d.ready) { meta.textContent = "Loading UPS telemetry…"; return; }
+  if (!d.available || !d.ups) {
+    meta.replaceChildren(el("span", { class: "error" }, "UPS unavailable: " + (d.error || "no data")));
+    tiles.replaceChildren();
+    return;
+  }
+  const u = d.ups;
+  const label = u.low_battery ? "LOW BATTERY" : u.on_battery ? "ON BATTERY" : u.online ? "ONLINE" : u.status;
+  const model = [u.mfr, u.model].filter(Boolean).join(" ") || "UPS";
+  meta.textContent = `${model} · ${u.ups_type || "ups"} · fw ${u.firmware || "?"} · updated ${new Date(d.time * 1000).toLocaleTimeString()}`;
+  tiles.replaceChildren(
+    tile("Status", label, `NUT status ${u.status} · beeper ${u.beeper || "?"}`),
+    tile("Mains input", fmt(u.input_v, 1) + " V", `${fmt(u.input_freq, 1)} Hz`),
+    tile("UPS output", fmt(u.output_v, 1) + " V", "regulated double-conversion"),
+    tile("Load", fmt(u.load_pct, 0) + "%", u.est_watts != null ? `~${u.est_watts} W of ${u.realpower_nominal_w || 1800} W` : "—", u.load_pct),
+    tile("Battery", fmt(u.bat_pct, 0) + "%", u.bat_v != null ? `${fmt(u.bat_v, 2)} V/cell` : "—", u.bat_pct),
+    tile("UPS temp", fmt(u.temp_c, 1) + " °C", `${u.power_nominal_va || 2000} VA / ${u.realpower_nominal_w || 1800} W`),
+  );
+  if (d.history && d.history.t) {
+    for (const spec of UPS_CHART_SPECS)
+      upsCharts[spec.id].draw(d.history.t, spec.series.map(s => d.history[s.key] || []), d);
+  }
+  const evs = d.events || [];
+  if (evs.length) {
+    const last = evs[evs.length - 1];
+    evEl.textContent = `Recent power events (${evs.length}): last ${since(last.time)} — ${last.message}`;
+  } else {
+    evEl.textContent = "No brownouts or on-battery transitions since nexus-web started.";
+  }
+}
+
+refreshPresence(); refreshLines(); refreshHost(); refreshUps();
 setInterval(refreshPresence, 30000);
 setInterval(refreshLines, 5000);
 setInterval(refreshHost, 5000);
+setInterval(refreshUps, 5000);
 </script>
 </body>
 </html>

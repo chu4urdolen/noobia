@@ -87,8 +87,8 @@ def memory_excerpts(rows: list[dict]) -> list[dict]:
 
 
 class Wall:
-    def __init__(self, people=None, host=None, ollama=None):
-        self.people, self.host, self.ollama = people, host, ollama
+    def __init__(self, people=None, host=None, ollama=None, ups=None):
+        self.people, self.host, self.ollama, self.ups = people, host, ollama, ups
         self.lock = threading.Lock()
         self.machines: dict[str, dict] = {}
         self.history: dict[str, dict] = {m["name"]: {k: deque(maxlen=HISTORY_POINTS)
@@ -309,8 +309,9 @@ class Wall:
         except Exception:  # noqa: BLE001
             pass
         host = self.host.current() if self.host else {}
+        ups = self.ups.current() if self.ups else None
         return {"time": time.time(), "machines": machines, "screens": screens, "memories": memories, "tokens": tokens,
                 "people": {"noobs": people.get("noobs") or [],
                            "services": [{k: u.get(k) for k in ("unit", "sub", "description")}
                                         for u in people.get("services") or []]},
-                "gpu": gpu, "work": host.get("work"), **self.talk()}
+                "gpu": gpu, "ups": ups, "work": host.get("work"), **self.talk()}

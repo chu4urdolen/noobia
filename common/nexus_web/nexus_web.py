@@ -60,6 +60,7 @@ import noob_profile  # noqa: E402
 import ollama_stats  # noqa: E402
 import presence  # noqa: E402
 import projects  # noqa: E402
+import ups_stats  # noqa: E402
 import wall  # noqa: E402
 
 PAGES = {"/": "hub.html", "/ollama": "ollama.html", "/argus": "argus.html", "/wall": "wall.html"}
@@ -81,7 +82,7 @@ def load_senses():
     return module.SensesGUIHandler
 
 
-def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profiles=None, board=None, work=None):
+def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profiles=None, board=None, work=None, ups=None):
     """aigel: (intake, web, require_signed_agent_replies) or None; senses: handler class or None."""
     bases = []
     web = None
@@ -306,6 +307,9 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
             if path == "/api/v1/host":
                 self._json(200, host.current() if host else {"ready": False})
                 return
+            if path == "/api/v1/ups":
+                self._json(200, ups.current() if ups else {"ready": False, "available": False})
+                return
             if path == "/api/v1/nexus":
                 self._json(200, {"service": "nexus-web", "aigel": has_aigel, "senses": senses is not None,
                                  "pages": ["/", "/ollama", "/argus", "/projects"] + (["/aigel"] if has_aigel else [])
@@ -416,9 +420,10 @@ def main() -> int:
     host = host_stats.HostSampler(unit_descriptions=lambda: {
         u["unit"]: u["description"] for u in people.current().get("services", [])}).start()
     profiles = noob_profile.Profiles(people)
-    board = wall.Wall(people, host, sampler).start()
+    ups = ups_stats.UpsSampler().start()
+    board = wall.Wall(people, host, sampler, ups=ups).start()
     httpd = ThreadingHTTPServer((args.bind, args.port),
-                                make_handler(sampler, aigel, people, host, senses, profiles, board))
+                                make_handler(sampler, aigel, people, host, senses, profiles, board, ups=ups))
     httpd.daemon_threads = True
     if log is not None:
         log.write(f"aigel intake listening on {args.bind}:{args.port} (nexus-web) hosts={sorted(hosts)}")
@@ -429,7 +434,7 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        for s in (sampler, people, host, board):
+        for s in (sampler, people, host, ups, board):
             s.stop()
         httpd.server_close()
     return 0

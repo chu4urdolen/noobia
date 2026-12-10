@@ -1114,18 +1114,18 @@ static void draw_text_shadow(uint32_t *pixels, const char *word, unsigned int x,
 }
 
 /*
- * HOME thoughts: her recent thoughts fill the whole area from just under the activity bar
- * (THOUGHTS_TOP) down to the buttons (THOUGHTS_BOTTOM). Newest at the bottom in white,
- * earlier ones above it, dimmer, cut off at the top. Lines of any length are read (the
- * last THOUGHT_TAIL bytes of the file). If the newest thought alone does not fit at
- * scale 4, everything is drawn at scale 3.
+ * HOME thought: her latest thought, whole, growing upwards from the buttons
+ * (THOUGHTS_BOTTOM) as far as the activity bar (THOUGHTS_TOP). Lines of any length
+ * are read (the last THOUGHT_TAIL bytes of the file). The font steps down from
+ * scale 4 to 3 to 2 until the whole thought fits; only a thought longer than about
+ * 6000 characters loses its first lines.
  */
 #define THOUGHTS_TOP 610U
 #define THOUGHTS_BOTTOM 2330U
 #define THOUGHT_TAIL 32768L
-#define THOUGHT_MAX_ENTRIES 64
+#define THOUGHT_WRAP_MAX 240
 
-static int wrap_thought(const char *text, int max_chars, char (*out)[80], int max_out)
+static int wrap_thought(const char *text, int max_chars, char (*out)[100], int max_out)
 {
 	int n = 0;
 	const char *p = text;
@@ -1155,7 +1155,7 @@ static int wrap_thought(const char *text, int max_chars, char (*out)[80], int ma
 
 static void paint_thoughts(uint32_t *pixels)
 {
-	const uint32_t white = 0x00f5f8fa, older = 0x00b4c3cf, muted = 0x007d94a5, shadow = 0x00000000;
+	const uint32_t white = 0x00f5f8fa, muted = 0x007d94a5, shadow = 0x00000000;
 	char *buf = NULL;
 	long size = 0, from = 0;
 	FILE *f = fopen(THOUGHT_FILE, "r");
@@ -1175,14 +1175,12 @@ static void paint_thoughts(uint32_t *pixels)
 		fclose(f);
 	}
 
-	/* Collect her own thought lines (not Noob:/User: input), newest last. */
-	char *entries[THOUGHT_MAX_ENTRIES];
-	int count = 0;
+	/* Her latest own line (not Noob:/User: input). */
+	char *latest = NULL;
 	if (buf) {
 		char *save = NULL;
-		/* If we started mid-file, the first piece may be a partial line: skip it. */
 		char *line = strtok_r(buf, "\n", &save);
-		if (line && from > 0)
+		if (line && from > 0)	/* started mid-file: first piece may be partial */
 			line = strtok_r(NULL, "\n", &save);
 		for (; line; line = strtok_r(NULL, "\n", &save)) {
 			for (char *c = line; *c; c++)
@@ -1190,47 +1188,36 @@ static void paint_thoughts(uint32_t *pixels)
 					*c = ' ';
 			while (*line == ' ')
 				line++;
-			if (!*line || !strncmp(line, "Noob:", 5) || !strncmp(line, "User:", 5))
-				continue;
-			if (count == THOUGHT_MAX_ENTRIES) {
-				memmove(entries, entries + 1, sizeof(entries[0]) * (THOUGHT_MAX_ENTRIES - 1));
-				count--;
-			}
-			entries[count++] = line;
+			if (*line && strncmp(line, "Noob:", 5) && strncmp(line, "User:", 5))
+				latest = line;
 		}
 	}
-	if (count == 0) {
+	if (!latest) {
 		draw_text_shadow(pixels, "(listening...)", 75, 2300, 4, muted, shadow);
 		free(buf);
 		return;
 	}
 
-	/* 6 px per character cell at scale 1; x from 70 to WIDTH - 70. */
-	unsigned int scale = 4;
-	int max_chars = 44;
+	/* 6 px per character cell at scale 1; text runs from x=70 to about WIDTH - 70. */
+	static const struct { unsigned int scale; int chars; } fonts[] = {
+		{ 4, 44 }, { 3, 60 }, { 2, 90 },
+	};
+	static char lines[THOUGHT_WRAP_MAX][100];
 	const unsigned int avail = THOUGHTS_BOTTOM - THOUGHTS_TOP;
-	static char lines[200][80];
-	int n = wrap_thought(entries[count - 1], max_chars, lines, 200);
-	if ((unsigned int)n * (7 * scale + 10) > avail) {
-		scale = 3;
-		max_chars = 60;
-	}
-	const unsigned int line_h = 7 * scale + 10, gap = line_h / 2;
-
-	/* Fill upwards: newest thought at the bottom, earlier ones above until the top. */
-	unsigned int bottom = THOUGHTS_BOTTOM;
-	for (int e = count - 1; e >= 0 && bottom > THOUGHTS_TOP + line_h; e--) {
-		n = wrap_thought(entries[e], max_chars, lines, 200);
-		uint32_t color = e == count - 1 ? white : older;
-		unsigned int room = (bottom - THOUGHTS_TOP) / line_h;
-		int first = (unsigned int)n > room ? n - (int)room : 0;  /* clip its oldest lines */
-		unsigned int y = bottom - (unsigned int)(n - first) * line_h;
-		for (int i = first; i < n; i++, y += line_h)
-			draw_text_shadow(pixels, lines[i], 70, y, scale, color, shadow);
-		bottom -= (unsigned int)(n - first) * line_h + gap;
-		if (first > 0)
+	unsigned int scale = 2, line_h = 24;
+	int n = 0;
+	for (size_t i = 0; i < sizeof(fonts) / sizeof(fonts[0]); i++) {
+		scale = fonts[i].scale;
+		line_h = 7 * scale + 10;
+		n = wrap_thought(latest, fonts[i].chars, lines, THOUGHT_WRAP_MAX);
+		if ((unsigned int)n * line_h <= avail)
 			break;
 	}
+	unsigned int room = avail / line_h;
+	int first = (unsigned int)n > room ? n - (int)room : 0;
+	unsigned int y = THOUGHTS_BOTTOM - (unsigned int)(n - first) * line_h;
+	for (int i = first; i < n; i++, y += line_h)
+		draw_text_shadow(pixels, lines[i], 70, y, scale, white, shadow);
 	free(buf);
 }
 

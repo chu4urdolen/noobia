@@ -174,6 +174,25 @@ set_power_limit() {
 set_power_limit
 
 # ---------------------------------------------------------------------------
+# 1-second Black-Box Flight Recorder (GPU + PCIe AER + NUT UPS + nct6687 +
+# kernel error watcher + off-box UDP mirror to Argus's Pi).
+# ---------------------------------------------------------------------------
+FLIGHT_PID=""
+FLIGHT_SCRIPT="$(dirname "$(readlink -f "$0")")/nexus_flight_recorder.py"
+if [[ "${AIGEL_FLIGHT_RECORDER:-1}" != "0" ]] && [[ -f "$FLIGHT_SCRIPT" ]] && command -v python3 >/dev/null 2>&1; then
+    python3 "$FLIGHT_SCRIPT" --log-dir "$LOG_DIR" &
+    FLIGHT_PID=$!
+fi
+
+stop_flight_recorder() {
+    if [[ -n "$FLIGHT_PID" ]]; then
+        kill -TERM "$FLIGHT_PID" 2>/dev/null || true
+        wait "$FLIGHT_PID" 2>/dev/null || true
+        FLIGHT_PID=""
+    fi
+}
+
+# ---------------------------------------------------------------------------
 # D-Bus listener: record SHUTDOWN and stop the monitor on PrepareForShutdown.
 # ($$ inside the subshell is still the main script's PID.)
 # ---------------------------------------------------------------------------
@@ -186,6 +205,7 @@ if command -v dbus-monitor >/dev/null 2>&1; then
             case "$line" in
                 *PrepareForShutdown*)
                     write_row SHUTDOWN
+                    [[ -n "$FLIGHT_PID" ]] && kill -TERM "$FLIGHT_PID" 2>/dev/null || true
                     kill "$$" 2>/dev/null || true
                     exit 0
                     ;;
@@ -199,7 +219,7 @@ fi
 # ---------------------------------------------------------------------------
 start_ms=$(now_mono_ms)
 last_ms=0
-trap 'exit 0' TERM INT
+trap 'stop_flight_recorder; exit 0' TERM INT
 while :; do
     now_ms=$(now_mono_ms)
     due=$(due_ms_for $(( now_ms - start_ms )))

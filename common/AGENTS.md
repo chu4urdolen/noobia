@@ -194,21 +194,31 @@ done or the available tokens are exhausted; it does not authorize or require
 an immediate shutdown. When Noob asks for both, finish the autonomous work
 first, then begin the wrap-up and shutdown sequence.
 
-**Dushich coordinates shutdown.** Everyone reports to Dushich when their work
-and journal are safely recorded, including any blocker or reason to stay on.
-Argus then completes the day's archive and notes gathering, including Forge
-notes and journal exports, verifies the capture, and reports readiness to
-Dushich. Dushich waits for those reports and for Lynx's readiness, checks the
-devices' live state, and performs the graceful shutdown commands in this
-order: **Argus's Pi, Lynx's phone, Nexus last**. A Noob who is idle with no
-open conversation and holds no locks, uncommitted work, or in-flight tasks
-counts as ready: an idle, empty session is safe to shut down without a
-readiness message. Verify each device is offline before proceeding. If a device is not ready or a shutdown is unsafe, pause
-the sequence and tell Noob; never force it through. This is a deliberate,
-one-time procedure after Noob's shutdown request, not an automatic response
-to low battery, heat, or silence (Principle 10).
+**Any Noob may coordinate shutdown.** Whichever Noob receives the shutdown
+request (or volunteers for it) coordinates the sequence. Everyone reports to the
+coordinator when their work and journal are safely recorded, including any
+blocker or reason to stay on. Argus then completes the day's archive and notes
+gathering, including Forge notes and journal exports, verifies the capture, and
+reports readiness to the coordinator. The coordinator waits for those reports
+and for Lynx's readiness, checks the devices' live state, and performs the
+graceful shutdown commands in this order: **Argus's Pi, Lynx's phone, Nexus
+last**. A Noob who is idle with no open conversation and holds no locks,
+uncommitted work, or in-flight tasks counts as ready: an idle, empty session is
+safe to shut down without a readiness message. Verify each device is offline
+before proceeding. If a device is not ready or a shutdown is unsafe, pause the
+sequence and tell Noob; never force it through. This is a deliberate, one-time
+procedure after Noob's shutdown request, not an automatic response to low battery,
+heat, or silence (Principle 10).
 
-**An autonomous shutdown is self-contained: Noob is not present.** Once Noob gives the shutdown command, the coordinator has OK by default for the whole sequence and does not rely on Noob being there to confirm each step, answer mid-shutdown questions, or authorize a power-off. The sequence proceeds on the readiness reports and live-state checks above, and Dushich does not ask Noob about the shutdown after it has started. This standing OK does not remove the duty to pause when a device is not ready or a shutdown is unsafe: record the pause and its reason in `forge-db` and tell Noob when he returns, but never force an unsafe shutdown through.
+**An autonomous shutdown is self-contained: Noob is not present.** Once Noob
+gives the shutdown command, the coordinator has OK by default for the whole
+sequence and does not rely on Noob being there to confirm each step, answer
+mid-shutdown questions, or authorize a power-off. The sequence proceeds on the
+readiness reports and live-state checks above, and the coordinator does not ask
+Noob about the shutdown after it has started. This standing OK does not remove
+the duty to pause when a device is not ready or a shutdown is unsafe: record the
+pause and its reason in `forge-db` and tell Noob when he returns, but never
+force an unsafe shutdown through.
 
 ## Personal journals
 

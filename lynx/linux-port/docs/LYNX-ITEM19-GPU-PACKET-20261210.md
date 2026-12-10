@@ -10,7 +10,7 @@
 
 ## 1. What the 2026-12-07 feasibility note missed
 
-- The chain is **12 modules**, not 3+7: `mtk_gpufreq_wrapper` and `ged` pull in `gpueb`,
+- The chain is **13 modules** (Dushich review #1256: `mtk_qos` moved to tier 2 after `sspm_v3`; `mtk_gpufreq_mt6983`, the platform driver behind the wrapper, added to tier 3), not 3+7: `mtk_gpufreq_wrapper` and `ged` pull in `gpueb`,
   `sspm_v3`, `mtk-ssc`, `mtk_qos`, `mtk_gpu_qos` and the battery-percentage throttle
   `mtk_bp_thl`. 12 others the chain needs were already resident on V55w (checked
   read-only 2026-12-10, boot `cc982d58`).
@@ -30,12 +30,13 @@ target `/lib/modules/5.10.149-android12-9-o-g311738fbb5a8/`, mode 0644. All verm
 | Tier | Module | SHA-256 |
 | --- | --- | --- |
 | 1 | `mtk_gpu_hal.ko` | `f77b7b556fd837ced499ff9fd6461cc05f29d68174bbe03fa93a0a4980649d4d` |
-| 1 | `mtk_qos.ko` | `937bb2362d2f233bbf52af7a2b0a112f9efe41d6c67b14cd7e0cdc84243ff9b7` |
 | 1 | `mtk_bp_thl.ko` | `851d678a70582b9524fee935f00e572c74d640640ac081551bf357a5df03766e` |
 | 2 | `mtk-ssc.ko` | `8e01af26ec3cd21b8d3f9cd57cc9c0d7aad05bfedd5eb44291e9ec706fa5da79` |
 | 2 | `sspm_v3.ko` | `f43f17ef40388898abf80a58b71e79f762a3e1d69fbe3e17d6569d224af31b2f` |
+| 2 | `mtk_qos.ko` | `937bb2362d2f233bbf52af7a2b0a112f9efe41d6c67b14cd7e0cdc84243ff9b7` |
 | 2 | `gpueb.ko` | `e24f1cbd2dd609f0b36b154da85cb10406aa9c3aac01f810f2b3ce9e96f50e86` |
 | 3 | `mtk_gpufreq_wrapper.ko` | `19687a89d7b03c040665b5a2d529dad3be75a5d6aa013e1fa69dcad3ae180df1` |
+| 3 | `mtk_gpufreq_mt6983.ko` | `e4ea4941056f57abfc25f353eec8c127385097b682eed244612e69a84be1360e` |
 | 3 | `mtk_gpu_qos.ko` | `a8ee52db08ff21bec60e43dfde392dd3aa0c31ec257593c2eba8487d5def77b7` |
 | 3 | `ged.ko` | `14c025e799752c101eb3a31e4949b4c7fc74fe8a6240eaa1a23b4b78f0a05337` |
 | 4 | `mali_prot_alloc_mt6983.ko` | `8d90cfebf8f28932cbaf10b90687f2479a68c74b3fc94f8f4b5ed715443cf6a3` |
@@ -45,7 +46,7 @@ target `/lib/modules/5.10.149-android12-9-o-g311738fbb5a8/`, mode 0644. All verm
 | Source (repo) | Target on Lynx | Mode | SHA-256 |
 | --- | --- | --- | --- |
 | `…/wifi-reference/vendor-unpacked/firmware/mali_csffw.bin` | `/lib/firmware/mali_csffw.bin` | 0644 | `63371b1d700060bdc0ab26cbef2cdfe11e044949d7d922ac8efa4e2dededa820` |
-| `lynx/tools/gpu/lynx-gpu.sh` | `/usr/libexec/lynx/lynx-gpu.sh` | 0755 | `18a3550030c5096a72b8858fd9a6fbd52bff4a398ce45a4cc625cf53883f948a` |
+| `lynx/tools/gpu/lynx-gpu.sh` | `/usr/libexec/lynx/lynx-gpu.sh` | 0755 | `0786f68a342c18a6ea5969e5dc40b78e99f96393adc31128de30a8af648f2436` |
 
 ## 3. Risk audit (offline, `nm -u` + strings)
 
@@ -83,7 +84,7 @@ KVER=5.10.149-android12-9-o-g311738fbb5a8
 install -m 0644 <12 .ko files> /lib/modules/$KVER/
 install -m 0644 mali_csffw.bin /lib/firmware/mali_csffw.bin
 install -D -m 0755 lynx-gpu.sh /usr/libexec/lynx/lynx-gpu.sh
-sha256sum /lib/modules/$KVER/{mtk_gpu_hal,mtk_qos,mtk_bp_thl,mtk-ssc,sspm_v3,gpueb,mtk_gpufreq_wrapper,mtk_gpu_qos,ged,mali_prot_alloc_mt6983,mali_mgm_mt6983,mali_kbase_mt6983}.ko \
+sha256sum /lib/modules/$KVER/{mtk_gpu_hal,mtk_bp_thl,mtk-ssc,sspm_v3,mtk_qos,gpueb,mtk_gpufreq_wrapper,mtk_gpufreq_mt6983,mtk_gpu_qos,ged,mali_prot_alloc_mt6983,mali_mgm_mt6983,mali_kbase_mt6983}.ko \
           /lib/firmware/mali_csffw.bin /usr/libexec/lynx/lynx-gpu.sh     # all match section 2
 ```
 

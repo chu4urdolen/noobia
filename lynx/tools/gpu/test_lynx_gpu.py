@@ -12,9 +12,9 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "lynx-gpu.sh"
 PREREQS = ("irq_dbg mrdump tinysys_scmi oplus_bsp_mm_osvelte mtk_tinysys_ipi mtk_battery_oc_throttling "
            "mtk_low_battery_throttling mtk_pbm mediatek_drm system_heap mtk_mbox emi_mpu").split()
-TIERS = {1: ["mtk_gpu_hal", "mtk_qos", "mtk_bp_thl"],
-         2: ["mtk-ssc", "sspm_v3", "gpueb"],
-         3: ["mtk_gpufreq_wrapper", "mtk_gpu_qos", "ged"],
+TIERS = {1: ["mtk_gpu_hal", "mtk_bp_thl"],
+         2: ["mtk-ssc", "sspm_v3", "mtk_qos", "gpueb"],
+         3: ["mtk_gpufreq_wrapper", "mtk_gpufreq_mt6983", "mtk_gpu_qos", "ged"],
          4: ["mali_prot_alloc_mt6983", "mali_mgm_mt6983", "mali_kbase_mt6983"]}
 
 
@@ -62,7 +62,7 @@ class LynxGpuTest(unittest.TestCase):
     def test_default_is_status_and_loads_nothing(self):
         r = self.run_sh()
         self.assertEqual(r.returncode, 0)
-        self.assertIn("tier1=0/3 tier2=0/3 tier3=0/3 tier4=0/3 firmware=present dev=absent", r.stdout)
+        self.assertIn("tier1=0/2 tier2=0/4 tier3=0/4 tier4=0/3 firmware=present dev=absent", r.stdout)
         self.assertEqual(self.loaded(), [])
 
     def test_disable_switch(self):
@@ -109,9 +109,9 @@ class LynxGpuTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.loaded(), sum(TIERS.values(), []))
         self.assertIn("status=tier4_loaded dev=present", self.state.read_text())
-        self.assertIn("tier1=3/3 tier2=3/3 tier3=3/3 tier4=3/3 firmware=present dev=present", self.run_sh().stdout)
+        self.assertIn("tier1=2/2 tier2=4/4 tier3=4/4 tier4=3/3 firmware=present dev=present", self.run_sh().stdout)
         self.run_sh("--tier", "4")
-        self.assertEqual(len(self.loaded()), 12)
+        self.assertEqual(len(self.loaded()), 13)
 
 
 if __name__ == "__main__":

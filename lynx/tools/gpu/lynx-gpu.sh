@@ -18,9 +18,9 @@ INSMOD_BIN="${LYNX_GPU_INSMOD:-/sbin/insmod}"
 # oplus_bsp_mm_osvelte mtk_tinysys_ipi mtk_battery_oc_throttling
 # mtk_low_battery_throttling mtk_pbm mediatek_drm system_heap mtk_mbox emi_mpu.
 PREREQS="irq_dbg mrdump tinysys_scmi oplus_bsp_mm_osvelte mtk_tinysys_ipi mtk_battery_oc_throttling mtk_low_battery_throttling mtk_pbm mediatek_drm system_heap mtk_mbox emi_mpu"
-TIER1="mtk_gpu_hal mtk_qos mtk_bp_thl"          # helpers, no GPU hardware
-TIER2="mtk-ssc sspm_v3 gpueb"                    # power/firmware controllers (mtk-ssc sets a regulator)
-TIER3="mtk_gpufreq_wrapper mtk_gpu_qos ged"      # GPU frequency, QoS, GED
+TIER1="mtk_gpu_hal mtk_bp_thl"                  # helpers, no GPU hardware
+TIER2="mtk-ssc sspm_v3 mtk_qos gpueb"            # power/firmware controllers (mtk-ssc sets a regulator); mtk_qos needs sspm_v3
+TIER3="mtk_gpufreq_wrapper mtk_gpufreq_mt6983 mtk_gpu_qos ged"   # GPU frequency (wrapper + platform driver), QoS, GED
 TIER4="mali_prot_alloc_mt6983 mali_mgm_mt6983 mali_kbase_mt6983"   # the GPU itself (CSF firmware)
 
 log() { printf 'lynx-gpu: %s\n' "$*"; }

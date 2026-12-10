@@ -441,8 +441,8 @@ data, status row (section 6); 15 backlight; 21 hardware status page; 23, 24 tool
 32. DONE (2026-12-09) - lynx-spectrum crashed at the 2026-12-08 heat event (about 19:10) and stayed dead because OpenRC counts a crashed service as started: cause answered #1213 (died in the heat-event mode flapping, exact death unknown), fix a6e7d2c (lynx-power-mode zaps crashed services before start, Dushich APPROVE #1216), both files verified on the phone by hash 2026-12-09.
 30. QUEUED - share_creation: packet reviewed (5ad171f); needs Tom's deploy
     key + Lynx's GitHub key ("soon", #1106, private files only) [Gwyn].
-31. OPEN - the 01:47 fastboot-after-reboot: no normal reboot since V55w
-    yet - the next one is still the observation [Gwyn].
+31. DONE 2026-12-10 - an ordinary reboot, attended, came back as a normal Alpine boot (92a688f7),
+    not fastboot; SSH 2222 at +5 min 15 s (health delay 190 s by design), clock from RTC.
 
 **The Autonomous Noob standard (epics NA-0..NA-8), still open:** NA-13/14 ignore and coalesce rules and stable line IDs to confirm;
 NA-3 Aigel's return, only for new event kinds at low GPU priority (Tom decides); NA-5 cloud fallback (item 22); NA-7 config snapshots,

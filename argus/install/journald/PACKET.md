@@ -37,7 +37,9 @@ The tree was removed; the live config was not changed. The post-install
 
 ## Install
 
-The file is small; transfer it from Nexus stdin to a staging path on the Pi,
+Run the following commands on Nexus. The `src=` path is the Nexus repository
+source; Argus's `/noobia/argus/review/journald/` copy is for review only.
+Transfer the file from Nexus stdin to a staging path on the Pi,
 verify its hash there, and install it atomically. Use a shell variable for the
 source path and the exact hash in the table; do not paste secret files into
 this route.
@@ -63,6 +65,17 @@ The last effective `Storage=` must be `persistent`, `SystemMaxUse=256M`, and
 `SystemMaxFileSize=32M`. A nonempty persistent journal must appear now. At the
 next ordinary boot, `journalctl --list-boots` must show at least two boots;
 that check is deferred and must not trigger a reboot solely for this packet.
+
+## Install result (2026-12-12 01:45 EET)
+
+Argus approved the packet after reproducing the drop-in ordering test. Aria
+installed the matching hash as root:root, mode 0644. The live config ended in
+`Storage=persistent`, `SystemMaxUse=256M`, and `SystemMaxFileSize=32M`.
+`systemd-journald` remained active after restart and flush. Both `system.journal`
+and `user-1000.journal` appeared under `/var/log/journal/<machine-id>`; a new
+`noobia-journald-verify` marker was readable with `journalctl --directory`.
+Journal usage was 16M. One boot was visible, as expected until the next normal
+boot.
 
 ## Disable and rollback
 

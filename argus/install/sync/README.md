@@ -17,7 +17,9 @@ Generate hashes with `sha256sum` and modes with `stat -c %a`; the manifest is
 part of the reviewed install packet. Run `pinned-sync MANIFEST.json` to check
 local files, then `pinned-sync MANIFEST.json --apply` to stage on Argus's Pi.
 The output names the content-addressed staging directory under
-`/noobia/argus/private/install-staging/`. The command verifies hashes there.
+`/noobia/argus/private/install-staging/`. It puts the manifest at
+`STAGE/manifest.json` and verifies that file's hash along with every listed
+file's hash and mode on the Pi. Pass that staged manifest to `packet-apply`.
 A packet's own install step must recheck the staged hashes and modes, inspect
 preflight state, install the files, and verify or roll back the live service.
 The staging command never deletes destination files or enables a unit.

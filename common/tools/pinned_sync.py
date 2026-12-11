@@ -71,6 +71,7 @@ def read_manifest(path: Path, root: Path = NOOBIA) -> tuple[str, list[dict], str
 
 
 def stage(host: str, stage_root: str, packet: str, files: list[dict], digest: str,
+          manifest_path: Path,
           root: Path = NOOBIA) -> str:
     if not SAFE_NAME.fullmatch(host) or host in {".", ".."}:
         raise ValueError("host must be a simple SSH name")
@@ -83,6 +84,10 @@ def stage(host: str, stage_root: str, packet: str, files: list[dict], digest: st
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host]
     subprocess.run(ssh + ["mkdir -p " + shlex.quote(target)], check=True,
                    capture_output=True, timeout=15)
+    manifest_remote = str(Path(target) / "manifest.json")
+    subprocess.run(ssh + ["cat > " + shlex.quote(manifest_remote)],
+                   input=manifest_path.read_bytes(), check=True,
+                   capture_output=True, timeout=15)
     file_list = "".join(item["path"] + "\n" for item in files).encode()
     subprocess.run(["rsync", "-a", "--relative", "--no-owner", "--no-group",
                     "--timeout=30", "--files-from=-", "-e",
@@ -90,13 +95,15 @@ def stage(host: str, stage_root: str, packet: str, files: list[dict], digest: st
                     str(root) + "/", f"{host}:{target}/"], input=file_list,
                    check=True, capture_output=True, timeout=120)
     staged = [str(Path(target) / item["path"]) for item in files]
-    verify = "sha256sum " + " ".join(shlex.quote(path) for path in staged)
+    verify = "sha256sum " + " ".join(shlex.quote(path) for path in [manifest_remote, *staged])
     result = subprocess.run(ssh + [verify], check=True, capture_output=True,
                             text=True, timeout=30)
     found = {}
     for line in result.stdout.splitlines():
         value, _, name = line.partition("  ")
         found[name] = value
+    if found.get(manifest_remote) != digest:
+        raise RuntimeError("remote manifest hash mismatch")
     for item, name in zip(files, staged):
         if found.get(name) != item["sha256"]:
             raise RuntimeError(f"remote hash mismatch: {item['path']}")
@@ -122,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         packet, files, digest = read_manifest(args.manifest)
-        target = stage(args.host, args.stage_root, packet, files, digest) if args.apply else None
+        target = stage(args.host, args.stage_root, packet, files, digest, args.manifest) if args.apply else None
         print(json.dumps({"ok": True, "packet": packet, "files": len(files),
                           "manifest_sha256": digest, "staged_at": target}))
         return 0

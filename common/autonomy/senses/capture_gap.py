@@ -39,11 +39,28 @@ NAME = "capture"
 URGENT, WARN, ROUTINE = 1, 3, 5
 
 
+def open_ro(db: str) -> sqlite3.Connection:
+    """Open read-only, also from a read-only folder (the sandbox).
+
+    A WAL database whose last writer closed cleanly has no -wal/-shm files, and a read-only
+    reader cannot create them there ("unable to open database file", tested on SQLite 3.46.1
+    under ProtectSystem=strict). With no -wal file, every commit is in the main file, so an
+    immutable read is exact. With a -wal file present, the normal read works and sees it."""
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+        con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+        return con
+    except sqlite3.OperationalError:
+        if Path(db + "-wal").exists():
+            raise
+        return sqlite3.connect(f"file:{db}?mode=ro&immutable=1", uri=True, timeout=5)
+
+
 def read_one(db: str, sql: str):
     """One value from a database opened read-only; a missing database reads as None."""
     if not Path(db).is_file():
         return None
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+    con = open_ro(db)
     try:
         con.execute("PRAGMA query_only = ON")
         row = con.execute(sql).fetchone()

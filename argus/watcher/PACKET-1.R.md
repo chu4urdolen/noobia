@@ -15,7 +15,7 @@ Why not the shared autonomy harness (autonomyd): it thinks through Aigel,
 which has been paused since 12-02 pending Tom's review (NA-3). Aria's
 `argus-autonomyd.service` stays parked until then.
 
-**Files** (`PACKET-1.R.json`): `common/autonomy/senses/report.py` (35 sense
+**Files** (`PACKET-1.R.json`): the shared sense files 1.1 and 1.2 also list (`sense.py`, `viewlog.py`, sensekit, `senses/base.py`), so rolling back either of them never breaks the reporter; plus `common/autonomy/senses/report.py` (35 sense
 tests with 1.1 and 1.2), `argus/watcher/report.json`,
 `argus/watcher/units/argus-watcher-report.{service,timer}`. It needs 1.1 and
 1.2 installed first, because it reads their logs. It uses their shared files

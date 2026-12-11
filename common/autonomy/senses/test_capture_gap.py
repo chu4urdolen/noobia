@@ -138,6 +138,18 @@ class CaptureGapTest(Fixture):
         with self.assertRaises(sqlite3.OperationalError):
             cg.read_one(str(self.history), "INSERT INTO forge_exports VALUES ('x')")
 
+    @unittest.skipIf(os.geteuid() == 0, "root ignores folder permissions")
+    def test_wal_database_in_a_read_only_folder(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: (folder.chmod(0o755), __import__("shutil").rmtree(folder)))
+        db = str(folder / "w.db")
+        con = sqlite3.connect(db)
+        con.execute("PRAGMA journal_mode=wal"); con.execute("CREATE TABLE t(a)")
+        con.execute("INSERT INTO t VALUES (7)"); con.commit(); con.close()   # clean close: no -wal/-shm left
+        self.assertFalse(Path(db + "-wal").exists())
+        folder.chmod(0o555)
+        self.assertEqual(cg.read_one(db, "SELECT max(a) FROM t"), 7)
+
     def test_argus_config_is_valid(self):
         config = json.loads((ROOT / "argus/watcher/capture_gap.json").read_text())
         self.assertTrue({"log", "state", "feeds", "notes", "jobs"} <= config.keys())

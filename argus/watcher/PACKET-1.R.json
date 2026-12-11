@@ -2,6 +2,46 @@
  "packet": "watcher-1.R",
  "files": [
   {
+   "path": "common/autonomy/sense.py",
+   "sha256": "116ec4868945774c288610170d3f46d90ba95f7ec2ca69f1ec01b843f8c517f2",
+   "mode": "0775"
+  },
+  {
+   "path": "common/autonomy/viewlog.py",
+   "sha256": "5291e8f7acd466bc8f10574d3d29dc4483f57282e136e8ccd8273404deb4fcba",
+   "mode": "0664"
+  },
+  {
+   "path": "common/autonomy/sensekit/__init__.py",
+   "sha256": "3dd765f594f1e2cd9d08fbeddb2621c5983860bce94184af95570ea534a4e162",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/sensekit/kit.py",
+   "sha256": "56c98df6e53ffa10bc5ecaa23adf6a6767449211c0faad47dcc328055d8a746d",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/sensekit/state.py",
+   "sha256": "bcea689750612af1006e86682ea34eb6c7e228688d0886883cc8a6fe6f4af64d",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/sensekit/loop.py",
+   "sha256": "25ea02cc15adf36d36c44c56bea5eacc90bbdcf34a05c9d42b96a10a9f8d4199",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/senses/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/senses/base.py",
+   "sha256": "192bedcd9a29a449f96f9cea9878334549ef1c97608a45279bad7b7a31340054",
+   "mode": "0644"
+  },
+  {
    "path": "common/autonomy/senses/report.py",
    "sha256": "1aaca9fdfbcf3fbe546d24370ab7ec5e50c410a3498f35f008c2c5afffc1b745",
    "mode": "0644"

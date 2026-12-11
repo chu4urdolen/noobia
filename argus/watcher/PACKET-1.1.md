@@ -148,3 +148,22 @@ around 150 KB a day; rotation can come with the harness.
   journal (2026-12-11 23:13:38Z). Nothing on Nexus acts on `noobia-sense`
   today (no autonomyd or Aigel thinking running). The boot id marks it as
   Nexus's.
+
+## Read-only WAL databases (Argus's watch item, fixed before install)
+
+Argus asked whether a read-only reader of his WAL databases needs to create
+`-shm` in a read-only folder. Tested on Nexus (SQLite 3.46.1, the Pi's version)
+in a transient unit with `ProtectSystem=strict` and the database folder
+read-only:
+- live writer, non-empty `-wal`: works;
+- writer gone, `-wal`/`-shm` left behind: works;
+- **last writer closed cleanly, so no `-wal`/`-shm`: fails**
+  ("unable to open database file").
+
+Fix in `capture_gap.open_ro`: try the normal read-only open first. If it fails
+and there is **no** `-wal` file, every commit is already in the main file, so
+an `immutable=1` read is exact. With a `-wal` present, it never falls back.
+After the fix, both the clean-close case and the live-writer case work under
+the same sandbox. There is one offline test. The unit's write paths stay
+`argus/data/watcher` only; his databases remain unwritable to this unit.
+

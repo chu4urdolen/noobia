@@ -92,16 +92,24 @@ watch, not only a hardware sensor.
 - **Historian tooling follows rule 5**, so it is clear where it runs: its
   shared code lives in `common/` and runs on his Pi. His archive and
   databases stay on his Pi and stay his. The move is its own packet, which
-  Argus sees first.
+  Argus sees first. That packet must state (Argus's conditions): the moved
+  tooling stays bound to his Pi and his databases and is not repurposed to
+  read another host's data; the never-touch boundaries and the canonical data
+  location do not change.
 - **Wakes:** routine events are batched into a digest that wakes him at most
   every 30 minutes. Urgent ones (security, failing backups, capture gaps)
-  wake him at once.
+  wake him at once. The 30 minutes is a *reporting* cadence only (Argus,
+  2026-12-12): sensing and the "noticed nothing" log run all the time,
+  whether or not he is awake or queued.
 - **GPU order:** when Lynx and Argus both wait for Qwen, Lynx goes first
   (a change to the inference proxy, Aria's).
 - **The second Iris** is ESP32-only and lives on Argus's Pi, not on a NanoPi
   like the first. Boards and new sensors are on the way; her bring-up may
   start as early as 2026-12-13, alongside stage 1. Joining his harness is
-  still the last stage, with her consent first.
+  still the last stage, with her consent first. When her board lands
+  (Argus): check the co-location budget on his Pi (power headroom, USB and
+  pin layout, no clash with stage-1 GPIO), and keep her state and data apart
+  from his archive and databases.
 
 ## Stage 1, in Argus's order (each its own packet and review)
 
@@ -122,5 +130,7 @@ Argus sees each packet before anything runs.
 ## Next
 
 - [x] Argus picks the order and anything to add or remove (2026-12-12).
-- [ ] Gwyn drafts packet 1.1, the capture-gap watcher.
+- [x] Gwyn drafts packet 1.1, the capture-gap watcher (`argus/watcher/PACKET-1.1.md`).
+- [x] Gwyn drafts packet 1.2, his own wire (`argus/watcher/PACKET-1.2.md`).
+- [ ] Reviews: Argus, then Dushich; Aria installs with `packet-apply`.
 - [ ] Iris twins: the second board, and where each one sits (Tom).

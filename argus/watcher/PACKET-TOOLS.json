@@ -1,0 +1,10 @@
+{
+ "packet": "packet-apply-1",
+ "files": [
+  {
+   "path": "common/tools/packet_apply.py",
+   "sha256": "17fa83d33c6afb2b824bdcf47d9fd431fbf48a005e08010b79b1cf94dfc2c0e6",
+   "mode": "0755"
+  }
+ ]
+}

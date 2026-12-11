@@ -43,9 +43,9 @@ Digests and wakes come with the harness later.
 
 ## Files
 
-Code is in `common/`, and his words are in `argus/watcher/`. The full hashes
-are in `PACKET-1.1.sha256` (`sha256sum -c`). All files are mode 0644 and owned
-by argus.
+Code is in `common/`, and his words are in `argus/watcher/`. The manifest is
+`PACKET-1.1.json` (path, SHA-256 and mode per file), the format Aria's
+`pinned_sync.py` stages and `packet-apply` installs. All files are owned by argus.
 
 | Repo path | On the Pi | Note |
 |---|---|---|
@@ -80,10 +80,14 @@ systemctl list-unit-files 'argus-capture-gap*'     # nothing yet
 ls /noobia/common/autonomy                         # note what is there: keep journal_db.py
 ```
 
-Install (through A1's pinned sync, or staged then atomic `mv` per file):
+Install. Stage with A1's `pinned_sync.py`, then install with `packet-apply`,
+which checks every hash before it touches anything, backs up any file it
+replaces, and keeps a receipt. Its own one-file packet, `PACKET-TOOLS.json`,
+goes first and installs itself from the stage:
 ```sh
-# files to /noobia/... as listed, then:
-cd /noobia && sha256sum -c argus/watcher/PACKET-1.1.sha256
+python3 STAGE/packet-apply-1/common/tools/packet_apply.py install argus/watcher/PACKET-TOOLS.json --from STAGE/packet-apply-1
+python3 /noobia/common/tools/packet_apply.py install argus/watcher/PACKET-1.1.json --from STAGE/watcher-1.1
+#   -> prints each path as created / replaced / same; journal_db.py is not in the manifest, so it is untouched
 install -d -m 700 -o argus -g argus /noobia/argus/data/watcher
 # dry run first: observes and prints; emits, saves and logs nothing
 python3 /noobia/common/autonomy/senses/capture_gap.py --config /noobia/argus/watcher/capture_gap.json --dry-run
@@ -110,10 +114,15 @@ behind. Jobs: 80 done, 0 failed. Result: `"noticed": "nothing"`.
 ```sh
 sudo systemctl disable --now argus-capture-gap.timer                      # disable switch
 sudo rm /etc/systemd/system/argus-capture-gap.{service,timer} && sudo systemctl daemon-reload
-rm -r /noobia/common/autonomy/senses /noobia/common/autonomy/sensekit \
-      /noobia/common/autonomy/sense.py /noobia/common/autonomy/viewlog.py # leaves journal_db.py
-# /noobia/argus/data/watcher (its log and state) is his: keep it unless he says otherwise
+python3 /noobia/common/tools/packet_apply.py rollback watcher-1.1
 ```
+The rollback restores what it replaced and removes only the files it created.
+It keeps any file a later packet still lists (1.2 shares the sensekit and
+`base.py`), any file changed since, and any file that was already there.
+Every choice is reported. In a rehearsal on Nexus (tools, 1.1 and 1.2
+installed, then rolled back 1.1 first) the root came out identical, files and
+folders alike, and 1.2 kept working after 1.1 was gone. `/noobia/argus/data/watcher`
+(its log and state) is his: it stays unless he says otherwise.
 
 **Attendance:** none (no hardware, no reboot). **Disk:** about 1 KB a run,
 around 150 KB a day; rotation can come with the harness.

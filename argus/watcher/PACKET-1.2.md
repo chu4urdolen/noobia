@@ -48,7 +48,7 @@ Every line carries `boot=`. Every run leaves one line in
 
 ## Files
 
-Full hashes are in `PACKET-1.2.sha256`. All files are mode 0644 and owned by argus.
+The manifest is `PACKET-1.2.json`. It lists every file 1.2 needs, the shared sensekit and `base.py` included, so rolling back 1.1 never breaks 1.2. All files are owned by argus.
 
 | Repo path | On the Pi |
 |---|---|
@@ -74,7 +74,7 @@ Preflight: packet 1.1 is installed and verified;
 `systemctl list-unit-files 'argus-wire*' 'argus-boot-clock*'` shows nothing.
 
 ```sh
-cd /noobia && sha256sum -c argus/watcher/PACKET-1.2.sha256
+python3 /noobia/common/tools/packet_apply.py install argus/watcher/PACKET-1.2.json --from STAGE/watcher-1.2
 python3 /noobia/common/autonomy/senses/wire.py --config /noobia/argus/watcher/wire.json --dry-run
 #   -> Argus reads it (expect: no probe, drift about 0.2 s, wlan0 up, no events) and says go or no
 sudo install -m 644 argus/watcher/units/argus-wire.{service,timer} argus/watcher/units/argus-boot-clock.service /etc/systemd/system/
@@ -97,7 +97,7 @@ Verify:
 sudo systemctl disable --now argus-wire.timer; sudo systemctl disable argus-boot-clock.service
 sudo rm /etc/systemd/system/argus-wire.{service,timer} /etc/systemd/system/argus-boot-clock.service
 sudo systemctl daemon-reload
-rm /noobia/common/autonomy/senses/{wire,boot_clock}.py      # 1.1's files stay
+python3 /noobia/common/tools/packet_apply.py rollback watcher-1.2   # removes only what 1.2 alone created
 ```
 His watcher data (`wire.jsonl`, `boot_clock.json`, state) stays his.
 

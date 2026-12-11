@@ -1,0 +1,65 @@
+{
+ "packet": "watcher-1.1",
+ "files": [
+  {
+   "path": "common/autonomy/sense.py",
+   "sha256": "116ec4868945774c288610170d3f46d90ba95f7ec2ca69f1ec01b843f8c517f2",
+   "mode": "0775"
+  },
+  {
+   "path": "common/autonomy/viewlog.py",
+   "sha256": "5291e8f7acd466bc8f10574d3d29dc4483f57282e136e8ccd8273404deb4fcba",
+   "mode": "0664"
+  },
+  {
+   "path": "common/autonomy/sensekit/__init__.py",
+   "sha256": "3dd765f594f1e2cd9d08fbeddb2621c5983860bce94184af95570ea534a4e162",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/sensekit/kit.py",
+   "sha256": "56c98df6e53ffa10bc5ecaa23adf6a6767449211c0faad47dcc328055d8a746d",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/sensekit/state.py",
+   "sha256": "bcea689750612af1006e86682ea34eb6c7e228688d0886883cc8a6fe6f4af64d",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/sensekit/loop.py",
+   "sha256": "25ea02cc15adf36d36c44c56bea5eacc90bbdcf34a05c9d42b96a10a9f8d4199",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/senses/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/senses/base.py",
+   "sha256": "192bedcd9a29a449f96f9cea9878334549ef1c97608a45279bad7b7a31340054",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/senses/capture_gap.py",
+   "sha256": "bcc541d9901b6cc5b69bece1bbb5e4d324e663327fb9ec9d177ad3eae2a44b87",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/watcher/capture_gap.json",
+   "sha256": "14e04ad65d5578549d9f330e262166b7e0615f048bccadc49cab0158e7bf6cdc",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/watcher/units/argus-capture-gap.service",
+   "sha256": "28db5640e3aa64b1895b678cd041473ba78fc0d21e2b5fd58e5711e027d5029a",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/watcher/units/argus-capture-gap.timer",
+   "sha256": "06eccd9e93c3f069e291857f80185da6531aa5efd52b591aa472af5f3d9c41b8",
+   "mode": "0644"
+  }
+ ]
+}

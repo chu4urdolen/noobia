@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Install a hash-pinned packet's files with a receipt, and roll it back exactly.  (`packet-apply`)
+
+Runs on the target machine, after `pinned_sync.py` has staged the files.
+
+    packet-apply install MANIFEST.json --from STAGE_DIR [--root /noobia]
+    packet-apply rollback PACKET [--root /noobia]
+    packet-apply list
+
+The manifest format is the one pinned_sync uses: {"packet": NAME, "files": [{"path", "sha256", "mode"}]}.
+
+Install checks every staged file's hash and mode before it touches anything. It then
+installs each file atomically. A file it replaces is first copied to the backup folder.
+The receipt records, for each path, whether it was "created", "replaced" (with the old
+hash) or already "same".
+
+Rollback works through the receipt in reverse order:
+- it restores what it replaced and removes what it created;
+- it leaves alone a file whose content has changed since (a later packet's version);
+- it leaves alone a file that another packet still installed also lists (shared files).
+Every one of these choices is reported. Nothing outside the manifest's paths is touched.
+Output: one JSON object. Exit 0 = done, 1 = refused or failed (nothing half-done on refusal).
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+
+NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
+SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+SAFE_PATH = re.compile(r"^[A-Za-z0-9_./-]+$")
+
+
+def state_dir() -> Path:
+    if os.environ.get("PACKET_APPLY_STATE"):
+        return Path(os.environ["PACKET_APPLY_STATE"])
+    if os.access("/var/lib/noobia", os.W_OK):
+        return Path("/var/lib/noobia/packets")
+    return Path.home() / ".local/state/noobia/packets"
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def safe_relative(value: str) -> Path:
+    path = Path(value)
+    if (not SAFE_PATH.fullmatch(value) or path.is_absolute()
+            or any(part in ("", ".", "..") for part in path.parts)):
+        raise ValueError(f"unsafe path: {value!r}")
+    return path
+
+
+def load_manifest(path: Path) -> dict:
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if not SAFE_NAME.fullmatch(str(manifest.get("packet", ""))):
+        raise ValueError("packet must be a simple name")
+    for item in manifest.get("files") or []:
+        safe_relative(item["path"])
+        if not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) or not re.fullmatch(r"0[0-7]{3}", item["mode"]):
+            raise ValueError(f"bad sha256 or mode for {item['path']}")
+    if not manifest.get("files"):
+        raise ValueError("manifest has no files")
+    return manifest
+
+
+def receipts(state: Path) -> dict[str, dict]:
+    found = {}
+    for f in sorted((state / "receipts").glob("*.json")) if (state / "receipts").is_dir() else []:
+        found[f.stem] = json.loads(f.read_text())
+    return found
+
+
+def install(manifest_path: Path, stage: Path, root: Path, state: Path) -> dict:
+    manifest = load_manifest(manifest_path)
+    name = manifest["packet"]
+    if name in receipts(state):
+        raise ValueError(f"{name} is already installed; roll it back first")
+    for item in manifest["files"]:                          # check everything before touching anything
+        src = stage / item["path"]
+        if src.is_symlink() or not src.is_file() or sha(src) != item["sha256"]:
+            raise ValueError(f"staged file missing or hash mismatch: {item['path']}")
+    backups = state / "backups" / name
+    owners = {f["path"]: n for n, r in receipts(state).items() for f in r["files"]}
+    entries, made_dirs = [], []
+    for item in manifest["files"]:
+        src, dst = stage / item["path"], root / item["path"]
+        if dst.is_symlink():
+            raise ValueError(f"target is a symlink: {item['path']}")
+        if dst.exists() and sha(dst) == item["sha256"]:
+            os.chmod(dst, int(item["mode"], 8))
+            entry = {"path": item["path"], "action": "same", "sha256": item["sha256"]}
+            if item["path"] in owners:          # put there by another packet: the last one out removes it
+                entry["owner"] = owners[item["path"]]
+            entries.append(entry)
+            continue
+        entry = {"path": item["path"], "sha256": item["sha256"]}
+        if dst.exists():
+            keep = backups / item["path"]
+            keep.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            shutil.copy2(dst, keep)
+            entry.update(action="replaced", previous_sha256=sha(dst), previous_mode=f"{dst.stat().st_mode & 0o777:04o}")
+        else:
+            entry["action"] = "created"
+        missing = [d for d in [dst.parent, *dst.parent.parents] if not d.exists() and root in d.parents]
+        for d in reversed(missing):
+            d.mkdir()
+            made_dirs.append(str(d.relative_to(root)))
+        tmp = dst.with_name(f".{dst.name}.packet-new")
+        shutil.copyfile(src, tmp)
+        os.chmod(tmp, int(item["mode"], 8))
+        tmp.replace(dst)
+        entries.append(entry)
+    receipt = {"packet": name, "installed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "root": str(root), "files": entries, "dirs": made_dirs}
+    (state / "receipts").mkdir(parents=True, exist_ok=True, mode=0o700)
+    made = set(json.loads((state / "dirs.json").read_text())) if (state / "dirs.json").exists() else set()
+    (state / "dirs.json").write_text(json.dumps(sorted(made | set(made_dirs))) + "\n")
+    (state / "receipts" / f"{name}.json").write_text(json.dumps(receipt, indent=1) + "\n")
+    return {"ok": True, "packet": name, "files": {e["path"]: e["action"] for e in entries}}
+
+
+def rollback(name: str, root: Path, state: Path) -> dict:
+    found = receipts(state)
+    if name not in found:
+        raise ValueError(f"{name} is not installed (no receipt)")
+    others = {p["path"] for n, r in found.items() if n != name for p in r["files"]}
+    report = {}
+    for entry in reversed(found[name]["files"]):
+        path, dst = entry["path"], root / entry["path"]
+        if path in others:
+            report[path] = "kept: another installed packet lists it"
+        elif entry["action"] == "same" and not entry.get("owner"):
+            report[path] = "kept: was already there before this packet"
+        elif not dst.exists():
+            report[path] = "already gone"
+        elif sha(dst) != entry["sha256"]:
+            report[path] = "kept: changed since this packet"
+        elif entry["action"] in ("created", "same"):          # "same" here: its owning packet is gone
+            dst.unlink()
+            for cached in (dst.parent / "__pycache__").glob(f"{dst.stem}.*.pyc") if dst.suffix == ".py" else []:
+                cached.unlink()
+            report[path] = "removed"
+        else:
+            keep = state / "backups" / name / path
+            tmp = dst.with_name(f".{dst.name}.packet-old")
+            shutil.copyfile(keep, tmp)
+            os.chmod(tmp, int(entry["previous_mode"], 8))
+            tmp.replace(dst)
+            report[path] = "restored"
+    # Folders any packet created are pruned once empty, whichever packet empties them.
+    made = set(json.loads((state / "dirs.json").read_text())) if (state / "dirs.json").exists() else set()
+    for rel in sorted(made, key=lambda d: len(Path(d).parts), reverse=True):
+        d = root / rel
+        cache = d / "__pycache__"
+        if cache.is_dir() and not any(cache.iterdir()):
+            cache.rmdir()
+        try:
+            d.rmdir()                                          # only if empty: never removes others' files
+            made.discard(rel)
+        except FileNotFoundError:
+            made.discard(rel)
+        except OSError:
+            pass
+    (state / "dirs.json").write_text(json.dumps(sorted(made)) + "\n")
+    (state / "receipts" / f"{name}.json").unlink()
+    shutil.rmtree(state / "backups" / name, ignore_errors=True)
+    return {"ok": True, "packet": name, "files": report}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("install"); p.add_argument("manifest"); p.add_argument("--from", dest="stage", required=True)
+    p.add_argument("--root", default=str(NOOBIA))
+    p = sub.add_parser("rollback"); p.add_argument("packet"); p.add_argument("--root", default=str(NOOBIA))
+    sub.add_parser("list")
+    args = parser.parse_args(argv)
+    state = state_dir()
+    try:
+        if args.cmd == "install":
+            result = install(Path(args.manifest), Path(args.stage), Path(args.root), state)
+        elif args.cmd == "rollback":
+            result = rollback(args.packet, Path(args.root), state)
+        else:
+            result = {"ok": True, "installed": {n: r["installed_at"] for n, r in receipts(state).items()}}
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
+        return 1
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

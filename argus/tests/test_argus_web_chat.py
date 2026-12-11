@@ -13,7 +13,9 @@ import argus_web_chat as chat
 OLD, NEW = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
 
 
-class NewConversationTest(unittest.TestCase):
+class ChatFiles(unittest.TestCase):
+    """Every chat file lives in a throwaway folder."""
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -24,6 +26,8 @@ class NewConversationTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.turns = []
 
+
+class NewConversationTest(ChatFiles):
     def codex(self, *replies):
         replies = list(replies)
 
@@ -69,6 +73,46 @@ class NewConversationTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "still answering"):
                     chat.new_conversation()
         self.assertTrue(chat.STATE.exists())
+
+
+class CutOffTurnTest(ChatFiles):
+    """A turn that runs out of time is logged with his last words, never lost (2026-12-12, message 1555)."""
+
+    def fake_codex(self, script):
+        codex = Path(chat.LOG).parent.parent / "codex"
+        codex.parent.mkdir(parents=True, exist_ok=True)
+        codex.write_text("#!/bin/sh\n" + script)
+        codex.chmod(0o700)
+        for name, value in {"CODEX": codex, "TURN_LIMIT_S": 2}.items():
+            patcher = patch.object(chat, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_cut_off_turn_keeps_his_words(self):
+        self.fake_codex("cat > /dev/null\n"
+                        "echo '{\"type\":\"thread.started\",\"thread_id\":\"%s\"}'\n"
+                        "echo '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Halfway there\"}}'\n"
+                        "exec sleep 30\n" % OLD)
+        answer = chat.chat("Hello")
+        self.assertTrue(answer["cut_off"])
+        self.assertTrue(answer["reply"].startswith("Halfway there"))
+        self.assertIn("cut off after 0 minutes", answer["reply"])
+        row = chat.history(0)["items"][-1]
+        self.assertEqual((row["text"], row["cut_off"]), ("Hello", True))
+        self.assertEqual(chat.saved_session(), OLD)
+
+    def test_cut_off_before_any_message(self):
+        self.fake_codex("cat > /dev/null\nexec sleep 30\n")
+        answer = chat.chat("Hello")
+        self.assertIn("had sent no message yet", answer["reply"])
+        self.assertEqual(len(chat.history(0)["items"]), 1)
+
+    def test_finished_turn_is_unchanged(self):
+        self.fake_codex("cat > /dev/null\n"
+                        "echo '{\"type\":\"thread.started\",\"thread_id\":\"%s\"}'\n"
+                        "echo '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Done\"}}'\n" % OLD)
+        answer = chat.chat("Hello")
+        self.assertEqual(answer, {"reply": "Done", "n": 1})
 
 
 if __name__ == "__main__":

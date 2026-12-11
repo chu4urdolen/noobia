@@ -23,6 +23,17 @@ to look at (Forge note numbers, ledger dates). Answer with the handoff only and 
 CODEX = Path.home() / ".local/bin/codex"
 FORGE_TALK_STATE = Path.home() / ".local/state/noobia/forge-talk"
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
+# Local Qwen serves one request at a time and can queue behind Lynx for many minutes, so a long
+# turn is normal. The bridge on Nexus (argus_bridge.py) waits a little longer than this.
+TURN_LIMIT_S = 1800
+
+
+class TurnCutOff(ValueError):
+    """The turn ran out of time; it carries what Argus had said so far, so the turn is not lost."""
+
+    def __init__(self, session, said):
+        super().__init__(f"Argus did not finish within {TURN_LIMIT_S // 60} minutes")
+        self.session, self.said = session, said
 
 
 def saved_session():
@@ -46,7 +57,15 @@ def chat(message):
         if handoffs:
             prompt = (f"[This is a new page conversation. Your handoff from the last one is in {handoffs[-1]}, "
                       f"if you want to read it.]\n\n{message}")
-        session, reply = run_turn(session, prompt)
+        extra = {}
+        try:
+            session, reply = run_turn(session, prompt)
+        except TurnCutOff as cut:
+            # Log the turn anyway: the page and Forge talk show his last words and why they stop.
+            session, extra = cut.session, {"cut_off": True}
+            note = (f"[This turn was cut off after {TURN_LIMIT_S // 60} minutes, before Argus finished "
+                    "(local Qwen was busy). Anything he meant to do after this point did not happen.]")
+            reply = f"{cut.said}\n\n{note}" if cut.said else note + " He had sent no message yet."
         if session and UUID.fullmatch(session):
             temporary = STATE.with_suffix(".tmp")
             temporary.write_text(json.dumps({"session_id": session}))
@@ -54,8 +73,8 @@ def chat(message):
             temporary.replace(STATE)
             heartbeat()
         reply = reply[:30000]
-        number = append_turn(message, reply)
-        return {"reply": reply, "n": number}
+        number = append_turn(message, reply, **extra)
+        return {"reply": reply, "n": number, **extra}
 
 
 def new_conversation():
@@ -101,15 +120,31 @@ def run_turn(session, message):
                    "-c", 'approval_policy="never"', "-C", str(NOOBIA / "argus"), "-"]
     try:
         run = subprocess.run(command, input=message, text=True, capture_output=True,
-                             timeout=600, check=False)  # local Qwen may queue behind other work
+                             timeout=TURN_LIMIT_S, check=False)
     except subprocess.TimeoutExpired as exc:
-        raise ValueError("Argus did not answer within ten minutes") from exc
+        out = exc.stdout or ""
+        if isinstance(out, bytes):  # TimeoutExpired keeps bytes even with text=True
+            out = out.decode("utf-8", "replace")
+        session, said, _ = read_events(out, session)
+        raise TurnCutOff(session, said) from exc
+    session, reply, failure = read_events(run.stdout, session)
+    if run.returncode or not reply:
+        # Codex reports a failed turn (such as a spent usage limit) on stdout, not stderr.
+        why = failure or run.stderr.strip()[-300:] or "Argus returned no message"
+        raise ValueError("Argus chat failed: " + why[:300])
+    return session, reply
+
+
+def read_events(stdout, session):
+    """Codex's JSON events -> (session, his last message, failure reason)."""
     reply = ""
     failure = ""
-    for line in run.stdout.splitlines():
+    for line in stdout.splitlines():
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict):
             continue
         if event.get("type") == "error":
             failure = str(event.get("message") or failure)
@@ -121,11 +156,7 @@ def run_turn(session, message):
             item = event.get("item") or {}
             if item.get("type") == "agent_message":
                 reply = item.get("text", "")
-    if run.returncode or not reply:
-        # Codex reports a failed turn (such as a spent usage limit) on stdout, not stderr.
-        why = failure or run.stderr.strip()[-300:] or "Argus returned no message"
-        raise ValueError("Argus chat failed: " + why[:300])
-    return session, reply
+    return session, reply, failure
 
 
 def append_turn(message, reply, **extra):

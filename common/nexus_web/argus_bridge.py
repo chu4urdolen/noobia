@@ -49,11 +49,11 @@ def memories(query=""):
 
 
 def new_conversation():
-    return call("argus_web_chat.py", "--new", timeout=615)
+    return call("argus_web_chat.py", "--new", timeout=1815)  # Argus's own turn limit (TURN_LIMIT_S) is 1800 s
 
 
 def chat(message):
-    return call("argus_web_chat.py", payload=json.dumps({"message": message}).encode(), timeout=615)
+    return call("argus_web_chat.py", payload=json.dumps({"message": message}).encode(), timeout=1815)  # Argus's own turn limit (TURN_LIMIT_S) is 1800 s
 
 
 def heartbeat():

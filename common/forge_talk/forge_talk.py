@@ -542,7 +542,7 @@ def deliver_lynx(sender: str, message: str) -> str:
 
 
 def argus_chat_job(msg_id: int) -> int:
-    """Background worker: one turn of Argus's page chat with the logged message (takes up to 10 min: Argus thinks on local Qwen)."""
+    """Background worker: one turn of Argus's page chat with the logged message (up to 30 min: Argus thinks on local Qwen, which may be busy)."""
     with db() as conn:
         row = conn.execute("SELECT text FROM messages WHERE id = ?", (msg_id,)).fetchone()
     if not row:
@@ -550,7 +550,12 @@ def argus_chat_job(msg_id: int) -> int:
     sys.path.insert(0, str(NOOBIA / "common/nexus_web"))
     import argus_bridge
     try:
-        reply = argus_bridge.chat(row[0]).get("reply", "")
+        answer = argus_bridge.chat(row[0])
+        reply = answer.get("reply", "")
+        if answer.get("cut_off"):
+            update_message(msg_id, "delivered", "Argus took it, but his turn was cut off before he finished; "
+                           "his last words: " + reply[:500])
+            return 0
         update_message(msg_id, "delivered", "Argus took it in his page-chat conversation; his reply: " + reply[:500])
         return 0
     except Exception as exc:
@@ -681,7 +686,7 @@ def say(sender: str, target: str, message: str) -> dict:
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
         return {"ok": True, "id": msg_id, "to": noob.name, "conversation_id": cid, "route": route,
-                "status": "sending", "detail": "handed to Argus's page chat; he takes it in his next turn (up to 3 min); no reply comes back to you"}
+                "status": "sending", "detail": "handed to Argus's page chat; he takes it in his next turn (it can take up to 30 min while local Qwen is busy); no reply comes back to you"}
     elif route in ("tmux", "argus-tmux"):
         status, detail = deliver_terminal(noob, found, text)
         if status == "waiting":

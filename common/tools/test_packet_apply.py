@@ -37,7 +37,8 @@ class PacketApplyTest(unittest.TestCase):
         return manifest
 
     def install(self, name, files):
-        return pa.install(self.packet(name, files).read_bytes(), self.stage / name, self.root, self.state)
+        return pa.install(self.packet(name, files).read_bytes(), self.stage / name, self.root, self.state,
+                          allow_unpinned=True)
 
     def read(self, path):
         return (self.root / path).read_text()
@@ -88,7 +89,7 @@ class PacketApplyTest(unittest.TestCase):
         manifest = self.packet("p1", {"common/a.py": "a", "common/b.py": "b"})
         (self.stage / "p1/common/b.py").write_text("tampered")
         with self.assertRaisesRegex(ValueError, "hash mismatch"):
-            pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state)
+            pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state, allow_unpinned=True)
         self.assertFalse((self.root / "common/a.py").exists())
         self.assertEqual(pa.receipts(self.state), {})
 
@@ -111,7 +112,7 @@ class PacketApplyTest(unittest.TestCase):
         manifest = self.packet("p1", {"common/a.py": "a"})
         os.chmod(self.stage / "p1/common/a.py", 0o600)
         with self.assertRaisesRegex(ValueError, "mode 0600 is not 0644"):
-            pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state)
+            pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state, allow_unpinned=True)
 
     def test_existing_identical_file_gets_its_old_mode_back(self):
         f = self.root / "common/autonomy/viewlog.py"
@@ -134,10 +135,10 @@ class PacketApplyTest(unittest.TestCase):
             return real(src, dst, *a, **k)
         with mock.patch.object(pa.shutil, "copyfile", failing):
             with self.assertRaises(OSError):
-                pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state)
+                pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state, allow_unpinned=True)
         self.assertEqual(pa.receipts(self.state)["p1"]["status"], "installing")
         with self.assertRaisesRegex(ValueError, "cut off"):
-            pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state)
+            pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state, allow_unpinned=True)
         report = pa.rollback("p1", self.root, self.state)["files"]
         self.assertEqual(report["common/new/a.py"], "removed")
         self.assertEqual(report["common/b.py"], "kept: still the old file (install was cut off before it)")
@@ -156,6 +157,19 @@ class PacketApplyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             pa.install(manifest.replace(b'"p1"', b'"p2"'), wrong, self.root, self.state)
 
+    def test_unpinned_stage_refused_unless_allowed(self):
+        manifest = self.packet("p1", {"common/a.py": "a"}).read_bytes()
+        with self.assertRaisesRegex(ValueError, "not a pinned stage folder"):
+            pa.install(manifest, self.stage / "p1", self.root, self.state)
+        self.assertEqual(pa.receipts(self.state), {})
+
+    def test_rollback_clears_half_written_copies(self):
+        self.install("p1", {"common/a.py": "a"})
+        stray = self.root / "common/.a.py.packet-new"
+        stray.write_text("half")
+        pa.rollback("p1", self.root, self.state)
+        self.assertFalse(stray.exists())
+
     def test_state_folder_is_required(self):
         os.environ.pop("PACKET_APPLY_STATE", None)
         with self.assertRaisesRegex(ValueError, "give --state"):
@@ -166,7 +180,7 @@ class PacketApplyTest(unittest.TestCase):
         with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(manifest.read_bytes()))), \
                 mock.patch("sys.stdout", new_callable=io.StringIO) as out:
             code = pa.main(["--state", str(self.state), "install", "-", "--from", str(self.stage / "p1"),
-                            "--root", str(self.root)])
+                            "--root", str(self.root), "--allow-unpinned"])
         self.assertEqual(code, 0, out.getvalue())
         self.assertEqual(json.loads(out.getvalue())["files"], {"common/a.py": "created"})
 

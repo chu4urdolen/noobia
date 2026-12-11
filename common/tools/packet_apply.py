@@ -9,8 +9,9 @@ Runs on the target machine, after `pinned_sync.py` has staged the files.
 
 --state (or $PACKET_APPLY_STATE) is required: receipts and backups live where the
 packet says, never in a silent default. MANIFEST may be "-" (stdin), so it can be piped
-from the machine that staged it. When the stage folder is pinned_sync's
-<packet>-<12 hex> folder, the manifest's SHA-256 must start with those 12 characters.
+from the machine that staged it. The stage folder must be pinned_sync's
+<packet>-<12 hex> folder, and the manifest's SHA-256 must start with those 12 characters
+(--allow-unpinned lifts this, for a local stage made by hand).
 
 The manifest format is the one pinned_sync uses: {"packet": NAME, "files": [{"path", "sha256", "mode"}]}.
 
@@ -94,10 +95,12 @@ def write_receipt(state: Path, receipt: dict) -> None:
     tmp.replace(state / "receipts" / f"{receipt['packet']}.json")
 
 
-def install(raw: bytes, stage: Path, root: Path, state: Path) -> dict:
+def install(raw: bytes, stage: Path, root: Path, state: Path, allow_unpinned: bool = False) -> dict:
     manifest = load_manifest(raw)
     name = manifest["packet"]
     pinned = re.fullmatch(r"(.+)-([0-9a-f]{12})", stage.name)        # pinned_sync's <packet>-<digest> folder
+    if not pinned and not allow_unpinned:
+        raise ValueError(f"{stage.name} is not a pinned stage folder (<packet>-<12 hex>); --allow-unpinned to accept")
     if pinned and (pinned.group(1) != name or not hashlib.sha256(raw).hexdigest().startswith(pinned.group(2))):
         raise ValueError(f"manifest {name} does not match the staged packet {stage.name}")
     if name in receipts(state):
@@ -161,6 +164,8 @@ def rollback(name: str, root: Path, state: Path) -> dict:
     report = {}
     for entry in reversed(found[name]["files"]):
         path, dst = entry["path"], root / entry["path"]
+        for leftover in (dst.with_name(f".{dst.name}.packet-new"), dst.with_name(f".{dst.name}.packet-old")):
+            leftover.unlink(missing_ok=True)                   # a copy cut off half-way
         if path in others:
             report[path] = "kept: another installed packet lists it"
         elif entry["action"] == "same" and not entry.get("owner"):
@@ -214,6 +219,7 @@ def main(argv=None) -> int:
     parser.add_argument("--state", help="folder for receipts and backups (required, or $PACKET_APPLY_STATE)")
     p = sub.add_parser("install"); p.add_argument("manifest", help="manifest file, or - for stdin"); p.add_argument("--from", dest="stage", required=True)
     p.add_argument("--root", default=str(NOOBIA))
+    p.add_argument("--allow-unpinned", action="store_true", help="accept a stage folder not named <packet>-<digest>")
     p = sub.add_parser("rollback"); p.add_argument("packet"); p.add_argument("--root", default=str(NOOBIA))
     sub.add_parser("list")
     args = parser.parse_args(argv)
@@ -221,7 +227,7 @@ def main(argv=None) -> int:
         state = state_dir(args.state)
         if args.cmd == "install":
             raw = sys.stdin.buffer.read(1 << 20) if args.manifest == "-" else Path(args.manifest).read_bytes()
-            result = install(raw, Path(args.stage), Path(args.root), state)
+            result = install(raw, Path(args.stage), Path(args.root), state, allow_unpinned=args.allow_unpinned)
         elif args.cmd == "rollback":
             result = rollback(args.packet, Path(args.root), state)
         else:

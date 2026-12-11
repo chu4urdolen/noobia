@@ -1,0 +1,30 @@
+[Unit]
+Description=Argus autonomy harness on Debian
+After=network-online.target systemd-journald.service
+Wants=network-online.target
+ConditionPathExists=/noobia/argus/noob.json
+
+[Service]
+Type=simple
+User=argus
+Group=argus
+WorkingDirectory=/noobia
+Environment=NOOBIA=/noobia
+Environment=NOOB_CONFIG=/noobia/argus/noob.json
+Environment=PYTHONPATH=/noobia
+ExecStartPre=/usr/bin/python3 /noobia/common/autonomy/autonomyd.py --config /noobia/argus/noob.json --check
+ExecStart=/usr/bin/python3 /noobia/common/autonomy/autonomyd.py --config /noobia/argus/noob.json
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/noobia/argus/data /noobia/argus/private
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

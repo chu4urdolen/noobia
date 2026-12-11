@@ -74,7 +74,9 @@ Preflight: packet 1.1 is installed and verified;
 `systemctl list-unit-files 'argus-wire*' 'argus-boot-clock*'` shows nothing.
 
 ```sh
-python3 /noobia/common/tools/packet_apply.py install argus/watcher/PACKET-1.2.json --from STAGE/watcher-1.2
+# on Nexus, after pinned_sync staged it in $STAGE_12:
+ssh argus "python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets install $STAGE_12/manifest.json --from $STAGE_12"
+# then on the Pi:
 python3 /noobia/common/autonomy/senses/wire.py --config /noobia/argus/watcher/wire.json --dry-run
 #   -> Argus reads it (expect: no probe, drift about 0.2 s, wlan0 up, no events) and says go or no
 sudo install -m 644 argus/watcher/units/argus-wire.{service,timer} argus/watcher/units/argus-boot-clock.service /etc/systemd/system/
@@ -97,7 +99,7 @@ Verify:
 sudo systemctl disable --now argus-wire.timer; sudo systemctl disable argus-boot-clock.service
 sudo rm /etc/systemd/system/argus-wire.{service,timer} /etc/systemd/system/argus-boot-clock.service
 sudo systemctl daemon-reload
-python3 /noobia/common/tools/packet_apply.py rollback watcher-1.2   # removes only what 1.2 alone created
+python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets rollback watcher-1.2   # removes only what 1.2 alone created
 ```
 His watcher data (`wire.jsonl`, `boot_clock.json`, state) stays his.
 

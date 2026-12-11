@@ -5,7 +5,9 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import io
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import packet_apply as pa  # noqa: E402
@@ -28,13 +30,14 @@ class PacketApplyTest(unittest.TestCase):
             src = self.stage / name / path
             src.parent.mkdir(parents=True, exist_ok=True)
             src.write_text(text)
+            os.chmod(src, 0o644)
             items.append({"path": path, "sha256": hashlib.sha256(text.encode()).hexdigest(), "mode": "0644"})
         manifest = self.stage / f"{name}.json"
         manifest.write_text(json.dumps({"packet": name, "files": items}))
         return manifest
 
     def install(self, name, files):
-        return pa.install(self.packet(name, files), self.stage / name, self.root, self.state)
+        return pa.install(self.packet(name, files).read_bytes(), self.stage / name, self.root, self.state)
 
     def read(self, path):
         return (self.root / path).read_text()
@@ -85,12 +88,13 @@ class PacketApplyTest(unittest.TestCase):
         manifest = self.packet("p1", {"common/a.py": "a", "common/b.py": "b"})
         (self.stage / "p1/common/b.py").write_text("tampered")
         with self.assertRaisesRegex(ValueError, "hash mismatch"):
-            pa.install(manifest, self.stage / "p1", self.root, self.state)
+            pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state)
         self.assertFalse((self.root / "common/a.py").exists())
         self.assertEqual(pa.receipts(self.state), {})
 
     def test_same_file_already_present_is_not_removed_by_rollback(self):
         (self.root / "common/autonomy/viewlog.py").write_text("v")
+        os.chmod(self.root / "common/autonomy/viewlog.py", 0o644)
         self.install("p1", {"common/autonomy/viewlog.py": "v"})
         report = pa.rollback("p1", self.root, self.state)["files"]
         self.assertEqual(report["common/autonomy/viewlog.py"], "kept: was already there before this packet")
@@ -100,13 +104,71 @@ class PacketApplyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.install("p1", {"../etc/passwd": "x"})
         self.install("p2", {"common/a.py": "a"})
-        with self.assertRaisesRegex(ValueError, "already installed"):
+        with self.assertRaisesRegex(ValueError, "receipt already"):
             self.install("p2", {"common/a.py": "a"})
 
-    def test_cli_prints_one_json_line(self):
-        os.environ["PACKET_APPLY_STATE"] = str(self.state)
-        self.addCleanup(os.environ.pop, "PACKET_APPLY_STATE")
-        self.assertEqual(pa.main(["list"]), 0)
+    def test_staged_mode_must_match(self):
+        manifest = self.packet("p1", {"common/a.py": "a"})
+        os.chmod(self.stage / "p1/common/a.py", 0o600)
+        with self.assertRaisesRegex(ValueError, "mode 0600 is not 0644"):
+            pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state)
+
+    def test_existing_identical_file_gets_its_old_mode_back(self):
+        f = self.root / "common/autonomy/viewlog.py"
+        f.write_text("v"); os.chmod(f, 0o600)
+        self.install("p1", {"common/autonomy/viewlog.py": "v"})
+        self.assertEqual(pa.mode_of(f), "0644")
+        report = pa.rollback("p1", self.root, self.state)["files"]
+        self.assertEqual(report["common/autonomy/viewlog.py"], "kept: was already there; its mode restored")
+        self.assertEqual(pa.mode_of(f), "0600")
+
+    def test_install_cut_off_half_way_can_be_rolled_back(self):
+        (self.root / "common/b.py").write_text("old b")
+        manifest = self.packet("p1", {"common/new/a.py": "a", "common/b.py": "new b", "common/c.py": "c"})
+        real, calls = pa.shutil.copyfile, []
+
+        def failing(src, dst, *a, **k):
+            calls.append(dst)
+            if len(calls) == 3:                      # a.py, b.py's backup, then b.py's new copy fails
+                raise OSError("disk full")
+            return real(src, dst, *a, **k)
+        with mock.patch.object(pa.shutil, "copyfile", failing):
+            with self.assertRaises(OSError):
+                pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state)
+        self.assertEqual(pa.receipts(self.state)["p1"]["status"], "installing")
+        with self.assertRaisesRegex(ValueError, "cut off"):
+            pa.install(manifest.read_bytes(), self.stage / "p1", self.root, self.state)
+        report = pa.rollback("p1", self.root, self.state)["files"]
+        self.assertEqual(report["common/new/a.py"], "removed")
+        self.assertEqual(report["common/b.py"], "kept: still the old file (install was cut off before it)")
+        self.assertEqual(self.read("common/b.py"), "old b")
+        self.assertFalse((self.root / "common/new").exists())
+        self.assertFalse((self.root / "common/c.py").exists())
+
+    def test_manifest_must_match_the_pinned_stage_folder(self):
+        manifest = self.packet("p1", {"common/a.py": "a"}).read_bytes()
+        digest = hashlib.sha256(manifest).hexdigest()
+        pinned = self.stage / f"p1-{digest[:12]}"
+        (self.stage / "p1").rename(pinned)
+        self.assertTrue(pa.install(manifest, pinned, self.root, self.state)["ok"])
+        wrong = self.stage / "p2-000000000000"
+        (wrong / "common").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            pa.install(manifest.replace(b'"p1"', b'"p2"'), wrong, self.root, self.state)
+
+    def test_state_folder_is_required(self):
+        os.environ.pop("PACKET_APPLY_STATE", None)
+        with self.assertRaisesRegex(ValueError, "give --state"):
+            pa.state_dir(None)
+
+    def test_cli_with_manifest_on_stdin(self):
+        manifest = self.packet("p1", {"common/a.py": "a"})
+        with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(manifest.read_bytes()))), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            code = pa.main(["--state", str(self.state), "install", "-", "--from", str(self.stage / "p1"),
+                            "--root", str(self.root)])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(json.loads(out.getvalue())["files"], {"common/a.py": "created"})
 
 
 if __name__ == "__main__":

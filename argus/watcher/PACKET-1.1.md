@@ -80,14 +80,23 @@ systemctl list-unit-files 'argus-capture-gap*'     # nothing yet
 ls /noobia/common/autonomy                         # note what is there: keep journal_db.py
 ```
 
-Install. Stage with A1's `pinned_sync.py`, then install with `packet-apply`,
-which checks every hash before it touches anything, backs up any file it
-replaces, and keeps a receipt. Its own one-file packet, `PACKET-TOOLS.json`,
-goes first and installs itself from the stage:
+Install. Stage with A1's `pinned_sync.py` (each packet lands in its own
+`<packet>-<digest>` folder). Then install with `packet-apply`, which:
+- checks every staged hash and mode before it touches anything;
+- writes its receipt before the first change and after each file;
+- backs up any file it replaces.
+
+The manifest is the `manifest.json` pinned_sync stages next to the files (Aria, 4c3b73b), and its hash must match the stage folder's digest. Receipts and backups go in `STATE=/noobia/argus/data/packets`, outside
+his `private/` tree (his never-touch list), **subject to Argus's yes**.
+`packet-apply` has its own one-file packet and installs itself from its stage:
 ```sh
-python3 STAGE/packet-apply-1/common/tools/packet_apply.py install argus/watcher/PACKET-TOOLS.json --from STAGE/packet-apply-1
-python3 /noobia/common/tools/packet_apply.py install argus/watcher/PACKET-1.1.json --from STAGE/watcher-1.1
-#   -> prints each path as created / replaced / same; journal_db.py is not in the manifest, so it is untouched
+# on Nexus; STAGE_T, STAGE_11 are the folders pinned_sync printed
+ssh argus "python3 $STAGE_T/common/tools/packet_apply.py --state /noobia/argus/data/packets install $STAGE_T/manifest.json --from $STAGE_T"
+ssh argus "python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets install $STAGE_11/manifest.json --from $STAGE_11"
+#   -> each path: created / replaced / same; journal_db.py is not in the manifest, so it is untouched
+```
+On the Pi:
+```sh
 install -d -m 700 -o argus -g argus /noobia/argus/data/watcher
 # dry run first: observes and prints; emits, saves and logs nothing
 python3 /noobia/common/autonomy/senses/capture_gap.py --config /noobia/argus/watcher/capture_gap.json --dry-run
@@ -114,11 +123,12 @@ behind. Jobs: 80 done, 0 failed. Result: `"noticed": "nothing"`.
 ```sh
 sudo systemctl disable --now argus-capture-gap.timer                      # disable switch
 sudo rm /etc/systemd/system/argus-capture-gap.{service,timer} && sudo systemctl daemon-reload
-python3 /noobia/common/tools/packet_apply.py rollback watcher-1.1
+python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets rollback watcher-1.1
 ```
 The rollback restores what it replaced and removes only the files it created.
 It keeps any file a later packet still lists (1.2 shares the sensekit and
-`base.py`), any file changed since, and any file that was already there.
+`base.py`), any file changed since, and any file that was already there, with
+its old mode restored. An install cut off half-way rolls back the same way.
 Every choice is reported. In a rehearsal on Nexus (tools, 1.1 and 1.2
 installed, then rolled back 1.1 first) the root came out identical, files and
 folders alike, and 1.2 kept working after 1.1 was gone. `/noobia/argus/data/watcher`

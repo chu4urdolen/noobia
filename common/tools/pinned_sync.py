@@ -100,6 +100,16 @@ def stage(host: str, stage_root: str, packet: str, files: list[dict], digest: st
     for item, name in zip(files, staged):
         if found.get(name) != item["sha256"]:
             raise RuntimeError(f"remote hash mismatch: {item['path']}")
+    modes = subprocess.run(ssh + ["stat -c '%a %n' -- " +
+                                  " ".join(shlex.quote(path) for path in staged)],
+                           check=True, capture_output=True, text=True, timeout=30)
+    found_modes = {}
+    for line in modes.stdout.splitlines():
+        value, _, name = line.partition(" ")
+        found_modes[name] = value
+    for item, name in zip(files, staged):
+        if found_modes.get(name) != str(int(item["mode"], 8)):
+            raise RuntimeError(f"remote mode mismatch: {item['path']}")
     return target
 
 
@@ -107,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--host", default="argus")
-    parser.add_argument("--stage-root", default="/noobia/argus/private/install-staging")
+    parser.add_argument("--stage-root", default=str(NOOBIA / "argus/private/install-staging"))
     parser.add_argument("--apply", action="store_true", help="stage on the host; default is offline verify")
     args = parser.parse_args(argv)
     try:

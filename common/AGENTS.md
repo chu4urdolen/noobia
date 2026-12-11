@@ -202,7 +202,13 @@ gathering, including Forge notes and journal exports, verifies the capture, and
 reports readiness to the coordinator. The coordinator waits for those reports
 and for Lynx's readiness, checks the devices' live state, and performs the
 graceful shutdown commands in this order: **Argus's Pi, Lynx's phone, Nexus
-last**. A Noob who is idle with no open conversation and holds no locks,
+last**. When cued for his final sweep, Argus completes the work, waits a
+bounded time for any dependency he triggered, verifies the result, and sends
+**READY** or **BLOCKED** to the coordinator in that same turn. He may hand off
+an unfinished sweep only by naming its blocker and owner. If his answer does
+not arrive, the coordinator cues him once more, checks his live state, and
+pauses the shutdown until readiness is established; silence or a timeout is
+not readiness. A Noob who is idle with no open conversation and holds no locks,
 uncommitted work, or in-flight tasks counts as ready: an idle, empty session is
 safe to shut down without a readiness message. Verify each device is offline
 before proceeding. If a device is not ready or a shutdown is unsafe, pause the

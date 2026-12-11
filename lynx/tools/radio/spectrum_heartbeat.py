@@ -25,13 +25,13 @@ SOCK_PATH = Path(os.environ.get("LYNX_MIXER_SOCK", "/run/lynx/audio_mixer.sock")
 SAMPLE_RATE = 48000
 VALID_MODES = ("warm", "shimmer", "quiet")
 
-# Pentatonic root notes (Hz, around octave 2-3) mapped from dominant channel
+# Pentatonic root notes (Hz, octave 4 — clearly audible on a phone micro-speaker)
 _ROOT_NOTES: list[tuple[str, float]] = [
-    ("C3", 130.81),
-    ("D3", 146.83),
-    ("E3", 164.81),
-    ("G3", 196.00),
-    ("A3", 220.00),
+    ("C4", 261.63),
+    ("D4", 293.66),
+    ("E4", 329.63),
+    ("G4", 392.00),
+    ("A4", 440.00),
 ]
 
 
@@ -72,9 +72,9 @@ def spectrum_to_rhythm(data: dict[str, Any], mode: str = "warm") -> dict[str, An
 
     chan_num = _channel_number(dominant)
     note_name, hum_hz = _ROOT_NOTES[chan_num % len(_ROOT_NOTES)]
-    # Sub-bass lub-dub fundamental an octave below the hum
-    lub_hz = round(hum_hz * 0.5, 2)
-    dub_hz = round(lub_hz * 1.25, 2)
+    # Warm heartbeat fundamental (audible on phone speakers via 1x/2x/3x harmonics)
+    lub_hz = round(hum_hz * 0.75, 2)
+    dub_hz = round(hum_hz * 1.0, 2)
 
     shimmer = min(1.0, (fiveg_aps / 8.0) + (0.25 if fiveg_crowded else 0.0))
     if mode == "shimmer":
@@ -117,7 +117,7 @@ def render_beat_pcm(rhythm: dict[str, Any], beat_index: int = 0, total_beats: in
     shimmer = float(rhythm["shimmer"])
     mode = str(rhythm.get("mode") or "warm")
 
-    base_vol = 0.09 if mode == "quiet" else 0.15
+    base_vol = 0.18 if mode == "quiet" else 0.34
     scale = 32767.0 * base_vol
     dub_delay_s = min(0.24, period_s * 0.27)
     two_pi = 2.0 * math.pi
@@ -130,25 +130,39 @@ def render_beat_pcm(rhythm: dict[str, Any], beat_index: int = 0, total_beats: in
     for i in range(n_frames):
         t = i / SAMPLE_RATE
 
-        # Lub pulse (warm low thump at t=0)
-        lub_env = math.exp(-14.0 * t) * min(1.0, t / 0.012)
-        lub = 0.58 * lub_env * math.sin(two_pi * lub_hz * t)
+        # Lub pulse (warm resonant thump with phone-speaker-audible 2nd & 3rd harmonics)
+        lub_env = math.exp(-11.0 * t) * min(1.0, t / 0.008)
+        lub = lub_env * (
+            0.35 * math.sin(two_pi * lub_hz * t)
+            + 0.42 * math.sin(two_pi * (lub_hz * 2.0) * t)
+            + 0.20 * math.sin(two_pi * (lub_hz * 3.0) * t) * math.exp(-8.0 * t)
+        )
 
-        # Dub pulse (slightly higher, softer, ~0.22s after lub)
+        # Dub pulse (slightly higher, softer answer ~0.22s after lub)
         dt = t - dub_delay_s
         if dt > 0.0:
-            dub_env = math.exp(-18.0 * dt) * min(1.0, dt / 0.010)
-            dub = 0.42 * dub_env * math.sin(two_pi * dub_hz * dt)
+            dub_env = math.exp(-14.0 * dt) * min(1.0, dt / 0.008)
+            dub = dub_env * (
+                0.28 * math.sin(two_pi * dub_hz * dt)
+                + 0.34 * math.sin(two_pi * (dub_hz * 2.0) * dt)
+                + 0.14 * math.sin(two_pi * (dub_hz * 3.0) * dt) * math.exp(-10.0 * dt)
+            )
         else:
             dub = 0.0
 
-        # Continuous soft harmonic hum (root + fifth + gentle 5 GHz shimmer)
-        breath = 0.75 + 0.25 * math.sin(two_pi * (t / period_s))
-        hum_l = 0.22 * breath * math.sin(two_pi * hum_hz * t)
-        hum_r = 0.22 * breath * math.sin(two_pi * (hum_hz * 1.5) * t + 0.35)
+        # Continuous soft harmonic hum (root + fifth + gentle 5 GHz chime shimmer)
+        breath = 0.72 + 0.28 * math.sin(two_pi * (t / period_s))
+        hum_l = 0.22 * breath * (
+            0.6 * math.sin(two_pi * hum_hz * t)
+            + 0.4 * math.sin(two_pi * (hum_hz * 2.0) * t)
+        )
+        hum_r = 0.22 * breath * (
+            0.6 * math.sin(two_pi * (hum_hz * 1.5) * t + 0.35)
+            + 0.4 * math.sin(two_pi * (hum_hz * 3.0) * t + 0.35)
+        )
         if shimmer > 0.01:
-            shim_hz = hum_hz * 3.0
-            shim = 0.10 * shimmer * breath * math.sin(two_pi * shim_hz * t)
+            shim_hz = hum_hz * 4.0
+            shim = 0.14 * shimmer * breath * math.sin(two_pi * shim_hz * t)
             hum_l += shim
             hum_r += shim * 0.85
 

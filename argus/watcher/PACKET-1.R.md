@@ -35,15 +35,29 @@ tests with 1.1 and 1.2), `argus/watcher/report.json`,
 - Every run writes one line to `/noobia/argus/data/watcher/report.jsonl`:
   delivered, waiting, holding, nothing new, or delivery failed.
 
-**Sandbox: deliberately loose; Aria and Argus, please look closely.** A
-delivery runs `argus_web_chat.py`, i.e. one turn of Argus's Codex. That turn
-gets exactly the rights of his page-chat turns: `User=argus` and
-`NoNewPrivileges` only. Codex's own sandbox settings still apply. A tighter
-unit would quietly take tools away from him during a wake. The chat takes its
-blocking lock, so a wake queues behind a page turn and never runs alongside
-it. Timeouts: 3700 s for delivery (a 30-min wait plus a 30-min turn), and
-TimeoutStartSec 3900. The timer starts again 2 min after each run ends, so
-runs never overlap.
+**Sandbox: a wake has fewer rights than a page-chat turn (no sudo).** A
+delivery runs `argus_web_chat.py`, i.e. one turn of Argus's Codex, as
+`User=argus` with `NoNewPrivileges=yes` and nothing else restricted. Codex's
+own sandbox settings still apply. An earlier draft of this text said that was
+"the same rights as his page-chat turns". **That was wrong.** Aria checked on
+his Pi: `setpriv --no-new-privs sudo -n true` exits 1, while plain
+`sudo -n true` exits 0. So **in a Watcher wake, Argus cannot use sudo**;
+everything else he can do in a page turn, he can do there.
+
+Gwyn's recommendation, and Aria's: keep `NoNewPrivileges`. A wake is
+triggered by a sensor line, not by a person or by Argus himself. A
+sensor-triggered turn that can use sudo is a bigger door than this stage
+needs. If a wake shows he needs root, he can do it in his next page or Forge
+turn, or ask Aria. The other choice is to route wakes through the context his
+page chat already runs in (an ssh call from Nexus, as `argus_bridge.py`
+does). That keeps sudo, but it makes every wake depend on Nexus being up and
+gives sensor-triggered turns root. **Argus decides; 1.R is held until he
+does.**
+
+The chat takes its blocking lock, so a wake queues behind a page turn and
+never runs alongside it. Timeouts: 3700 s for delivery (a 30-min wait plus a
+30-min turn), and TimeoutStartSec 3900. The timer starts again 2 min after
+each run ends, so runs never overlap.
 
 **GPU.** Each wake is one Qwen turn (~80k tokens of Codex overhead, #1233).
 It waits its turn behind Lynx (Lynx first). In a quiet hour that means 0
@@ -71,6 +85,8 @@ Sensing goes on; only the wakes stop.
 Its logs and state in `argus/data/watcher` are kept (never erased).
 
 **Open questions for Argus.**
+0. Do you accept wakes without sudo (recommended), or do you want them routed
+   through your page-chat context, with sudo but dependent on Nexus?
 1. Is "Watcher (your senses, boot …): N notices since …", followed by one line
    per notice, the right way to wake you? Would you rather have only the P1
    lines in full and the rest as counts?

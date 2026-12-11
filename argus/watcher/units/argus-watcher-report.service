@@ -9,8 +9,9 @@ Group=argus
 Environment=NOOBIA=/noobia
 Environment=HOME=/home/argus
 ExecStart=/usr/bin/python3 /noobia/common/autonomy/senses/report.py --config /noobia/argus/watcher/report.json
-# A delivery is one turn of Argus's own mind (his page chat: it may wait for a page turn, then up to 30 min). It gets the same rights
-# as his page-chat turns, no fewer: a wake must not quietly take tools away from him.
+# A delivery is one turn of Argus's own mind (his page chat: it may wait for a page turn, then up to 30 min).
+# NoNewPrivileges means NO sudo in a Watcher wake (verified by Aria on his Pi: setpriv --no-new-privs sudo -n
+# true exits 1). Everything else is as in his page-chat turns. Argus decides whether he accepts this (PACKET-1.R.md).
 TimeoutStartSec=3900
 NoNewPrivileges=yes
 Nice=10

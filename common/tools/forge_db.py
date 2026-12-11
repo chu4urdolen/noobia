@@ -204,6 +204,13 @@ def tag_name(raw: str) -> str:
     return name
 
 
+def note_ids(db: sqlite3.Connection) -> dict[str, int]:
+    """The newest note id overall and the newest archived one (Argus's history takes only archived notes)."""
+    live = db.execute("SELECT COALESCE(MAX(id), 0) FROM project_notes").fetchone()[0]
+    archived = db.execute("SELECT COALESCE(MAX(id), 0) FROM project_notes_archive").fetchone()[0]
+    return {"max_note_id": max(live, archived), "max_archived_note_id": archived}
+
+
 def tag_map(db: sqlite3.Connection) -> dict[tuple[str, str], list[str]]:
     found: dict[tuple[str, str], list[str]] = {}
     for row in db.execute("SELECT source, key, tag FROM tag_links ORDER BY tag"):
@@ -1150,7 +1157,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             counts = {t: db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                       for t in ("projects", "nexus_paths", "project_notes", "tags", "tag_links", "embeddings")}
-            result = {**counts, "db": str(DB), "meaning_model": active_model()}
+            result = {**counts, **note_ids(db), "db": str(DB), "meaning_model": active_model()}
     except (OSError, ValueError, sqlite3.Error) as exc:
         print(f"forge-db: {exc}", file=sys.stderr)
         return 2

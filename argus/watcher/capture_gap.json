@@ -1,0 +1,17 @@
+{
+  "about": "Argus's capture-gap watcher (Watcher stage 1.1). His words and thresholds; the code is common/autonomy/senses/capture_gap.py. Tune freely.",
+  "log": "/noobia/argus/data/watcher/capture_gap.jsonl",
+  "state": "/noobia/argus/data/watcher/state/capture_gap.json",
+  "pause_temp_c": 80,
+  "feeds": [
+    {"name": "forge_export", "db": "/noobia/argus/data/history.sqlite3",
+     "sql": "SELECT max(captured_at) FROM forge_exports", "max_age_h": 30},
+    {"name": "ledger", "db": "/noobia/argus/data/history.sqlite3",
+     "sql": "SELECT max(created_at) FROM daily_ledgers", "max_age_h": 30}
+  ],
+  "notes": {"db": "/noobia/argus/data/history.sqlite3",
+            "sql": "SELECT max(CAST(source_id AS INTEGER)) FROM forge_records WHERE kind='note'",
+            "pushed": "/home/argus/.local/state/noobia/forge-talk/presence.json",
+            "pushed_key": "forge.max_archived_note_id", "grace_h": 2},
+  "jobs": {"db": "/noobia/argus/data/jobs.sqlite3", "stuck_min": 30}
+}

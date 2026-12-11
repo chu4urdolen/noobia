@@ -202,6 +202,19 @@ class LiveContacts(unittest.TestCase):
         self.assertTrue([r for r in book["contacts"] if r["name"] == "Aria"][0]["message"]["can"])
 
 
+class PushedForgeIds(unittest.TestCase):
+    """Argus's capture-gap sense compares his record with this pushed number; it never asks Nexus."""
+
+    def test_presence_carries_note_ids_and_survives_a_missing_forge(self):
+        ft._FORGE_IDS.update(at=time.time(), ids={"max_note_id": 9, "max_archived_note_id": 7})
+        noob = ft.Noob("argus", "Argus", "argus")
+        self.assertEqual(ft.presence_snapshot(noob, {})["forge"]["max_archived_note_id"], 7)
+        ft._FORGE_IDS.update(at=0.0, ids=None)
+        with patch.dict(sys.modules, {"forge_db": None}):          # import fails -> field absent, push goes on
+            self.assertIsNone(ft.presence_snapshot(noob, {})["forge"])
+        ft._FORGE_IDS.update(at=0.0, ids=None)
+
+
 class Council(unittest.TestCase):
     MEMBERS = ["Aria", "Banshee", "Gwyn", "Dushich", "Lynx", "Argus"]
     ALL_OPEN = {k: {"conversation_id": "c-" + k} for k in ("aria", "banshee", "gwyn", "dushich", "lynx", "argus")}

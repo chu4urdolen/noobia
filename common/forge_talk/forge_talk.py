@@ -16,6 +16,7 @@ session file. `presence_service.py` runs it continuously and debounces it into
 from __future__ import annotations
 
 import base64
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
@@ -796,8 +797,27 @@ def open_council_brief() -> dict | None:
     return {"id": c["id"], "phase": c["phase"], "opened_at": c["opened_at"]}
 
 
+_FORGE_IDS: dict = {"at": 0.0, "ids": None}
+
+
+def forge_note_ids() -> dict | None:
+    """Newest note ids, through forge_db itself; cached 60 s. Pushed so a Noob never has to ask Nexus."""
+    if time.time() - _FORGE_IDS["at"] < 60:
+        return _FORGE_IDS["ids"]
+    try:
+        sys.path.insert(0, str(NOOBIA / "common/tools"))
+        import forge_db
+        with closing(forge_db.connect()) as db:
+            ids = forge_db.note_ids(db)
+    except Exception:  # noqa: BLE001  the push must go on; the field is then absent
+        ids = None
+    _FORGE_IDS.update(at=time.time(), ids=ids)
+    return ids
+
+
 def presence_snapshot(noob: Noob, rows: dict, contacts: dict | None = None) -> dict:
     return {"heartbeat": time.time(), "me": noob.name, "contacts": contacts, "council": open_council_brief(),
+            "forge": forge_note_ids(),
             "noobs": {k: {"noob": r.get("noob"), "online": r.get("online"),
                           "conversation_id": r.get("conversation_id"), "detail": r.get("detail")}
                       for k, r in rows.items()}}

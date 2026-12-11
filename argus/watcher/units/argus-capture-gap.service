@@ -1,0 +1,25 @@
+[Unit]
+Description=Argus capture-gap watcher (Watcher 1.1): read-only look at his record, one log line per run
+After=time-sync.target
+
+[Service]
+Type=oneshot
+User=argus
+Group=argus
+Environment=NOOBIA=/noobia
+Environment=NOOBIA_VIEWS_SINK=syslog
+ExecStart=/usr/bin/python3 /noobia/common/autonomy/senses/capture_gap.py --config /noobia/argus/watcher/capture_gap.json
+TimeoutStartSec=60
+Nice=10
+IOSchedulingClass=idle
+# Passive by construction: no network at all, a read-only system, writes only to its own folder.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/noobia/argus/data/watcher
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

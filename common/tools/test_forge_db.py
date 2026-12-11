@@ -320,6 +320,17 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ForgeDbNoteIdsTest(ForgeDbTest):
+    def test_stats_names_newest_note_and_newest_archived(self):
+        self.assertEqual(run("note", "add", "Rose", "first", "--by", "Gwyn")[0], 0)
+        self.assertEqual(run("note", "add", "Rose", "second", "--by", "Gwyn", "--done")[0], 0)
+        stats = json.loads(run("--json", "stats")[1])
+        self.assertEqual((stats["max_note_id"], stats["max_archived_note_id"]), (2, 0))
+        self.assertEqual(run("note", "archive", "Rose", "--move", "--by", "Dushich")[0], 0)
+        stats = json.loads(run("--json", "stats")[1])
+        self.assertEqual((stats["max_note_id"], stats["max_archived_note_id"]), (2, 2))
+
+
 class ForgeDbProjectSetTest(ForgeDbTest):
     """`project set` updates hardware readiness and description."""
 

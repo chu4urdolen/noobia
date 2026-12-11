@@ -311,6 +311,37 @@ class AgentTest(unittest.TestCase):
             self.assertIn('To Banshee: Hello across the Forge!', spoken_file.read_text())
             self.assertIn('Hello across the Forge!', ans)
 
+    def test_forge_say_not_double_spoken_when_speak_already_called(self):
+        def send(base, key, payload):
+            return {'status': 'completed', 'output': [
+                {'type': 'function_call', 'name': 'forge_say',
+                 'arguments': '{"to": "Banshee", "message": "Ready for the test!"}', 'call_id': 'c1'},
+                {'type': 'function_call', 'name': 'speak',
+                 'arguments': '{"text": "I heard the call and I am ready."}', 'call_id': 'c2'},
+            ]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'forge_say.json').write_text(json.dumps({
+                'description': 'Forge talk',
+                'parameters': {'type': 'object', 'properties': {
+                    'to': {'type': 'string'}, 'message': {'type': 'string'}},
+                    'required': ['to', 'message'], 'additionalProperties': False}
+            }))
+            (root / 'forge_say.sh').write_text('#!/bin/sh\nprintf \'{"ok": true}\'\n')
+            spoken_log = root / 'spoken.log'
+            (root / 'speak.json').write_text(json.dumps({
+                'description': 'Speak',
+                'parameters': {'type': 'object', 'properties': {'text': {'type': 'string'}},
+                               'required': ['text'], 'additionalProperties': False}
+            }))
+            (root / 'speak.sh').write_text(f'#!/bin/sh\ncat >> {spoken_log}\nprintf "\\n" >> {spoken_log}\nprintf "said\\n"\n')
+            catalog = Catalog(root)
+            respond('SENSE: You heard someone say: "talk to Banshee".', catalog=catalog,
+                    choose=lambda: ('http://local', 'model', 'secret'), send=send)
+            lines = [ln for ln in spoken_log.read_text().splitlines() if ln.strip()]
+            self.assertEqual(len(lines), 1, f'expected exactly 1 speak call, got {lines!r}')
+
     def test_persistent_conversation_memory_with_context_shifting(self):
         with tempfile.TemporaryDirectory() as directory:
             mem_file = Path(directory) / 'conversation.json'

@@ -50,6 +50,7 @@ MACRO_EVERY = 5      # one macro (close-up) look per five
 REAR = ("wide", "back")   # rear eyes; "back" is the macro
 FRONT_WITH_EVERY_LOOK = True   # front camera picture after each rear one
 SCENE_EVERY_S = 300  # a caption-only scene is spoken at most every 5 minutes
+DARK_REPEAT_S = 600.0  # while the room stays dark, emit at most one P0 heartbeat per 10 min
 
 
 def boot_id() -> str:
@@ -173,9 +174,12 @@ def _look_once(camera, state, sense, t, dry_run, look, n_cams):
         was_dark = state.get(f"was_dark_{cam}", False)
         state[f"was_dark_{cam}"] = True
         is_transition = not was_dark
-        p = 1 if is_transition else 0
-        emitted.append(emit_line(sense, p, "camera", "dark",
-                                 fields={"cam": cam}, text="too dark to see much", dry_run=dry_run))
+        last_dark = float(state.get(f"last_dark_emit_{cam}", -1e12))
+        if is_transition or (t - last_dark) >= DARK_REPEAT_S:
+            p = 1 if is_transition else 0
+            state[f"last_dark_emit_{cam}"] = t
+            emitted.append(emit_line(sense, p, "camera", "dark",
+                                     fields={"cam": cam}, text="too dark to see much", dry_run=dry_run))
     elif not objects and caption:
         state[f"was_dark_{cam}"] = False
         was_scene = state.get(f"last_scene_caption_{cam}")

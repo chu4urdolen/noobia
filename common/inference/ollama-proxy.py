@@ -11,6 +11,8 @@ import hmac
 import json
 from pathlib import Path
 import secrets
+import select
+import socket
 import threading
 import time
 from urllib.parse import urlsplit
@@ -30,6 +32,92 @@ GPU_INFERENCE_PATHS = {"/v1/chat/completions", "/v1/responses", "/api/chat", "/a
 MAX_BODY = 16 * 1024 * 1024
 LOW_PRIORITY_IDLE_WAIT_S = 0.0
 DEFAULT_TICKET_TTL_S = 30.0
+CLIENT_DISCONNECT_POLL_S = 0.25
+
+
+def enable_tcp_keepalive(sock: socket.socket, idle_s: int = 15, intvl_s: int = 5, count: int = 3) -> None:
+    """Enable TCP keepalive on accepted sockets so silent Wi-Fi drops surface in ~30s."""
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        if hasattr(socket, "TCP_KEEPIDLE"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, idle_s)
+        if hasattr(socket, "TCP_KEEPINTVL"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, intvl_s)
+        if hasattr(socket, "TCP_KEEPCNT"):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, count)
+    except OSError:
+        pass
+
+
+def _client_socket_closed(client_sock: socket.socket) -> bool:
+    """Return True if the client closed its half of the TCP connection (CLOSE-WAIT / RST)."""
+    try:
+        fd = client_sock.fileno()
+    except (OSError, ValueError):
+        return True
+    if fd < 0:
+        return True
+    poller = select.poll()
+    rdhup = getattr(select, "POLLRDHUP", 0)
+    poller.register(fd, select.POLLIN | select.POLLERR | select.POLLHUP | rdhup)
+    events = poller.poll(0)
+    if not events:
+        return False
+    _, mask = events[0]
+    if mask & (select.POLLERR | select.POLLHUP | rdhup):
+        return True
+    if mask & select.POLLIN:
+        try:
+            peek = client_sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+            return peek == b""
+        except BlockingIOError:
+            return False
+        except OSError:
+            return True
+    return False
+
+
+def _abort_upstream(upstream_conn: HTTPConnection) -> None:
+    """Force-unblock a blocking upstream HTTPConnection to Ollama."""
+    sock = getattr(upstream_conn, "sock", None)
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            sock.close()
+        except OSError:
+            pass
+    try:
+        upstream_conn.close()
+    except OSError:
+        pass
+
+
+@contextmanager
+def abort_on_client_disconnect(client_sock: socket.socket | None,
+                               upstream_conn: HTTPConnection,
+                               poll_s: float = CLIENT_DISCONNECT_POLL_S):
+    """Cancel an in-flight Ollama request if the LAN client drops mid-generation."""
+    if client_sock is None:
+        yield
+        return
+    stop = threading.Event()
+
+    def _watch() -> None:
+        while not stop.wait(poll_s):
+            if _client_socket_closed(client_sock):
+                _abort_upstream(upstream_conn)
+                return
+
+    watcher = threading.Thread(target=_watch, name="client-disconnect-watch", daemon=True)
+    watcher.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        watcher.join(timeout=1.0)
 
 
 class GpuArbiter:
@@ -369,23 +457,25 @@ class Handler(BaseHTTPRequestHandler):
             self._forward_post(path, body)
 
     def _forward_post(self, path: str, body: bytes) -> None:
+        enable_tcp_keepalive(self.connection)
         connection = HTTPConnection("127.0.0.1", 11434, timeout=300)
         headers_sent = False
         started, tail, status = time.monotonic(), b"", 0
         try:
-            connection.request("POST", path, body=body,
-                               headers={"Content-Type": "application/json"})
-            response = connection.getresponse()
-            status = response.status
-            self.send_response(response.status)
-            self.send_header("Content-Type", response.getheader("Content-Type", "application/json"))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            headers_sent = True
-            while chunk := response.read1(65536):
-                tail = (tail + chunk)[-usage_ledger.TAIL:]
-                self.wfile.write(chunk)
-                self.wfile.flush()
+            with abort_on_client_disconnect(self.connection, connection):
+                connection.request("POST", path, body=body,
+                                   headers={"Content-Type": "application/json"})
+                response = connection.getresponse()
+                status = response.status
+                self.send_response(response.status)
+                self.send_header("Content-Type", response.getheader("Content-Type", "application/json"))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                headers_sent = True
+                while chunk := response.read1(65536):
+                    tail = (tail + chunk)[-usage_ledger.TAIL:]
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             pass  # Client disconnected during a streamed response.
         except (OSError, HTTPException):
@@ -446,6 +536,7 @@ class DushichOllamaHandler(BaseHTTPRequestHandler):
             self._forward(method, body)
 
     def _forward(self, method: str, body: bytes | None) -> None:
+        enable_tcp_keepalive(self.connection)
         connection = HTTPConnection("127.0.0.1", 11434, timeout=600)
         headers_sent = False
         try:
@@ -453,20 +544,21 @@ class DushichOllamaHandler(BaseHTTPRequestHandler):
             ctype = self.headers.get("Content-Type")
             if ctype:
                 fwd_headers["Content-Type"] = ctype
-            connection.request(method, self.path, body=body, headers=fwd_headers)
-            response = connection.getresponse()
-            self.send_response(response.status)
-            for hdr in ("Content-Type", "Cache-Control"):
-                val = response.getheader(hdr)
-                if val:
-                    self.send_header(hdr, val)
-            if not response.getheader("Cache-Control"):
-                self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            headers_sent = True
-            while chunk := response.read1(65536):
-                self.wfile.write(chunk)
-                self.wfile.flush()
+            with abort_on_client_disconnect(self.connection, connection):
+                connection.request(method, self.path, body=body, headers=fwd_headers)
+                response = connection.getresponse()
+                self.send_response(response.status)
+                for hdr in ("Content-Type", "Cache-Control"):
+                    val = response.getheader(hdr)
+                    if val:
+                        self.send_header(hdr, val)
+                if not response.getheader("Cache-Control"):
+                    self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                headers_sent = True
+                while chunk := response.read1(65536):
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             pass
         except (OSError, HTTPException):

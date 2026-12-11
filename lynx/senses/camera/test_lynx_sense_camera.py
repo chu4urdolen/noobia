@@ -510,6 +510,10 @@ class CaptionAndDarkTest(unittest.TestCase):
                                                   "caption": "A person in a wheelchair in the grass."}
             res, _ = cam.run(state_file=str(Path(tmp.name) / "s.json"), look=look, now=1000, boot="b1")
             self.assertEqual(res["emitted"], ["P1 camera dark cam=wide | too dark to see much"])
+            # Repeated dark frames within DARK_REPEAT_S stay quiet (no dark churn)
             res, _ = cam.run(state_file=str(Path(tmp.name) / "s.json"), look=look, now=1060, boot="b1")
-            self.assertTrue(res["emitted"][0].startswith("P0 camera dark"), "said once per 5 minutes")
+            self.assertEqual(res["emitted"], [])
+            # After DARK_REPEAT_S, a single P0 heartbeat is emitted
+            res, _ = cam.run(state_file=str(Path(tmp.name) / "s.json"), look=look, now=1000 + cam.DARK_REPEAT_S + 1, boot="b1")
+            self.assertTrue(res["emitted"][0].startswith("P0 camera dark"), "quiet P0 heartbeat after DARK_REPEAT_S")
 

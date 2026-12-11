@@ -21,8 +21,9 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "common"))
 from lynx_sense_kit import Event, run_sense  # noqa: E402
-from lynx_senses_lib import finish  # noqa: E402
+from lynx_senses_lib import base_result, finish  # noqa: E402
 
+DBUS_SOCK = Path("/run/dbus/system_bus_socket")
 DBUS = ["dbus-send", "--system", "--print-reply", "--dest=org.bluez", "/",
         "org.freedesktop.DBus.ObjectManager.GetManagedObjects"]
 _OBJ = re.compile(r'^\s*object path "([^"]+)"')
@@ -110,6 +111,9 @@ def detect(prev: dict, obs: dict, now: float):
 
 
 def run(dry_run: bool = False, state_file: str | None = None, now=None, sense_mod=None, observer=None):
+    if observer is None and not DBUS_SOCK.exists():
+        return (base_result("bluetooth", available=False, emitted=[],
+                            detail="D-Bus system bus not running"), 0)
     return run_sense("bluetooth", observer or observe, detect, dry_run=dry_run,
                      state_file=state_file, now=now, sense_mod=sense_mod)
 

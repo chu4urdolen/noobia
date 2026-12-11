@@ -687,8 +687,9 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             if has_speech:
                 ever_spoke = True
             spoken_now = one_round_answer(output, calls) if has_speech else ''
-            # Verbalize outgoing forge_say messages through her speakers too (Noob 2026-12-03).
-            if speak_tool:
+            # Verbalize outgoing forge_say messages through her speakers too (Noob 2026-12-03),
+            # but only when she did not already speak aloud in this round (avoid double-speak).
+            if speak_tool and not has_speech:
                 for call, answer in list(zip(calls, answers)):
                     if call.get('name') != 'forge_say' or not answer.get('ok'):
                         continue

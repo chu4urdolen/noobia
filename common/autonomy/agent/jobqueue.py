@@ -229,10 +229,15 @@ class JobQueue:
             if not eligible:
                 return None
 
-            # Prioritize direct CHAT / non-sense prompts ahead of background SENSE jobs.
-            non_sense = [item for item in eligible if not item[3]]
-            if non_sense:
-                first_path, first_payload, first_prompt, first_is_sense = non_sense[0]
+            # Prioritize interactive prompts (direct CHAT and live heard speech) ahead of
+            # background SENSE jobs, served FIFO among themselves so spoken voice is never
+            # starved behind later forge_say messages.
+            interactive = [
+                item for item in eligible
+                if (not item[3]) or _is_heard_speech_sentence(item[2])
+            ]
+            if interactive:
+                first_path, first_payload, first_prompt, first_is_sense = interactive[0]
             else:
                 first_path, first_payload, first_prompt, first_is_sense = eligible[0]
             target = self._path(first_path.stem, "running")
@@ -256,8 +261,9 @@ class JobQueue:
                     first_path.unlink(missing_ok=True)
                 else:
                     os.replace(first_path, target)
-                for extra_path, _, _, _ in sense_batch[1:]:
-                    extra_path.unlink(missing_ok=True)
+                for extra_path, _, _, _ in sense_batch:
+                    if extra_path != first_path:
+                        extra_path.unlink(missing_ok=True)
                 self._sync_dir()
                 return first_path.stem, merged_prompt
 

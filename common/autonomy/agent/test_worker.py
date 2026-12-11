@@ -459,22 +459,42 @@ class WorkerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             queue = JobQueue(Path(directory) / 'jobs')
             s1 = queue.create_job('SENSE: Spectrum alert: new SSID: Foo.', event_ids=['e1'])
-            s2 = queue.create_job('SENSE: You heard someone say: "Hello Lynx".', event_ids=['e2'])
+            s2 = queue.create_job('SENSE: Spectrum alert: new SSID: Bar.', event_ids=['e2'])
             c1 = queue.create_job('CHAT: Tom says hi')
 
-            # CHAT jumps ahead of accumulated SENSE jobs.
+            # CHAT jumps ahead of accumulated background SENSE jobs.
             claimed_id, claimed_prompt = queue.claim_next()
             self.assertEqual(claimed_id, c1)
             self.assertEqual(claimed_prompt, 'CHAT: Tom says hi')
             queue.finish(c1, True, 'hi')
 
-            # Next claim coalesces s1 + s2 into ONE turn with heard speech first and both event_ids.
+            # Next claim coalesces s1 + s2 into ONE turn with both event_ids.
             sid, sprompt = queue.claim_next()
             self.assertEqual(sid, s1)
-            self.assertTrue(sprompt.startswith('SENSE: You heard someone say: "Hello Lynx".'))
             self.assertIn('Spectrum alert: new SSID: Foo.', sprompt)
+            self.assertIn('Spectrum alert: new SSID: Bar.', sprompt)
             self.assertEqual(queue.get_event_ids(sid), ['e1', 'e2'])
             self.assertIsNone(queue.claim_next())
+
+    def test_claim_next_serves_heard_speech_fifo_with_chat(self):
+        with tempfile.TemporaryDirectory() as directory:
+            queue = JobQueue(Path(directory) / 'jobs')
+            s1 = queue.create_job('SENSE: Spectrum alert: new SSID: Foo.', event_ids=['e1'])
+            time.sleep(0.01)
+            v1 = queue.create_job('SENSE: You heard someone say: "Hello Lynx".', event_ids=['e2'])
+            time.sleep(0.01)
+            c1 = queue.create_job('CHAT: Banshee: hi')
+
+            # Live heard speech arrived before later CHAT, so it runs first (coalescing s1 with speech first).
+            claimed_id, claimed_prompt = queue.claim_next()
+            self.assertEqual(claimed_id, v1)
+            self.assertTrue(claimed_prompt.startswith('SENSE: You heard someone say: "Hello Lynx".'))
+            self.assertIn('Spectrum alert: new SSID: Foo.', claimed_prompt)
+            self.assertEqual(queue.get_event_ids(claimed_id), ['e1', 'e2'])
+            queue.finish(claimed_id, True, 'hi')
+
+            # CHAT runs next.
+            self.assertEqual(queue.claim_next(), (c1, 'CHAT: Banshee: hi'))
 
     def test_drain_pending_sense_absorbs_new_senses_and_preserves_chat(self):
         with tempfile.TemporaryDirectory() as directory:

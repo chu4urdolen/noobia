@@ -205,5 +205,54 @@ class GpuArbiterTest(unittest.TestCase):
             self.assertEqual(arb.status()["holder"], "low")
 
 
+class ClientDisconnectGuardTest(unittest.TestCase):
+    def test_abort_on_client_disconnect_unblocks_hung_upstream(self):
+        import socket
+        from http.client import HTTPConnection, HTTPException
+
+        # Simulated client <-> proxy socketpair (closing client_peer puts proxy_end into CLOSE-WAIT)
+        proxy_end, client_peer = socket.socketpair()
+        # Simulated hung upstream server that accepts but never replies
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 0))
+        port = srv.getsockname()[1]
+        srv.listen(1)
+        accepted = []
+
+        def _accept():
+            conn, _ = srv.accept()
+            accepted.append(conn)
+
+        at = threading.Thread(target=_accept, daemon=True)
+        at.start()
+
+        upstream = HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            t0 = time.monotonic()
+            # Close client peer shortly after upstream request blocks
+            def _drop_client():
+                time.sleep(0.1)
+                client_peer.close()
+
+            threading.Thread(target=_drop_client, daemon=True).start()
+            with self.assertRaises((OSError, HTTPException)):
+                with proxy.abort_on_client_disconnect(proxy_end, upstream, poll_s=0.05):
+                    upstream.request("POST", "/v1/responses", body=b"{}")
+                    upstream.getresponse()
+            elapsed = time.monotonic() - t0
+            self.assertLess(elapsed, 1.5, "hung upstream was not aborted promptly on client disconnect")
+        finally:
+            upstream.close()
+            proxy_end.close()
+            try:
+                client_peer.close()
+            except OSError:
+                pass
+            for c in accepted:
+                c.close()
+            srv.close()
+
+
 if __name__ == "__main__":
     unittest.main()

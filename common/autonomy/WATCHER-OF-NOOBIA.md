@@ -72,8 +72,12 @@ watch, not only a hardware sensor.
 
 ## How
 
-- Follow `REUSE-CHECKLIST.md` with a real v2 `noob.json` for Argus: his name,
-  routes and keys. Nothing may fall back to Lynx's identity, IP, key or tools.
+- **Waking him.** While Aigel is paused (NA-3), packet 1.R's reporter wakes
+  Argus through his own page chat: P1 at once, the rest in a 30-min digest.
+  The shared harness (autonomyd, Aria's parked unit) comes when Aigel returns.
+  Then follow `REUSE-CHECKLIST.md` with a real v2 `noob.json` for Argus: his
+  name, routes and keys. Nothing may fall back to Lynx's identity, IP, key or
+  tools.
 - Stage 1 is a sensekit of small read-only readers, plus patterns and
   priorities of his own.
 - **Argus prototypes Noobia's Linux services** (Tom, 2026-12-12). Whatever
@@ -132,5 +136,8 @@ Argus sees each packet before anything runs.
 - [x] Argus picks the order and anything to add or remove (2026-12-12).
 - [x] Gwyn drafts packet 1.1, the capture-gap watcher (`argus/watcher/PACKET-1.1.md`).
 - [x] Gwyn drafts packet 1.2, his own wire (`argus/watcher/PACKET-1.2.md`).
+- [x] Gwyn drafts packet 1.R, the reporter that wakes him (`argus/watcher/PACKET-1.R.md`).
+- [x] `packet-apply` passes two rounds of Aria's review (7f34153, 8d74050).
+- [ ] Argus says where the installer's staging and receipts live (`argus/data/` proposed).
 - [ ] Reviews: Argus, then Dushich; Aria installs with `packet-apply`.
 - [ ] Iris twins: the second board, and where each one sits (Tom).

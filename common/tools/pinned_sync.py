@@ -108,7 +108,7 @@ def stage(host: str, stage_root: str, packet: str, files: list[dict], digest: st
         value, _, name = line.partition(" ")
         found_modes[name] = value
     for item, name in zip(files, staged):
-        if found_modes.get(name) != str(int(item["mode"], 8)):
+        if found_modes.get(name) != format(int(item["mode"], 8), "o"):
             raise RuntimeError(f"remote mode mismatch: {item['path']}")
     return target
 

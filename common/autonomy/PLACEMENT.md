@@ -1,6 +1,7 @@
 # Where code lives: Lynx's files or common autonomy
 
-*Rule by Tom, 2026-12-03. Audit and plan by Gwyn, the same day, against `main`.*
+*Rule by Tom, 2026-12-03, widened 2026-12-12 (rule 5). Audit and plan by Gwyn,
+against `main`.*
 
 ## The rule
 
@@ -19,6 +20,14 @@
      `lynx/` and the service loads it by name. This is a plug-in, not a copy.
 4. **Moving code that runs on her phone** is a reviewed install packet, like any
    change on Lynx. Moving repo-only code (tests, builders, docs) needs no packet.
+5. **Anything that works on Linux in general lives in `common/`** (Tom,
+   2026-12-12), not only autonomy code: services, tools and senses that read
+   `ip`, `iw`, `/proc`, `/sys/class/thermal`, logs, or the network. Lynx
+   (Alpine, OpenRC, BusyBox) and Argus (Debian 13, systemd, Pi 5) are both Linux,
+   so **Argus is where networked Linux services are prototyped**: a shared sense
+   proven on his Pi then reaches Lynx by her own packet. Code that runs on both
+   must work with BusyBox and GNU tools alike and ship an OpenRC script and a
+   systemd unit from the same source. Section C lists her Linux-generic code.
 
 ## A. Generic code still in `lynx/`: moves to common
 
@@ -61,6 +70,37 @@ still governed by H6 packets below.
 
 `services/hear` lists Noobia's names (Lynx, Tom, the Noobs) as a Whisper prompt.
 That's shared vocabulary, not a Lynx function, so it stays.
+
+## C. Linux-generic code in Lynx's folder: moves to common (rule 5)
+
+Audit by Gwyn, 2026-12-12, of `lynx/senses/`. The target is a new
+`common/autonomy/senses/<name>/`, built on `sensekit`, with every Lynx value
+(name, `/var/log/lynx`, `/etc/lynx/*`, `lynx-status`) coming from `noob.json`.
+
+| # | Lynx source | Why it is Linux, not Lynx | Lynx-only part that stays |
+|---|---|---|---|
+| C1 | `senses/nexus/` | TCP probe of Nexus | none (address from the contact book) |
+| C2 | `senses/network/` | `ip neigh` / `/proc/net/arp` | none |
+| C3 | `senses/netwatch/` | `ip`, `iw`, `/etc/resolv.conf` | none (`iw` optional: Argus is wired) |
+| C4 | `senses/telepathy/` | fellow Noobs on the LAN | none |
+| C5 | `senses/security/` (security + guard) | log, port-scan, auth, integrity, resource and endpoint watching | her list of watched files (dropbear, inittab) and trusted endpoints, into `noob.json` |
+| C6 | `senses/solitude/`, `senses/inspiration/` | timers over her logs and power mode | her words; paths into `noob.json` |
+| C7 | `senses/agent/` | the S5 agent action view | none |
+| C8 | `senses/wifi/` | `iw` signal, `/sys/class/net/*/carrier` | the `lynx-status` read |
+| C9 | `senses/power/` | thermal zones in `/sys/class/thermal` | battery and gauge (`lynx-status`) |
+| C10 | `senses/bluetooth/` | BlueZ discovery | check its `lynx-netintel` use first |
+
+These stay Lynx's: touch, camera, light, magnet, motion, proximity, slider,
+hearing and cell (her phone hardware and modem).
+
+Still to audit for rule 5: `lynx/tools/agent/` (queue, worker, tool broker:
+already Argus's reference, ARG backlog), `lynx/tools/dns`,
+`lynx/tools/config_snapshot`.
+
+**Order.** A common sense is written once, proven first on Argus (his Watcher
+stage 1, `WATCHER-OF-NOOBIA.md`), then Lynx switches to it in a packet with
+H6a. Until her packet, her installed copies keep running as they are, and her
+old packet documents stay as historical records.
 
 ## Order
 

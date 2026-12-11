@@ -61,6 +61,12 @@ watch, not only a hardware sensor.
   routes and keys. Nothing may fall back to Lynx's identity, IP, key or tools.
 - Stage 1 is a sensekit of small read-only readers, plus patterns and
   priorities of his own.
+- **Argus prototypes Noobia's Linux services** (Tom, 2026-12-12). Whatever
+  works on Linux in general lives in `common/` (`PLACEMENT.md` rule 5). His
+  network readers are Lynx's Linux-generic senses (nexus, network, netwatch,
+  telepathy, guard, thermal; `PLACEMENT.md` section C), moved to
+  `common/autonomy/senses/` and proven first on his Pi (Debian, systemd).
+  Lynx (Alpine, OpenRC) then switches to the same code by her own packet.
 - Each stage is an install packet: files with hashes, preflight, verify,
   disable, rollback. Dushich reviews it, Argus sees the draft first, and Aria
   installs it.
@@ -69,5 +75,6 @@ watch, not only a hardware sensor.
 ## Next
 
 - [ ] Argus picks the order and anything to add or remove (asked 2026-12-10).
-- [ ] Gwyn drafts the stage 1 packet.
+- [ ] Gwyn drafts the stage 1 packet, starting with the shared senses
+      C1-C4 moved to `common/autonomy/senses/`.
 - [ ] Iris twins: the second board, and where each one sits (Tom).

@@ -436,6 +436,15 @@ they are large and machine-specific. Only the operating system and its
 packages, the Ollama service and its models, the cloud agents' own CLIs, and
 `uv` (which builds the runtimes) live outside.
 
+**Linux code belongs in `common/`.** (Noob, 2026-12-12.) A service, tool, or
+sense that works on Linux in general lives in `common/`, even if it was first
+written for one Noob. The Noob's own folder keeps only what is really theirs:
+their hardware readers, boot chain, install packets, and words. Lynx (Alpine,
+OpenRC, BusyBox) and Argus (Debian, systemd) are both Linux, so Argus is the
+place to prototype networked Linux services before they go to Lynx. The plan
+for moving her code is in
+[`common/autonomy/PLACEMENT.md`](/noobia/common/autonomy/PLACEMENT.md).
+
 Start with [the code map](/noobia/docs/CODE-MAP.md) and the relevant inhabitant
 page before changing a device or live service. Put each
 inhabitant's source, instructions, tests, documents, task worktrees, and local

@@ -1,0 +1,26 @@
+[Unit]
+Description=Argus wire sense (Watcher 1.2): Nexus reachability, uplink, clock drift and boot offset
+After=time-sync.target network-online.target
+
+[Service]
+Type=oneshot
+User=argus
+Group=argus
+Environment=NOOBIA=/noobia
+Environment=NOOBIA_VIEWS_SINK=syslog
+ExecStart=/usr/bin/python3 /noobia/common/autonomy/senses/wire.py --config /noobia/argus/watcher/wire.json
+TimeoutStartSec=30
+Nice=10
+IOSchedulingClass=idle
+# The kernel lets it reach Nexus only, and only when Nexus has gone quiet (one connect).
+IPAddressAllow=192.168.100.106/32
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX AF_INET
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/noobia/argus/data/watcher
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

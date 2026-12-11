@@ -1,0 +1,24 @@
+[Unit]
+Description=Argus boot clock: record what the clock said before NTP corrects it (Watcher 1.2)
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-timesyncd.service time-sync.target sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+User=argus
+Group=argus
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/common/autonomy/senses/boot_clock.py --out /noobia/argus/data/watcher/boot_clock.json
+TimeoutStartSec=20
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/noobia/argus/data/watcher
+PrivateTmp=yes
+
+[Install]
+WantedBy=sysinit.target

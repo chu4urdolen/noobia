@@ -25,7 +25,6 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-import subprocess
 import sys
 import time
 
@@ -34,6 +33,7 @@ if str(NOOBIA) not in sys.path:
     sys.path.insert(0, str(NOOBIA))
 
 from common.autonomy.sensekit.kit import Event, run_sense  # noqa: E402
+from common.autonomy.senses.base import boot_id, clock_synced, log_run, temperature_c  # noqa: E402
 
 NAME = "capture"
 URGENT, WARN, ROUTINE = 1, 3, 5
@@ -72,20 +72,8 @@ def pushed_value(path: str, key: str):
         return None
 
 
-def clock_synced() -> bool:
-    try:
-        out = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
-                             capture_output=True, text=True, timeout=5).stdout.strip()
-        return out == "yes"
-    except (OSError, subprocess.TimeoutExpired):
-        return Path("/run/systemd/timesync/synchronized").exists()
 
 
-def temperature_c():
-    try:
-        return int(Path("/sys/class/thermal/thermal_zone0/temp").read_text()) / 1000
-    except (OSError, ValueError):
-        return None
 
 
 class CaptureGap:
@@ -95,7 +83,7 @@ class CaptureGap:
     def observe(self) -> dict:
         c = self.config
         now = self.now_fn()
-        obs = {"boot": Path(c.get("boot_id_file", "/proc/sys/kernel/random/boot_id")).read_text().strip()[:8],
+        obs = {"boot": boot_id(c.get("boot_id_file", "/proc/sys/kernel/random/boot_id")),
                "synced": self.synced_fn(), "temp_c": self.temp_fn()}
         if obs["temp_c"] is not None and obs["temp_c"] >= c.get("pause_temp_c", 80):
             obs["paused"] = True
@@ -174,11 +162,6 @@ class CaptureGap:
         return events, state
 
 
-def append_log(path: Path, record: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    with os.fdopen(fd, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(record, sort_keys=True) + "\n")
 
 
 def run(config: dict, dry_run: bool = False, sense_mod=None, **kw) -> tuple[dict, int]:
@@ -193,13 +176,7 @@ def run(config: dict, dry_run: bool = False, sense_mod=None, **kw) -> tuple[dict
                              state_file=config["state"], now=watcher.now_fn(),
                              sense_mod=None if dry_run else sense_mod)
     if not dry_run:
-        emitted = result.get("emitted", [])
-        append_log(Path(config["log"]), {
-            "t": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "ok": result.get("ok"), "boot": seen.get("boot"), "synced": seen.get("synced"),
-            "paused": seen.get("paused", False), "observed": seen, "emitted": emitted,
-            "noticed": emitted or "nothing", **({"error": result["error"]} if "error" in result else {}),
-        })
+        log_run(config["log"], result, seen)
     return result, code
 
 

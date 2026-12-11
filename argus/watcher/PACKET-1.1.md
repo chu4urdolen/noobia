@@ -51,7 +51,7 @@ by argus.
 |---|---|---|
 | `common/autonomy/sense.py`, `viewlog.py` | same path under `/noobia` | the shared sense-line format and syslog writer |
 | `common/autonomy/sensekit/{__init__,kit,state,loop}.py` | same | the shared sense frame |
-| `common/autonomy/senses/{__init__,capture_gap}.py` | same | **new**: the sense |
+| `common/autonomy/senses/{__init__,base,capture_gap}.py` | same | **new**: the sense, and the helpers every Watcher sense shares (boot id, clock sync, heat, run log) |
 | `argus/watcher/capture_gap.json` | same | **his** feeds and thresholds; tune freely |
 | `argus/watcher/units/argus-capture-gap.{service,timer}` | `/etc/systemd/system/` | a system unit with `User=argus` (he has no linger, so a user timer would not run before login) |
 

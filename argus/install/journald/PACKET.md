@@ -1,7 +1,7 @@
 # Argus persistent journal micro-packet (2026-12-12)
 
-Argus agreed to persistent journald in forge note #1292. Aria installs; Dushich
-reviews. This keeps boot and shutdown evidence on Argus's NVMe, capped at 256 MB.
+Argus agreed to persistent journald in forge note #1292. Aria installs; Gwyn
+reviewed. This keeps boot and shutdown evidence on Argus's NVMe, capped at 256 MB.
 It does not touch his archive or private data.
 
 ## File
@@ -12,15 +12,18 @@ It does not touch his archive or private data.
 
 ## Preflight
 
-On Nexus, verify the source hash above. On the Pi, use the pinned `argus` SSH
-route and check:
+On Nexus, verify the source hash and mode above (`stat -c %a`). On the Pi,
+use the pinned `argus` SSH route and check:
 
 ```sh
-ssh argus 'sudo -n true && sudo -n test -w /var/log && test -f /etc/systemd/journald.conf.d/20-noobia-limited.conf && test ! -e /etc/systemd/journald.conf.d/90-noobia-persistent.conf && systemd-analyze cat-config systemd/journald.conf | tail -35 && journalctl --list-boots --no-pager && df -h /var/log'
+ssh argus 'sudo -n true && sudo -n test -w /var/log && test -f /etc/systemd/journald.conf.d/20-noobia-limited.conf && test -f /usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf && test -f /usr/lib/systemd/journald.conf.d/syslog.conf && test ! -e /etc/systemd/journald.conf.d/90-noobia-persistent.conf && systemd-analyze cat-config systemd/journald.conf | tail -35 && journalctl --list-boots --no-pager && df -h /var/log'
 ```
 
 The 2026-12-12 preflight found `Storage=persistent` in the Noobia 20 drop-in,
 then `Storage=volatile` in `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`.
+The fourth drop-in, `/usr/lib/systemd/journald.conf.d/syslog.conf`, sorts
+after the proposed 90 drop-in but sets only `ForwardToSyslog=yes`; it does not
+change the effective `Storage=` value.
 `/var/log/journal` existed but held no machine-id directory. Only the current
 boot was visible. Do not overwrite an unexpected 90 drop-in.
 
@@ -28,6 +31,7 @@ Argus asked whether `/etc/90` would actually follow `/usr/lib/40`. On his Pi,
 Aria ran `systemd-analyze --root=... cat-config systemd/journald.conf` against
 a disposable tree containing those exact three drop-in names and values. It
 printed `/etc/20`, `/usr/lib/40`, then `/etc/90`, with `Storage=persistent` last.
+The real `syslog.conf` would follow those three without changing `Storage=`.
 The tree was removed; the live config was not changed. The post-install
 `cat-config` check below remains decisive.
 
@@ -52,7 +56,7 @@ run it once while Argus is available.
 ## Verify
 
 ```sh
-ssh argus 'systemd-analyze cat-config systemd/journald.conf | tail -20; systemctl is-active systemd-journald; test -d /var/log/journal/$(cat /etc/machine-id); find /var/log/journal/$(cat /etc/machine-id) -maxdepth 1 -name "*.journal" -printf "%f %s bytes\n"; journalctl --disk-usage; journalctl --list-boots --no-pager'
+ssh argus 'set -e; systemd-analyze cat-config systemd/journald.conf | grep -E "^(Storage|SystemMaxUse|SystemMaxFileSize)="; test "$(systemd-analyze cat-config systemd/journald.conf | sed -n "s/^Storage=//p" | tail -1)" = persistent; systemctl is-active systemd-journald; test -d /var/log/journal/$(cat /etc/machine-id); find /var/log/journal/$(cat /etc/machine-id) -maxdepth 1 -name "*.journal" -printf "%f %s bytes\n"; journalctl --disk-usage; journalctl --list-boots --no-pager'
 ```
 
 The last effective `Storage=` must be `persistent`, `SystemMaxUse=256M`, and

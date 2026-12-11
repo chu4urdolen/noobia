@@ -13,11 +13,15 @@ from pathlib import Path
 import secrets
 import select
 import socket
+import sys
 import threading
 import time
 from urllib.parse import urlsplit
 
 import usage_ledger
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "autonomy"))
+from contacts import get as contact_get  # noqa: E402
 
 
 MODEL_ALIAS = "qwen3.8-27b"
@@ -33,6 +37,18 @@ MAX_BODY = 16 * 1024 * 1024
 LOW_PRIORITY_IDLE_WAIT_S = 0.0
 DEFAULT_TICKET_TTL_S = 30.0
 CLIENT_DISCONNECT_POLL_S = 0.25
+
+
+def priority_for_client(client_ip: str, requested: str = "high") -> str:
+    """Lynx precedes other Noobs; Dushich remains in the low lane.
+
+    Use the contact book as the one source of addresses. An HTTP priority
+    header can request low service but cannot claim Lynx's lane.
+    """
+    if requested == "low":
+        return "low"
+    lynx = contact_get("Lynx")
+    return "lynx" if lynx and lynx.get("ip") == client_ip else "high"
 
 
 def enable_tcp_keepalive(sock: socket.socket, idle_s: int = 15, intvl_s: int = 5, count: int = 3) -> None:
@@ -121,9 +137,10 @@ def abort_on_client_disconnect(client_sock: socket.socket | None,
 
 
 class GpuArbiter:
-    """Strict two-queue GPU arbiter in front of Ollama with ticket-then-fetch support.
+    """Three-lane GPU arbiter in front of Ollama with ticket-then-fetch support.
 
-    - Priority queue ('high'): autonomous Noobs (Lynx, etc.). Always goes next when GPU frees.
+    - Lynx queue ('lynx'): goes next when GPU frees, ahead of Argus.
+    - Other Noobs ('high'): goes before Dushich when Lynx is not waiting.
     - Secondary queue ('low'): Dushich coding / solo / mirrors. Goes immediately when Priority is empty.
     - Tickets: a caller may reserve its turn via reserve_ticket() while continuing to accumulate
       fresh senses, then redeem the ticket via X-Noobia-Ticket on /v1/responses with zero extra wait.
@@ -145,6 +162,7 @@ class GpuArbiter:
         self._slot_gen = 0
         self._ticket: str | None = None
         self._ticket_expires: float = 0.0
+        self._lynx_waiting = 0
         self._high_waiting = 0
         self._low_waiting = 0
         self._last_free_at = self._clock() - self.low_idle_wait_s
@@ -159,13 +177,26 @@ class GpuArbiter:
             self._cond.notify_all()
 
     def _wait_for_slot_locked(self, priority: str) -> None:
-        is_high = priority != "low"
-        if is_high:
-            self._high_waiting += 1
+        if priority == "lynx":
+            self._lynx_waiting += 1
             try:
                 while True:
                     self._expire_stale_ticket_locked()
                     if not self._busy:
+                        break
+                    timeout = max(0.01, self._ticket_expires - self._clock()) if self._ticket else None
+                    self._cond.wait(timeout=timeout)
+            finally:
+                self._lynx_waiting -= 1
+            self._busy = True
+            self._holder = "lynx"
+            self._slot_gen += 1
+        elif priority != "low":
+            self._high_waiting += 1
+            try:
+                while True:
+                    self._expire_stale_ticket_locked()
+                    if not self._busy and self._lynx_waiting == 0:
                         break
                     timeout = max(0.01, self._ticket_expires - self._clock()) if self._ticket else None
                     self._cond.wait(timeout=timeout)
@@ -180,7 +211,7 @@ class GpuArbiter:
                 while True:
                     while True:
                         self._expire_stale_ticket_locked()
-                        if not self._busy and self._high_waiting == 0:
+                        if not self._busy and self._lynx_waiting == 0 and self._high_waiting == 0:
                             break
                         timeout = max(0.01, self._ticket_expires - self._clock()) if self._ticket else None
                         self._cond.wait(timeout=timeout)
@@ -288,6 +319,7 @@ class GpuArbiter:
                 "ollama_queue": oqlen,
                 "holder": self._holder,
                 "ticket_reserved": self._ticket is not None,
+                "lynx_waiting": self._lynx_waiting,
                 "high_waiting": self._high_waiting,
                 "low_waiting": self._low_waiting,
                 "idle_s": round(idle_s, 3),
@@ -422,6 +454,7 @@ class Handler(BaseHTTPRequestHandler):
                                 ttl_s = max(5.0, min(60.0, float(body_obj["ttl_s"])))
                 except (ValueError, UnicodeDecodeError):
                     pass
+            req_priority = priority_for_client(self.client_address[0], req_priority)
             ticket = ARBITER.reserve_ticket(req_priority, ttl_s=ttl_s)
             self.json_reply(200, {"ok": True, "ticket": ticket, "priority": req_priority, "ttl_s": ttl_s})
             return
@@ -449,6 +482,7 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(data, separators=(",", ":")).encode("utf-8")
         needs_gpu = path in GPU_INFERENCE_PATHS
         req_priority = "low" if self.headers.get("X-Noobia-Priority", "").strip().lower() == "low" else "high"
+        req_priority = priority_for_client(self.client_address[0], req_priority)
         ticket_hdr = self.headers.get("X-Noobia-Ticket", "").strip() or None
         if needs_gpu:
             with ARBITER.redeem_or_acquire(ticket_hdr, req_priority):

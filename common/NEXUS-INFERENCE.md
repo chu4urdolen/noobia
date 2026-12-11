@@ -66,6 +66,14 @@ GPU placement and Ollama reported a 17 GB model size. Dushich and LAN clients
 share one runner and queue when it is busy. This is an allocation and
 short-response check, not a sustained long-prompt or thermal test.
 
+**GPU queue order (2026-12-12):** Lynx goes first when she and Argus are both
+waiting for Qwen, then Argus and other Noobs, then Dushich's coding lane.
+The proxy identifies Lynx by the current IP in `common/CONTACT-BOOK.md`; a
+client-supplied priority header can opt into the low lane but cannot claim
+Lynx's lane. A request already running or holding a ticket finishes its turn;
+the rule chooses the next waiting request. The `lynx_waiting`, `high_waiting`,
+and `low_waiting` fields on `/gpu/status` show the queue state.
+
 **Codex clients on the LAN.** Lynx's coder (`lynx/coder/config.toml`) and Argus's Codex on his Pi (`~/.codex/config.toml` there, key inside it, mode 0600) use a `nexus` model provider: `base_url = "http://192.168.100.106:8080/v1"`, `wire_api = "responses"`, model `qwen3.8-27b`. Argus thinks only on local Qwen (Tom, 2026-12-09); his ChatGPT login is disabled because it was Aria's account. A Codex turn carries about 80k tokens of Codex's own overhead.
 
 From another machine, copy the example client and API key through a trusted channel, then set `NOOBIA_INFERENCE_API_KEY` or pass `--key-file`, and add `--url http://192.168.100.106:8080`. The client keeps conversation history in memory and supports `/reset` and `/quit`.

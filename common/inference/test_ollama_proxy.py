@@ -8,6 +8,7 @@ from pathlib import Path
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 
 def _load_proxy():
@@ -23,6 +24,37 @@ proxy = _load_proxy()
 
 
 class GpuArbiterTest(unittest.TestCase):
+    def test_only_contact_book_lynx_ip_gets_first_lane(self):
+        with patch.object(proxy, "contact_get", return_value={"ip": "192.0.2.7"}):
+            self.assertEqual(proxy.priority_for_client("192.0.2.7"), "lynx")
+            self.assertEqual(proxy.priority_for_client("192.0.2.8"), "high")
+            self.assertEqual(proxy.priority_for_client("192.0.2.7", "low"), "low")
+
+    def test_lynx_goes_before_argus_when_both_wait(self):
+        arb = proxy.GpuArbiter()
+        order: list[str] = []
+
+        def wait_for_lane(lane: str):
+            with arb.acquire(lane):
+                order.append(lane)
+
+        with arb.acquire("low"):
+            argus = threading.Thread(target=wait_for_lane, args=("high",))
+            lynx = threading.Thread(target=wait_for_lane, args=("lynx",))
+            argus.start()
+            lynx.start()
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                with arb._cond:
+                    if arb._high_waiting and arb._lynx_waiting:
+                        break
+                time.sleep(0.005)
+            else:
+                self.fail("both clients did not enter the queue")
+        argus.join(timeout=2.0)
+        lynx.join(timeout=2.0)
+        self.assertEqual(order, ["lynx", "high"])
+
     def test_high_priority_acquires_immediately_when_free(self):
         arb = proxy.GpuArbiter(low_idle_wait_s=0.3)
         t0 = time.monotonic()

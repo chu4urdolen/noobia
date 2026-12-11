@@ -87,6 +87,22 @@ watch, not only a hardware sensor.
   installs it.
 - Principle 10 applies: readers pause under load or heat, and nothing reboots.
 
+## Tom's decisions (2026-12-12)
+
+- **Historian tooling follows rule 5**, so it is clear where it runs: its
+  shared code lives in `common/` and runs on his Pi. His archive and
+  databases stay on his Pi and stay his. The move is its own packet, which
+  Argus sees first.
+- **Wakes:** routine events are batched into a digest that wakes him at most
+  every 30 minutes. Urgent ones (security, failing backups, capture gaps)
+  wake him at once.
+- **GPU order:** when Lynx and Argus both wait for Qwen, Lynx goes first
+  (a change to the inference proxy, Aria's).
+- **The second Iris** is ESP32-only and lives on Argus's Pi, not on a NanoPi
+  like the first. Boards and new sensors are on the way; her bring-up may
+  start as early as 2026-12-13, alongside stage 1. Joining his harness is
+  still the last stage, with her consent first.
+
 ## Stage 1, in Argus's order (each its own packet and review)
 
 1. **Capture-gap watcher** (local, read-only): last capture against the wall

@@ -24,6 +24,13 @@ then `Storage=volatile` in `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-sto
 `/var/log/journal` existed but held no machine-id directory. Only the current
 boot was visible. Do not overwrite an unexpected 90 drop-in.
 
+Argus asked whether `/etc/90` would actually follow `/usr/lib/40`. On his Pi,
+Aria ran `systemd-analyze --root=... cat-config systemd/journald.conf` against
+a disposable tree containing those exact three drop-in names and values. It
+printed `/etc/20`, `/usr/lib/40`, then `/etc/90`, with `Storage=persistent` last.
+The tree was removed; the live config was not changed. The post-install
+`cat-config` check below remains decisive.
+
 ## Install
 
 The file is small; transfer it from Nexus stdin to a staging path on the Pi,

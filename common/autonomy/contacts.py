@@ -75,7 +75,9 @@ def read(path: Path | None = None) -> dict:
         address = row.get("address", "")
         machine = by_name.get(address.lower())
         inhabitants.append({
-            "name": row.get("inhabitant", ""), "who": _plain(row.get("who and where", "")),
+            "name": row.get("inhabitant", ""),
+            "pronouns": "" if row.get("pronouns", "") in NONE else row["pronouns"],
+            "who": _plain(row.get("who and where", "")),
             "route": _plain(row.get("current contact route", "")),
             "instructions": "" if row.get("agent instructions", "") in NONE else _plain(row["agent instructions"]),
             "address": "" if address in NONE else address,

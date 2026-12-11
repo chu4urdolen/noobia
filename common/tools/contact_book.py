@@ -54,7 +54,8 @@ def main(argv: list[str] | None = None) -> int:
     for e in book["inhabitants"]:
         where = e["machine"] or e["ip"] or "no address yet"
         ports = f" ports {','.join(map(str, e['ports']))}" if e["ports"] else ""
-        print(f"{e['name']}: {where}{ports}")
+        pronouns = f" ({e['pronouns']})" if e.get("pronouns") else ""
+        print(f"{e['name']}{pronouns}: {where}{ports}")
     for m in book["machines"]:
         print(f"[machine] {m['name']}: {m['ip']} ports {','.join(map(str, m['ports'])) or '-'} ({m['role']})")
     return 0

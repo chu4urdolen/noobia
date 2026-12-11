@@ -86,7 +86,7 @@ def build(talk: dict | None, here: str, self_name: str | None = None, talk_age: 
     rows = []
     for entry, seen in zip(people, probes):
         name = entry["name"]
-        row = {"name": name, "who": entry.get("who"), "where": entry.get("machine") or entry.get("ip"),
+        row = {"name": name, "pronouns": entry.get("pronouns") or None, "who": entry.get("who"), "where": entry.get("machine") or entry.get("ip"),
                "address": entry.get("ip"), "route": entry.get("route"), **seen}
         if self_name and name.lower() == self_name.lower():
             row.update(reachable=True, probe="this is you", where="here")

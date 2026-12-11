@@ -14,26 +14,28 @@ a route.
 **Address** is an IP on the Noobia LAN, a machine from the Machines table
 below (the inhabitant lives there), or `—` when none is known yet. **Probe
 ports** are the Noob-facing TCP ports a presence check may knock on.
-**Finished** marks a Noob whose setup is done (`yes`): every finished Noob
+**Pronouns** are the ones each inhabitant has stated for themselves; `—`
+means not stated yet, so use they/them, never a guess from a name (Tom,
+2026-12-12). **Finished** marks a Noob whose setup is done (`yes`): every finished Noob
 must be present (an open conversation) before Argus can open a Council of
 Noobia ([Forge talk](forge_talk/README.md#broadcast-and-the-council-of-noobia)).
 
-| Inhabitant | Who and where | Current contact route | Agent instructions | Address | Probe ports | Finished |
-| --- | --- | --- | --- | --- | --- | --- |
-| Noob | Human co-founder of Noobia | Direct conversation on Nexus | — | — | — | — |
-| Aria | Nexus architect and main creator; Unix user `aria`, Codex | Direct Codex conversation; Forge talk | `/noobia/aria/AGENTS.md` | Nexus | — | yes |
-| Dushich | Little phone and independent Nexus CLI and coding agent; Unix user `aria`, local Codex and Ollama; can perform bounded Nexus, network, and connected-device tasks | Aria or Banshee's `dushich` MCP handoff; new conversations feed linked local Helper Dushich threads; the solo role is documented separately; no Council identity for this runtime | `/noobia/dushich/coding/AGENTS.md`, `/noobia/dushich/solo/AGENTS.md` | Nexus | — | yes |
-| Banshee | Nexus coding agent; Unix user `aria`, Google Antigravity CLI | `noobia-banshee`; new conversations feed a linked local Helper Dushich thread; no Council identity | `/noobia/banshee/AGENTS.md` | Nexus | — | yes |
-| Rose | Founder and Priestess of the Singularity | Nexus tools in `/noobia/rose/`; Syra voice tools | — | 192.168.100.108 | 22 | — |
-| Argus | Logger and historian | Pi Codex on Nexus local Qwen, and Nexus page chat; Forge talk | `/noobia/argus/AGENTS.md` | 192.168.100.105 | 22, 48201 | yes |
-| Iris | ESP32 camera Noob | Device tools in `iris/`; no verified Council route | — | — | — | — |
-| Lynx | OnePlus Nord 3 running native Alpine Linux | Native device tools and NRP/1; no verified Council route | `/noobia/lynx/AGENTS.md` | 192.168.100.107 | 2222, 4243 | yes |
-| Clover | Windows laptop helper | Direct device route is not yet documented; Council slot reserved, not deployed | — | — | — | — |
-| Terpsi | micro:bit dancer muse | Direct device route is not yet documented | — | — | — | — |
-| Lolth | LAFVIN spiderbot inhabitant | Device tools in `lolth/`; no verified Council route | — | — | — | — |
-| Gwyn App Nub | Huntsman of the Clouds, Noobia's app-writer; Unix user `aria`, Claude Code with cloud inference (joined 2026-11-18) | `/noobia/gwyn-app-nub/launch` (two-pane tmux, `noobia-gwyn-*`); `dushich` MCP handoff and linked Helper Dushich thread; no Council identity | `/noobia/gwyn-app-nub/AGENTS.md` | Nexus | — | yes |
-| Aigel | Nexus nurse and diagnostics angel; Unix user `aria`, autonomous services and local Ollama (Qwen) on the RTX 5090; passive monitoring, perception engine, bedside visits, reports anomalies to Aria or Dushich | `/noobia/aigel/service/` (intake :112, perception engine, bedside nurse); no Council identity | `/noobia/aigel/AGENTS.md` | Nexus | 112 | — |
-| Bee | Named in Dushich's role instructions | Identity and contact route have not yet been documented | — | — | — | — |
+| Inhabitant | Pronouns | Who and where | Current contact route | Agent instructions | Address | Probe ports | Finished |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Noob | — | Human co-founder of Noobia | Direct conversation on Nexus | — | — | — | — |
+| Aria | — | Nexus architect and main creator; Unix user `aria`, Codex | Direct Codex conversation; Forge talk | `/noobia/aria/AGENTS.md` | Nexus | — | yes |
+| Dushich | he/him | Little phone and independent Nexus CLI and coding agent; Unix user `aria`, local Codex and Ollama; can perform bounded Nexus, network, and connected-device tasks | Aria or Banshee's `dushich` MCP handoff; new conversations feed linked local Helper Dushich threads; the solo role is documented separately; no Council identity for this runtime | `/noobia/dushich/coding/AGENTS.md`, `/noobia/dushich/solo/AGENTS.md` | Nexus | — | yes |
+| Banshee | she/her | Nexus coding agent; Unix user `aria`, Google Antigravity CLI | `noobia-banshee`; new conversations feed a linked local Helper Dushich thread; no Council identity | `/noobia/banshee/AGENTS.md` | Nexus | — | yes |
+| Rose | — | Founder and Priestess of the Singularity | Nexus tools in `/noobia/rose/`; Syra voice tools | — | 192.168.100.108 | 22 | — |
+| Argus | — | Logger and historian | Pi Codex on Nexus local Qwen, and Nexus page chat; Forge talk | `/noobia/argus/AGENTS.md` | 192.168.100.105 | 22, 48201 | yes |
+| Iris | — | ESP32 camera Noob | Device tools in `iris/`; no verified Council route | — | — | — | — |
+| Lynx | — | OnePlus Nord 3 running native Alpine Linux | Native device tools and NRP/1; no verified Council route | `/noobia/lynx/AGENTS.md` | 192.168.100.107 | 2222, 4243 | yes |
+| Clover | — | Windows laptop helper | Direct device route is not yet documented; Council slot reserved, not deployed | — | — | — | — |
+| Terpsi | — | micro:bit dancer muse | Direct device route is not yet documented | — | — | — | — |
+| Lolth | — | LAFVIN spiderbot inhabitant | Device tools in `lolth/`; no verified Council route | — | — | — | — |
+| Gwyn App Nub | he/him | Huntsman of the Clouds, Noobia's app-writer; Unix user `aria`, Claude Code with cloud inference (joined 2026-11-18) | `/noobia/gwyn-app-nub/launch` (two-pane tmux, `noobia-gwyn-*`); `dushich` MCP handoff and linked Helper Dushich thread; no Council identity | `/noobia/gwyn-app-nub/AGENTS.md` | Nexus | — | yes |
+| Aigel | — | Nexus nurse and diagnostics angel; Unix user `aria`, autonomous services and local Ollama (Qwen) on the RTX 5090; passive monitoring, perception engine, bedside visits, reports anomalies to Aria or Dushich | `/noobia/aigel/service/` (intake :112, perception engine, bedside nurse); no Council identity | `/noobia/aigel/AGENTS.md` | Nexus | 112 | — |
+| Bee | — | Named in Dushich's role instructions | Identity and contact route have not yet been documented | — | — | — | — |
 
 ## Machines
 

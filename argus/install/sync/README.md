@@ -17,7 +17,7 @@ Generate hashes with `sha256sum` and modes with `stat -c %a`; the manifest is
 part of the reviewed install packet. Run `pinned-sync MANIFEST.json` to check
 local files, then `pinned-sync MANIFEST.json --apply` to stage on Argus's Pi.
 The output names the content-addressed staging directory under
-`/noobia/argus/private/install-staging/`. It puts the manifest at
+`/noobia/argus/data/install-staging/`. It puts the manifest at
 `STAGE/manifest.json` and verifies that file's hash along with every listed
 file's hash and mode on the Pi. Pass that staged manifest to `packet-apply`.
 A packet's own install step must recheck the staged hashes and modes, inspect
@@ -28,7 +28,7 @@ The staging command never deletes destination files or enables a unit.
 
 `argus/install/harness/argus-autonomyd.service` is a source unit, not yet
 installed. It runs `autonomyd.py` as `argus` with `NOOB_CONFIG` pointing to
-`/noobia/argus/noob.json`, keeps state writes within Argus's data/private
+`/noobia/argus/noob.json`, keeps state writes within Argus's data
 folders, and logs to journald. The v2 profile and host-specific adapter must
 exist before activation. First run the unit's `ExecStartPre` command on the
 Pi as `argus`; it must report `ok: true` and `host: argus`. Then inspect

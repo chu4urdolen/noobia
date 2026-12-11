@@ -124,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--host", default="argus")
-    parser.add_argument("--stage-root", default=str(NOOBIA / "argus/private/install-staging"))
+    parser.add_argument("--stage-root", default=str(NOOBIA / "argus/data/install-staging"))
     parser.add_argument("--apply", action="store_true", help="stage on the host; default is offline verify")
     args = parser.parse_args(argv)
     try:

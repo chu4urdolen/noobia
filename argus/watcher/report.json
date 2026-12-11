@@ -1,0 +1,15 @@
+{
+  "about": "Argus's Watcher reporter: P1 wakes him at once, the rest in a 30-min digest (Tom, 2026-12-12). Each wake is one message into his page chat, signed Watcher. Code: common/autonomy/senses/report.py.",
+  "logs": ["/noobia/argus/data/watcher/capture_gap.jsonl", "/noobia/argus/data/watcher/wire.jsonl"],
+  "logs_dir": "/noobia/argus/data/watcher",
+  "deliver": ["/usr/bin/python3", "/noobia/argus/tools/argus_web_chat.py"],
+  "deliver_timeout_s": 3700,
+  "presence": "/home/argus/.local/state/noobia/forge-talk/presence.json",
+  "urgent_max": 1,
+  "urgent_gap_s": 600,
+  "digest_s": 1800,
+  "max_pending": 200,
+  "state": "/noobia/argus/data/watcher/state/report.json",
+  "log": "/noobia/argus/data/watcher/report.jsonl",
+  "pause_temp_c": 80
+}

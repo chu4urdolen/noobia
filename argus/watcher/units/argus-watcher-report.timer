@@ -1,0 +1,10 @@
+[Unit]
+Description=Argus Watcher reporter, every 2 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=2min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

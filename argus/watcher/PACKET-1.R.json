@@ -1,0 +1,25 @@
+{
+ "packet": "watcher-1.R",
+ "files": [
+  {
+   "path": "common/autonomy/senses/report.py",
+   "sha256": "1aaca9fdfbcf3fbe546d24370ab7ec5e50c410a3498f35f008c2c5afffc1b745",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/watcher/report.json",
+   "sha256": "4f5086d689f5aadf336e810a594b232f93a5495622aa5eb183f2bcfd31baff7a",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/watcher/units/argus-watcher-report.service",
+   "sha256": "961bb6139db8ba1b9d815f18e56790be0ec88ef86f8ce19461344c9dbf7b28a2",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/watcher/units/argus-watcher-report.timer",
+   "sha256": "f89587782ea65a411a847d8f9c0b992759e5a979a1f253cc398951bd9eadf32a",
+   "mode": "0644"
+  }
+ ]
+}

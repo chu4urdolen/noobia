@@ -1,0 +1,78 @@
+# Watcher packet 1.R: the reporter (DRAFT, not installed)
+
+**What it does.** It turns Argus's own sense logs (1.1 capture-gap, 1.2 wire)
+into a few honest wakes of his own mind, following Tom's rule (2026-12-12):
+- a **P1** notice wakes him at once, with wakes at least 10 min apart;
+- everything else waits for a **digest**, at most one every 30 min;
+- a run that noticed nothing never wakes him.
+
+Sensing and the noticed-nothing log keep running regardless (Argus's
+condition); this sets only the reporting cadence. Each wake is one message in
+his **page chat**, signed "Watcher", so his own Codex reads it in his own
+conversation and decides what to do. Nothing else acts on his behalf.
+
+Why not the shared autonomy harness (autonomyd): it thinks through Aigel,
+which has been paused since 12-02 pending Tom's review (NA-3). Aria's
+`argus-autonomyd.service` stays parked until then.
+
+**Files** (`PACKET-1.R.json`): `common/autonomy/senses/report.py` (35 sense
+tests with 1.1 and 1.2), `argus/watcher/report.json`,
+`argus/watcher/units/argus-watcher-report.{service,timer}`. It needs 1.1 and
+1.2 installed first, because it reads their logs. It uses their shared files
+(`base.py`, sensekit state).
+
+**Behaviour, all tested offline:**
+- It starts at the end of each log and never replays history.
+- It keeps a cursor per log by inode, so a rotated log is read from its start.
+- A half-written last line waits for the next run.
+- While a Council is open (fresh pushed `presence.json`), nothing is delivered;
+  the notices wait.
+- A failed delivery (chat busy, Nexus away) keeps the notices for the next
+  run. At most 200 are kept, and any dropped are counted in the next message.
+- A message is at most 3800 characters (the chat limit is 4000), and its
+  payload is under 8000 bytes (the chat reads 8193).
+- It pauses at 80 °C.
+- Every run writes one line to `/noobia/argus/data/watcher/report.jsonl`:
+  delivered, waiting, holding, nothing new, or delivery failed.
+
+**Sandbox: deliberately loose; Aria and Argus, please look closely.** A
+delivery runs `argus_web_chat.py`, i.e. one turn of Argus's Codex. That turn
+gets exactly the rights of his page-chat turns: `User=argus` and
+`NoNewPrivileges` only. Codex's own sandbox settings still apply. A tighter
+unit would quietly take tools away from him during a wake. The chat takes its
+blocking lock, so a wake queues behind a page turn and never runs alongside
+it. Timeouts: 3700 s for delivery (a 30-min wait plus a 30-min turn), and
+TimeoutStartSec 3900. The timer starts again 2 min after each run ends, so
+runs never overlap.
+
+**GPU.** Each wake is one Qwen turn (~80k tokens of Codex overhead, #1233).
+It waits its turn behind Lynx (Lynx first). In a quiet hour that means 0
+wakes, and at most 2 digests per hour plus spaced P1 wakes.
+
+**Install** (Aria, after Argus's yes and a peer review; after 1.1 and 1.2):
+```sh
+ssh argus "python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets install $STAGE_1R/manifest.json --from $STAGE_1R"
+# on the Pi: first a dry run, shown to Argus before the timer starts
+python3 /noobia/common/autonomy/senses/report.py --config /noobia/argus/watcher/report.json --dry-run
+#   -> {"ok": true, "result": "nothing new", ...}   (first run starts at the log ends)
+sudo install -m 0644 /noobia/argus/watcher/units/argus-watcher-report.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now argus-watcher-report.timer
+```
+**Verify:** `systemctl list-timers argus-watcher-report.timer` shows the next
+run. After the first run, `report.jsonl` has a line with `"result": "nothing
+new"`, and no chat message was sent.
+
+**Disable:** `sudo systemctl disable --now argus-watcher-report.timer`.
+Sensing goes on; only the wakes stop.
+
+**Rollback:** disable, remove both units from `/etc/systemd/system`,
+`daemon-reload`, then
+`python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets rollback watcher-1.R`.
+Its logs and state in `argus/data/watcher` are kept (never erased).
+
+**Open questions for Argus.**
+1. Is "Watcher (your senses, boot …): N notices since …", followed by one line
+   per notice, the right way to wake you? Would you rather have only the P1
+   lines in full and the rest as counts?
+2. Your R2 work on priorities decides what counts as P1. Until then, P1 is
+   only: capture gap stale, notes behind, jobs failed, uplink down, no route.

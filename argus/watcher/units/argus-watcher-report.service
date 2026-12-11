@@ -1,0 +1,16 @@
+[Unit]
+Description=Argus Watcher reporter: P1 notices wake Argus at once, the rest in a 30-min digest
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=argus
+Group=argus
+Environment=NOOBIA=/noobia
+Environment=HOME=/home/argus
+ExecStart=/usr/bin/python3 /noobia/common/autonomy/senses/report.py --config /noobia/argus/watcher/report.json
+# A delivery is one turn of Argus's own mind (his page chat: it may wait for a page turn, then up to 30 min). It gets the same rights
+# as his page-chat turns, no fewer: a wake must not quietly take tools away from him.
+TimeoutStartSec=3900
+NoNewPrivileges=yes
+Nice=10

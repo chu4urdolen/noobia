@@ -7,10 +7,35 @@ from unittest.mock import patch
 
 import subprocess
 
-from relay import ack, capture, connect, export, ingest, neo_is_offline, poll_journal
+from relay import ack, capture, connect, export, ingest, neo_is_offline, poll_journal, sync
 
 
 class RelayTest(unittest.TestCase):
+    def test_sync_uses_pinned_reverse_tunnel_for_export_and_ack(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "nexus.db")
+            event_id = "iris-" + "a" * 32
+            row = {"id": event_id, "utc": "2026-12-12T20:00:00Z",
+                   "source": "iris.esp32", "kind": "LIGHT_CHANGED",
+                   "raw": "NRP/1 0 EVENT LIGHT_CHANGED value=3"}
+            export_result = subprocess.CompletedProcess([], 0, stdout=json.dumps(row) + "\n")
+            ack_result = subprocess.CompletedProcess([], 0, stdout="")
+            with patch("relay.subprocess.run", side_effect=[export_result, ack_result]) as run:
+                self.assertEqual(sync(db, "iris@127.0.0.1", "/tmp/key",
+                                      "/home/iris/iris-senses-relay.py",
+                                      "/home/iris/iris-senses.sqlite3", 100,
+                                      port=2222, host_key_alias="10.42.77.28"), 1)
+            self.assertEqual(run.call_count, 2)
+            for call in run.call_args_list:
+                argv = call.args[0]
+                self.assertIn("-p", argv)
+                self.assertEqual(argv[argv.index("-p") + 1], "2222")
+                self.assertIn("HostKeyAlias=10.42.77.28", argv)
+                self.assertIn("iris@127.0.0.1", argv)
+            self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 1)
+            db.close()
+
     def test_replay_ack_and_raw_preservation(self):
         with tempfile.TemporaryDirectory() as tmp:
             neo = connect(Path(tmp) / "neo.db")

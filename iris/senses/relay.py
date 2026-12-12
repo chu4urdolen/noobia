@@ -179,9 +179,15 @@ def ingest(db: sqlite3.Connection, rows: list[dict]) -> list[str]:
 
 
 def sync(db: sqlite3.Connection, remote: str, key: str, remote_script: str,
-         remote_db: str, limit: int) -> int:
+         remote_db: str, limit: int, port: int | None = None,
+         host_key_alias: str | None = None) -> int:
     ssh = ["ssh", "-i", key, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
-           "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", remote]
+           "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5"]
+    if port is not None:
+        ssh.extend(("-p", str(port)))
+    if host_key_alias is not None:
+        ssh.extend(("-o", f"HostKeyAlias={host_key_alias}"))
+    ssh.append(remote)
     base = ["python3", remote_script, "--db", remote_db]
     fetched = subprocess.run(ssh + base + ["export", "--limit", str(limit)],
                              capture_output=True, text=True, timeout=20, check=True)
@@ -215,6 +221,8 @@ def main() -> int:
     p.add_argument("ids", nargs="+")
     p = sub.add_parser("sync")
     p.add_argument("--remote", default="noob@10.42.77.28")
+    p.add_argument("--port", type=int, help="SSH port (default: 22)")
+    p.add_argument("--host-key-alias", help="pinned SSH host identity for a tunnel")
     p.add_argument("--key", default="/home/aria/.ssh/noobia_neo")
     p.add_argument("--remote-script", default="/home/noob/iris-senses-relay.py")
     p.add_argument("--remote-db", default=str(NEO_DB))
@@ -242,7 +250,8 @@ def main() -> int:
         elif args.command == "sync":
             print(json.dumps({"received": sync(db, args.remote, args.key,
                                                args.remote_script, args.remote_db,
-                                               max(1, min(args.limit, 1000)))}))
+                                               max(1, min(args.limit, 1000)),
+                                               args.port, args.host_key_alias)}))
         else:
             total, pending = db.execute("SELECT count(*), sum(delivered=0) FROM events").fetchone()
             print(json.dumps({"total": total, "pending": pending or 0,

@@ -676,7 +676,11 @@ case ${1:-} in
     scratch=$(mktemp)
     trap "rm -f \"$scratch\"" EXIT
     previous_size=-1
-    for _ in $(seq 1 300); do
+    # Long replies (CAPS, SELF_TEST) arrive in many small BLE chunks; on a weak
+    # link they need more than 30 s. IRIS_BLE_REPLY_S overrides (default 30).
+    wait_s=${IRIS_BLE_REPLY_S:-30}
+    [[ $wait_s =~ ^[0-9]+$ && $wait_s -ge 1 && $wait_s -le 600 ]] || wait_s=30
+    for _ in $(seq 1 $((wait_s * 10))); do
       tail -c "+$((before + 1))" "$log" > "$scratch"
       current_size=$(stat -c %s "$scratch")
       hex=$(sed -n "s/.*#   \\(\\([0-9a-f][0-9a-f] \\)\\{1,16\\}\\).*/\\1/p" \

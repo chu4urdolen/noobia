@@ -21,6 +21,7 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+import time
 
 HERE = Path(__file__).resolve().parent
 NOOBIA = HERE.parent.parent
@@ -95,10 +96,23 @@ def canonical_digest(noob: str, decision: str, scope: str, statement: str,
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+# Bounded mirror retry: a consent must never be lost to a transient forge-db
+# outage, but the consent path must never hang either. After the final failure
+# the consent row keeps forge_note_id NULL (visible via --consent-log), so the
+# verbatim note can be re-mirrored by hand once forge-db is reachable again.
+_MIRROR_ATTEMPTS = 3
+_MIRROR_RETRY_DELAY_S = 1.0
+
+
 def _write_forge_note(noob: str, decision: str, scope: str, statement: str,
                       in_reply_to: str, source_route: str, outbox_id: str,
                       created_at: str, recorded_at: str, digest: str) -> int | None:
-    """Record a verbatim provenance note in forge-db under the Noob's project (or autonomy)."""
+    """Record a verbatim provenance note in forge-db under the Noob's project (or autonomy).
+
+    Retries a failed insert up to ``_MIRROR_ATTEMPTS`` times (bounded, with a
+    short delay) and always returns a visible stderr warning on final failure;
+    the local consent record is unaffected either way.
+    """
     try:
         sys.path.insert(0, str(NOOBIA / "common/tools"))
         import forge_db
@@ -113,21 +127,34 @@ def _write_forge_note(noob: str, decision: str, scope: str, statement: str,
     if in_reply_to:
         header += f" reply_to={in_reply_to}"
     body = f"{header}\n{statement}"
-    try:
-        with closing(forge_db.connect()) as db:
-            proj = noob.lower()
-            exists = db.execute("SELECT 1 FROM projects WHERE project_name = ?", (proj,)).fetchone()
-            target_proj = proj if exists else "autonomy"
-            cur = db.execute(
-                "INSERT INTO project_notes (project_name, author, note, paths, created_at, status) "
-                "VALUES (?, ?, ?, '[]', ?, 'open')",
-                (target_proj, noob, body, recorded_at),
-            )
-            db.commit()
-            return int(cur.lastrowid) if cur.lastrowid is not None else None
-    except Exception as exc:  # noqa: BLE001
-        print(f"forge-talk consent: forge-db mirror failed: {exc}", file=sys.stderr)
-        return None
+    last_exc: Exception | None = None
+    for attempt in range(1, _MIRROR_ATTEMPTS + 1):
+        try:
+            with closing(forge_db.connect()) as db:
+                proj = noob.lower()
+                exists = db.execute("SELECT 1 FROM projects WHERE project_name = ?", (proj,)).fetchone()
+                target_proj = proj if exists else "autonomy"
+                cur = db.execute(
+                    "INSERT INTO project_notes (project_name, author, note, paths, created_at, status) "
+                    "VALUES (?, ?, ?, '[]', ?, 'open')",
+                    (target_proj, noob, body, recorded_at),
+                )
+                db.commit()
+                return int(cur.lastrowid) if cur.lastrowid is not None else None
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            if attempt < _MIRROR_ATTEMPTS:
+                print(
+                    f"forge-talk consent: forge-db mirror attempt {attempt}/{_MIRROR_ATTEMPTS} failed: {exc}; retrying",
+                    file=sys.stderr,
+                )
+                time.sleep(_MIRROR_RETRY_DELAY_S)
+    print(
+        f"forge-talk consent: forge-db mirror failed after {_MIRROR_ATTEMPTS} attempts ({last_exc}); "
+        "the consent is recorded locally with forge_note_id NULL - re-mirror the note once forge-db is reachable",
+        file=sys.stderr,
+    )
+    return None
 
 
 def _row_to_dict(row: sqlite3.Row | tuple) -> dict:
@@ -239,7 +266,10 @@ def effective_status(noob: str, scope: str) -> dict:
     """Compute current consent state for (noob, scope).
 
     Silence or questions never grant consent. A 'revoke' on `scope` or on 'all'
-    immediately revokes consent.
+    immediately revokes consent. Grants must name a specific scope: a blanket
+    'grant all' is stored as verbatim evidence but authorizes no specific scope
+    (Principle 1: consent must be informed and specific), while 'refuse'
+    applies only to the named scope.
     """
     records = history(noob=noob)
     state = "none"

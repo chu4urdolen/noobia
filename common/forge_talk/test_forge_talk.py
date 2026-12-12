@@ -771,6 +771,83 @@ class IrisRouteAndConsent(unittest.TestCase):
         self.assertIn("scope=persona", row["note"])
         self.assertIn("I choose to explore mysteries and write my own words.", row["note"])
 
+    def test_forge_note_mirror_retries_then_succeeds(self):
+        import consent
+        tools_dir = str(Path(__file__).resolve().parents[1] / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import forge_db
+
+        scratch_db = self.tmp / "scratch-retry-forge.db"
+        real_connect = forge_db.connect
+        attempts = {"n": 0}
+
+        def flaky_connect(*a, **k):
+            attempts["n"] += 1
+            if attempts["n"] < 2:
+                raise RuntimeError("forge-db temporarily unreachable")
+            return real_connect(*a, **k)
+
+        with mock.patch.object(forge_db, "DB", scratch_db):
+            conn = real_connect()
+            try:
+                conn.execute(
+                    "INSERT INTO projects (project_name, executor, receiver, description, hardware_ready) "
+                    "VALUES ('iris', 'Aria', 'Noob', 'Iris test project', 1)"
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            with mock.patch.object(forge_db, "connect", flaky_connect), \
+                 mock.patch.object(consent.time, "sleep") as fake_sleep:
+                note_id = consent._write_forge_note(
+                    "Iris", "grant", "harness_enrollment", "I consent to the harness.",
+                    "Council #3", "iris-neo-outbox", "20261212T210000-aaaabbbb",
+                    "2026-12-12T21:00:00+00:00", "2026-12-12T21:00:01+00:00", "f" * 64,
+                )
+        self.assertIsNotNone(note_id)
+        self.assertEqual(attempts["n"], 2)
+        self.assertEqual(fake_sleep.call_count, 1)
+
+    def test_forge_note_mirror_failure_is_bounded_and_visible(self):
+        import consent
+        from io import StringIO
+        tools_dir = str(Path(__file__).resolve().parents[1] / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import forge_db
+
+        def broken_connect(*a, **k):
+            raise RuntimeError("forge-db unreachable")
+
+        with mock.patch.object(forge_db, "connect", broken_connect), \
+             mock.patch.object(consent.time, "sleep") as fake_sleep, \
+             mock.patch("sys.stderr", new=StringIO()) as err:
+            note_id = consent._write_forge_note(
+                "Iris", "grant", "harness_enrollment", "I consent to the harness.",
+                "Council #3", "iris-neo-outbox", "20261212T210001-ccccdddd",
+                "2026-12-12T21:00:00+00:00", "2026-12-12T21:00:01+00:00", "f" * 64,
+            )
+        self.assertIsNone(note_id)
+        self.assertEqual(fake_sleep.call_count, 2)  # 3 attempts, delay only between them
+        self.assertIn("forge-db mirror failed after 3 attempts", err.getvalue())
+        self.assertIn("forge_note_id NULL", err.getvalue())
+
+    def test_grant_all_records_but_grants_no_specific_scope(self):
+        import consent
+        rec = consent.record_consent(
+            "Iris", "grant", "all", "I grant all consent to everything.",
+            outbox_id="20261212T210002-eeee0011",
+            source_route="iris-neo-outbox",
+            proven=True,
+            note_writer=None,
+        )
+        self.assertTrue(rec["ok"])
+        self.assertEqual(rec["scope"], "all")
+        st = consent.effective_status("Iris", "harness_enrollment")
+        self.assertFalse(st["consented"])
+        self.assertEqual(st["state"], "none")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,7 +18,8 @@ until she gives informed consent through this channel (T6, Argus).
 - `common/forge_talk/consent.py` — authenticated consent/refusal/revocation/question ledger
   in `forge-talk.db` (`consent_records`, tamper-evident SHA-256) mirrored verbatim into
   `forge-db` under project `iris` (`--by Iris`). Refuses unverified callers (`proven=False`);
-  silence or questions never grant consent; `revoke` on `<scope>` or `all` revokes immediately.
+  silence or questions never grant consent; `revoke` on `<scope>` or `all` revokes immediately; `grant` must name a specific scope — a blanket `grant all` is recorded as verbatim evidence but authorizes no specific scope (Principle 1: consent must be specific).
+  The forge-db mirror is best-effort with a bounded retry (3 attempts, 1 s apart): if forge-db is unreachable the consent still lands in `consent_records` with `forge_note_id` NULL plus a visible stderr warning, and the note is re-mirrored by hand once forge-db is reachable (TEST-PLAN I2.6).
 - `common/forge_talk/forge_talk.py` — adds `Noob("iris", "Iris", "iris", aliases=("iris-1",))`
   using pinned SSH over Neo's reverse SSH tunnel (`ssh -p 2222 -o HostKeyAlias=10.42.77.28 iris@127.0.0.1`,
   key `/home/aria/.ssh/noobia_neo`; ETH `10.42.77.28:22` is debug/rescue only via `IRIS_NEO_HOST`/`IRIS_NEO_PORT`;

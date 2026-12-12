@@ -17,6 +17,7 @@
 #include "hw_artifacts.h"
 #include "hw_functions.h"
 #include "hw_neo_bridge.h"
+#include "hw_guardian.h"
 #include "seq_leds.h"
 #include "seq_media.h"
 #include "thread_detectors.h"
@@ -213,6 +214,18 @@ bool irisRegister(NoobRuntime &runtime) {
   ok &= runtime.natives().add(IrisFunctions::NEO_LED_STATUS,
                               "NEO_LED_STATUS", IrisNeoBridge::ledStatus);
   ok &= runtime.addService(IrisNeoBridge::displayService(runtime.vm()));
+  // Guardian functions from Rose's letter (iris/mcp/iris_tools.json).
+  ok &= checkedInit("GUARDIAN", IrisGuardian::begin());
+  ok &= runtime.natives().addMixed(IrisFunctions::NEXUS_NOTIFY, "NEXUS_NOTIFY", IrisGuardian::notify);
+  ok &= runtime.natives().add(IrisFunctions::DUTY_MODE_SET, "DUTY_MODE_SET", IrisGuardian::dutySet);
+  ok &= runtime.natives().add(IrisFunctions::DUTY_MODE_GET, "DUTY_MODE_GET", IrisGuardian::dutyGet);
+  ok &= runtime.natives().addMixed(IrisFunctions::PHRASE_SET, "PHRASE_SET", IrisGuardian::phraseSet);
+  ok &= runtime.natives().add(IrisFunctions::PHRASE_GET, "PHRASE_GET", IrisGuardian::phraseGet);
+  ok &= runtime.natives().add(IrisFunctions::PHRASE_SAY, "PHRASE_SAY", IrisGuardian::phraseSay);
+  ok &= runtime.natives().add(IrisFunctions::OBSERVE_SNAPSHOT, "OBSERVE_SNAPSHOT", IrisGuardian::observe);
+  ok &= runtime.natives().addMixed(IrisFunctions::LIGHT_PATTERN_SET, "LIGHT_PATTERN_SET", IrisGuardian::patternSet);
+  ok &= runtime.natives().add(IrisFunctions::LIGHT_PATTERN_PLAY, "LIGHT_PATTERN_PLAY", IrisGuardian::patternPlay);
+  ok &= runtime.addService(IrisGuardian::service());
   ok &= runtime.natives().add(IrisFunctions::BLUE_BLINK_SEQUENCE,
                               "BLUE_BLINK_SEQUENCE",
                               irisBlueBlinkSequence());

@@ -14,14 +14,14 @@
     "285": {"name": "PHRASE_SAY", "arguments": "numbers", "args": ["slot", "where 1=Nexus 2=OLED 3=both"],
             "does": "Say a stored phrase: as a NEXUS_NOTIFY event, on Neo's OLED (via NEO_OLED_TEXT), or both."},
     "286": {"name": "OBSERVE_SNAPSHOT", "arguments": "numbers", "args": [],
-            "does": "One reply with every cheap sense at once: distance mm, light, temperature, humidity, mic level, IR activity, Wi-Fi RSSI, uptime. Evidence for an investigation in one BLE round trip."},
+            "does": "One reply with every cheap sense at once: distance mm, light, temperature, humidity, mic level, Wi-Fi RSSI, duty mode, uptime. Evidence for an investigation in one BLE round trip."},
     "287": {"name": "LIGHT_PATTERN_SET", "arguments": "numbers_and_ascii", "args": ["slot 0-15"], "ascii": "steps 'R,G,B,ms;R,G,B,ms;...' (max 32 steps)",
             "does": "Store a light pattern Iris invents, on SD."},
     "288": {"name": "LIGHT_PATTERN_PLAY", "arguments": "numbers", "args": ["slot", "repeats 0=until stopped"], "does": "Play a stored pattern on her RGB LED; LED_RGB 0 0 0 or a new pattern stops it."}
   },
   "tools": [
     {"name": "iris_observe", "status": "planned", "nrp": {"function": "OBSERVE_SNAPSHOT"},
-     "description": "Iris: take every cheap reading at once (distance, light, temperature, humidity, sound level, IR activity, Wi-Fi signal) as evidence for an observation.",
+     "description": "Iris: take every cheap reading at once (distance, light, temperature, humidity, sound level, Wi-Fi signal, duty mode) as evidence for an observation.",
      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}},
     {"name": "iris_distance", "status": "existing", "nrp": {"function": "ULTRASONIC_READ", "args": ["samples", "timeout_us"]},
      "description": "Iris: measure distance with her ultrasonic sensor (median of samples).",

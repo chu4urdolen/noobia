@@ -2676,6 +2676,204 @@
         "max_attempts": 1,
         "automatic": false
       }
+    },
+    {
+      "code": 280,
+      "name": "NEXUS_NOTIFY",
+      "owner": "Iris",
+      "source": "iris/firmware/iris_noob/src/noobs/iris/iris.cpp",
+      "arguments": "numbers_and_ascii",
+      "availability": "registered_when_service_enabled",
+      "testable": true,
+      "auto_testable": false,
+      "test": {
+        "mode": "manual_fixture",
+        "args": [],
+        "ascii": "",
+        "assertion": "Use a controlled fixture and verify effect; not a boot test",
+        "review_required": true
+      },
+      "recovery": {
+        "action": "none",
+        "max_attempts": 1,
+        "automatic": false
+      }
+    },
+    {
+      "code": 281,
+      "name": "DUTY_MODE_SET",
+      "owner": "Iris",
+      "source": "iris/firmware/iris_noob/src/noobs/iris/iris.cpp",
+      "arguments": "numbers",
+      "availability": "registered_when_service_enabled",
+      "testable": true,
+      "auto_testable": false,
+      "test": {
+        "mode": "manual_fixture",
+        "args": [],
+        "ascii": "",
+        "assertion": "Use a controlled fixture and verify effect; not a boot test",
+        "review_required": true
+      },
+      "recovery": {
+        "action": "none",
+        "max_attempts": 1,
+        "automatic": false
+      }
+    },
+    {
+      "code": 282,
+      "name": "DUTY_MODE_GET",
+      "owner": "Iris",
+      "source": "iris/firmware/iris_noob/src/noobs/iris/iris.cpp",
+      "arguments": "numbers",
+      "availability": "registered_when_service_enabled",
+      "testable": true,
+      "auto_testable": false,
+      "test": {
+        "mode": "manual_fixture",
+        "args": [],
+        "ascii": "",
+        "assertion": "Use a controlled fixture and verify effect; not a boot test",
+        "review_required": true
+      },
+      "recovery": {
+        "action": "none",
+        "max_attempts": 1,
+        "automatic": false
+      }
+    },
+    {
+      "code": 283,
+      "name": "PHRASE_SET",
+      "owner": "Iris",
+      "source": "iris/firmware/iris_noob/src/noobs/iris/iris.cpp",
+      "arguments": "numbers_and_ascii",
+      "availability": "registered_when_service_enabled",
+      "testable": true,
+      "auto_testable": false,
+      "test": {
+        "mode": "manual_fixture",
+        "args": [],
+        "ascii": "",
+        "assertion": "Use a controlled fixture and verify effect; not a boot test",
+        "review_required": true
+      },
+      "recovery": {
+        "action": "none",
+        "max_attempts": 1,
+        "automatic": false
+      }
+    },
+    {
+      "code": 284,
+      "name": "PHRASE_GET",
+      "owner": "Iris",
+      "source": "iris/firmware/iris_noob/src/noobs/iris/iris.cpp",
+      "arguments": "numbers",
+      "availability": "registered_when_service_enabled",
+      "testable": true,
+      "auto_testable": false,
+      "test": {
+        "mode": "manual_fixture",
+        "args": [],
+        "ascii": "",
+        "assertion": "Use a controlled fixture and verify effect; not a boot test",
+        "review_required": true
+      },
+      "recovery": {
+        "action": "none",
+        "max_attempts": 1,
+        "automatic": false
+      }
+    },
+    {
+      "code": 285,
+      "name": "PHRASE_SAY",
+      "owner": "Iris",
+      "source": "iris/firmware/iris_noob/src/noobs/iris/iris.cpp",
+      "arguments": "numbers",
+      "availability": "registered_when_service_enabled",
+      "testable": true,
+      "auto_testable": false,
+      "test": {
+        "mode": "manual_fixture",
+        "args": [],
+        "ascii": "",
+        "assertion": "Use a controlled fixture and verify effect; not a boot test",
+        "review_required": true
+      },
+      "recovery": {
+        "action": "none",
+        "max_attempts": 1,
+        "automatic": false
+      }
+    },
+    {
+      "code": 286,
+      "name": "OBSERVE_SNAPSHOT",
+      "owner": "Iris",
+      "source": "iris/firmware/iris_noob/src/noobs/iris/iris.cpp",
+      "arguments": "numbers",
+      "availability": "registered_when_service_enabled",
+      "testable": true,
+      "auto_testable": false,
+      "test": {
+        "mode": "manual_fixture",
+        "args": [],
+        "ascii": "",
+        "assertion": "Use a controlled fixture and verify effect; not a boot test",
+        "review_required": true
+      },
+      "recovery": {
+        "action": "none",
+        "max_attempts": 1,
+        "automatic": false
+      }
+    },
+    {
+      "code": 287,
+      "name": "LIGHT_PATTERN_SET",
+      "owner": "Iris",
+      "source": "iris/firmware/iris_noob/src/noobs/iris/iris.cpp",
+      "arguments": "numbers_and_ascii",
+      "availability": "registered_when_service_enabled",
+      "testable": true,
+      "auto_testable": false,
+      "test": {
+        "mode": "manual_fixture",
+        "args": [],
+        "ascii": "",
+        "assertion": "Use a controlled fixture and verify effect; not a boot test",
+        "review_required": true
+      },
+      "recovery": {
+        "action": "none",
+        "max_attempts": 1,
+        "automatic": false
+      }
+    },
+    {
+      "code": 288,
+      "name": "LIGHT_PATTERN_PLAY",
+      "owner": "Iris",
+      "source": "iris/firmware/iris_noob/src/noobs/iris/iris.cpp",
+      "arguments": "numbers",
+      "availability": "registered_when_service_enabled",
+      "testable": true,
+      "auto_testable": false,
+      "test": {
+        "mode": "manual_fixture",
+        "args": [],
+        "ascii": "",
+        "assertion": "Use a controlled fixture and verify effect; not a boot test",
+        "review_required": true
+      },
+      "recovery": {
+        "action": "none",
+        "max_attempts": 1,
+        "automatic": false
+      }
     }
   ]
 }

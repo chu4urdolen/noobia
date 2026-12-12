@@ -48,34 +48,34 @@ test -s "$BUILD_DIR/iris_noob.ino.elf"
 test -s "$BUILD_DIR/iris_noob.ino.bin"
 test -s "$BUILD_DIR/iris_noob.ino.partitions.bin"
 "$NM" --defined-only -C "$BUILD_DIR/iris_noob.ino.elf" > "$BUILD_DIR/symbols.txt"
-rg -q 'MonotonicTimeService::now' "$BUILD_DIR/symbols.txt" || {
+grep -qF 'MonotonicTimeService::now' "$BUILD_DIR/symbols.txt" || {
   echo 'Common TIME_NOW service is missing' >&2; exit 1;
 }
-rg -q 'MonotonicTimeService::reset' "$BUILD_DIR/symbols.txt" || {
+grep -qF 'MonotonicTimeService::reset' "$BUILD_DIR/symbols.txt" || {
   echo 'Common TIME_RESET service is missing' >&2; exit 1;
 }
-rg -q 'SequenceService::start' "$BUILD_DIR/symbols.txt" || {
+grep -qF 'SequenceService::start' "$BUILD_DIR/symbols.txt" || {
   echo 'Common sequence service is missing' >&2; exit 1;
 }
-rg -q 'NoobThreadProgram::tick' "$BUILD_DIR/symbols.txt" || {
+grep -qF 'NoobThreadProgram::tick' "$BUILD_DIR/symbols.txt" || {
   echo 'Common thread program is missing' >&2; exit 1;
 }
-rg -q 'NoobThreadProgram::poll' "$BUILD_DIR/symbols.txt" || {
+grep -qF 'NoobThreadProgram::poll' "$BUILD_DIR/symbols.txt" || {
   echo 'Common thread poll function is missing' >&2; exit 1;
 }
-rg -q 'NoobChangeThreadProgram::step' "$BUILD_DIR/symbols.txt" || {
+grep -qF 'NoobChangeThreadProgram::step' "$BUILD_DIR/symbols.txt" || {
   echo 'Common dynamic-change thread is missing' >&2; exit 1;
 }
-rg -q 'NoobWindowRiseThreadProgram::step' "$BUILD_DIR/symbols.txt" || {
+grep -qF 'NoobWindowRiseThreadProgram::step' "$BUILD_DIR/symbols.txt" || {
   echo 'Common rolling-window rise thread is missing' >&2; exit 1;
 }
-rg -q 'NoobSamplingThreadProgram::step' "$BUILD_DIR/symbols.txt" || {
+grep -qF 'NoobSamplingThreadProgram::step' "$BUILD_DIR/symbols.txt" || {
   echo 'Common sampling thread is missing' >&2; exit 1;
 }
-rg -q 'Esp32VmProgramStore::restoreLast' "$BUILD_DIR/symbols.txt" || {
+grep -qF 'Esp32VmProgramStore::restoreLast' "$BUILD_DIR/symbols.txt" || {
   echo 'VM autorestore service is missing' >&2; exit 1;
 }
-rg -q 'Esp32IrService::replayEnvelope' "$BUILD_DIR/symbols.txt" || {
+grep -qF 'Esp32IrService::replayEnvelope' "$BUILD_DIR/symbols.txt" || {
   echo 'Common IR learn/replay service is missing' >&2; exit 1;
 }
 echo "Verified firmware: $BUILD_DIR/iris_noob.ino.bin"

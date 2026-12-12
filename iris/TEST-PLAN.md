@@ -48,6 +48,22 @@ This records what works today, so we can prove each later step broke nothing.
 | M.1 | Monitor shows the links | The Nexus web page shows Iris's Wi-Fi network and RSSI, the tunnel up or down, BLE reachable, and when each was last seen |
 | M.2 | A drop is noticed | Stop the tunnel (or block BLE): within 2 min the monitor shows it down and a sense line is emitted; it recovers by itself |
 
+## Stage F: guardian firmware flash (functions 280-288), attended
+
+Build: `iris/tools/build_iris.sh` (verified, 47% flash, 52% RAM). Reviewed by Dushich before flashing; Tom present; rollback = reflash the current image (keep its .bin and hash first).
+
+| # | Test | Pass when |
+|---|---|---|
+| F.0 | Before | Current firmware's .bin and sha256 saved; `irisctl caps` saved; VM snapshot noted |
+| F.1 | Boots | After flash, `irisctl ping` and `caps` over BLE answer; CAPS lists 280-288; all earlier functions still listed; INIT GUARDIAN ok |
+| F.2 | Observe | `iris_observe` returns distance, light, temperature, humidity, mic, Wi-Fi RSSI and duty in one reply |
+| F.3 | Notify 👁 | `iris_notify_nexus` text arrives at Nexus as `EVENT NOTIFY` over BLE; a VM reflex (ultrasonic near → NEXUS_NOTIFY + blink) fires when Tom puts a hand in front of the sensor |
+| F.4 | Duty | `DUTY_MODE_SET 1` survives a reboot (read back with DUTY_MODE_GET) |
+| F.5 | Phrases 👁 | Iris stores a phrase; PHRASE_SAY 3 shows it on Neo's OLED (Tom sees it) and sends it to Nexus |
+| F.6 | Light pattern 👁 | A stored pattern plays on her RGB LED (Tom sees it), stops after its repeats, and `-1` stops it at once |
+| F.7 | Limits | Bad slots, malformed patterns, empty text and a full notify queue all return a clear error; nothing hangs |
+| F.8 | Flip | After F.1-F.7 pass, iris/mcp/iris_tools.json marks the seven tools `existing` |
+
 ## Stage I1: broker (Aria's packet), unattended plus one attended step
 
 | # | Test | Pass when |

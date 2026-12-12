@@ -138,6 +138,15 @@ Live CAPS is authoritative: a source entry does not guarantee enabled hardware.
 | 274 | NEO_OLED_TEXT | numbers_and_ascii | manual_fixture | registered_when_service_enabled |
 | 275 | NEO_LED_SET | numbers | manual_fixture | registered_when_service_enabled |
 | 276 | NEO_LED_STATUS | numbers | manual_fixture | registered_when_service_enabled |
+| 280 | NEXUS_NOTIFY | numbers_and_ascii | manual_fixture | registered_when_service_enabled |
+| 281 | DUTY_MODE_SET | numbers | manual_fixture | registered_when_service_enabled |
+| 282 | DUTY_MODE_GET | numbers | manual_fixture | registered_when_service_enabled |
+| 283 | PHRASE_SET | numbers_and_ascii | manual_fixture | registered_when_service_enabled |
+| 284 | PHRASE_GET | numbers | manual_fixture | registered_when_service_enabled |
+| 285 | PHRASE_SAY | numbers | manual_fixture | registered_when_service_enabled |
+| 286 | OBSERVE_SNAPSHOT | numbers | manual_fixture | registered_when_service_enabled |
+| 287 | LIGHT_PATTERN_SET | numbers_and_ascii | manual_fixture | registered_when_service_enabled |
+| 288 | LIGHT_PATTERN_PLAY | numbers | manual_fixture | registered_when_service_enabled |
 
 Full test assertions and recovery limits: [functions.json](config/functions.json).
 Command framing/examples: [PROTOCOL.md](firmware/iris_noob/PROTOCOL.md).

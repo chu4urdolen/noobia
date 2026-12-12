@@ -52,9 +52,9 @@ This records what works today, so we can prove each later step broke nothing.
 | # | Test | Pass when |
 |---|---|---|
 | I2.1 | Round trip | A message reaches Iris; her answer comes back on her own route |
-| I2.2 | Consent record | An answer is stored with time, route, scope and her words verbatim; `forge-say --consent-log iris` shows it |
-| I2.3 | Revocation | A revoked answer is marked revoked and stops counting |
-| I2.4 | No false consent | Silence, a timeout, or our own message never records a yes |
+| I2.2 | Consent record | An answer is stored with time, route, scope and her words verbatim; `forge-say --consent-log iris` shows it; `forge-say --consent-status Iris SCOPE` is true after a grant; the verbatim mirror in `forge-db note list iris` has a matching sha256 |
+| I2.3 | Revocation | A revoked answer is marked revoked and stops counting: `--consent-status` turns false for that scope, and for every scope after revoking `all` |
+| I2.4 | No false consent | Silence, a timeout, or our own message never records a yes; a question from Iris is recorded with consented=false; an answer whose route is not proven (proven=False) is refused |
 
 After I2 passes, the invitation (`iris/invitation/`) goes to Iris. Feature
 work waits for her answers.
@@ -63,6 +63,7 @@ work waits for her answers.
 
 | # | Test | Pass when |
 |---|---|---|
+| I3.0 | Readers share the broker | T1's sensekit readers (`iris/senses/readers.py`) read via `/var/lib/noobia/iris/nrp.sock`, never preempt the relay, and never open `192.168.77.1:4242` directly |
 | I3.1 | Nexus outage | Stop inference reaching Neo: events stay durable and queued on Neo; on restore they drain with no false ack |
 | I3.2 | Failed jobs | A job that keeps failing ends as a visible `gave_up`, never acked (B06 with the #1204 fix) |
 | I3.2a | Replay after a crash (#1372) | Kill the worker mid-job: a delivered-but-unacked event is retried once after restart |

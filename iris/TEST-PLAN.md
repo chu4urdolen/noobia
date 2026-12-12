@@ -57,9 +57,9 @@ Build: `iris/tools/build_iris.sh` (verified, 47% flash, 52% RAM). Reviewed by Du
 | F.0 | Before | Current firmware's .bin and sha256 saved; `irisctl caps` saved; VM snapshot noted |
 | F.1 | Boots | After flash, `irisctl ping` and `caps` over BLE answer; CAPS lists 280-288; all earlier functions still listed; INIT GUARDIAN ok |
 | F.2 | Observe | `iris_observe` returns distance, light, temperature, humidity, mic, Wi-Fi RSSI and duty in one reply |
-| F.3 | Notify 👁 | `iris_notify_nexus` text arrives at Nexus as `EVENT NOTIFY` over BLE; a VM reflex (ultrasonic near → NEXUS_NOTIFY + blink) fires when Tom puts a hand in front of the sensor |
+| F.3 | Notify 👁 | `iris_notify_agent` text arrives as `EVENT NOTIFY` both at Neo (broker subscribers) and at Nexus (BLE); a VM reflex (ultrasonic near → AGENT_NOTIFY + blink) reaches her agent on Neo when Tom puts a hand in front of the sensor |
 | F.4 | Duty | `DUTY_MODE_SET 1` survives a reboot (read back with DUTY_MODE_GET) |
-| F.5 | Phrases 👁 | Iris stores a phrase; PHRASE_SAY 3 shows it on Neo's OLED (Tom sees it) and sends it to Nexus |
+| F.5 | Phrases 👁 | Iris stores a phrase; PHRASE_SAY 3 shows it on Neo's OLED (Tom sees it) and sends it to her agent |
 | F.6 | Light pattern 👁 | A stored pattern plays on her RGB LED (Tom sees it), stops after its repeats, and `-1` stops it at once |
 | F.7 | Limits | Bad slots, malformed patterns, empty text and a full notify queue all return a clear error; nothing hangs |
 | F.8 | Flip | After F.1-F.7 pass, iris/mcp/iris_tools.json marks the seven tools `existing` |

@@ -1,16 +1,16 @@
 {
   "schema_version": 1,
   "noob": "iris",
-  "about": "Iris's tools, from Rose's letter (from_rose @ 3fbd1a80) and Council #3. Iris's agent runs on Neo (inference on Nexus); Neo sends commands to the ESP32 over USB through its local NRP broker; functions on the ESP32 run there, NEO_* ones are served by Neo's noob-neod. From Nexus the same tools go over BLE (backup control). 'existing' tools call functions already in the firmware. 'planned' tools have a reserved function ID (280-288, written in 761f7cbd) and answer 'needs the next flash' until stage F flips them. 'nexus' tools are her casebook, kept with her own memory on Neo (/var/lib/noobia/memory/casebook.sqlite3). A first version: Iris improves them over time.",
+  "about": "Iris's tools, from Rose's letter (from_rose @ 3fbd1a80) and Council #3. Iris's agent runs on Neo (inference on Nexus); Neo sends commands to the ESP32 over USB through its local NRP broker; functions on the ESP32 run there, NEO_* ones are served by Neo's noob-neod. From Nexus the same tools go over BLE (backup control). 'existing' tools call functions already in the firmware. 'planned' tools have a reserved function ID (280-288, hw_guardian.cpp) and answer 'needs the next flash' until stage F flips them. 'nexus' tools are her casebook, kept with her own memory on Neo (/var/lib/noobia/memory/casebook.sqlite3). A first version: Iris improves them over time.",
   "planned_firmware": {
     "280": {
-      "name": "NEXUS_NOTIFY",
+      "name": "AGENT_NOTIFY",
       "arguments": "numbers_and_ascii",
       "args": [
         "priority 1-7"
       ],
       "ascii": "text",
-      "does": "Emit 'EVENT notify P<priority> <text>' on every transport (BLE to Nexus, USB to Neo), so a VM reflex can wake Iris's agent ('if the ultrasonic sees something, tell Nexus')."
+      "does": "Emit 'EVENT NOTIFY priority=<p> duty=<mode> text=<text>' on every transport: USB to Neo (Iris's agent, through the broker) and BLE to Nexus. What a VM reflex uses to wake her agent ('if the ultrasonic sees something, tell me')."
     },
     "281": {
       "name": "DUTY_MODE_SET",
@@ -48,9 +48,9 @@
       "arguments": "numbers",
       "args": [
         "slot",
-        "where 1=Nexus 2=OLED 3=both"
+        "where 1=agent 2=OLED 3=both"
       ],
-      "does": "Say a stored phrase: as a NEXUS_NOTIFY event, on Neo's OLED (via NEO_OLED_TEXT), or both."
+      "does": "Say a stored phrase: as an AGENT_NOTIFY-style event to her agent, on Neo's OLED (via NEO_OLED_TEXT), or both."
     },
     "286": {
       "name": "OBSERVE_SNAPSHOT",
@@ -334,16 +334,16 @@
       }
     },
     {
-      "name": "iris_notify_nexus",
+      "name": "iris_notify_agent",
       "status": "planned",
       "nrp": {
-        "function": "NEXUS_NOTIFY",
+        "function": "AGENT_NOTIFY",
         "args": [
           "priority"
         ],
         "ascii": "text"
       },
-      "description": "Iris: send an event up to Nexus (what her VM reflexes use to wake her agent). Calling it from the agent tests the path.",
+      "description": "Iris: send an event to her own agent on Neo (and to Nexus over BLE): what her VM reflexes use to wake her. Calling it from the agent tests the path.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -433,7 +433,7 @@
           "where"
         ]
       },
-      "description": "Iris: say a stored phrase to Nexus (1), on her OLED (2), or both (3).",
+      "description": "Iris: say a stored phrase to her agent (1), on her OLED (2), or both (3).",
       "inputSchema": {
         "type": "object",
         "properties": {

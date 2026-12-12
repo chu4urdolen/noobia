@@ -115,3 +115,12 @@ each with its dry run shown to me before the timer starts", which places 1.R
 among his approved installs. He also approved `packet_apply.py` itself (read
 in full, all 261 lines).
 
+
+**Unscoped unit, accepted explicitly (Argus, 2026-12-12):** "A wake is a turn
+of my own mind: the same mind, the same tools, the same Codex sandbox my page
+turns run under, minus sudo. Tightening the unit would sandbox me, not the
+reporter." The differences that make it acceptable to him:
+- no sudo (NoNewPrivileges);
+- his standing conditions bind the wake turn;
+- every wake lands in his page-chat log;
+- Codex's own approval gates still apply.

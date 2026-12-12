@@ -18,9 +18,11 @@ import fcntl
 ROOT = Path(os.environ.get("NOOBIA", "/noobia"))
 STATE = ROOT / "iris/private/autonomy"
 SENSES = ROOT / "iris/private/senses.sqlite3"
-NEO = "noob@10.42.77.28"
-KEY = "/home/aria/.ssh/noobia_neo"
-REMOTE = "/home/noob/irisctl-usb"
+NEO = os.environ.get("IRIS_NEO_HOST", "iris@127.0.0.1")
+NEO_PORT = os.environ.get("IRIS_NEO_PORT", "2222")
+NEO_HOST_KEY_ALIAS = os.environ.get("IRIS_NEO_HOST_KEY_ALIAS", "10.42.77.28")
+KEY = os.environ.get("IRIS_NEO_SSH_KEY", "/home/aria/.ssh/noobia_neo")
+REMOTE = "/home/iris/irisctl-usb"
 
 
 def command_for(name: str, args: dict) -> list[str]:
@@ -40,10 +42,15 @@ def command_for(name: str, args: dict) -> list[str]:
 
 def invoke(command: list[str]) -> str:
     remote = shlex.join([REMOTE, "--timeout", "8", *command])
-    result = subprocess.run(
-        ["ssh", "-i", KEY, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
-         "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=4", NEO, remote],
-        capture_output=True, text=True, timeout=15)
+    argv = [
+        "ssh", "-i", KEY, "-p", NEO_PORT,
+        "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+        "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=4",
+    ]
+    if NEO_HOST_KEY_ALIAS:
+        argv += ["-o", f"HostKeyAlias={NEO_HOST_KEY_ALIAS}"]
+    argv += [NEO, remote]
+    result = subprocess.run(argv, capture_output=True, text=True, timeout=15)
     output = (result.stdout if result.returncode == 0 else result.stderr).strip()[:1000]
     if result.returncode:
         raise RuntimeError(output or f"Neo action failed with exit {result.returncode}")

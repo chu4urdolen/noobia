@@ -33,7 +33,11 @@ def main(argv=None) -> int:
     mode.add_argument("--council", action="store_true", help="speak in the open Council of Noobia")
     mode.add_argument("--council-open", action="store_true", help="Argus only, from his own machine")
     mode.add_argument("--minutes", type=int, metavar="N", help="print Council N's minutes")
-    parser.add_argument("to", nargs="?", help="Aria, Banshee, Gwyn, Dushich, Lynx, or Argus")
+    mode.add_argument("--consent-log", nargs="?", const="", metavar="NOOB",
+                      help="print recorded consent/revocation log (optionally filtered by Noob)")
+    mode.add_argument("--consent-status", nargs=2, metavar=("NOOB", "SCOPE"),
+                      help="check effective consent state for (NOOB, SCOPE)")
+    parser.add_argument("to", nargs="?", help="Aria, Banshee, Gwyn, Dushich, Lynx, Argus, or Iris")
     parser.add_argument("message", nargs="*", help="the message ('-' or nothing: read stdin)")
     args = parser.parse_args(argv)
     if args.argus_job:
@@ -46,6 +50,16 @@ def main(argv=None) -> int:
         except LookupError as exc:
             print(json.dumps({"ok": False, "error": str(exc)}))
             return 3
+    if args.consent_log is not None:
+        import consent
+        rows = consent.history(noob=args.consent_log or None)
+        print(json.dumps({"ok": True, "records": rows}, indent=1, ensure_ascii=False))
+        return 0
+    if args.consent_status:
+        import consent
+        st = consent.effective_status(args.consent_status[0], args.consent_status[1])
+        print(json.dumps({"ok": True, **st}, indent=1, ensure_ascii=False))
+        return 0
     group = args.all or args.council or args.council_open
     if group:   # no recipient: the first word belongs to the message
         args.message = ([args.to] if args.to else []) + args.message

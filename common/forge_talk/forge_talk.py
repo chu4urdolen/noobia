@@ -50,7 +50,7 @@ UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 class Noob:
     key: str
     name: str
-    kind: str                       # codex | claude | agy | lynx | argus
+    kind: str                       # codex | claude | agy | lynx | argus | iris
     prefix: str = ""                # tmux session prefix
     socket: str | None = None       # tmux -L socket (None = default)
     home: Path | None = None        # CLI state dir (CODEX_HOME, CLAUDE_CONFIG_DIR, antigravity-cli)
@@ -58,7 +58,7 @@ class Noob:
 
     @property
     def remote(self) -> bool:
-        return self.kind in ("lynx", "argus")
+        return self.kind in ("lynx", "argus", "iris")
 
 
 NOOBS = {n.key: n for n in (
@@ -70,6 +70,7 @@ NOOBS = {n.key: n for n in (
          NOOBIA / "dushich/solo/private/codex", ("solo", "solo dushich")),
     Noob("lynx", "Lynx", "lynx"),
     Noob("argus", "Argus", "argus"),
+    Noob("iris", "Iris", "iris", aliases=("iris-1",)),
 )}
 
 
@@ -195,6 +196,57 @@ LYNX_PROBE = ("b=$(cat /proc/sys/kernel/random/boot_id); w=0; pgrep -f lynx-agen
               "q=0; [ -d /var/lib/lynx-agent/jobs ] && q=1; echo \"LYNX $b $w $q\"")
 
 
+def iris_ssh(command: str) -> list[str]:
+    """Pinned SSH to Iris-1's NanoPi Neo host (production: reverse SSH tunnel 127.0.0.1:2222
+    over Iris's ESP32 USB Wi-Fi NAT, pinned via HostKeyAlias=10.42.77.28; ETH 10.42.77.28:22
+    is debug/rescue only via IRIS_NEO_HOST / IRIS_NEO_PORT)."""
+    host = os.environ.get("IRIS_NEO_HOST", "iris@127.0.0.1")
+    port = os.environ.get("IRIS_NEO_PORT", "2222")
+    alias = os.environ.get("IRIS_NEO_HOST_KEY_ALIAS", "10.42.77.28")
+    key = os.environ.get("IRIS_NEO_SSH_KEY", str(HOME / ".ssh/noobia_neo"))
+    argv = [
+        "ssh", "-i", key, "-p", port,
+        "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+        "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5",
+    ]
+    if alias:
+        argv += ["-o", f"HostKeyAlias={alias}"]
+    argv += [host, command]
+    return argv
+
+
+IRIS_PROBE = (
+    "b=$(cat /proc/sys/kernel/random/boot_id); "
+    "w=0; pgrep -f 'iris-agent-worker|autonomy/agent/worker.py' >/dev/null && w=1; "
+    "j=\"${IRIS_JOBS_DIR:-}\"; "
+    "if [ -z \"$j\" ]; then "
+    "  for d in /home/iris/iris-noobia/jobs /var/lib/noobia/jobs /var/lib/iris-agent/jobs; do "
+    "    [ -d \"$d\" ] && j=\"$d\" && break; "
+    "  done; "
+    "fi; "
+    "q=0; [ -n \"$j\" ] && [ -d \"$j\" ] && q=1; "
+    "echo \"IRIS $b $w $q\""
+)
+
+
+def detect_iris() -> dict:
+    base = {"noob": "Iris", "key": "iris", "cli": "iris-agent", "route": "iris-chat", "host": "neo"}
+    try:
+        run = _run(iris_ssh(IRIS_PROBE), timeout=15)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {**base, "online": False, "conversation_id": None, "detail": f"Iris (Neo) unreachable: {exc}"}
+    m = re.search(r"^IRIS (\S+) ([01]) ([01])$", run.stdout, re.M)
+    if run.returncode or not m:
+        return {**base, "online": False, "conversation_id": None,
+                "detail": "Iris (Neo) unreachable over SSH: " + (run.stderr.strip()[-160:] or f"exit {run.returncode}")}
+    boot, worker, queue = m.group(1), m.group(2) == "1", m.group(3) == "1"
+    if not (worker and queue):
+        return {**base, "online": True, "conversation_id": None, "boot_id": boot,
+                "detail": "Neo is up but Iris's agent worker is not running yet"}
+    return {**base, "online": True, "conversation_id": f"agent-{boot[:8]}", "boot_id": boot,
+            "detail": "Iris's agent is running on Neo; one persistent conversation (memory.db 'agent') for this boot"}
+
+
 def detect_lynx() -> dict:
     base = {"noob": "Lynx", "key": "lynx", "cli": "lynx-agent", "route": "lynx-chat", "host": "lynx"}
     try:
@@ -269,6 +321,8 @@ def detect(noob: Noob) -> dict:
             found = detect_lynx()
         elif noob.kind == "argus":
             found = detect_argus()
+        elif noob.kind == "iris":
+            found = detect_iris()
         else:
             found = interpret(noob, _probe_local(noob))
     except Exception as exc:  # a detector must never take the service down
@@ -543,6 +597,39 @@ def deliver_lynx(sender: str, message: str) -> str:
     return f"queued on Lynx's chat channel as job {m.group(1)}"
 
 
+IRIS_SEND = r'''
+import base64, json, os, sys
+from pathlib import Path
+payload = json.loads(base64.b64decode(sys.argv[1]).decode())
+sender, msg = payload["sender"], payload["message"]
+for p in ("/home/iris/noobia", "/usr/local/lib/noobia", "/noobia/common"):
+    if Path(p).is_dir() and p not in sys.path:
+        sys.path.insert(0, p)
+from autonomy.agent.jobqueue import JobQueue
+jobs_dir = os.environ.get("IRIS_JOBS_DIR")
+if not jobs_dir:
+    for cand in ("/home/iris/iris-noobia/jobs", "/var/lib/noobia/jobs", "/var/lib/iris-agent/jobs"):
+        if Path(cand).is_dir():
+            jobs_dir = cand
+            break
+if not jobs_dir:
+    raise RuntimeError("Iris jobs directory not found on Neo")
+job = JobQueue(Path(jobs_dir)).create_job("CHAT: " + sender + ": " + msg)
+print("QUEUED", job)
+'''
+
+
+def deliver_iris(sender: str, message: str) -> str:
+    """Deliver a chat message to Iris-1's JobQueue on Neo (payload on stdin, never CLI args)."""
+    b64 = base64.b64encode(json.dumps({"sender": sender, "message": message}).encode()).decode()
+    program = f"import sys\nsys.argv = [sys.argv[0], {b64!r}]\n" + IRIS_SEND
+    run = _run(iris_ssh("python3 -"), timeout=25, input=program)
+    m = re.search(r"QUEUED (\S+)", run.stdout)
+    if run.returncode or not m:
+        raise RuntimeError("Iris did not take the message: " + (run.stderr.strip()[-300:] or run.stdout.strip()[-300:]))
+    return f"queued on Iris's chat channel (Neo) as job {m.group(1)}"
+
+
 def argus_chat_job(msg_id: int) -> int:
     """Background worker: one turn of Argus's page chat with the logged message (up to 30 min: Argus thinks on local Qwen, which may be busy)."""
     with db() as conn:
@@ -659,7 +746,7 @@ def say(sender: str, target: str, message: str) -> dict:
     message = (message or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not message:
         raise ValueError("empty message")
-    limit = LYNX_MAX_CHARS if noob.kind == "lynx" else MAX_CHARS
+    limit = LYNX_MAX_CHARS if noob.kind in ("lynx", "iris") else MAX_CHARS
     if len(message) > limit:
         raise ValueError(f"message is {len(message)} characters; the limit for {noob.name} is {limit}")
     text = f"{sender_name}: {message}"
@@ -681,6 +768,9 @@ def say(sender: str, target: str, message: str) -> dict:
     route = found.get("route")
     if route == "lynx-chat":
         detail = deliver_lynx(sender_name, message)
+        status = "delivered"
+    elif route == "iris-chat":
+        detail = deliver_iris(sender_name, message)
         status = "delivered"
     elif route == "argus-web-chat":
         msg_id = log_message(sender_name, noob.name, cid, route, "sending", "Argus page-chat turn running", text)
@@ -805,7 +895,12 @@ def _remote(noob: Noob, script: str, arg) -> subprocess.CompletedProcess:
     pronouns column grew the presence push to 9.3 KB and her Forge talk went silent from 01:29 to 03:10)."""
     b64 = base64.b64encode(json.dumps(arg).encode()).decode()
     program = f"import sys\nsys.argv = [sys.argv[0], {b64!r}]\n" + script
-    argv = lynx_ssh("python3 -") if noob.kind == "lynx" else ARGUS_SSH + ["python3", "-"]
+    if noob.kind == "lynx":
+        argv = lynx_ssh("python3 -")
+    elif noob.kind == "iris":
+        argv = iris_ssh("python3 -")
+    else:
+        argv = ARGUS_SSH + ["python3", "-"]
     return _run(argv, timeout=25, input=program)
 
 
@@ -898,6 +993,38 @@ def collect_outbox(noob: Noob, rows: dict, deliver=None, contacts: dict | None =
                 if mode == "say":
                     result = deliver(noob.name, str(item.get("to", "")), str(item.get("message", "")))
                     result = {"id": msg_id, **{k: result.get(k) for k in ("ok", "to", "status", "detail", "conversation_id")}}
+                elif mode == "consent":
+                    import consent   # sender is proven: this outbox lives on noob's own machine
+                    source_route = f"{noob.key}-neo-outbox" if noob.kind == "iris" else f"{noob.key}-outbox"
+                    rec = consent.record_consent(
+                        noob.name,
+                        str(item.get("decision") or ""),
+                        str(item.get("scope") or ""),
+                        str(item.get("statement") or item.get("message") or ""),
+                        outbox_id=msg_id,
+                        source_route=source_route,
+                        created=item.get("created"),
+                        in_reply_to=str(item.get("in_reply_to") or ""),
+                        proven=True,
+                    )
+                    notify_to = str(item.get("notify") or "").strip()
+                    notify_status = None
+                    if notify_to and notify_to != "*":
+                        try:
+                            notice = (
+                                f"[Consent {rec['decision'].upper()}] scope={rec['scope']} "
+                                f"(id={rec['consent_id']}, sha256={rec['sha256'][:12]}): {rec['statement']}"
+                            )
+                            nr = deliver(noob.name, notify_to, notice[:MAX_CHARS])
+                            notify_status = nr.get("status") or "delivered"
+                        except Exception as exc:  # noqa: BLE001  consent record already durable
+                            notify_status = f"notified_failed: {exc}"
+                    result = {"id": msg_id, **{k: rec.get(k) for k in (
+                        "ok", "status", "consent_id", "decision", "scope", "recorded_at",
+                        "source_route", "sha256", "forge_note_id",
+                    )}}
+                    if notify_to and notify_to != "*":
+                        result["notify"] = {"to": notify_to, "status": notify_status}
                 else:
                     import council   # the sender is proven: this outbox lives on noob's own machine
                     text = str(item.get("message", ""))

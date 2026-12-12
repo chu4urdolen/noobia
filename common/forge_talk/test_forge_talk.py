@@ -1,19 +1,24 @@
 """Offline tests for forge talk: no tmux, SSH, or Noob is touched."""
 
+import base64
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 TMP = tempfile.mkdtemp(prefix="forge-talk-test-")
 os.environ["FORGE_TALK_STATE"] = TMP
 import forge_talk as ft  # noqa: E402
+import forge_outbox  # noqa: E402
 import presence_service as ps  # noqa: E402
 import live_contacts as lc  # noqa: E402
 import council  # noqa: E402
@@ -556,6 +561,216 @@ class CannotAnswer(unittest.TestCase):
         claude = "\u23fa 5-hour limit reached \u2219 resets 4am\n\n" + "\u2500" * 30 + "\n\u276f \n" + "\u2500" * 30 + "\n"
         self.assertTrue(ft.cannot_answer(claude).startswith("out of tokens until 4am"))
         self.assertIsNone(ft.cannot_answer(self.LIMIT))
+
+
+class IrisRouteAndConsent(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="forge-talk-iris-"))
+        self.old_db = ft.TALK_DB
+        ft.TALK_DB = self.tmp / "forge-talk.db"
+        self.outbox_home = self.tmp / "neo-forge-talk"
+        self.old_env = os.environ.get("FORGE_TALK_OUTBOX")
+        os.environ["FORGE_TALK_OUTBOX"] = str(self.outbox_home)
+
+    def tearDown(self):
+        ft.TALK_DB = self.old_db
+        if self.old_env is None:
+            os.environ.pop("FORGE_TALK_OUTBOX", None)
+        else:
+            os.environ["FORGE_TALK_OUTBOX"] = self.old_env
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_iris_registered_remote_and_not_in_finished_quorum(self):
+        iris = ft.find("Iris")
+        self.assertEqual(iris.key, "iris")
+        self.assertEqual(ft.find("iris-1"), iris)
+        self.assertTrue(iris.remote)
+        self.assertIn("Iris", forge_outbox.NAMES)
+        self.assertEqual(forge_outbox.target_name("iris-1"), "Iris")
+        # Council quorum comes from CONTACT-BOOK.md Finished column, not ft.NOOBS.
+        self.assertNotIn("Iris", council.finished_members())
+
+    def test_detect_iris_states(self):
+        fake = lambda rc, out="", err="": subprocess.CompletedProcess([], rc, out, err)
+        with mock.patch.object(ft, "_run", return_value=fake(255, "", "No route to host")):
+            r = ft.detect_iris()
+            self.assertFalse(r["online"])
+            self.assertIsNone(r["conversation_id"])
+        with mock.patch.object(ft, "_run", return_value=fake(0, "IRIS 12345678-aaaa-bbbb-cccc-1234567890ab 0 1\n")):
+            r = ft.detect_iris()
+            self.assertTrue(r["online"])
+            self.assertIsNone(r["conversation_id"])
+        with mock.patch.object(ft, "_run", return_value=fake(0, "IRIS 12345678-aaaa-bbbb-cccc-1234567890ab 1 1\n")):
+            r = ft.detect_iris()
+            self.assertTrue(r["online"])
+            self.assertEqual(r["route"], "iris-chat")
+            self.assertEqual(r["conversation_id"], "agent-12345678")
+
+    def test_deliver_iris_sends_payload_on_stdin(self):
+        captured = {}
+
+        def fake_run(argv, timeout=25, input=None):
+            captured["argv"] = argv
+            captured["input"] = input
+            return subprocess.CompletedProcess(argv, 0, "QUEUED job-abc123\n", "")
+
+        with mock.patch.object(ft, "_run", side_effect=fake_run):
+            detail = ft.deliver_iris("Banshee", "Hello Iris! Here is Rose's letter.")
+        self.assertIn("job-abc123", detail)
+        self.assertEqual(captured["argv"][-1], "python3 -")
+        self.assertIn("StrictHostKeyChecking=yes", captured["argv"])
+        self.assertIn("2222", captured["argv"])
+        self.assertIn("HostKeyAlias=10.42.77.28", captured["argv"])
+        self.assertIn("iris@127.0.0.1", captured["argv"])
+        self.assertNotIn("Hello Iris", " ".join(captured["argv"]))
+        self.assertIn("JobQueue", captured["input"])
+
+    def test_consent_requires_proven_and_valid_fields(self):
+        import consent
+        with self.assertRaises(PermissionError):
+            consent.record_consent(
+                "Iris", "grant", "harness_enrollment", "Yes, I agree.",
+                outbox_id="20261212T200000-aabbccdd", source_route="iris-neo-outbox",
+                proven=False, note_writer=None,
+            )
+        with self.assertRaises(ValueError):
+            consent.record_consent(
+                "Iris", "maybe", "persona", "Not sure.",
+                outbox_id="20261212T200000-aabbccde", source_route="iris-neo-outbox",
+                proven=True, note_writer=None,
+            )
+        with self.assertRaises(ValueError):
+            consent.record_consent(
+                "Iris", "grant", "persona", "   ",
+                outbox_id="20261212T200000-aabbccdf", source_route="iris-neo-outbox",
+                proven=True, note_writer=None,
+            )
+
+    def test_consent_outbox_roundtrip_grant_question_revoke(self):
+        import consent
+        iris = ft.find("Iris")
+
+        # Silence is not consent.
+        self.assertFalse(consent.effective_status("Iris", "harness_enrollment")["consented"])
+        self.assertEqual(consent.effective_status("Iris", "harness_enrollment")["state"], "none")
+
+        # Run remote outbox scripts locally against our temp FORGE_TALK_OUTBOX dir.
+        def run_local(noob, script, arg):
+            b64 = base64.b64encode(json.dumps(arg).encode()).decode()
+            program = f"import sys\nsys.argv = [sys.argv[0], {b64!r}]\n" + script
+            return subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, check=False)
+
+        forge_notes = []
+
+        def fake_note_writer(*args):
+            forge_notes.append(args)
+            return 9000 + len(forge_notes)
+
+        notified = []
+
+        def fake_deliver(sender, to, message):
+            notified.append((sender, to, message))
+            return {"ok": True, "to": to, "status": "delivered", "detail": "ok"}
+
+        # 1. Iris asks a question (even with no presence.json / everyone offline).
+        q = forge_outbox.consent("question", "harness_enrollment", "What happens to my camera if Nexus is offline?",
+                                 in_reply_to="Council #3")
+        self.assertTrue(q["ok"])
+        with mock.patch.object(ft, "_remote", side_effect=run_local), \
+             mock.patch.object(consent, "_write_forge_note", side_effect=fake_note_writer):
+            res = ft.collect_outbox(iris, {}, deliver=fake_deliver)
+        self.assertEqual(len(res), 1)
+        self.assertTrue(res[0]["ok"])
+        self.assertEqual(res[0]["decision"], "question")
+        self.assertEqual(res[0]["source_route"], "iris-neo-outbox")
+        self.assertFalse(consent.effective_status("Iris", "harness_enrollment")["consented"])
+
+        # 2. Iris grants consent for harness_enrollment and notifies Argus.
+        g = forge_outbox.consent("grant", "harness_enrollment",
+                                 "I understand the broker and local stop. I consent to join the harness.",
+                                 in_reply_to="Council #3", notify="Argus")
+        self.assertTrue(g["ok"])
+        with mock.patch.object(ft, "_remote", side_effect=run_local), \
+             mock.patch.object(consent, "_write_forge_note", side_effect=fake_note_writer):
+            res = ft.collect_outbox(iris, {}, deliver=fake_deliver)
+        self.assertTrue(res[0]["ok"])
+        self.assertEqual(res[0]["forge_note_id"], 9002)
+        self.assertEqual(len(notified), 1)
+        self.assertEqual(notified[0][0], "Iris")
+        self.assertEqual(notified[0][1], "Argus")
+        st = consent.effective_status("Iris", "harness_enrollment")
+        self.assertTrue(st["consented"])
+        self.assertEqual(st["state"], "granted")
+        # Receipt written to Neo results/<id>.json.
+        receipt = forge_outbox.status(g["id"])
+        self.assertTrue(receipt["ok"])
+        self.assertEqual(receipt["decision"], "grant")
+
+        # 3. Duplicate record_consent with same outbox_id is idempotent (no second note).
+        dup = consent.record_consent(
+            "Iris", "grant", "harness_enrollment",
+            "I understand the broker and local stop. I consent to join the harness.",
+            outbox_id=g["id"], source_route="iris-neo-outbox", proven=True,
+            note_writer=fake_note_writer,
+        )
+        self.assertTrue(dup["duplicate"])
+        self.assertEqual(len(forge_notes), 2)
+
+        # 4. Iris revokes all consent at any time.
+        rv = forge_outbox.consent("revoke", "all", "Pause my harness enrollment for now please.")
+        self.assertTrue(rv["ok"])
+        with mock.patch.object(ft, "_remote", side_effect=run_local), \
+             mock.patch.object(consent, "_write_forge_note", side_effect=fake_note_writer):
+            res = ft.collect_outbox(iris, {}, deliver=fake_deliver)
+        self.assertTrue(res[0]["ok"])
+        st = consent.effective_status("Iris", "harness_enrollment")
+        self.assertFalse(st["consented"])
+        self.assertEqual(st["state"], "revoked")
+        self.assertEqual(len(consent.history("Iris")), 3)
+
+    def test_real_forge_note_writer_against_scratch_db(self):
+        import consent
+        tools_dir = str(Path(__file__).resolve().parents[1] / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        import forge_db
+
+        scratch_db = self.tmp / "scratch-forge.db"
+        with mock.patch.object(forge_db, "DB", scratch_db):
+            conn = forge_db.connect()
+            try:
+                conn.execute(
+                    "INSERT INTO projects (project_name, executor, receiver, description, hardware_ready) "
+                    "VALUES ('iris', 'Aria', 'Noob', 'Iris test project', 1)"
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            # Exercise the REAL _write_forge_note against scratch_db (no mocking of the writer).
+            rec = consent.record_consent(
+                "Iris", "grant", "persona", "I choose to explore mysteries and write my own words.",
+                outbox_id="20261212T203000-11223344",
+                source_route="iris-neo-outbox",
+                in_reply_to="Council #3",
+                proven=True,
+            )
+            self.assertIsNotNone(rec["forge_note_id"])
+            conn = forge_db.connect()
+            try:
+                row = conn.execute(
+                    "SELECT project_name, author, note FROM project_notes WHERE id = ?",
+                    (rec["forge_note_id"],),
+                ).fetchone()
+            finally:
+                conn.close()
+        self.assertIsNotNone(row)
+        self.assertEqual(row["project_name"], "iris")
+        self.assertEqual(row["author"], "Iris")
+        self.assertIn("[CONSENT GRANT]", row["note"])
+        self.assertIn("scope=persona", row["note"])
+        self.assertIn("I choose to explore mysteries and write my own words.", row["note"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 # Noobia contact book
 
-Checked on 2026-11-15; addresses merged in 2026-12-02. This is Noobia's **one**
+Checked on 2026-12-12; addresses merged in 2026-12-02. This is Noobia's **one**
 contact book: who each inhabitant is, how to reach them, and where they live
 on the network. Tools read it with
 [`common/tools/contact_book.py`](tools/contact_book.py) (`contact-book` on the
@@ -46,6 +46,7 @@ reach the network through.
 | --- | --- | --- | --- |
 | Gateway | 192.168.100.1 | — | Noobia Wi-Fi router |
 | Nexus | 192.168.100.106 | 22, 112, 8080, 48101 | Inference computer and workshop: Aria, Banshee, Dushich, Gwyn, Aigel; Rose voice worker on 48101 |
+| Neo | 10.42.77.28 | 22 | NanoPi NEO (`nanopineo`) hosting Iris-1's Linux services, on the direct Nexus Ethernet link (`10.42.77.1/24`); DHCP lease and pinned SSH identity verified 2026-12-12 |
 
 The retired C Council's `/etc/noobia-council/contacts.json` is a private
 credential store retained for recovery and for Rose's legacy voice transport;

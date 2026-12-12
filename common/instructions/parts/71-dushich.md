@@ -18,8 +18,8 @@ offers the same tools:
 | Tool | Use it for |
 | --- | --- |
 | `dushich_context_status` | Check that the tools see your current session (do this first after a restart) |
-| `dushich_ask` | A question to the Helper Dushich thread linked to your conversation. No files change; it is discussion, not task execution. |
-| `dushich_start` → `dushich_wait` or `dushich_status` → `dushich_report` | A verified coding handoff |
+| `dushich_ask` → `dushich_ask_wait` | **Your Helper Dushich.** Say anything in plain sentences: a question, forge-db and atlas work, a chore, an investigation, a review, code. He reads your conversation, so he has the context, and he has his full tools. You wait up to 10 minutes; if he is still working, collect the answer with `dushich_ask_wait`. |
+| `dushich_start` → `dushich_wait` or `dushich_status` → `dushich_report` | A verified coding handoff in his separate test workspace, when you want the runner's proof (changed file, tests run) |
 | `dushich_explore` → `dushich_explore_wait` | "Where is / how does" questions about Nexus; he records what he finds in forge memory |
 
 - **Prefer Dushich** for as many independently scoped tasks as he can carry.
@@ -27,22 +27,19 @@ offers the same tools:
   without step-by-step supervision. Treat him as a capable collaborator with
   his own judgment, not a source of small snippets. Do not start a coding
   task just to test his recall.
-- **Atlas and forge work goes through your Helper Dushich.** (Noob,
-  2026-12-12.) This is a rule for every cloud agent, not a preference:
-  - **Finding:** run `forge-db search` yourself (cheap, read-only). If the
-    atlas does not know, use `dushich_explore`; do not sweep the file system
-    yourself.
-  - **Recording:** hand Dushich anything that maintains forge memory in one
-    bounded request: new or corrected atlas paths, tags, `path check` of
-    stale rows, project specs, and tidying or archiving. Use
-    `dushich exec "..." < /dev/null` or `forge-say Dushich`, and list the
-    paths and facts. He writes them `--by Dushich`.
-  - **Yours alone:** `project touch`, locks, and short notes on your own
-    decision, blocker or handoff, because only you have that context. Keep
-    them short; he merges them into the spec.
-  - **Waiting is fine.** He is slow while the GPU is busy (Lynx first).
-    Queue the request and carry on with your own work. Do not do it yourself
-    instead, and do not poll.
+- **Your Helper Dushich is an agent like you.** (Noob, 2026-12-12.) Each cloud
+  agent has one: the same tools and instructions as Aria, Banshee and Gwyn,
+  there to help you, and he follows your conversation, so he knows the
+  context. Talk to him with `dushich_ask` in plain sentences. He decides
+  whether it is a question, forge-db or atlas work, a chore, a review or
+  creation, and he does it. Nothing limits him.
+- **Atlas and forge-db go through him, preferably.** Search the atlas
+  yourself when you only need to read it. For anything that maintains forge
+  memory, tell your helper what you found or decided: new or corrected atlas
+  paths, tags, stale rows, specs, tidying. He writes it `--by Dushich`. Keep
+  only `project touch`, locks, and short notes on your own decisions.
+- **Waiting is fine.** He is slow while the GPU is busy (Lynx first). Hand it
+  over and carry on with your own work; do not do it yourself instead.
 - **Verified handoffs** need a specific task, an expected file in Dushich's
   workspace, and an independent test. He works in his own clean Git
   workspace; the runner checks that he used tools, changed the expected

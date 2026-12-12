@@ -175,23 +175,34 @@ def records(session_id: str) -> list[dict]:
     return [json.loads(line) for line in archive.read_text(encoding='utf-8').splitlines() if line]
 
 
-def run_turn(prompt: str, thread_id: str | None) -> tuple[str, list[dict]]:
+# Tom, 2026-12-12: Helper Dushich is a full agent here to help, never limited. When a Noob speaks to
+# him he answers or does the work, with his whole environment, for as long as it takes. The asker waits
+# up to ASK_WAIT_S (10 minutes); after that the answer is collected later. No timer ends his turn.
+ASK_WAIT_S = 600
+HELPER_TURN_S = None
+HELPER_CAN = ("You are Helper Dushich, with your full tools and environment on Nexus. {who} is speaking to "
+              "you in plain sentences. Do whatever it needs: answer, or do the work (forge-db and atlas, "
+              "investigation, coding, tests, reviews, chores), using your conversation context. "
+              "Then tell them what you did.\n\n")
+
+
+def run_turn(prompt: str, thread_id: str | None, timeout: int = 180) -> tuple[str, list[dict]]:
     try:
-        return _run_turn(prompt, thread_id)
+        return _run_turn(prompt, thread_id, timeout)
     except RuntimeError as exc:
         # A helper thread whose Codex session file is missing or empty can never
         # be resumed; retrying it would fail forever. Start a fresh thread once.
         if thread_id and 'thread/resume failed' in str(exc):
-            return _run_turn(prompt, None)
+            return _run_turn(prompt, None, timeout)
         raise
 
 
-def _run_turn(prompt: str, thread_id: str | None) -> tuple[str, list[dict]]:
+def _run_turn(prompt: str, thread_id: str | None, timeout: int = 180) -> tuple[str, list[dict]]:
     command = [str(DUSHICH_CODING / 'dushich-launcher'), 'exec']
     if thread_id:
         command += ['resume', thread_id]
     command += ['--json', '-']
-    process = subprocess.run(command, input=prompt, capture_output=True, text=True, timeout=180,
+    process = subprocess.run(command, input=prompt, capture_output=True, text=True, timeout=timeout,
                              check=False)
     events = []
     for line in process.stdout.splitlines():

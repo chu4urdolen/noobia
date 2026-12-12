@@ -69,9 +69,8 @@ def main() -> int:
             'text': 'To Dushich (local helper): ' + args.message
                     + ('\n\n[Recent visible conversation extract attached; omitted from this display.]'
                        if dialogue else '')})
-    prompt = ('You are Helper Dushich, speaking directly with Aria in a read-only exchange. '
-              'Noob will see your visible replies in the Current status chat. '
-              'Do not use tools or change files. Respond honestly and concisely to this message:\n'
+    prompt = (mirror.HELPER_CAN.format(who='Aria')
+              + 'Noob will see your visible replies in the Current status chat. Aria says:\n'
               + args.message + ('\n\nRecent visible Aria/Noob conversation:\n' + dialogue if dialogue else '')
               + '\n\nAnswer the direct message above as Dushich himself. Do not offer to forward it '
                 'to another Dushich session; you are the Helper Dushich session being addressed.')
@@ -85,12 +84,12 @@ def main() -> int:
                     state = mirror.sync_locked(args.session_id)
                 except Exception:
                     pass
-            thread_id, events = mirror.run_turn(prompt, state.get('thread_id'))
+            thread_id, events = mirror.run_turn(prompt, state.get('thread_id'), mirror.HELPER_TURN_S)
             state['thread_id'] = thread_id
             state['sent'] = state.get('events', state.get('sent', 0))
             mirror.save_state(args.session_id, state)
     else:
-        thread_id, events = mirror.run_turn(prompt, None)
+        thread_id, events = mirror.run_turn(prompt, None, mirror.HELPER_TURN_S)
     for event in events:
         item = event.get('item') or {}
         if event.get('type') == 'item.completed' and item.get('type') == 'agent_message':

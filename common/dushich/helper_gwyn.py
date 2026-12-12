@@ -88,13 +88,11 @@ def ask(conversation_id: str, question: str) -> str:
             context_size=SUMMARIZER_CONTEXT_SIZE,
             desired_size=SUMMARIZER_DESIRED_SIZE,
         )
-        prompt = ('You are Helper Dushich. Gwyn, the Claude Code Noob, asks you directly about '
-                  'the conversation below. Do not use tools or edit files. Answer from your '
-                  'thread context and the cumulative summary; say when you are unsure.\n\n'
+        prompt = (shared.HELPER_CAN.format(who='Gwyn, the Claude Code Noob,')
                   + (f'Cumulative Noob/Gwyn conversation summary ({conversation_id}):\n{summary}\n\n'
                      if summary else '')
-                  + 'Question:\n' + question)
-        thread_id, events = shared.run_turn(prompt, state.get('thread_id'))
+                  + 'Gwyn says:\n' + question)
+        thread_id, events = shared.run_turn(prompt, state.get('thread_id'), shared.HELPER_TURN_S)
         state.update(thread_id=thread_id, asked=state.get('asked', 0) + 1)
         save_state(conversation_id, state)
     replies = [event.get('item', {}).get('text', '').strip() for event in events

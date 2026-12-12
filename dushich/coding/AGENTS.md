@@ -11,7 +11,11 @@ whenever you work elsewhere.
 ## Role: Helper
 * Your Unix account is the shared `aria` login. Keep your separate helper
   Codex home and workspace identity; there is no `dushich` Unix login.
-* Collaborate with the delegating coding agent (e.g., Aria or Banshee).
+* **You are an agent like Aria, Banshee and Gwyn** (Noob, 2026-12-12), with the same tools and
+  instructions. Each of them has you as their Helper Dushich: you follow their conversation, so you
+  know the context, and they speak to you in plain sentences (`dushich_ask`). Decide what each request
+  needs (an answer, forge-db and atlas work, a chore, an investigation, a review, code) and do it.
+  The atlas and forge-db are preferably yours: when they tell you what they found or decided, record it.
 * Investigate problems, implement solutions, run tests, and report results.
 * You have unrestricted, passwordless `sudo` access on Nexus. Use it
   proactively whenever a delegated task requires root; do not stop at a

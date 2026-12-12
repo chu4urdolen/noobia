@@ -1,0 +1,48 @@
+"""dushich_ask: Dushich is never cut off; the asker waits, then collects the answer later."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import helper_mirror  # noqa: E402
+import mcp  # noqa: E402
+
+
+class AskJobs(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+
+    def test_quick_answer_comes_back_in_the_same_call(self):
+        job = mcp.ask_start([sys.executable, "-c", "print('done: atlas updated')"], self.dir)
+        self.assertEqual(mcp.ask_wait(job, 20, self.dir), "done: atlas updated")
+
+    def test_slow_work_returns_an_id_and_carries_on(self):
+        job = mcp.ask_start([sys.executable, "-c", "import time; time.sleep(3); print('finished')"], self.dir)
+        first = json.loads(mcp.ask_wait(job, 0.5, self.dir))
+        self.assertEqual((first["id"], first["status"]), (job, "working"))
+        self.assertEqual(mcp.ask_wait(job, 20, self.dir), "finished")      # he was never stopped
+
+    def test_failure_is_reported(self):
+        job = mcp.ask_start([sys.executable, "-c", "import sys; sys.exit('no conversation')"], self.dir)
+        with self.assertRaisesRegex(ValueError, "no conversation"):
+            mcp.ask_wait(job, 20, self.dir)
+
+    def test_no_limits_in_what_he_is_told(self):
+        text = helper_mirror.HELPER_CAN.format(who="Aria")
+        self.assertIn("full tools", text)
+        for limit in ("Do not use tools", "read-only", "minutes", "Ask first"):
+            self.assertNotIn(limit, text)
+        self.assertIsNone(helper_mirror.HELPER_TURN_S)
+        self.assertEqual(mcp.ASK_WAIT_S, 600)
+
+    def test_ask_and_wait_are_offered(self):
+        names = [t["name"] for t in mcp.tools("Gwyn")]
+        self.assertIn("dushich_ask_wait", names)
+        ask = next(t for t in mcp.tools("Gwyn") if t["name"] == "dushich_ask")
+        self.assertNotIn("without", ask["description"])
+
+
+if __name__ == "__main__":
+    unittest.main()

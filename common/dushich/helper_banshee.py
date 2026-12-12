@@ -214,13 +214,11 @@ def ask(conversation_id: str, question: str) -> str:
             context_size=SUMMARIZER_CONTEXT_SIZE,
             desired_size=SUMMARIZER_DESIRED_SIZE,
         )
-        prompt = ('Banshee asks you directly about the conversation you have been observing. '
-                  'Do not use tools or edit files. Answer from your linked conversation context '
-                  'and the cumulative conversation summary below; say when you are unsure.\n\n'
+        prompt = (shared.HELPER_CAN.format(who='Banshee, whose conversation you have been observing,')
                   + (f'Cumulative conversation summary ({conversation_id}):\n{summary}\n\n'
                      if summary else '')
-                  + 'Question:\n' + question)
-        thread_id, events = shared.run_turn(prompt, state.get('thread_id'))
+                  + 'Banshee says:\n' + question)
+        thread_id, events = shared.run_turn(prompt, state.get('thread_id'), shared.HELPER_TURN_S)
         state['thread_id'] = thread_id
         save_state(conversation_id, state)
     replies = [event.get('item', {}).get('text', '').strip() for event in events

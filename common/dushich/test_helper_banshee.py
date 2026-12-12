@@ -19,7 +19,7 @@ class BansheeMirrorTests(unittest.TestCase):
             old = conversations / ('22222222-2222-2222-2222-222222222222.db')
             old.touch()
             calls = []
-            def turn(prompt, previous):
+            def turn(prompt, previous, timeout=None):
                 calls.append((prompt, previous))
                 return '33333333-3333-3333-3333-333333333333', []
             turns = [{'index': 0, 'role': 'noob', 'text': 'hello'}]
@@ -51,7 +51,7 @@ class BansheeMirrorTests(unittest.TestCase):
             conversations = root / 'conversations'
             conversations.mkdir()
             calls = []
-            def turn(prompt, previous):
+            def turn(prompt, previous, timeout=None):
                 calls.append((prompt, previous))
                 return '33333333-3333-3333-3333-333333333333', [
                     {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'Yes, I see the summary.'}}
@@ -67,6 +67,8 @@ class BansheeMirrorTests(unittest.TestCase):
                 fresh = conversations / (SESSION + '.db')
                 fresh.touch()
                 answer = mirror.ask(SESSION, 'Can you see the summary?')
+                self.assertIn('full tools', calls[-1][0])
+                self.assertNotIn('Do not use tools', calls[-1][0])
             self.assertEqual(answer, 'Yes, I see the summary.')
             self.assertIn('Cumulative conversation summary', calls[-1][0])
             self.assertIn('Compacted summary text.', calls[-1][0])

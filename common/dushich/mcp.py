@@ -46,8 +46,9 @@ def tools(name: str) -> list[dict]:
     return [
         {"name": "dushich_context_status", "description": f"Check this {name} session's local Dushich handoff context.",
          "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
-        {"name": "dushich_ask", "description": f"Ask the linked local Helper Dushich (local GPU, no cloud tokens) a question about this {name} conversation without creating a coding task or editing files.",
+        {"name": "dushich_ask", "description": f"Talk to your linked Helper Dushich in plain sentences: a question, or any work (forge-db and atlas, investigation, coding, tests, reviews, chores). He knows this {name} conversation and has his full tools on Nexus (local GPU, no cloud tokens). Waits up to 10 minutes for his answer; if he is still working then, returns an id for dushich_ask_wait while he carries on.",
          "inputSchema": {"type": "object", "properties": {"question": TEXT}, "required": ["question"], "additionalProperties": False}},
+        {"name": "dushich_ask_wait", "description": "Wait up to 10 more minutes for a dushich_ask that was still working, and return his answer when he has finished.", "inputSchema": ID_ONLY},
         {"name": "dushich_start", "description": "Start a small coding task in Dushich's separate local-GPU Codex workspace. Supply an expected changed file and an independent test. Returns a handoff ID immediately.",
          "inputSchema": {"type": "object", "properties": {
              "task": TEXT,
@@ -86,6 +87,45 @@ def run(command: list[str], timeout: int) -> str:
     if process.returncode:
         raise ValueError(process.stderr.strip() or process.stdout.strip() or "Dushich command failed")
     return process.stdout.strip()
+
+
+ASK_JOBS = Path.home() / ".codex/dushich-bridge/asks"
+ASK_WAIT_S = 600          # Tom, 2026-12-12: the asker waits up to 10 minutes; Dushich himself is never cut off
+ASK_RUNNER = r"""
+import json, os, subprocess, sys
+folder, job, command = sys.argv[1], sys.argv[2], sys.argv[3:]
+run = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+tmp = os.path.join(folder, "." + job + ".tmp")
+with open(tmp, "w") as handle:
+    json.dump({"rc": run.returncode, "out": run.stdout.strip(), "err": run.stderr.strip()[-2000:]}, handle)
+os.replace(tmp, os.path.join(folder, job + ".json"))
+"""
+
+
+def ask_start(command: list[str], folder: Path = None) -> str:
+    """Start a helper turn that outlives this call (and this MCP server); its answer lands in a file."""
+    folder = folder or ASK_JOBS
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    job = time.strftime("%Y%m%dT%H%M%S") + "-" + os.urandom(4).hex()
+    subprocess.Popen([sys.executable, "-c", ASK_RUNNER, str(folder), job, *command], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return job
+
+
+def ask_wait(job: str, wait_s: float = ASK_WAIT_S, folder: Path = None) -> str:
+    folder = folder or ASK_JOBS
+    if not re.fullmatch(r"[0-9T]+-[0-9a-f]{8}", job):
+        raise ValueError("unknown dushich_ask id")
+    done, end = folder / f"{job}.json", time.monotonic() + wait_s
+    while not done.exists():
+        if time.monotonic() >= end:
+            return json.dumps({"id": job, "status": "working",
+                               "next": "Dushich is still working; call dushich_ask_wait with this id."})
+        time.sleep(2)
+    result = json.loads(done.read_text())
+    if result["rc"]:
+        raise ValueError(result["err"] or result["out"] or "Dushich could not answer")
+    return result["out"]
 
 
 def text(args: dict, key: str, limit: int = 8000) -> str:
@@ -138,13 +178,12 @@ class Shared:
         return json.dumps({"session_id": session, "handoffs": len(self.bridge.jobs(session)),
                            "model": "qwen3.8:27b via local Ollama"})
 
-    def ask(self, question: str) -> str:
+    def ask_command(self, question: str) -> list[str]:
         conversation = self.bridge.conversation_id(self.session())
         if not conversation:
             raise ValueError(f"{self.name} conversation ID is unavailable")
         helper = Path(__file__).resolve().parent / f"{self.agent.helper}.py"
-        return run([sys.executable, str(helper), "ask", "--conversation-id", conversation,
-                    "--question", question], self.agent.ask_timeout)
+        return [sys.executable, str(helper), "ask", "--conversation-id", conversation, "--question", question]
 
     def start(self, args: dict) -> str:
         return self.bridge.start(self.session(), args["task"], args["expect"], args["test"],
@@ -213,8 +252,8 @@ class Aria:
     def context_status(self, args: dict) -> str:
         return run([self.BRIDGE, "context-status", "--session-id", self.session()], 60)
 
-    def ask(self, question: str) -> str:
-        return run([self.TALK, "--session-id", self.session(), question], 400)
+    def ask_command(self, question: str) -> list[str]:
+        return [self.TALK, "--session-id", self.session(), question]
 
     def start(self, args: dict) -> str:
         command = [self.BRIDGE, "start", "--session-id", self.session()]
@@ -282,7 +321,9 @@ def call(backend, name: str, args: dict) -> str:
     if name == "dushich_context_status":
         return backend.context_status(args)
     if name == "dushich_ask":
-        return backend.ask(text(args, "question"))
+        return ask_wait(ask_start(backend.ask_command(text(args, "question"))))
+    if name == "dushich_ask_wait":
+        return ask_wait(text(args, "id", 100))
     if name in {"dushich_explore", "dushich_explore_wait"}:
         return explore(backend.name, args, name)
     if name == "dushich_start":

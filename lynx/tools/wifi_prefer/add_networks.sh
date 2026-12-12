@@ -1,5 +1,7 @@
 set -eu
-. /dev/stdin
+# keys arrive on stdin as K4064=... and K1F6C=... (Lynx has no /dev/stdin)
+while IFS== read -r k v; do case "$k" in K4064|K1F6C) eval "$k=\$v";; esac; done
+[ ${#K4064} = 64 ] && [ ${#K1F6C} = 64 ] || { echo "keys missing"; exit 5; }
 C=/etc/lynx/wpa_supplicant.conf
 W="wpa_cli -s /run/lynx -p /run/wpa_supplicant -i wlan0"
 grep -q 'ssid="MTEL-4064"' $C && { echo "already has MTEL-4064 block; stopping"; exit 3; }

@@ -52,7 +52,6 @@ rc-service lynx-wifi-prefer status 2>&1                               # does not
 ```sh
 . gwyn-app-nub/tmp/ls.env          # $LS: pinned SSH to Lynx on 2222
 # keys.env holds K4064=, K1F6C= (64-hex PSKs, mode 600, outside Git)
-cat keys.env | $LS 'sh -s' < lynx/tools/wifi_prefer/add_networks.sh   # see note below
 tar -C common/network -cf - wifi_prefer.py wifi-order.json lynx-wifi-prefer.initd | $LS '...'
 ```
 In practice `add_networks.sh` reads the two keys from stdin (`. /dev/stdin`),

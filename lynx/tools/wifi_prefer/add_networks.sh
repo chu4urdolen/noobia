@@ -25,7 +25,8 @@ B
 chmod 600 $C.new; mv $C.new $C
 $W set_network 0 priority 2 >/dev/null
 for spec in "MTEL-4064 $K4064 3" "M-Tel_1F6C $K1F6C 1"; do set -- $spec
-  id=$($W add_network | tail -1)
+  id=$($W add_network | tail -1 | awk '{print $NF}')
+  case "$id" in *[!0-9]*|"") echo "add_network gave no id: $id"; exit 4;; esac
   $W set_network $id ssid "\"$1\"" >/dev/null; $W set_network $id psk $2 >/dev/null
   $W set_network $id key_mgmt WPA-PSK >/dev/null; $W set_network $id proto RSN >/dev/null
   $W set_network $id priority $3 >/dev/null; $W enable_network $id >/dev/null

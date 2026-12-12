@@ -185,6 +185,31 @@ class EventStore:
                 for r in rows
             ]
 
+    def get_delivered(self, limit: int = 100, after_rowid: int = 0) -> List[tuple]:
+        """Fetch delivered-only events paginated by rowid (#1372 liveness).
+
+        Returns [(rowid, EventRecord), ...] so callers can advance `after_rowid`
+        past held or active events without starvation by older captured or held rows.
+        """
+        with self._get_connection() as conn:
+            cur = conn.execute(
+                """SELECT rowid, event_id, timestamp, raw_text, state, origin, priority, reason, batch_id
+                   FROM events WHERE state = 'delivered' AND rowid > ?
+                   ORDER BY rowid ASC LIMIT ?;""",
+                (int(after_rowid), int(limit)),
+            )
+            rows = cur.fetchall()
+            return [
+                (
+                    int(r[0]),
+                    EventRecord(
+                        event_id=r[1], timestamp=r[2], raw_text=r[3], state=r[4],
+                        origin=r[5], priority=r[6], reason=r[7], batch_id=r[8],
+                    ),
+                )
+                for r in rows
+            ]
+
     def mark_unresolved(self, event_ids: List[str], reason: str = "no_pattern") -> None:
         """Mark events as unresolved when no pattern matches (NA-30)."""
         if not event_ids:

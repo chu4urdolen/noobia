@@ -63,6 +63,9 @@ class WorkerSettings:
     max_reply_retries: int = 200  # G11: bounded outbox attempts before quarantine (~100 min at the 30 s cadence)
     power_mode: Path = Path("/var/lib/noobia/power-mode")
     events_db: Path | None = None
+    action_ledger: Path | None = None
+    replay_enabled: bool = True
+    replay_interval_s: float = 30.0
     reply_url: str | None = None          # Aigel's agent_response endpoint
     reply_key: Path | None = None         # the Noob's Aigel key (signs replies)
     backends: list = field(default_factory=list)
@@ -76,11 +79,11 @@ class WorkerSettings:
         s = cls(name=noob.name, backends=noob.brain_backends(private=False))
         if paths.get("jobs"):
             s.jobs = Path(paths["jobs"])
-        for attr in ("stop_file", "thought_file"):
+        for attr in ("stop_file", "thought_file", "action_ledger"):
             if w.get(attr):
                 setattr(s, attr, Path(w[attr]))
         for attr in ("command", "user_env", "timeout_s", "max_job_retries", "retry_delay_s",
-                     "max_event_attempts", "max_reply_retries", "ready"):
+                     "max_event_attempts", "max_reply_retries", "ready", "replay_enabled", "replay_interval_s"):
             if attr in w:
                 setattr(s, attr, w[attr])
         if paths.get("power_mode"):
@@ -274,6 +277,60 @@ def stop(_signum, _frame):
             pass
 
 
+def get_action_ledger(queue=None):
+    """Return the worker's durable ActionLedger (adjacent to queue.root unless configured)."""
+    s = settings()
+    base = Path(queue.root).parent if queue is not None else s.jobs.parent
+    path = s.action_ledger or (base / "action_ledger.sqlite3")
+    try:
+        from autonomy.agent.action_ledger import ActionLedger
+    except ImportError:
+        from common.autonomy.agent.action_ledger import ActionLedger  # type: ignore
+    return ActionLedger(path)
+
+
+def run_replay_pass(queue) -> dict | None:
+    """Reconcile delivered-but-unacked events and replay only safe zero-dispatch ones (#1372)."""
+    s = settings()
+    if stopping or not s.events_db or not s.replay_enabled or s.stop_file.exists():
+        return None
+    try:
+        from events import EventStore
+        try:
+            from autonomy.agent.replay import reconcile_and_replay
+        except ImportError:
+            from common.autonomy.agent.replay import reconcile_and_replay  # type: ignore
+        store = EventStore(str(s.events_db), noob_name=s.name)
+        ledger = get_action_ledger(queue)
+        res = reconcile_and_replay(store, queue, ledger, stopping=stopping, stop_file=s.stop_file)
+        if res["acked_from_done"] or res["held_after_tool_dispatch"] or res["replayed_jobs"]:
+            print(json.dumps({"event": "replay_reconciled", **res}), flush=True)
+        return res
+    except Exception as exc:
+        print(json.dumps({"event": "replay_pass_failed", "reason": type(exc).__name__}), flush=True)
+        return None
+
+
+def recover_orphans(queue) -> None:
+    """Finish *.running orphans left by a crash; hold any that already dispatched tools."""
+    s = settings()
+    ledger = get_action_ledger(queue)
+    for orphan in sorted(Path(queue.root).glob("*.running")):
+        oid = orphan.stem
+        try:
+            eids = queue.get_event_ids(oid)
+            if ledger.has_any_dispatch(oid):
+                ledger.mark_job_pending_ambiguous(oid)
+                ledger.hold_events(eids, oid, reason="held_after_tool_dispatch")
+                queue.finish(oid, False, "Worker restarted after tool dispatch; held for review")
+                print(json.dumps({"event": "orphan_held_after_tool_dispatch",
+                                  "job_id": oid, "event_ids": eids}), flush=True)
+            else:
+                queue.finish(oid, False, "Worker restarted before completion")
+        except QueueError:
+            print(json.dumps({"event": "orphan_recovery_failed", "job_id": oid}), flush=True)
+
+
 def ack_events(event_ids) -> None:
     """Mark the events this job answered as handled in her events store."""
     db = settings().events_db
@@ -343,6 +400,8 @@ def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key
                 env["NOOBIA_GPU_TICKET"] = str(gpu_ticket)
             else:
                 env.pop("NOOBIA_GPU_TICKET", None)
+            ledger_path = settings().action_ledger or (Path(queue.root).parent / "action_ledger.sqlite3")
+            env["NOOBIA_ACTION_LEDGER"] = str(ledger_path)
             current = subprocess.Popen(agent_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, start_new_session=True, env=env, **agent_privileges())
         except (OSError, KeyError, ValueError, subprocess.SubprocessError):
@@ -369,6 +428,17 @@ def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key
             # failure. The event_ids stay attached through the requeue, so her answer
             # still acks the events that woke her.
             s = settings()
+            ledger = get_action_ledger(queue)
+            if ledger.has_any_dispatch(job_id):
+                # Conservative zero-repeat rule (#1372/#1390): never auto-requeue after any
+                # tool/speech dispatch; mark pending receipts ambiguous and hold events visibly.
+                eids = queue.get_event_ids(job_id)
+                ledger.mark_job_pending_ambiguous(job_id)
+                ledger.hold_events(eids, job_id, reason="held_after_tool_dispatch")
+                queue.finish(job_id, False, "Agent job timed out after tool dispatch; held for review")
+                print(json.dumps({"event": "job_held_after_tool_dispatch", "job_id": job_id,
+                                  "reason": "timeout", "event_ids": eids}), flush=True)
+                return
             try:
                 attempts = queue.attempts(job_id)
             except QueueError:
@@ -461,16 +531,17 @@ def main():
     signal.signal(signal.SIGINT, stop)
     s = settings()
     queue = JobQueue(s.jobs)
-    for orphan in sorted(s.jobs.glob("*.running")):
-        try:
-            queue.finish(orphan.stem, False, "Worker restarted before completion")
-        except QueueError:
-            print(json.dumps({"event": "orphan_recovery_failed", "job_id": orphan.stem}), flush=True)
+    recover_orphans(queue)
+    run_replay_pass(queue)
     next_reply_attempt = 0.0
+    next_replay_attempt = time.monotonic() + max(5.0, float(s.replay_interval_s))
     while not stopping:
         if time.monotonic() >= next_reply_attempt:
             deliver_replies(queue)
             next_reply_attempt = time.monotonic() + 30
+        if time.monotonic() >= next_replay_attempt:
+            run_replay_pass(queue)
+            next_replay_attempt = time.monotonic() + max(5.0, float(s.replay_interval_s))
         if s.stop_file.exists() or not any(s.jobs.glob("*.pending")):
             time.sleep(2)
             continue

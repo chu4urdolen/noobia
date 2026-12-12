@@ -303,7 +303,7 @@ class Catalog:
         return (' Sounds (kind "sound"): ' + ', '.join(sounds) + '.' if sounds else '') + \
                (' Images (kind "image"): ' + ', '.join(images) + '.' if images else '')
 
-    def run(self, name, arguments, exclude=frozenset()):
+    def _dispatch_unchecked(self, name, arguments, exclude=frozenset()):
         if name in exclude:
             return {'ok': False, 'error': 'Tool not available for this kind of job'}
         reg = self._dropin_registry()
@@ -330,6 +330,40 @@ class Catalog:
                     'output': (result.stdout + result.stderr)[-8000:]}
         except (OSError, subprocess.TimeoutExpired):
             return {'ok': False, 'error': 'Tool unavailable or timed out'}
+
+    def run(self, name, arguments, exclude=frozenset(), call_id=None, ledger=None):
+        """Dispatch one tool/speech call, recording a durable pre-call receipt whenever a
+        job ID and action ledger are active (covers model calls and generated speech)."""
+        job_id = os.environ.get('NOOBIA_AGENT_JOB_ID', '').strip()
+        active_ledger = ledger
+        if active_ledger is None and job_id:
+            ledger_path = os.environ.get('NOOBIA_ACTION_LEDGER', '').strip()
+            if ledger_path:
+                try:
+                    from autonomy.agent.action_ledger import ActionLedger
+                except ImportError:
+                    from common.autonomy.agent.action_ledger import ActionLedger  # type: ignore
+                active_ledger = ActionLedger(ledger_path)
+        if active_ledger is None or not job_id:
+            return self._dispatch_unchecked(name, arguments, exclude)
+
+        try:
+            from autonomy.agent.action_ledger import args_digest
+        except ImportError:
+            from common.autonomy.agent.action_ledger import args_digest  # type: ignore
+
+        seq = getattr(self, '_ledger_seq', 0) + 1
+        self._ledger_seq = seq
+        cid = str(call_id).strip() if call_id else f'local-{seq}-{name}-{args_digest(arguments)[:8]}'
+        action, cached = active_ledger.begin(job_id, cid, name, arguments)
+        if action != 'run':
+            return cached
+        res = {'ok': False, 'error': 'Tool execution aborted'}
+        try:
+            res = self._dispatch_unchecked(name, arguments, exclude)
+            return res
+        finally:
+            active_ledger.finish(job_id, cid, res)
 
 
 def broker_call(name, arguments, exclude=frozenset(), path=None, timeout=200):
@@ -672,7 +706,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     args = json.loads(call.get('arguments', '{}'))
                 except (ValueError, TypeError):
                     return {'ok': False, 'error': 'Invalid JSON arguments'}
-                return catalog.run(call['name'], args, exclude)
+                return catalog.run(call['name'], args, exclude, call_id=call.get('call_id'))
 
             if len(calls) > 1:
                 with ThreadPoolExecutor(max_workers=min(len(calls), 6)) as pool:

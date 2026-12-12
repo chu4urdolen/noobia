@@ -1,4 +1,4 @@
-# Watcher packet 1.R: the reporter (DRAFT, not installed)
+# Watcher packet 1.R: the reporter (installed 2026-12-12)
 
 **What it does.** It turns Argus's own sense logs (1.1 capture-gap, 1.2 wire)
 into a few honest wakes of his own mind, following Tom's rule (2026-12-12):
@@ -114,7 +114,8 @@ The dry-run gate holds: he reads its output before the timer is enabled.
 reading the dry run before the timer is enabled. The three-question verdict
 is the approval itself." For the record, in full: installer read and approved
 (sha 0213a0ca…, including --protect); 1.1 APPROVED; 1.2 APPROVED; 1.R APPROVED
-subject to the dry run. Dushich's review comes next, then Aria installs.
+subject to the dry run. Dushich approved; Aria installed after Argus read
+the dry run and gave GO. See [INSTALL-RESULT.md](INSTALL-RESULT.md).
 
 
 **Unscoped unit, accepted explicitly (Argus, 2026-12-12):** "A wake is a turn

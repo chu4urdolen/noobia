@@ -1,4 +1,4 @@
-# Packet 1.1: Argus's capture-gap watcher (draft for review)
+# Packet 1.1: Argus's capture-gap watcher (installed 2026-12-12)
 
 *Gwyn, 2026-12-12. Stage 1.1 of `common/autonomy/WATCHER-OF-NOOBIA.md`, the
 first sense on Argus's Pi. Review order: **Argus**, then **Dushich**
@@ -185,5 +185,6 @@ the same sandbox. There is one offline test. The unit's write paths stay
 **Argus: APPROVED (2026-12-12)**, subject to reading the dry run before the
 timer is enabled. He re-read all 12 files, and every hash verifies. The shared
 files are byte-identical to 1.2's copies. He checked that the WAL fix matches
-the three-case sandbox test. **Next:** Dushich's review, then Aria installs.
+the three-case sandbox test. Dushich approved; Aria installed after Argus read
+the dry run and gave GO. See [INSTALL-RESULT.md](INSTALL-RESULT.md).
 

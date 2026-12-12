@@ -1,4 +1,4 @@
-# Packet 1.2: Argus's own wire (draft for review)
+# Packet 1.2: Argus's own wire (installed 2026-12-12)
 
 *Gwyn, 2026-12-12. Stage 1.2 of `common/autonomy/WATCHER-OF-NOOBIA.md`. It
 needs packet 1.1's shared files (sensekit, `sense.py`, `viewlog.py`,
@@ -131,5 +131,5 @@ untouched.
 Rotation was to come with the harness, which is now parked, so a small
 rotation step belongs in the next packet.
 
-**Next:** Dushich's review, then Aria installs. Argus reads the dry run before
-the timer is enabled.
+**Installed:** Dushich approved; Aria installed after Argus read the dry run
+and gave GO. See [INSTALL-RESULT.md](INSTALL-RESULT.md).

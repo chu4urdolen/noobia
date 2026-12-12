@@ -221,6 +221,31 @@ class IrisSensekitReadersTest(unittest.TestCase):
         finally:
             broker.close()
 
+    def test_parse_kv_and_080_events_preserve_rest_of_line_text(self):
+        kv = readers.parse_kv("priority=5 duty=1 text=something moved by the window")
+        self.assertEqual(kv["priority"], 5)
+        self.assertEqual(kv["duty"], 1)
+        self.assertEqual(kv["text"], "something moved by the window")
+
+        ev_notify = readers.parse_nrp_event_line(
+            "NRP/1 0 EVENT NOTIFY priority=5 duty=1 text=something moved by the window",
+            receive_ts=1700000020.0,
+        )
+        self.assertIsNotNone(ev_notify)
+        self.assertEqual(ev_notify.event, "notify")
+        self.assertEqual(ev_notify.fields["priority"], 5)
+        self.assertEqual(ev_notify.fields["duty"], 1)
+        self.assertEqual(ev_notify.text, "something moved by the window")
+
+        ev_phrase = readers.parse_nrp_event_line(
+            "NRP/1 0 EVENT PHRASE slot=3 text=hello from iris with spaces",
+            receive_ts=1700000021.0,
+        )
+        self.assertIsNotNone(ev_phrase)
+        self.assertEqual(ev_phrase.event, "phrase")
+        self.assertEqual(ev_phrase.fields["slot"], 3)
+        self.assertEqual(ev_phrase.text, "hello from iris with spaces")
+
 
 if __name__ == "__main__":
     unittest.main()

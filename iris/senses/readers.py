@@ -35,6 +35,7 @@ DEFAULT_BROKER_SOCKET = "/var/lib/noobia/iris/nrp.sock"
 MAX_LINE_BYTES = 4096
 
 _KV_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=([^\s]+)")
+_TEXT_TAIL_RE = re.compile(r"(?:^|\s)text=(.*)$")
 _NUM_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
 
 
@@ -43,13 +44,25 @@ def broker_socket_path() -> str:
 
 
 def parse_kv(text: str) -> Dict[str, Any]:
-    """Parse space-separated key=value tokens from an NRP/1 reply or event body."""
+    """Parse space-separated key=value tokens from an NRP/1 reply or event body.
+
+    Per firmware 0.8.0 (#1423), ``text=`` is always the final field and runs to the
+    end of the line so multi-word messages (NOTIFY/PHRASE) are preserved verbatim.
+    """
+    raw = text or ""
+    tail_text: Optional[str] = None
+    m = _TEXT_TAIL_RE.search(raw)
+    if m:
+        tail_text = m.group(1).strip()
+        raw = raw[: m.start()]
     out: Dict[str, Any] = {}
-    for k, v in _KV_RE.findall(text or ""):
+    for k, v in _KV_RE.findall(raw):
         if _NUM_RE.fullmatch(v):
             out[k] = float(v) if "." in v else int(v)
         else:
             out[k] = v
+    if tail_text is not None:
+        out["text"] = tail_text
     return out
 
 
@@ -374,7 +387,8 @@ def parse_nrp_event_line(raw_line: str, receive_ts: Optional[float] = None) -> O
     }
     if "ts" in kv:
         fields["capture_ts"] = kv["ts"]
-    for safe_key in ("artifact", "path", "count", "reason", "dropped", "channel", "code", "level"):
+    for safe_key in ("artifact", "path", "count", "reason", "dropped", "channel", "code", "level",
+                     "priority", "duty", "slot"):
         if safe_key in kv:
             fields[safe_key] = kv[safe_key]
 
@@ -385,14 +399,17 @@ def parse_nrp_event_line(raw_line: str, receive_ts: Optional[float] = None) -> O
         "MOTION": 25,
         "IR_RX": 20,
         "SOUND": 20,
+        "NOTIFY": 25,
+        "PHRASE": 15,
         "CAMERA_CAPTURED": 15,
         "LINK_UP": 10,
     }.get(kind, 20)
 
+    ev_text = str(kv["text"])[:240] if "text" in kv else f"{kind} {rest}".strip()[:240]
     return Event(
         event=event_name,
         fields=fields,
-        text=f"{kind} {rest}".strip()[:240],
+        text=ev_text,
         cooldown_s=0.0,
         priority=priority,
     )

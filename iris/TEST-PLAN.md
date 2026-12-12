@@ -25,7 +25,11 @@ This records what works today, so we can prove each later step broke nothing.
 
 | # | Test | Pass when | Who |
 |---|---|---|---|
-| H0.1 | Neo Ethernet | Link up at 100M and 10 min of pings with no flap or carrier change (read-only, from Nexus). The power LED is not a criterion: its normal pattern on this board is unverified, and blinking alone is not proven to be a fault (neo #1381–#1385). 👁 only if it flaps: Tom tries a better 5 V/2 A supply and a short cable | Aria (👁 Tom on a flap) |
+| H0.1 | Wi-Fi path | Iris's ESP32 is on the preferred Wi-Fi (MTEL-4064 or Noobia), `WIFI_STATUS` and RSSI read back; from Neo over USB (192.168.77.2), Nexus `.106` answers on :8080 and :112 | Aria |
+| H0.1b | Tunnel | Neo's reverse tunnel is up: `ssh -p 2222 -o HostKeyAlias=10.42.77.28 iris@127.0.0.1` on Nexus answers `nanopineo` | Aria |
+| H0.1c | BLE | `irisctl` over BLE answers PING, WIFI_STATUS and VM_STATUS | Aria |
+| H0.1d | Wi-Fi fails over 👁 | Tom switches off the MTEL router (or the repeater): Iris and the tunnel come back on the fallback, and return when it's back; BLE keeps working throughout | Tom, Aria |
+| H0.1e | Debug cable only | With the Ethernet unplugged 👁, everything above still works; Ethernet is for debugging only (Tom, 2026-12-12) | Tom, Aria |
 | H0.2 | Iris on Neo's USB | Enumerates as `303a:4000`; `192.168.77.1` answers from Neo | Aria |
 | H0.3 | Camera 👁 | Tom points Iris at a few scenes and moves her around; SVGA JPEGs are saved, fetched, and look right to him | Tom, Aria |
 | H0.4 | Microphone 👁 | Tom speaks; a WAV is recorded and fetched, and he hears his voice in it | Tom, Aria |
@@ -36,6 +40,13 @@ This records what works today, so we can prove each later step broke nothing.
 | H0.9 | Neo speaker 👁 | `speaker-test` is audible to Tom (never confirmed so far). Until it passes, phrases go to the OLED only | Tom, Aria |
 | H0.10 | Boot self-test | `irisctl self-test`: zero failures; the human-check items are closed by H0.3–H0.9 | Aria |
 | H0.11 | Local stop 👁 | Iris's local stop halts her VM behaviour (Tom sees the LEDs and OLED stop); releasing it resumes | Tom, Aria |
+
+## Stage M: link monitoring (Gwyn), running from H0 on
+
+| # | Test | Pass when |
+|---|---|---|
+| M.1 | Monitor shows the links | The Nexus web page shows Iris's Wi-Fi network and RSSI, the tunnel up or down, BLE reachable, and when each was last seen |
+| M.2 | A drop is noticed | Stop the tunnel (or block BLE): within 2 min the monitor shows it down and a sense line is emitted; it recovers by itself |
 
 ## Stage I1: broker (Aria's packet), unattended plus one attended step
 

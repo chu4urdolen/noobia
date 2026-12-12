@@ -3,7 +3,7 @@
     "status": "DRAFT for Council #3 T2 (Gwyn, 2026-12-12). Not installed, not Iris's words. Review: Dushich. Install: Aria, by reviewed packet, after the broker (T0) and T3.",
     "identity": "No persona lives here. Iris's description is /etc/noobia/AGENTS.md on Neo, seeded from iris/AGENTS.md, whose 'emerging guardian' text is provisional until Iris answers through T3 (iris/invitation/).",
     "open": [
-      "Neo verified by Aria (2026-12-12): nanopineo, end0 02:81:76:b7:66:6f, 10.42.77.28 on Nexus's Ethernet (10.42.77.1); in the contact book since adc2c0ec. The link flaps (Aria diagnosing). Verify Nexus:8080 and :112 from Neo in the packet preflight.",
+      "Routes (Tom, 2026-12-12): Iris is reached over Wi-Fi and BLE; Neo's Ethernet to Nexus (10.42.77.x) is for debugging only. Production: Neo goes over USB (192.168.77.2) to Iris's ESP32, which shares her Wi-Fi (NAT); Nexus reaches Neo through the reverse SSH tunnel Neo opens (Nexus 127.0.0.1:2222, common/neo/neo-reverse-ssh.sh). BLE: Iris's ESP32 to Nexus's BlueZ bridge (irisctl). Verify Nexus:8080 and :112 from Neo over the Wi-Fi path in the packet preflight.",
       "senses: the reader list comes from T1 (Aria, Banshee).",
       "freedoms: what Iris may decide without asking is hers to state through T3, then written here and enforced in code (AUTONOMOUS_NOOBS.md 16.1).",
       "agent and tools settings follow the shared agent stack once Iris joins the harness, last and only with her consent.",

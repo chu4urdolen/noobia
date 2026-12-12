@@ -57,12 +57,23 @@ def nrp_command(spec: Dict[str, Any], schema: Dict[str, Any], args: Dict[str, An
     return " ".join(argv[2:])
 
 
+def _nrp_client() -> str:
+    """The broker client the Neo packet installs; the repo copy elsewhere (tests, Nexus)."""
+    installed = os.environ.get("IRIS_NRP_CLIENT", "/var/lib/noobia/iris/nrp_client.py")
+    return installed if Path(installed).is_file() else str(NOOBIA / "common/autonomy/nrp_client.py")
+
+
 def _broker_call(command: str) -> str:
-    import sys
-    sys.path.insert(0, str(NOOBIA))
-    from iris.senses.readers import NrpBrokerClient
-    ok, body = NrpBrokerClient(BROKER_SOCKET, timeout=15.0).call(command)
-    return ("OK " if ok else "ERR ") + body
+    """One NRP/1 frame through Neo's local broker (stdlib only; no sensekit needed)."""
+    req = f"mcp{os.getpid()}x{int(time.time() * 1000) % 100000}"
+    res = subprocess.run(["python3", _nrp_client(), "--socket", BROKER_SOCKET, "--timeout", "15",
+                          "request", f"NRP/1 {req} {command}"],
+                         capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL, check=False)
+    reply = (res.stdout or "").strip()
+    prefix = f"NRP/1 {req} "
+    if not reply.startswith(prefix):
+        raise RuntimeError(f"broker did not answer: {(res.stderr or reply).strip()[-300:]}")
+    return reply[len(prefix):]
 
 
 def nrp_argv(spec: Dict[str, Any], schema: Dict[str, Any], args: Dict[str, Any]) -> List[str]:

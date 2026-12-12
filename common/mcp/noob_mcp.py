@@ -717,6 +717,19 @@ class NoobMCPServer:
             self.tools[name] = spec
             self.handlers[name] = handler
 
+        # 1b. Iris's tool catalogue (iris/mcp/iris_tools.json): her ESP32/Neo tools over BLE and her casebook
+        try:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("iris_mcp_tools", ROOT / "iris" / "mcp" / "iris_tools.py")
+            _mod = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(_mod)
+            for spec, handler in _mod.load():
+                if spec["name"] not in self.tools:
+                    self.tools[spec["name"]] = spec
+                    self.handlers[spec["name"]] = handler
+        except Exception as exc:  # noqa: BLE001  a broken catalogue must not take the other tools down
+            print(f"noob_mcp: Iris tool catalogue not loaded: {exc}", file=sys.stderr)
+
         # 2. Register Dynamic Manifest Tools from Directories
         dirs = manifest_dirs if manifest_dirs is not None else [LOCAL_CALLS, ROSE_CALLS]
         for d in dirs:

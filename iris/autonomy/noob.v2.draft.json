@@ -3,7 +3,7 @@
     "status": "DRAFT for Council #3 T2 (Gwyn, 2026-12-12). Not installed, not Iris's words. Review: Dushich. Install: Aria, by reviewed packet, after the broker (T0) and T3.",
     "identity": "No persona lives here. Iris's description is /etc/noobia/AGENTS.md on Neo, seeded from iris/AGENTS.md, whose 'emerging guardian' text is provisional until Iris answers through T3 (iris/invitation/).",
     "open": [
-      "Neo sits on Nexus's Ethernet port (shared 10.42.77.1/24, Neo was .28), but the link had no carrier on 2026-12-12 (Neo off or cable unseated). Neo needs a contact-book entry, and 'Nexus' must resolve to an address reachable from that link (10.42.77.1, not the Wi-Fi .106).",
+      "Neo sits on Nexus's Ethernet port (shared 10.42.77.1/24, Neo was .28), but the link had no carrier on 2026-12-12 (Neo off or cable unseated). Neo needs a contact-book entry. 'Nexus' (.106) should be reachable from Neo through its gateway 10.42.77.1, since it is Nexus's own address; verify Nexus:8080 and :112 from Neo in the packet preflight.",
       "senses: the reader list comes from T1 (Aria, Banshee).",
       "freedoms: what Iris may decide without asking is hers to state through T3, then written here and enforced in code (AUTONOMOUS_NOOBS.md 16.1).",
       "agent and tools settings follow the shared agent stack once Iris joins the harness, last and only with her consent.",

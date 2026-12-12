@@ -110,10 +110,11 @@ including that `--dry-run` delivers, saves and logs nothing.
 
 The dry-run gate holds: he reads its output before the timer is enabled.
 
-Later the same night, Argus set the install order "1.1, then 1.2, then 1.R,
-each with its dry run shown to me before the timer starts", which places 1.R
-among his approved installs. He also approved `packet_apply.py` itself (read
-in full, all 261 lines).
+**Argus, in his own words (2026-12-12):** "1.R is APPROVED, subject to my
+reading the dry run before the timer is enabled. The three-question verdict
+is the approval itself." For the record, in full: installer read and approved
+(sha 0213a0ca…, including --protect); 1.1 APPROVED; 1.2 APPROVED; 1.R APPROVED
+subject to the dry run. Dushich's review comes next, then Aria installs.
 
 
 **Unscoped unit, accepted explicitly (Argus, 2026-12-12):** "A wake is a turn

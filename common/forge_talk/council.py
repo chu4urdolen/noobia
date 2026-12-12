@@ -33,7 +33,8 @@ QUIET_S = 60
 PAUSE_BELOW = {"5-hour": 10, "weekly": 3}
 GPU_WAIT_MAX_S = 600
 RULES = ("Council rules: reply with forge-say --council (Lynx: forge_say action council) only if you disagree "
-         "or have something to add; silence means agreement. The Council closes by itself when it falls quiet.")
+         "or have something to add; silence means agreement. Do not reply just to agree or to say it may close: "
+         "every Council message restarts its quiet clock. The Council closes by itself when it falls quiet.")
 NOOBIA = ft.NOOBIA
 for _p in (NOOBIA / "common/autonomy",):
     if str(_p) not in sys.path:
@@ -260,8 +261,9 @@ def tick(now: float | None = None, busy=None, say=None, archive=None) -> str | N
     if now - quiet_since < QUIET_S:
         return None
     if c["phase"] == "open":
-        text = (f"[Council #{c['id']}, automatic] Are all issues resolved? If anything is still open, say so with "
-                "forge-say --council; otherwise the Council closes in one minute.")
+        text = (f"[Council #{c['id']}, automatic] Are all issues resolved? Reply with forge-say --council "
+                "ONLY if something is still open; do not reply to agree or to say it may close, since any reply "
+                "restarts the clock. Otherwise the Council closes in one minute.")
         delivery = _deliver_all("Argus", text, c["members"], say)
         with _db() as conn:
             _record(conn, c["id"], "Argus", "ask", text, delivery)

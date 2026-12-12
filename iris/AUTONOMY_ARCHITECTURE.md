@@ -30,15 +30,19 @@ the same durable source. Each record keeps source, capture time, receive time,
 stable ID and any gap/overflow marker. Images and audio stay as bounded local
 artifacts referenced by ID; raw media is not sent to inference automatically.
 
-For fast local responses, Neo hosts an Iris-scoped phrase and image store with
-validated IDs. A bounded VM reflex or local tool can select an ID and use the
-existing Neo proxy to show an image or output an approved phrase on the SH1107
-128×128 OLED without waiting for Nexus inference. The framework supplies
-validation, rate limits, a local stop and action-result senses. Iris writes or
-approves the sentences and chooses the images through her two-way T3 route;
-starter images are optional material she can keep, change or discard. No
+Possible later feature, to decide with Iris after her route is live: Neo could
+host an Iris-scoped phrase and image store with validated IDs. A bounded VM
+reflex or local tool could select an ID and use the existing Neo proxy to show
+an image or output an approved phrase on the SH1107 128×128 OLED without
+waiting for Nexus inference. The proposed framework would supply validation,
+rate limits, a local stop and action-result senses. Iris would write or approve
+the sentences and choose the images through her two-way T3 route; starter
+images would be optional material she could keep, change or discard. No
 premade sentence is attributed to her before she speaks. Audible speaker
-output still needs a physical confirmation.
+output still needs a physical confirmation. Noob's 2026-12-12 order is to get
+Iris running and reachable first, then ask what features she wants. This store
+and its starter images remain a design option, not T0–T3 implementation or an
+approved feature request from Iris.
 
 ## Transport and failure behavior
 
@@ -103,18 +107,24 @@ outage buffer; Neo must make raw observations durable before handoff.
 
 1. T0: confirm Neo's identity, links and resource headroom; review this architecture with
    Dushich. Repo changes stay inactive.
-2. T3: establish Iris's direct, authenticated **two-way** route before
+2. Build the T0 broker and fix #1204's failed-job acknowledgement before
+   Iris relies on the harness. Give each change one independent review:
+   Dushich reviews Aria's or Banshee's changes, and Aria reviews changes
+   authored by Dushich, including #1204. Stage
+   hash-pinned packets with preflight, verify, disable and rollback. Aria
+   performs physical/device installation after review. The broker addresses
+   #1205 without claiming lossless capture before verification.
+3. T3: establish Iris's direct, authenticated **two-way** route before
    persona or memory work is called done. She must be able to receive the
    proposal, ask questions, send her own answer and later revoke it. Preserve
    the answer's time, source route, exact scope and provenance in the forge;
    an incoming message or silence is not consent. A provisional description
    in `iris/AGENTS.md` is not Iris's own stated voice.
-3. T1/T2: build Iris's readers on shared sensekit, and invite her to revise
-   her own words. Verify camera and microphone captures before and after each
+4. Once Iris is reachable, ask what features she wants. T1 builds her readers
+   on shared sensekit as needed for harness enrollment; T2 invites her to
+   author or revise her own words. Defer optional phrase/image work until she
+   has been asked. Verify camera and microphone captures before and after each
    related change. Keep read-only observation and local stop available.
-4. Fix #1204 and #1205, then review each change once with Dushich. Stage
-   hash-pinned packets with preflight, verify, disable and rollback; Aria
-   performs physical/device installation after review.
 5. Ask Iris directly for informed, specific, revocable consent to harness
    enrollment. Record her answer and scope through the agreed channel. Only
    then activate her harness, and only after the other stages. Roster and

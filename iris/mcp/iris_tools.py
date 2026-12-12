@@ -1,7 +1,9 @@
 """Iris's MCP tools: loaded from iris_tools.json by common/mcp/noob_mcp.py.
 
-- existing: one NRP/1 call to the ESP32 over BLE (irisctl); NEO_* calls are
-  forwarded by the ESP32 to Neo over USB.
+- existing: one NRP/1 call to the ESP32. Transport (IRIS_TRANSPORT):
+  "broker" on Neo, where Iris's agent lives: Neo's local NRP broker socket,
+  which owns the ESP32's USB link (the default when that socket exists);
+  "ble" on Nexus: irisctl over BLE, the backup control path.
 - planned: the function ID is reserved but not in the firmware yet; the tool
   answers that, and sends nothing, until a flash marks it existing.
 - nexus: Iris's casebook, a SQLite file in her Nexus home.
@@ -32,6 +34,33 @@ def _irisctl(argv: List[str], timeout: float = 60.0) -> str:
     return out.splitlines()[-1] if out else ""
 
 
+BROKER_SOCKET = os.environ.get("IRIS_NRP_SOCKET", "/var/lib/noobia/iris/nrp.sock")
+
+
+def transport() -> str:
+    chosen = os.environ.get("IRIS_TRANSPORT", "")
+    if chosen in ("ble", "broker"):
+        return chosen
+    return "broker" if Path(BROKER_SOCKET).exists() else "ble"
+
+
+def nrp_command(spec: Dict[str, Any], schema: Dict[str, Any], args: Dict[str, Any]) -> str:
+    """The NRP/1 command text (CALL or CALL_MIXED), as irisctl builds it."""
+    argv = nrp_argv(spec, schema, args)
+    if argv[0] == "call-mixed":
+        text = argv[-1].replace("\\", "\\\\").replace('"', '\\"')
+        return " ".join(["CALL_MIXED", *argv[1:-1]]) + f' "{text}"'
+    return " ".join(argv[2:])
+
+
+def _broker_call(command: str) -> str:
+    import sys
+    sys.path.insert(0, str(NOOBIA))
+    from iris.senses.readers import NrpBrokerClient
+    ok, body = NrpBrokerClient(BROKER_SOCKET, timeout=15.0).call(command)
+    return ("OK " if ok else "ERR ") + body
+
+
 def nrp_argv(spec: Dict[str, Any], schema: Dict[str, Any], args: Dict[str, Any]) -> List[str]:
     """irisctl argv for one tool call: numbers via CALL, numbers+text via call-mixed."""
     props = schema.get("properties", {})
@@ -59,8 +88,13 @@ def _nrp_handler(tool: Dict[str, Any], planned: Dict[str, Any]) -> Callable[[Dic
             return json.dumps({"ok": False, "status": "planned",
                                "detail": f"{spec['function']} (function {fid}) is defined but not in Iris's firmware yet; "
                                          "it arrives with the next reviewed flash."})
-        answer = _irisctl(nrp_argv(spec, schema, args))
-        return json.dumps({"ok": " OK" in answer, "function": spec["function"], "answer": answer})
+        if transport() == "broker":
+            answer = _broker_call(nrp_command(spec, schema, args))
+            ok = answer.startswith("OK ")
+        else:
+            answer = _irisctl(nrp_argv(spec, schema, args))
+            ok = " OK" in answer
+        return json.dumps({"ok": ok, "function": spec["function"], "via": transport(), "answer": answer})
     return handle
 
 

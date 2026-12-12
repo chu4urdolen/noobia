@@ -1,0 +1,9 @@
+{
+  "_about": "Noobia's Wi-Fi order (Tom, 2026-12-12): MTEL-4064 first (Noobia is its repeater, the same LAN), M-Tel_1F6C only as fallback, back to 4064 when it returns. Read by wifi_prefer.py; see README.md.",
+  "prefer": ["MTEL-4064", "Noobia"],
+  "fallback": ["M-Tel_1F6C"],
+  "min_signal": 40,
+  "confirm_scans": 3,
+  "interval_s": 60,
+  "backoff_s": 600
+}

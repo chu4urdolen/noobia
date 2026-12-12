@@ -1,0 +1,20 @@
+[Unit]
+Description=Noobia Wi-Fi order: return wlx20e017103ffb to MTEL-4064 after a 1F6C fallback
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 -I /noobia/common/network/wifi_prefer.py --device wlx20e017103ffb --backend nm
+StandardOutput=journal
+StandardError=journal
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

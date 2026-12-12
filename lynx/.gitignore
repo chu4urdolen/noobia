@@ -438,3 +438,4 @@
 !/tools/hardening/*.py
 !/tools/hardening/*.md
 !/tools/hardening/*.initd
+!/tools/wifi_prefer/

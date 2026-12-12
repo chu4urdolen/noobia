@@ -1,0 +1,20 @@
+{
+ "packet": "wifi-prefer-1",
+ "files": [
+  {
+   "path": "common/network/wifi_prefer.py",
+   "sha256": "e1c8fc59b158eeb0f1be637968a9727179e290f76483a5f91e5698e0ec6eeb7b",
+   "mode": "0755"
+  },
+  {
+   "path": "common/network/wifi-order.json",
+   "sha256": "4d6fb7c18524358db4416b2a7df49076ee9a6d9c765e5e749c8bd1ea4e452171",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/network/argus-wifi-prefer.service",
+   "sha256": "d9b2bfabe4e1515ece12d9e5812ba868621cf8549967b8dd73d6ae0c832e0074",
+   "mode": "0644"
+  }
+ ]
+}

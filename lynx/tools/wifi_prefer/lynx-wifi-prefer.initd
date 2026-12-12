@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# Noobia Wi-Fi order on Lynx: return wlan0 to MTEL-4064/Noobia after a 1F6C
+# fallback (common/network/wifi_prefer.py). Never reboots, never restarts
+# wpa_supplicant (Principle 10; rescue SSH depends on it).
+description="Lynx Wi-Fi order: back to MTEL-4064 after a 1F6C fallback"
+supervisor="supervise-daemon"
+command="/usr/bin/python3"
+command_args="-I /usr/local/libexec/lynx/wifi_prefer.py --device wlan0 --backend wpa --ctrl /run/wpa_supplicant --client-dir /run/lynx"
+supervise_daemon_args="--env NOOBIA_WIFI_ORDER=/etc/lynx/wifi-order.json"
+output_log="/var/log/lynx-wifi-prefer.log"
+error_log="/var/log/lynx-wifi-prefer.log"
+respawn_delay=30
+respawn_max=5
+respawn_period=900
+
+depend() {
+    after lynx-wifi lynx-wifi-recover
+}

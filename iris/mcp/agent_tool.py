@@ -51,6 +51,9 @@ def main(argv: list[str] | None = None) -> int:
     # Neo owns the command path. A missing broker must fail rather than silently
     # switching the agent to Nexus's backup BLE route.
     os.environ["IRIS_TRANSPORT"] = "broker"
+    # Keep the casebook on Neo even before the memory directory is created.
+    # A test or a reviewed migration may explicitly override this location.
+    os.environ.setdefault("IRIS_CASEBOOK", "/var/lib/noobia/memory/casebook.sqlite3")
     try:
         raw = sys.stdin.buffer.read(16385)
         if len(raw) > 16384:

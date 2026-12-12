@@ -21,9 +21,9 @@ Run `python3 -m unittest discover -s iris/mcp -p 'test_agent_tools.py'`,
 iris/private/agent-tool-staging` on Nexus. The builder writes a `MANIFEST.json`
 with SHA-256 and mode for each of 47 files (three runtime files and 22
 manifest/script pairs). The current stage is
-`iris/private/agent-tool-staging/iris-agent-tools-v1-b17387064141`
+`iris/private/agent-tool-staging/iris-agent-tools-v1-5c061630c25c`
 (`MANIFEST.json` SHA-256
-`b17387064141eb7e5f57a08b7bcd96958bd7fafa6017516381749cac0569b7a1`).
+`5c061630c25c9c7395a0f32e9fee82df1a44143ee982cd143e8d7d3a223e7b75`).
 It is ignored private staging, not a live path. Rebuild and obtain a new review
 if any source hash changes.
 
@@ -32,7 +32,7 @@ key, the account rename (`id iris`, UID 1000), and the reviewed broker packet:
 `/var/lib/noobia/iris/nrp.sock` is a Unix socket owned by iris and its status
 shows one durable subscriber. Check the existing relay row count, camera and
 mic H0 baseline, free memory and disk, and the local stop. Confirm
-`/var/lib/noobia`, `/var/lib/noobia/tools`, and
+`/var/lib/noobia`, `/var/lib/noobia/memory`, `/var/lib/noobia/tools`, and
 `/var/lib/noobia/iris/tool-runtime` are owned by iris and contain no symlinked
 target or parent. This packet must run as iris; it contains no credential.
 Check that the 22 names have no collision with any installed tool. Require

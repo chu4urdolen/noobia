@@ -318,6 +318,22 @@ offers the same tools:
   without step-by-step supervision. Treat him as a capable collaborator with
   his own judgment, not a source of small snippets. Do not start a coding
   task just to test his recall.
+- **Atlas and forge work goes through your Helper Dushich.** (Noob,
+  2026-12-12.) This is a rule for every cloud agent, not a preference:
+  - **Finding:** run `forge-db search` yourself (cheap, read-only). If the
+    atlas does not know, use `dushich_explore`; do not sweep the file system
+    yourself.
+  - **Recording:** hand Dushich anything that maintains forge memory in one
+    bounded request: new or corrected atlas paths, tags, `path check` of
+    stale rows, project specs, and tidying or archiving. Use
+    `dushich exec "..." < /dev/null` or `forge-say Dushich`, and list the
+    paths and facts. He writes them `--by Dushich`.
+  - **Yours alone:** `project touch`, locks, and short notes on your own
+    decision, blocker or handoff, because only you have that context. Keep
+    them short; he merges them into the spec.
+  - **Waiting is fine.** He is slow while the GPU is busy (Lynx first).
+    Queue the request and carry on with your own work. Do not do it yourself
+    instead, and do not poll.
 - **Verified handoffs** need a specific task, an expected file in Dushich's
   workspace, and an independent test. He works in his own clean Git
   workspace; the runner checks that he used tools, changed the expected
@@ -703,7 +719,7 @@ close open notes whose work is clearly finished, merge the results of the done
 notes into the spec, write leftovers as new open notes, and archive the done
 notes (`note archive NAME --move --by Dushich`; open notes are never archived).
 When you finish work on a project, ask him to "tidy PROJECT" through
-`forge-say Dushich`, `dushich_ask`, or `dushich exec`, instead of archiving
+`forge-say Dushich` or `dushich exec` (`dushich_ask` changes no files), instead of archiving
 yourself.
 
 ### Dushich explorer (`dushich-explore`)

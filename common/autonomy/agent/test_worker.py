@@ -517,5 +517,173 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(queue.claim_next(), (chat_id, 'CHAT: direct message'))
             self.assertIsNone(queue.claim_next())
 
+    # -- Council #3 (#1204): a job that failed must not ack the events that woke it ----
+
+    def _event_store(self, root):
+        import sys
+        sys.path.insert(0, str(NOOBIA / "common" / "autonomy"))
+        from events import EventStore
+        return EventStore(Path(root) / "events.db", noob_name="bench")
+
+    def test_failed_job_does_not_ack_events(self):
+        # #1204: ok=False must not ack; the event stays durably unacked (automatic replay is a separate deferred change - NA-14).
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            agent = root / "failing_agent.py"
+            agent.write_text('import sys\nsys.stderr.write("boom")\nsys.exit(1)\n')
+            store = self._event_store(root)
+            eid = store.capture("NOOBIA P1 bench failure test bench=1", origin="bench").event_id
+            store.mark_delivered([eid], batch_id="batch-1")
+            worker.use(with_agent(agent, events_db=root / "events.db"))
+            queue = JobQueue(root / "jobs")
+            queue.create_job("a question", event_ids=[eid])
+            worker.run_job(queue, *queue.claim_next())
+            counts = self._event_store(root).count_by_state()
+            self.assertNotIn("acked", counts)
+            self.assertEqual(counts.get("delivered"), 1)
+
+    def test_successful_job_still_acks_events(self):
+        # The existing success path (NA-14: captured -> delivered -> acked) must hold.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            agent = root / "ok_agent.py"
+            agent.write_text('import sys\nsys.stdin.read()\nprint("all good")\n')
+            store = self._event_store(root)
+            eid = store.capture("NOOBIA P1 bench success test bench=1", origin="bench").event_id
+            store.mark_delivered([eid], batch_id="batch-1")
+            worker.use(with_agent(agent, events_db=root / "events.db"))
+            queue = JobQueue(root / "jobs")
+            queue.create_job("a question", event_ids=[eid])
+            worker.run_job(queue, *queue.claim_next())
+            self.assertEqual(self._event_store(root).count_by_state().get("acked"), 1)
+
+    def test_poison_event_gives_up_visibly_after_bounded_failures(self):
+        # Gwyn/Lynx, Council #3: an event that keeps failing gets a bounded attempt
+        # count, then a visible 'gave_up' mark - never a silent ack. Automatic
+        # replay is a separate deferred change; this test drives the failures by
+        # manually creating the jobs.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            agent = root / "failing_agent.py"
+            agent.write_text('import sys\nsys.exit(1)\n')
+            store = self._event_store(root)
+            eid = store.capture("NOOBIA P1 bench poison test bench=1", origin="bench").event_id
+            store.mark_delivered([eid], batch_id="batch-1")
+            worker.use(with_agent(agent, events_db=root / "events.db", max_event_attempts=2))
+            queue = JobQueue(root / "jobs")
+            for n in (1, 2):  # two manually created jobs carrying the same durably-unacked event (replay is deferred)
+                queue.create_job(f"question {n}", event_ids=[eid])
+                worker.run_job(queue, *queue.claim_next())
+            fresh = self._event_store(root)
+            counts = fresh.count_by_state()
+            self.assertNotIn("acked", counts)
+            self.assertEqual(counts.get("gave_up"), 1)  # visible, auditable, terminal
+            self.assertEqual(fresh.get_pending(), [])   # gave_up is terminal, so it no longer appears as pending (captured/delivered)
+
+    def test_timeout_hard_fail_records_event_failure_without_ack(self):
+        # The timeout path already requeues with a bound (G3); at the cap it hard-fails.
+        # It must share the event failure bound (Gwyn, Council #3), not ack either way.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            agent = root / "slow_agent.py"
+            agent.write_text('import time\ntime.sleep(10)\n')
+            store = self._event_store(root)
+            eid = store.capture("NOOBIA P1 bench timeout test bench=1", origin="bench").event_id
+            store.mark_delivered([eid], batch_id="batch-1")
+            worker.use(with_agent(agent, events_db=root / "events.db", timeout_s=1, max_job_retries=0))
+            queue = JobQueue(root / "jobs")
+            queue.create_job("a question", event_ids=[eid])
+            worker.run_job(queue, *queue.claim_next())
+            counts = self._event_store(root).count_by_state()
+            self.assertNotIn("acked", counts)
+            self.assertEqual(counts.get("delivered"), 1)  # counted once; stays durably unacked (automatic replay is deferred)
+
+    def test_gave_up_is_terminal_stale_success_cannot_ack(self):
+        # #1204 (Aria HOLD 2): a 'gave_up' event is terminal - a later stale success
+        # must not ack it (Aria reproduced it as: gave_up -> acked via a stale success).
+        worker.stopping = False
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            failing = root / "failing_agent.py"
+            failing.write_text('import sys\nsys.exit(1)\n')
+            store = self._event_store(root)
+            eid = store.capture("NOOBIA P1 bench terminal test bench=1", origin="bench").event_id
+            store.mark_delivered([eid], batch_id="batch-1")
+            # drive the event to 'gave_up' with two bounded failures (cap = 2)
+            worker.use(with_agent(failing, events_db=root / "events.db", max_event_attempts=2))
+            queue = JobQueue(root / "jobs")
+            for n in (1, 2):
+                queue.create_job(f"fail {n}", event_ids=[eid])
+                worker.run_job(queue, *queue.claim_next())
+            self.assertEqual(self._event_store(root).count_by_state().get("gave_up"), 1)
+            # now a later SUCCESSFUL job carries the same (stale) event id
+            ok = root / "ok_agent.py"
+            ok.write_text('import sys\nsys.stdin.read()\nprint("all good")\n')
+            worker.use(with_agent(ok, events_db=root / "events.db", max_event_attempts=2))
+            queue2 = JobQueue(root / "jobs")
+            queue2.create_job("stale success", event_ids=[eid])
+            worker.run_job(queue2, *queue2.claim_next())
+            counts = self._event_store(root).count_by_state()
+            self.assertEqual(counts.get("gave_up"), 1)   # still gave_up
+            self.assertNotIn("acked", counts)            # never resurrected by a stale success
+
+    def test_executable_unavailable_is_counted_not_acked(self):
+        # #1204 (Aria HOLD 3a): a Popen failure ("executable unavailable") used to
+        # return without counting, so repeated failures bypassed the cap. It now
+        # counts; at the cap the event is visibly 'gave_up', never acked.
+        worker.stopping = False
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            missing = root / "no_such_binary"  # Popen raises FileNotFoundError -> except branch
+            worker.use(lynx_settings(command=[str(missing)],
+                                     events_db=root / "events.db", max_event_attempts=2))
+            store = self._event_store(root)
+            eid = store.capture("NOOBIA P1 bench exe test bench=1", origin="bench").event_id
+            store.mark_delivered([eid], batch_id="batch-1")
+            queue = JobQueue(root / "jobs")
+            for n in (1, 2):  # two jobs, same event, both fail to spawn
+                queue.create_job(f"question {n}", event_ids=[eid])
+                worker.run_job(queue, *queue.claim_next())
+            counts = self._event_store(root).count_by_state()
+            self.assertNotIn("acked", counts)
+            self.assertEqual(counts.get("gave_up"), 1)
+
+    def test_timeout_during_planned_stop_is_not_counted(self):
+        # #1204 (Aria HOLD 3b): a timeout during a planned stop is not a failure,
+        # so it must not count against the event (consistent with the main path).
+        import sqlite3
+        import threading
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            slow = root / "slow_agent.py"
+            slow.write_text('import time\ntime.sleep(10)\n')
+            store = self._event_store(root)
+            eid = store.capture("NOOBIA P1 bench stop-timeout bench=1", origin="bench").event_id
+            store.mark_delivered([eid], batch_id="batch-1")
+            worker.use(lynx_settings(command=["/usr/bin/python3", str(slow), "--stdin"],
+                                     events_db=root / "events.db",
+                                     timeout_s=1, max_job_retries=0, max_event_attempts=3))
+            queue = JobQueue(root / "jobs")
+            queue.create_job("a question", event_ids=[eid])
+            worker.stopping = False
+            try:
+                def run():
+                    worker.run_job(queue, *queue.claim_next())
+                t = threading.Thread(target=run, daemon=True)
+                t.start()
+                time.sleep(0.4)          # let her start, then plan a graceful stop
+                worker.stopping = True
+                t.join(timeout=5)
+            finally:
+                worker.stopping = False
+            counts = self._event_store(root).count_by_state()
+            self.assertNotIn("acked", counts)
+            self.assertNotIn("gave_up", counts)
+            self.assertEqual(counts.get("delivered"), 1)  # still delivered, not counted
+            conn = sqlite3.connect(str(root / "events.db"))
+            attempts = conn.execute("SELECT attempts FROM events WHERE event_id = ?", (eid,)).fetchone()[0]
+            conn.close()
+            self.assertEqual(attempts, 0)  # the planned stop was not counted as a failure
+
 if __name__ == '__main__':
     unittest.main()

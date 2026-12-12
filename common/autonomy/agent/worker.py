@@ -59,6 +59,7 @@ class WorkerSettings:
     timeout_s: float = 360.0
     max_job_retries: int = 2      # bounded requeues after a timeout kill (G3)
     retry_delay_s: float = 30.0   # base requeue delay; doubles per attempt, capped at 3600 s
+    max_event_attempts: int = 3   # Council #3 (#1204): failed-job count before an event is visibly marked 'gave_up' (never silently acked)
     max_reply_retries: int = 200  # G11: bounded outbox attempts before quarantine (~100 min at the 30 s cadence)
     power_mode: Path = Path("/var/lib/noobia/power-mode")
     events_db: Path | None = None
@@ -79,7 +80,7 @@ class WorkerSettings:
             if w.get(attr):
                 setattr(s, attr, Path(w[attr]))
         for attr in ("command", "user_env", "timeout_s", "max_job_retries", "retry_delay_s",
-                     "max_reply_retries", "ready"):
+                     "max_event_attempts", "max_reply_retries", "ready"):
             if attr in w:
                 setattr(s, attr, w[attr])
         if paths.get("power_mode"):
@@ -285,6 +286,26 @@ def ack_events(event_ids) -> None:
         print(json.dumps({"event": "event_ack_failed", "reason": type(exc).__name__}), flush=True)
 
 
+def record_failed_events(event_ids, reason) -> None:
+    """Council #3 (#1204): a job that failed does not ack its events.
+    Count the failure per event, and at the attempt cap leave a visible
+    'gave_up' mark instead of a silent ack, so a poison event is not retried
+    forever. Until the cap the event simply stays unacked (durable state);
+    automatic redelivery of delivered-but-unacked events is a separate
+    deferred change (NA-14), not wired up here."""
+    db = settings().events_db
+    if not event_ids or not db:
+        return
+    try:
+        from events import EventStore
+        gave = EventStore(str(db), noob_name=settings().name).record_failure(
+            event_ids, reason, settings().max_event_attempts)
+        print(json.dumps({"event": "events_failure_recorded", "reason": reason,
+                          "gave_up": gave}), flush=True)
+    except Exception as exc:
+        print(json.dumps({"event": "event_failure_record_failed", "reason": type(exc).__name__}), flush=True)
+
+
 def record_thought(text: str, written_by_tool: bool) -> None:
     """Append her final words to her thought file, unless a tool (her speech) already did."""
     path = settings().thought_file
@@ -327,6 +348,8 @@ def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key
         except (OSError, KeyError, ValueError, subprocess.SubprocessError):
             release_gpu_ticket(gpu_ticket, ticket_base, ticket_key)
             queue.finish(job_id, False, "Agent executable unavailable")
+            if not stopping:
+                record_failed_events(queue.get_event_ids(job_id), "executable_unavailable")
             print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": False,
                               "reason": "executable_unavailable"}), flush=True)
             return
@@ -358,6 +381,8 @@ def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key
                                   "retry_in_s": delay}), flush=True)
             else:
                 queue.finish(job_id, False, f"Agent job timed out after {attempts} retries")
+                if not stopping:
+                    record_failed_events(queue.get_event_ids(job_id), "timeout_after_retries")
                 print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": False,
                                   "reason": "timeout", "retries": attempts}), flush=True)
             return
@@ -368,7 +393,10 @@ def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key
         eids = queue.get_event_ids(job_id)
         queue.finish(job_id, ok, text or ("Agent stopped" if stopping else "No response"),
                      reply_pending=bool(ok and text and settings().reply_url))
-        ack_events(eids)
+        if ok:
+            ack_events(eids)
+        elif not stopping:
+            record_failed_events(eids, "job_failed")  # a planned stop is not a failure; its events stay unacked (durable; NA-14 redelivery is deferred)
         print(json.dumps({"event": "job_finished", "job_id": job_id, "ok": ok, "event_ids": eids}), flush=True)
         if ok and text:
             record_thought(text, written_by_tool)

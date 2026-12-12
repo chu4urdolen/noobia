@@ -28,7 +28,7 @@ class EventRecord:
     event_id: str
     timestamp: float
     raw_text: str
-    state: str  # captured, ignored, unresolved, delivered, acked
+    state: str  # captured, ignored, unresolved, delivered, acked, gave_up
     origin: str  # host or sense name
     priority: int = 0
     reason: Optional[str] = None
@@ -62,10 +62,17 @@ class EventStore:
                     priority INTEGER DEFAULT 0,
                     reason TEXT,
                     batch_id TEXT,
+                    attempts INTEGER DEFAULT 0,
                     created_at REAL NOT NULL
                 );
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_state ON events (state);")
+            # events.db may predate the attempts column (Lynx's live store); add it
+            # once. Detect the missing column explicitly so a genuine migration
+            # failure is visible instead of being swallowed (#1204, Aria HOLD 4).
+            existing = {row[1] for row in conn.execute("PRAGMA table_info(events);")}
+            if "attempts" not in existing:
+                conn.execute("ALTER TABLE events ADD COLUMN attempts INTEGER DEFAULT 0;")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_timestamp ON events (timestamp);")
             
             # Find highest sequence for current boot
@@ -111,21 +118,55 @@ class EventStore:
             conn.execute("UPDATE events SET state = 'ignored', reason = ? WHERE event_id = ?;", (reason, event_id))
 
     def mark_delivered(self, event_ids: List[str], batch_id: str) -> None:
-        """Mark a list of events as dispatched to an inference window."""
+        """Mark a list of events as dispatched to an inference window.
+        Terminal states (acked, ignored, gave_up) are never overwritten, so a
+        stale delivery cannot resurrect a settled event (#1204, Council #3)."""
         if not event_ids:
             return
         with self._get_connection() as conn:
             conn.executemany(
-                "UPDATE events SET state = 'delivered', batch_id = ? WHERE event_id = ?;",
+                "UPDATE events SET state = 'delivered', batch_id = ? "
+                "WHERE event_id = ? AND state NOT IN ('acked', 'ignored', 'gave_up');",
                 [(batch_id, eid) for eid in event_ids]
             )
 
     def ack(self, event_ids: List[str]) -> None:
-        """Acknowledge completed processing by the agent worker."""
+        """Acknowledge completed processing by the agent worker.
+        Terminal states (acked, ignored, gave_up) are never overwritten, so a
+        stale success cannot turn a 'gave_up' event back into 'acked'
+        (#1204, Council #3)."""
         if not event_ids:
             return
         with self._get_connection() as conn:
-            conn.executemany("UPDATE events SET state = 'acked' WHERE event_id = ?;", [(eid,) for eid in event_ids])
+            conn.executemany(
+                "UPDATE events SET state = 'acked' "
+                "WHERE event_id = ? AND state NOT IN ('acked', 'ignored', 'gave_up');",
+                [(eid,) for eid in event_ids])
+
+    def record_failure(self, event_ids: List[str], reason: str, cap: int = 3) -> List[str]:
+        """Council #3 (#1204): a job that failed does not ack its events.
+
+        Count the failure per event; once an event has failed ``cap`` times,
+        mark it 'gave_up' - a visible, auditable terminal state (never 'acked')
+        so a poison event is not retried forever. Until the cap the event simply
+        stays unacked. This only makes that unacked state durable and bounds the
+        retries; automatic redelivery of delivered-but-unacked events is a
+        separate deferred change (NA-14), not wired up here. Terminal events
+        (acked, ignored, gave_up) are never re-counted (#1204, Aria HOLD 2)."""
+        if not event_ids:
+            return []
+        gave_up = []
+        with self._get_connection() as conn:
+            for eid in event_ids:
+                row = conn.execute("SELECT state FROM events WHERE event_id = ?", (eid,)).fetchone()
+                if not row or row[0] in ("acked", "ignored", "gave_up"):
+                    continue  # unknown or already settled: never re-count it
+                conn.execute("UPDATE events SET attempts = attempts + 1 WHERE event_id = ?", (eid,))
+                count = conn.execute("SELECT attempts FROM events WHERE event_id = ?", (eid,)).fetchone()[0]
+                if count >= cap:
+                    conn.execute("UPDATE events SET state = 'gave_up', reason = ? WHERE event_id = ?;", (reason, eid))
+                    gave_up.append(eid)
+        return gave_up
 
     def get_pending(self, limit: int = 100) -> List[EventRecord]:
         """Fetch unhandled events (captured, delivered but unacknowledged)."""

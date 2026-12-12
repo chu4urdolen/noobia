@@ -116,7 +116,7 @@ def emit_coding_done(job_id: str, status: str, summary: str, files: list[str],
     files_s = f" Files: {', '.join(files[:5])}." if files else ""
     t_str = f" ({timing.get('run_s')}s)" if isinstance(timing, dict) and timing.get("run_s") is not None else ""
     text = f"Dushich finished your {kind} task ({job_id}, {status}{t_str}): {clean_sum}{files_s}".strip()
-    line = f"NOOBIA P20 dushich coding.done job_id={job_id} kind={kind} status={status} | {text}"
+    line = f"NOOBIA P35 dushich coding.done job_id={job_id} kind={kind} status={status} | {text}"
     try:
         import viewlog
         viewlog.write("noobia-sense", line)

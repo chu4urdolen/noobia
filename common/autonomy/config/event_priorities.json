@@ -191,6 +191,13 @@
       "default_priority": 0
     },
     {
+      "sense": "dushich",
+      "event": "coding.done",
+      "priority": 35,
+      "default_priority": 35,
+      "description": "Dushich finished an ask_dushich coding task"
+    },
+    {
       "sense": "guard",
       "event": "alarm",
       "priority": 20,
@@ -221,16 +228,16 @@
     {
       "sense": "hearing",
       "event": "speech",
-      "priority": 20,
+      "priority": 35,
       "description": "You heard someone say: \"{said}\"",
-      "default_priority": 20
+      "default_priority": 35
     },
     {
       "sense": "hearing",
       "event": "startle",
-      "priority": 20,
+      "priority": 35,
       "description": "A sudden loud sound startled you!",
-      "default_priority": 20
+      "default_priority": 35
     },
     {
       "sense": "hearing",
@@ -291,16 +298,16 @@
     {
       "sense": "mesh",
       "event": "telepathy",
-      "priority": 20,
+      "priority": 35,
       "description": "Your friend {friend} is {state}.",
-      "default_priority": 20
+      "default_priority": 35
     },
     {
       "sense": "motion",
       "event": "freefall",
-      "priority": 20,
+      "priority": 35,
       "description": "You are falling!",
-      "default_priority": 20
+      "default_priority": 35
     },
     {
       "sense": "motion",
@@ -403,9 +410,9 @@
     {
       "sense": "power",
       "event": "battery.low",
-      "priority": 20,
+      "priority": 35,
       "description": "Your battery is getting low: {cap} percent.",
-      "default_priority": 20
+      "default_priority": 35
     },
     {
       "sense": "power",

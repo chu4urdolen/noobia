@@ -76,7 +76,7 @@ def emit_job_sense(event_type: str, job_id: str, tool: str, action: str,
 
     # Format fields as key=value tokens
     field_str = " ".join(f"{k}={v}" for k, v in f.items())
-    payload = f"NOOBIA P20 asyncjob job.{event_type} {field_str}"
+    payload = f"NOOBIA P35 asyncjob job.{event_type} {field_str}"
     if text:
         payload += f" | {text}"
 
@@ -87,7 +87,7 @@ def emit_job_sense(event_type: str, job_id: str, tool: str, action: str,
     # Try standard sense.emit or viewlog
     try:
         from common.autonomy import sense
-        sense.emit(20, "asyncjob", f"job.{event_type}", fields=f, text=text or None)
+        sense.emit(35, "asyncjob", f"job.{event_type}", fields=f, text=text or None)
         return
     except Exception:
         pass

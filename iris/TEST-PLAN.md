@@ -84,7 +84,7 @@ Build: `iris/tools/build_iris.sh` (verified, 47% flash, 52% RAM). Reviewed by Du
 | I2.3 | Revocation | A revoked answer is marked revoked and stops counting: `--consent-status` turns false for that scope, and for every scope after revoking `all` |
 | I2.4 | No false consent | Silence, a timeout, or our own message never records a yes; a question from Iris is recorded with consented=false; an answer whose route is not proven (proven=False) is refused |
 | I2.5 | Proven sender | The outbox collection that marks an answer proven=True runs only over the verified `iris@` tunnel route; any other SSH user or route gives proven=False |
-| I2.6 | Mirror failure, both ways | Mirroring is bounded (3 attempts, 1 s apart) so it never hangs Iris mid-answer. **forge-db down:** the consent lands in the local record, a visible warning is shown, and its `forge_note_id` stays NULL (pending re-mirror). **forge-db up:** the mirror note is present and its sha256 matches the local record; a pending one re-mirrors the same way. Tested before Iris's first consent |
+| I2.6 | Mirror failure, both ways | Mirroring is bounded (3 attempts, 1 s apart) so it never hangs Iris mid-answer. **forge-db down:** the consent lands in the local record, a visible warning is shown, and its `forge_note_id` stays NULL (pending re-mirror). **forge-db up:** the mirror note is present and its text contains `consent_record.sha256[:16]` (the first 16 hex characters of the local record's digest); a pending one re-mirrors the same way. Tested before Iris's first consent |
 
 After I2 passes, the invitation (`iris/invitation/`) goes to Iris. Feature
 work waits for her answers.

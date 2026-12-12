@@ -8,7 +8,7 @@ NOOBIA="${NOOBIA:-/noobia}"
 REPO="${NOOBIA_REPO:-$NOOBIA/repo}"
 BRANCH="${NOOBIA_GIT_BRANCH:-main}"
 OFF="${NOOBIA_GIT_PULL_OFF:-$HOME/.config/noobia/git-pull-off}"
-TRIES="${NOOBIA_GIT_PULL_TRIES:-30}"   # 30 tries x 10 s: the network may come up late at boot
+TRIES="${NOOBIA_GIT_PULL_TRIES:-12}"   # 12 x (60 s fetch + 10 s): about 14 min, inside the unit's 15-min limit
 
 say() { echo "noobia-git-pull: $*"; }
 fail() { echo "noobia-git-pull: $*" >&2; exit 1; }
@@ -20,7 +20,7 @@ cur=$(git -C "$REPO" symbolic-ref --short -q HEAD) || fail "$REPO is not on a br
 before=$(git -C "$REPO" rev-parse --short HEAD)
 
 i=0
-until timeout 120 git -C "$REPO" fetch --quiet origin "$BRANCH"; do
+until timeout 60 git -C "$REPO" fetch --quiet origin "$BRANCH"; do
     i=$((i + 1))
     [ "$i" -ge "$TRIES" ] && fail "fetch failed $TRIES times; staying at $before"
     sleep 10

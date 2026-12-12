@@ -3,7 +3,7 @@
 Tom, 2026-12-12: when a Noob's machine boots, it pulls the latest Noobia from
 Git. `noobia-git-pull.sh` fast-forwards one checkout (`$NOOBIA/repo`, branch
 `main`) from `origin` (GitHub over HTTPS, no key needed). It runs one minute
-after boot and every 6 hours after that, waits up to 5 minutes for the
+after boot and every 6 hours after that, retries for up to about 14 minutes for the
 network, and logs one line to the journal.
 
 **What it does not do.** It never forces, resets, or touches local changes. If

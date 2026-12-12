@@ -45,8 +45,8 @@ link transition. This does not reconstruct events lost during a USB outage.
    the service's sandbox can access `/var/lib/noobia/iris` as `noob`.
 3. Check `sudo -n true` for the one root-owned file and any service control.
    If unavailable, pause for a named administrator and revise this packet;
-   never wait at a password prompt. Check `python3`, `flock`, `logger`,
-   `sqlite3` and the USB endpoint. Do not open a second direct USB client while
+   never wait at a password prompt. Check `python3` with its `sqlite3` module,
+   `flock`, `logger`, and the USB endpoint. Do not open a second direct USB client while
    the relay is active.
 4. On Nexus run the focused broker/relay/file tests, `git diff --check`,
    `build_broker_packet.py`, and verify source/manifests are the reviewed
@@ -57,6 +57,13 @@ link transition. This does not reconstruct events lost during a USB outage.
 5. Back up the Neo relay SQLite database with its SQLite backup API (including
    WAL state), save the exact current crontab and target files/modes, and
    record the Nexus copy's row count. Never remove either database.
+
+Read-only preflight on 2026-12-12 found the verified Neo route, active relay
+and `noob-neod.service`, one established ESP TCP client, 402 MiB available RAM,
+and 27 GiB free disk. The relay database had 12,987 rows (4,892 pending).
+`sudo -n true` failed for `noob`; the `sqlite3` command is absent, while Python's
+`sqlite3` module works. Installation is blocked until a named administrator
+can execute the root packet and its rollback through a reviewed procedure.
 
 ## Install / cutover
 

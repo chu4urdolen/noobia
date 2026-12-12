@@ -46,3 +46,22 @@ restart its ordinary default route selected Ethernet. Connect Neo to
 Iris's native USB-C port, not the CH340/UART port. The known-good pre-dongle
 full-flash backup is
 `/noobia/iris/backups/iris-before-wifi-dongle-2026-09-28.bin`.
+
+## Building (2026-12-12)
+
+Nexus's system Python moved to 3.14, which broke the ESP-IDF venv built on
+3.12. It was rebuilt on uv's Python 3.12 (the broken one is kept beside it as
+`idf5.5_py3.12_env.broken-py314-20261212`), and `ninja` was added to it.
+`export.sh` still picks the system `python3`, so build without it:
+
+```sh
+P=/noobia/neo/deps/idf-tools/python_env/idf5.5_py3.12_env
+export IDF_PATH=/noobia/neo/deps/esp-idf IDF_TOOLS_PATH=/noobia/neo/deps/idf-tools IDF_PYTHON_ENV_PATH=$P
+export PATH=/noobia/neo/deps/idf-tools/tools/xtensa-esp-elf/esp-14.2.0_20260121/xtensa-esp-elf/bin:$P/bin:$PATH
+$P/bin/python $IDF_PATH/tools/idf.py -B /path/to/build-dir build
+```
+
+`0.8.0-guardian` adds Iris's guardian functions 280-288
+(`iris_noob/src/noobs/iris/hw_guardian.cpp`). The old in-tree `build/` folder's
+CMake cache was damaged by a failed reconfigure; its 0.7.3 images were saved
+first in `iris/backups/iris-0.7.3-usb-control-build/`.

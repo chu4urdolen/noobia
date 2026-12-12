@@ -216,7 +216,7 @@ bool irisRegister(NoobRuntime &runtime) {
   ok &= runtime.addService(IrisNeoBridge::displayService(runtime.vm()));
   // Guardian functions from Rose's letter (iris/mcp/iris_tools.json).
   ok &= checkedInit("GUARDIAN", IrisGuardian::begin());
-  ok &= runtime.natives().addMixed(IrisFunctions::NEXUS_NOTIFY, "NEXUS_NOTIFY", IrisGuardian::notify);
+  ok &= runtime.natives().addMixed(IrisFunctions::AGENT_NOTIFY, "AGENT_NOTIFY", IrisGuardian::notify);
   ok &= runtime.natives().add(IrisFunctions::DUTY_MODE_SET, "DUTY_MODE_SET", IrisGuardian::dutySet);
   ok &= runtime.natives().add(IrisFunctions::DUTY_MODE_GET, "DUTY_MODE_GET", IrisGuardian::dutyGet);
   ok &= runtime.natives().addMixed(IrisFunctions::PHRASE_SET, "PHRASE_SET", IrisGuardian::phraseSet);

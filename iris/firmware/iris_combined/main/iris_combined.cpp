@@ -11,7 +11,7 @@
 #include "src/noobs/iris/nexus_peer_config.h"
 
 namespace {
-NoobRuntime runtime("Iris", "0.7.3-usb-control");
+NoobRuntime runtime("Iris", "0.8.0-guardian");
 StreamTransport serialTransport("uart", Serial);
 TcpServerTransport usbControl(
     IPAddress(IrisUsbNet::IP[0], IrisUsbNet::IP[1], IrisUsbNet::IP[2],

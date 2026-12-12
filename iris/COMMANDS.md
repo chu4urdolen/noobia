@@ -138,7 +138,7 @@ Live CAPS is authoritative: a source entry does not guarantee enabled hardware.
 | 274 | NEO_OLED_TEXT | numbers_and_ascii | manual_fixture | registered_when_service_enabled |
 | 275 | NEO_LED_SET | numbers | manual_fixture | registered_when_service_enabled |
 | 276 | NEO_LED_STATUS | numbers | manual_fixture | registered_when_service_enabled |
-| 280 | NEXUS_NOTIFY | numbers_and_ascii | manual_fixture | registered_when_service_enabled |
+| 280 | AGENT_NOTIFY | numbers_and_ascii | manual_fixture | registered_when_service_enabled |
 | 281 | DUTY_MODE_SET | numbers | manual_fixture | registered_when_service_enabled |
 | 282 | DUTY_MODE_GET | numbers | manual_fixture | registered_when_service_enabled |
 | 283 | PHRASE_SET | numbers_and_ascii | manual_fixture | registered_when_service_enabled |

@@ -214,7 +214,7 @@ NativeResult phraseGet(const int32_t *args, uint8_t count) {
 
 NativeResult phraseSay(const int32_t *args, uint8_t count) {
   if (count < 1 || count > 2 || args[0] < 0 || args[0] >= PHRASE_SLOTS || (count == 2 && (args[1] < 1 || args[1] > 3)))
-    return {false, 0, "usage: slot(0..31) [where 1=Nexus 2=OLED 3=both]"};
+    return {false, 0, "usage: slot(0..31) [where 1=agent 2=OLED 3=both]"};
   const int32_t where = count == 2 ? args[1] : 3;
 #if IRIS_ENABLE_SD
   const String phrase = readFile("phrases", args[0]);
@@ -227,7 +227,7 @@ NativeResult phraseSay(const int32_t *args, uint8_t count) {
   if (where & 1) {
     const bool queued = enqueue("NRP/1 0 EVENT PHRASE slot=" + String(args[0]) + " text=" + phrase);
     ok &= queued;
-    detail += queued ? "nexus=queued" : "nexus=queue_full";
+    detail += queued ? "agent=queued" : "agent=queue_full";
   }
   if (where & 2) {
     const NativeResult shown = IrisNeoBridge::oledText(nullptr, 0, phrase);

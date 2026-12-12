@@ -50,12 +50,12 @@ This records what works today, so we can prove each later step broke nothing.
 
 ## Stage F: guardian firmware flash (functions 280-288), attended
 
-Build: `iris/tools/build_iris.sh` (verified, 47% flash, 52% RAM). Reviewed by Dushich before flashing; Tom present; rollback = reflash the current image (keep its .bin and hash first).
+Image: the ESP-IDF combined image `iris/firmware/iris_combined` (what Iris runs: 0.7.3-usb-control today), rebuilt as **0.8.0-guardian**; flashable files and SHA256SUMS in `iris/backups/iris-0.8.0-guardian-build/` (app sha256 1f63b60b...). Flash **only the app** at 0x10000 over the CH340 UART (bootloader and partition table stay; the table is byte-identical). Rollback: the 0.7.3 app in `iris/backups/iris-0.7.3-usb-control-build/` (sha256 95d29309...), plus a full-flash readback taken at F.0. Reviewed by Dushich first; Tom present.
 
 | # | Test | Pass when |
 |---|---|---|
-| F.0 | Before | Current firmware's .bin and sha256 saved; `irisctl caps` saved; VM snapshot noted |
-| F.1 | Boots | After flash, `irisctl ping` and `caps` over BLE answer; CAPS lists 280-288; all earlier functions still listed; INIT GUARDIAN ok |
+| F.0 | Before | `esptool read_flash` full readback saved with sha256; `irisctl info` says 0.7.3-usb-control; `irisctl caps` saved; VM snapshot noted |
+| F.1 | Boots | After flash, `irisctl info` says 0.8.0-guardian; `ping` and `caps` answer over BLE **and** over USB from Neo (broker); Neo still gets DHCP and internet through Iris's Wi-Fi; CAPS lists 280-288; all earlier functions still listed; INIT GUARDIAN ok |
 | F.2 | Observe | `iris_observe` returns distance, light, temperature, humidity, mic, Wi-Fi RSSI and duty in one reply |
 | F.3 | Notify 👁 | `iris_notify_agent` text arrives as `EVENT NOTIFY` both at Neo (broker subscribers) and at Nexus (BLE); a VM reflex (ultrasonic near → AGENT_NOTIFY + blink) reaches her agent on Neo when Tom puts a hand in front of the sensor |
 | F.4 | Duty | `DUTY_MODE_SET 1` survives a reboot (read back with DUTY_MODE_GET) |

@@ -222,7 +222,7 @@ constexpr unsigned NEO_OLED_TEXT = 274;
 constexpr unsigned NEO_LED_SET = 275;
 constexpr unsigned NEO_LED_STATUS = 276;
 // Guardian functions from Rose's letter (iris/mcp/iris_tools.json).
-constexpr unsigned NEXUS_NOTIFY = 280;
+constexpr unsigned AGENT_NOTIFY = 280;
 constexpr unsigned DUTY_MODE_SET = 281;
 constexpr unsigned DUTY_MODE_GET = 282;
 constexpr unsigned PHRASE_SET = 283;

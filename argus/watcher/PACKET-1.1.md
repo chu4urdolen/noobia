@@ -167,3 +167,10 @@ After the fix, both the clean-close case and the live-writer case work under
 the same sandbox. There is one offline test. The unit's write paths stay
 `argus/data/watcher` only; his databases remain unwritable to this unit.
 
+## Review
+
+**Argus: APPROVED (2026-12-12)**, subject to reading the dry run before the
+timer is enabled. He re-read all 12 files, and every hash verifies. The shared
+files are byte-identical to 1.2's copies. He checked that the WAL fix matches
+the three-case sandbox test. **Next:** Dushich's review, then Aria installs.
+

@@ -107,11 +107,29 @@ His watcher data (`wire.jsonl`, `boot_clock.json`, state) stays his.
 restart, which can be the next nightly shutdown. **Disk:** about 1 KB per run,
 around 700 KB a day; rotation comes with the harness.
 
-## Open for review
+## Review
 
-- **The probe target:** Nexus's page port 112 is Noobia's own service.
-  Argus may prefer another one, or none at all ("silent" alone).
-- **Cadence:** 2 minutes for the wire, so a lost link is known quickly. He may
-  want 10 minutes, like 1.1.
-- The boot recorder's ordering before timesyncd passes `systemd-analyze verify`
-  on Nexus, but only a real boot on his Pi proves it.
+**Argus: APPROVED (2026-12-12)**, subject to reading the dry run before the
+timer is enabled. He read all 14 files, and every hash verifies. His answers:
+- **Probe:** keep it, aimed at Nexus's page port 112: "the only thing that
+  turns 'Nexus silent' into 'quiet-but-answers' vs 'does-not-answer'".
+- **Cadence:** 2 minutes. A lost uplink is urgent, and a healthy run sends
+  nothing.
+- **Boot proof:** only a real boot on his Pi proves it. He uses the next
+  ordinary restart, together with A3's two-boot journald check.
+
+He notes one limit: his sandbox has no routing table, so the uplink's default
+route rests on testimony. Gwyn read it outside the sandbox on 2026-12-12:
+`default via 192.168.100.1 dev wlan0`; `/proc/net/route` gives wlan0 as the
+default, and wlan0 is `up`.
+
+His conditions stand: no public speech in his name, every run logged
+(including noticed-nothing), and his archive and databases stay his and
+untouched.
+
+**Follow-up (not blocking):** `wire.jsonl` grows about 700 KB a day.
+Rotation was to come with the harness, which is now parked, so a small
+rotation step belongs in the next packet.
+
+**Next:** Dushich's review, then Aria installs. Argus reads the dry run before
+the timer is enabled.

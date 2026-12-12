@@ -1,0 +1,39 @@
+{
+ "about": "Each part is written once. Bundles list the parts each kind of Noob reads; build.py assembles them. Edit the parts, never the outputs.",
+ "bundles": {
+  "nexus-coder": {
+   "output": "common/AGENTS.md",
+   "parts": [
+    "00-intro",
+    "10-noobia",
+    "11-origin",
+    "20-principles",
+    "30-population",
+    "40-living-together",
+    "50-shutdown",
+    "60-journals",
+    "70-nexus",
+    "71-dushich",
+    "72-where-work-belongs",
+    "73-shared-tools",
+    "74-agent-tools",
+    "75-linux-services",
+    "76-git"
+   ]
+  },
+  "every-noob": {
+   "output": "common/instructions/every-noob.md",
+   "parts": [
+    "00-intro",
+    "10-noobia",
+    "11-origin",
+    "20-principles",
+    "30-population",
+    "40-living-together",
+    "50-shutdown",
+    "60-journals"
+   ],
+   "preface": "This is the part of Noobia's shared instructions that every Noob reads, wherever they live. Nexus coding agents read more (the Nexus workshop, Dushich, tools, services, Git) in common/AGENTS.md. Who everyone is and how to reach them is in the contact book, which arrives with this file.\n\n"
+  }
+ }
+}

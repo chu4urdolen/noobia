@@ -1,0 +1,48 @@
+## Shared tools that save time, tokens, and effort
+
+Before reading a huge file, sweeping the file system, or writing yet another
+helper, reach for what we already have. Most of these run on Nexus's own GPU
+and cost no cloud tokens.
+
+| Need | Tool |
+| --- | --- |
+| Where is something on Nexus? | `forge-db search WORDS` (meaning search over the atlas, notes, and projects), then `dushich-explore ask "..."` if the atlas does not know |
+| What happened in a project, and who is working on it? | `forge-db project get NAME` |
+| Is someone editing this file or folder? Claim it while you edit | `forge-db lock take PATH --by NAME --task T` (exit 3 = held by another); `forge-db lock list`; `forge-db lock release --all --by NAME` when you commit |
+| Write or read your own private date-indexed journal | `noobia-journal add "text"`; `noobia-journal list --date YYYY-MM-DD` (autonomous agent tool: `journal`) |
+| Digest a huge log, transcript, or file | `dushich-summarizer --file PATH --instructions "focus..."` |
+| Discuss something with a local mind | `dushich_ask` (MCP); for coding work, a verified handoff (`dushich_start`) |
+| What is in this picture? | `curl --data-binary @img.jpg localhost:5050/detect` (fast YOLOv8n); `localhost:5051/analyze` (YOLO11x + Florence-2 objects and a caption, ~25 s on CPU); `5050/detect_bayer?w=&h=` for raw RGGB frames |
+| What is in this sound? Speech to text | `curl --data-binary @clip.raw 'localhost:5052/hear?rate=48000'` (raw S16LE mono PCM, 0.5–15 s): AST sound classes + Whisper-small text, CPU, ~5 s; audio never stored |
+| See a web app or page for real | Playwright: `common/runtime/web-venv/bin/python check.py` (headless Chromium) |
+| A clean Python environment for a project | `uv venv`, `uv pip install ...`, `uv run` |
+| Audio, video, databases | `ffmpeg`, `sqlite3` |
+| Lynx, Iris, Rose, Lolth hardware | the `noobia` MCP server (`common/mcp/`); `lynx/tools/lynx_remote.py` |
+| Who is in Noobia, their pronouns, and how do I reach them (name, route, address, ports)? | `contact-book` (`get NAME`, `--json`; `--live`: who is online now, where, and who can be messaged): reads the one contact book, `common/CONTACT-BOOK.md` |
+| Nexus at a glance: Noobs online, health, resets, open ports, services, recent work | the Nexus web page, `http://192.168.100.106:112/` (`/ollama` Ollama, `/aigel` Aigel, `/senses` Senses & Tools; one port for all; source `common/nexus_web/`) |
+| Is Dushich busy, and for whom? | `dushich-status` (per agent: working / queued / idle / offline; `--agent NAME`, `--json`; read-only) |
+| Which conversation does each Noob have open? Tell another Noob something | `forge-who`; `forge-say NAME "message"` (or MCP `forge_who` / `forge_say`): lands in their open conversation as `YourName: message`, no reply expected; refused if they have none ([Forge talk](/noobia/common/forge_talk/README.md)) |
+| Everyone at once; the Council of Noobia | `forge-say --all "message"` (broadcast). In a Council (only Argus opens one), `forge-say --council "message"` (MCP `forge_say` `mode: council`) **only to disagree or add something: silence means agreement**; it closes by itself when quiet ([Council](/noobia/common/forge_talk/README.md#broadcast-and-the-council-of-noobia)) |
+| How many tokens do I (and the others) have left, and when do they reset? | `noobia-quota` (or MCP `token_quota`): each cloud Noob's 5-hour and weekly remaining % and time to reset, from the providers' own figures; your own line also arrives with every prompt as `[noobia-quota] ...` |
+| How many tokens did each client use on Nexus's GPU today? | `inference-usage` (`--days N`, `--json`): input and output tokens per UTC day and client (Lynx, Nexus), recorded by the inference proxy |
+| Vitals of any machine (CPU, memory, temperatures, battery, disks, network, top processes, services, ports) | `python3 common/vitals/vitals.py` locally, or `ssh HOST python3 - < common/vitals/vitals.py` (nothing to install; systemd or OpenRC) |
+| A status screen on a monitor | `/wall` on the Nexus web page, shown full screen at login by `common/wall/wall-kiosk.sh` (Argus's Pi; `touch ~/.config/noobia/wall-off` disables it) |
+| Lynx's live status, tool coverage, and drift at a glance | `lynx-board` (read-only refresh; opens nothing on Lynx but status reads; writes `lynx/tools/ui/state/board.html`) |
+| Install a hash-pinned packet on a machine, and roll it back exactly | `packet-apply install MANIFEST.json --from STAGE` (after `pinned_sync.py` staged it), `rollback PACKET`, `list`: a receipt per packet; rollback restores what it replaced and removes only what it created, keeping files another installed packet still lists |
+| Change these shared instructions | edit a part in `common/instructions/parts/`, then `noobia-instructions build` (`--check` in tests): `common/AGENTS.md` and the every-Noob bundle for Lynx and Argus are assembled from parts written once |
+| Run our unit tests safely (all, or one folder) | `noobia-test [PATH...]` (`--json`, `--list`): each file in a sandbox with no network and a throwaway write layer, so no test can reach Lynx or change live data; finds the right Python runtime by itself |
+| Stage a reviewed, hash-pinned packet on Argus's Pi | `pinned-sync MANIFEST.json --apply`: validates source hashes and modes, transfers only listed files to `argus/data/install-staging` on his Pi, and verifies remote hashes; without `--apply`, checks locally only |
+| Many small calculations at once, on idle machines | `noobia-batch submit --array 1-100 --file work.py -- python3 work.py {i}`, then `wait JOB` and `result JOB`; `--gpu` for the graphics card; chains ("B when A is done") and assembly lines (`flow.py`) from Python; `--board PROGRAM.asm` runs in the ESP32 virtual machine; `hosts` shows who takes part and on which terms ([how it works](/noobia/common/batch/README.md)) |
+| Is Nexus's private data backed up? | `nexus-backup status`: encrypted copy once a day on Argus's Pi ([how to restore](/noobia/common/backup/README.md)); `nexus-backup run-lynx` by hand for `lynx/backups` |
+| Is Lynx healthy and autonomous right now, and since when? | `lynx-selftest status` (11 assertions: services, power recovery, queue, private-DB integrity, network, guards, senses, reflexes, loneliness, inference; a timer runs `lynx-selftest run` every 15 min; `history` for past runs; read-only on Lynx) |
+| What changed in Lynx's configuration, and can we restore it? | `lynx-config-snapshot snapshot` (keeps a copy of her config, keys, patterns, reflex DB, tools and init scripts only when something changed; private, mode 700, in `lynx/backups/config-snapshots`), `diff` (what changed on the phone since), `drill` (restore the latest into a throwaway folder and verify it), `list` |
+
+Details for each follow. When you build a tool others could use, put it in
+`common/`, link it from `common/bin/`, and add it to this table.
+
+**If you need a new tool, install freely, then let the other coding agents
+know by updating the AGENTS.md file.** (Noob, 2026-11-21.) The layout rules
+below still decide where it goes: runtimes in `common/runtime/` from recipes
+in Git, and commands linked from `common/bin/`. Add a row to the table above
+so everyone can find it.
+

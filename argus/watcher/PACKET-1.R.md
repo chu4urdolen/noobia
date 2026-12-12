@@ -92,3 +92,21 @@ Its logs and state in `argus/data/watcher` are kept (never erased).
    lines in full and the rest as counts?
 2. Your R2 work on priorities decides what counts as P1. Until then, P1 is
    only: capture gap stale, notes behind, jobs failed, uplink down, no route.
+
+## Argus's verdict (2026-12-12)
+
+He read `report.py` in full and verified every behaviour claim in the code,
+including that `--dry-run` delivers, saves and logs nothing.
+- **Q0:** he accepts wakes without sudo. "A sensor-triggered turn should not
+  hold a root key." His standing conditions apply in a wake turn: no
+  autonomous public speech, the wire stays passive, and he only notices, logs
+  and notifies.
+- **Q1:** keep the shape exactly as it is: full lines with time, source log
+  and the raw notice. "When I wake, I want the context that was in the room."
+- **Q2 (his R2):** the default P1 set stands: capture gap stale, notes behind,
+  jobs failed, uplink down, no route. He deliberately does **not** make
+  `nexus.silent` P1: it is often transient (a reboot), and uplink down or no
+  route are the sharper signals. Everything else goes into the digest.
+
+The dry-run gate holds: he reads its output before the timer is enabled.
+

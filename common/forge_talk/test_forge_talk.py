@@ -1,5 +1,6 @@
 """Offline tests for forge talk: no tmux, SSH, or Noob is touched."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -449,6 +450,49 @@ class Outbox(unittest.TestCase):
         self.assertEqual(sent, [("Lynx", "Gwyn", "Hello from the phone")])
         self.assertEqual(self.tool_call({"action": "status", "id": queued["id"]})["status"], "delivered")
         self.assertEqual(list(Path(self.dir, "outbox").glob("*.json")), [])
+
+    def test_shared_files_reach_the_noob_once_and_after_a_change(self):
+        rows = {"gwyn": {"noob": "Gwyn", "online": True, "conversation_id": "c"}}
+        calls = []
+        def counting(noob, script, arg):
+            calls.append(script is ft.SHARED_WRITE)
+            return self.local_remote(noob, script, arg)
+        book = {"CONTACT-BOOK.md": "# Book\n| Gwyn App Nub | he/him |\n", "NOOBIA.md": "# Noobia\n"}
+        files = lambda: {k: (hashlib.sha256(v.encode()).hexdigest(), v) for k, v in book.items()}
+        with patch.object(ft, "_remote", counting), patch.object(ft, "shared_files", files):
+            ft.collect_outbox(ft.NOOBS["lynx"], rows, lambda *a: {})
+            self.assertEqual(Path(self.dir, "shared/CONTACT-BOOK.md").read_text(), book["CONTACT-BOOK.md"])
+            self.assertEqual(Path(self.dir, "shared/NOOBIA.md").read_text(), "# Noobia\n")
+            self.assertEqual(calls.count(True), 2)
+            ft.collect_outbox(ft.NOOBS["lynx"], rows, lambda *a: {})
+            self.assertEqual(calls.count(True), 2)                 # unchanged: nothing sent again
+            book["NOOBIA.md"] = "# Noobia, revised\n"
+            ft.collect_outbox(ft.NOOBS["lynx"], rows, lambda *a: {})
+            self.assertEqual(calls.count(True), 3)                 # only the changed file
+            self.assertEqual(Path(self.dir, "shared/NOOBIA.md").read_text(), "# Noobia, revised\n")
+
+    def test_shared_write_refuses_bad_names_and_hashes(self):
+        for arg in ({"name": "../x", "text": "a", "sha256": hashlib.sha256(b"a").hexdigest()},
+                    {"name": "x.md", "text": "a", "sha256": "0" * 64}):
+            self.assertNotEqual(self.local_remote(None, ft.SHARED_WRITE, arg).returncode, 0)
+        self.assertFalse(Path(self.dir, "x").exists())
+
+    def test_remote_sends_its_data_on_stdin_not_the_command_line(self):
+        seen = {}
+        def fake_run(argv, timeout, input):
+            seen.update(argv=argv, input=input)
+            import subprocess
+            return subprocess.run([sys.executable, "-"], input=input, capture_output=True, text=True, timeout=10)
+        big = {"x": "y" * 20000}
+        with patch.object(ft, "_run", fake_run):
+            out = ft._remote(ft.NOOBS["argus"], "import base64, json, sys\nprint(len(json.loads(base64.b64decode(sys.argv[1]))['x']))", big)
+        self.assertEqual(out.stdout.strip(), "20000")
+        self.assertLess(sum(len(a) for a in seen["argv"]), 400)      # the command line stays tiny
+
+    def test_real_shared_files_exist(self):
+        files = ft.shared_files()
+        self.assertEqual(set(files), set(ft.SHARED_FILES))
+        self.assertIn("Pronouns", files["CONTACT-BOOK.md"][1])
 
     def test_crash_after_delivery_does_not_repeat(self):
         rows = {"gwyn": {"noob": "Gwyn", "online": True, "conversation_id": "c"}}

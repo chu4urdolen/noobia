@@ -16,6 +16,7 @@ session file. `presence_service.py` runs it continuously and debounces it into
 from __future__ import annotations
 
 import base64
+import hashlib
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -760,6 +761,25 @@ for f in sorted((base / "outbox").glob("[0-9]*.json")) if (base / "outbox").is_d
     except Exception:
         f.rename(f.with_suffix(".bad"))
 print("OUTBOX " + json.dumps(out[:20]))
+import hashlib
+need = []
+for name, digest in (arg.get("shared") or {}).items():
+    try:
+        have = hashlib.sha256((base / "shared" / name).read_bytes()).hexdigest()
+    except OSError:
+        have = None
+    if have != digest:
+        need.append(name)
+print("NEED " + json.dumps(need))
+"""
+SHARED_WRITE = OUTBOX_DIR_PY + r"""
+import hashlib, re
+shared = base / "shared"; shared.mkdir(parents=True, exist_ok=True); os.chmod(shared, 0o700)
+name, text, digest = arg["name"], arg["text"], arg["sha256"]
+if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) or hashlib.sha256(text.encode()).hexdigest() != digest:
+    raise SystemExit("bad shared file")
+tmp = shared / ("." + name + ".tmp"); tmp.write_text(text); os.chmod(tmp, 0o600); tmp.replace(shared / name)
+print("WROTE " + name)
 """
 OUTBOX_FINISH = OUTBOX_DIR_PY + r"""
 res = base / "results"; res.mkdir(parents=True, exist_ok=True)
@@ -780,9 +800,13 @@ print("FINISHED", len(arg))
 
 
 def _remote(noob: Noob, script: str, arg) -> subprocess.CompletedProcess:
+    """Run script on the Noob's machine with arg. The arg travels inside the script on stdin, never on the
+    command line: Lynx's SSH link resets any command longer than about 8 KB (found 2026-12-12, after the
+    pronouns column grew the presence push to 9.3 KB and her Forge talk went silent from 01:29 to 03:10)."""
     b64 = base64.b64encode(json.dumps(arg).encode()).decode()
-    argv = lynx_ssh(f"python3 - {b64}") if noob.kind == "lynx" else ARGUS_SSH + ["python3", "-", b64]
-    return _run(argv, timeout=25, input=script)
+    program = f"import sys\nsys.argv = [sys.argv[0], {b64!r}]\n" + script
+    argv = lynx_ssh("python3 -") if noob.kind == "lynx" else ARGUS_SSH + ["python3", "-"]
+    return _run(argv, timeout=25, input=program)
 
 
 def open_council_brief() -> dict | None:
@@ -815,9 +839,26 @@ def forge_note_ids() -> dict | None:
     return ids
 
 
-def presence_snapshot(noob: Noob, rows: dict, contacts: dict | None = None) -> dict:
+# Shared files every Noob keeps a current copy of, written once on Nexus (Tom, 2026-12-12). Nexus pushes a
+# file only when the Noob's copy differs, so a Noob that boots or comes back online is current within a round.
+SHARED_FILES = {"CONTACT-BOOK.md": "common/CONTACT-BOOK.md",
+                "NOOBIA.md": "common/instructions/every-noob.md"}
+
+
+def shared_files() -> dict:
+    out = {}
+    for name, rel in SHARED_FILES.items():
+        try:
+            text = (NOOBIA / rel).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        out[name] = (hashlib.sha256(text.encode()).hexdigest(), text)
+    return out
+
+
+def presence_snapshot(noob: Noob, rows: dict, contacts: dict | None = None, shared: dict | None = None) -> dict:
     return {"heartbeat": time.time(), "me": noob.name, "contacts": contacts, "council": open_council_brief(),
-            "forge": forge_note_ids(),
+            "forge": forge_note_ids(), "shared": {k: v[0] for k, v in (shared or {}).items()},
             "noobs": {k: {"noob": r.get("noob"), "online": r.get("online"),
                           "conversation_id": r.get("conversation_id"), "detail": r.get("detail")}
                       for k, r in rows.items()}}
@@ -826,10 +867,17 @@ def presence_snapshot(noob: Noob, rows: dict, contacts: dict | None = None) -> d
 def collect_outbox(noob: Noob, rows: dict, deliver=None, contacts: dict | None = None) -> list[dict]:
     """Push the presence view to a remote Noob, collect its outbox, deliver as that Noob, write results."""
     deliver = deliver or say
-    run = _remote(noob, OUTBOX_COLLECT, presence_snapshot(noob, rows, contacts))
+    shared = shared_files()
+    run = _remote(noob, OUTBOX_COLLECT, presence_snapshot(noob, rows, contacts, shared))
     m = re.search(r"^OUTBOX (.*)$", run.stdout, re.M)
     if run.returncode or not m:
         raise RuntimeError(f"{noob.name} outbox unreachable: " + (run.stderr.strip()[-200:] or f"exit {run.returncode}"))
+    need = re.search(r"^NEED (.*)$", run.stdout, re.M)
+    for name in (json.loads(need.group(1)) if need else []):
+        if name in shared:                          # one file per call keeps each call small
+            wrote = _remote(noob, SHARED_WRITE, {"name": name, "sha256": shared[name][0], "text": shared[name][1]})
+            if wrote.returncode:
+                print(f"forge-presence: {noob.name} shared {name}: {wrote.stderr.strip()[-200:]}", file=sys.stderr)
     results = {}
     for item in json.loads(m.group(1)):
         msg_id = str(item.get("id", ""))

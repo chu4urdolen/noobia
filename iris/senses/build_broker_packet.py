@@ -17,13 +17,13 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 MAP = {
     "iris-nrp-user-v1": {
-        "home/noob/iris-nrp-broker.py": "common/autonomy/nrp_broker.py",
+        "home/iris/iris-nrp-broker.py": "common/autonomy/nrp_broker.py",
         "var/lib/noobia/iris/nrp_client.py": "common/autonomy/nrp_client.py",
-        "home/noob/iris-senses-relay.py": "iris/senses/relay.py",
-        "home/noob/iris-senses-watch.sh": "iris/senses/iris-senses-watch.sh",
-        "home/noob/iris-nrp-watch.sh": "iris/senses/iris-nrp-watch.sh",
-        "home/noob/irisctl-usb": "common/neo/irisctl-usb",
-        "home/noob/iris-photo-gif": "common/neo/tools/iris-photo-gif",
+        "home/iris/iris-senses-relay.py": "iris/senses/relay.py",
+        "home/iris/iris-senses-watch.sh": "iris/senses/iris-senses-watch.sh",
+        "home/iris/iris-nrp-watch.sh": "iris/senses/iris-nrp-watch.sh",
+        "home/iris/irisctl-usb": "common/neo/irisctl-usb",
+        "home/iris/iris-photo-gif": "common/neo/tools/iris-photo-gif",
     },
     "iris-nrp-root-v1": {
         "usr/local/bin/noob-files": "common/neo/tools/noob-files",

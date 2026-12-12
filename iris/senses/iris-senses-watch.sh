@@ -1,11 +1,12 @@
 #!/bin/sh
 # Root-free Neo supervisor. Cron starts this at boot; flock prevents copies.
-exec 9>/home/noob/iris-senses-watch.lock
+exec 9>/home/iris/iris-senses-watch.lock
 /usr/bin/flock -n 9 || exit 0
+export IRIS_NEO_SENSES_DB=/home/iris/iris-senses.sqlite3
 attempts=0
 window_start=$(date +%s)
 while :; do
-    /usr/bin/python3 /home/noob/iris-senses-relay.py collect --journal \
+    /usr/bin/python3 /home/iris/iris-senses-relay.py collect --journal \
         --socket "${IRIS_NRP_SOCKET:-/var/lib/noobia/iris/nrp.sock}"
     status=$?
     now=$(date +%s)

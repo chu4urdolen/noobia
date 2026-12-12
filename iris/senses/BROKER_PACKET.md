@@ -6,20 +6,32 @@ manifests and this procedure, followed by a live preflight. Aria installs; Noob
 is nearby for the local power/USB stop. No flash, VM load, network listener,
 reboot, or inference/harness activation is included.
 
+This revision targets the single `iris` account after the reviewed
+`common/neo/IRIS_ACCOUNT_PACKET.md` rename. It must not be installed while
+`noob` is still the account. Production access is Neo's reverse SSH tunnel
+through Iris's USB-NCM/Wi-Fi path; the direct Ethernet link is debug/rescue.
+
 ## Payload
 
 The two pinned manifests are `BROKER_USER_MANIFEST.json` and
 `BROKER_ROOT_MANIFEST.json`. `build_broker_packet.py` checks each source SHA-256
 and constructs `packet-apply` stage folders under ignored
-`iris/private/packet-staging/`. The user packet replaces Neo's relay, watcher,
+`iris/private/packet-staging-iris-account/`. The user packet replaces Neo's relay, watcher,
 `irisctl-usb`, and photo converter and adds the broker, client helper and broker
 watcher. The root packet replaces only the established
 `/usr/local/bin/noob-files`, which `noob-neod.service` invokes. File modes and
 hashes are in the manifests. The existing Neo SQLite journal and Nexus sync
 copy are retained.
 
+This `iris@` revision stages in `iris/private/packet-staging-iris-account/`:
+user `iris-nrp-user-v1-9472e1e5493f` (manifest SHA-256
+`9472e1e5493fbd4529d25b05bcdacf117f9437b203d482df1a61c806ce18794f`),
+root `iris-nrp-root-v1-16948edeaea1` (manifest SHA-256
+`16948edeaea19afbc1b28566331bfb8cde813b99c7dbbe988f11e592b3ebf885`).
+Rebuild and re-review if either source or manifest changes.
+
 The local protocol is a mode-0600 Unix socket at
-`/var/lib/noobia/iris/nrp.sock` inside a mode-0700 directory owned by `noob`.
+`/var/lib/noobia/iris/nrp.sock` inside a mode-0700 directory owned by `iris`.
 Only `SUBSCRIBE DURABLE` starts the single ESP upstream connection. The relay
 is that durable subscriber; it records raw events in its existing SQLite DB.
 `SUBSCRIBE` permits additional local readers. Commands are serialized and IDs
@@ -31,25 +43,28 @@ link transition. This does not reconstruct events lost during a USB outage.
 
 ## Preflight, before any mutation
 
-1. Establish Neo's current address from the direct Nexus Ethernet link; verify
-   pinned SSH host key, model (`/proc/device-tree/model`), OS, hostname, MAC,
-   interfaces and Iris USB NCM address against the historical Neo record.
-   `10.42.77.28` was verified after Neo restarted on 2026-12-12 and is in the
-   contact book; reverify the DHCP lease before installation. Refuse an
-   unknown host or a mismatch. Do not copy SSH keys or passwords into Git.
-2. Record `free -m`, `df -h /home/noob /var/lib`, CPU temperature and uptime;
+1. Connect as `iris@127.0.0.1:2222` through the reverse SSH tunnel with
+   `HostKeyAlias=10.42.77.28` and strict pinned-host-key checking. Verify
+   `id iris` is UID 1000, `sudo -n true` works, and the account migration's
+   relay and tunnel checks passed. Check Neo's model (`/proc/device-tree/model`),
+   OS, hostname, interfaces and Iris USB-NCM address against the historical
+   record. Refuse an unknown host or mismatch. Check direct Ethernet only as
+   a debug/rescue fallback; it is not the production route. Do not copy SSH
+   keys or passwords into Git.
+2. Record `free -m`, `df -h /home/iris /var/lib`, CPU temperature and uptime;
    require 256 MiB free after stage and no thermal alarm. Record the current
    `iris-senses-watch.sh`, relay DB counts, Nexus sync timer state, the
    `noob-neod.service` state, `noob-files` owner/mode, `irisctl-usb` path, photo
    converter path, current crontab, and all installed target hashes. Confirm
-   the service's sandbox can access `/var/lib/noobia/iris` as `noob`.
+   the service's sandbox can access `/var/lib/noobia/iris` as `iris`.
 3. Check `sudo -n true` for the one root-owned file and any service control.
    If unavailable, pause for a named administrator and revise this packet;
    never wait at a password prompt. Check `python3` with its `sqlite3` module,
    `flock`, `logger`, and the USB endpoint. Do not open a second direct USB client while
    the relay is active.
 4. On Nexus run the focused broker/relay/file tests, `git diff --check`,
-   `build_broker_packet.py`, and verify source/manifests are the reviewed
+   `build_broker_packet.py --output iris/private/packet-staging-iris-account`
+   in an empty staging directory, and verify source/manifests are the reviewed
    commit. Stage both folders and a hash-pinned copy of
    `common/tools/packet_apply.py` to Neo through the verified SSH route.
    Keep the stage outside the relay database. Compare every staged hash and
@@ -58,36 +73,40 @@ link transition. This does not reconstruct events lost during a USB outage.
    WAL state), save the exact current crontab and target files/modes, and
    record the Nexus copy's row count. Never remove either database.
 
-Read-only preflight on 2026-12-12 found the verified Neo route, active relay
+The historical read-only preflight before the account rename found the active relay
 and `noob-neod.service`, one established ESP TCP client, 402 MiB available RAM,
 and 27 GiB free disk. The relay database had 12,987 rows (4,892 pending).
-`sudo -n true` failed for `noob`; the `sqlite3` command is absent, while Python's
-`sqlite3` module works. Installation is blocked until a named administrator
-can execute the root packet and its rollback through a reviewed procedure.
+`sudo -n true` failed for `noob`; the `sqlite3` command was absent, while Python's
+`sqlite3` module worked. Re-measure every value after the account rename.
+Installation requires the migration's NOPASSWD sudo verification and Tom's
+attendance for the hardware baseline and local stop.
 
 ## Install / cutover
 
 These are one attended transaction. Use `packet-apply` from the staged,
 hash-verified script. State directories are explicit:
-`/home/noob/.local/state/noobia/packet-apply` for the user packet and
+`/home/iris/.local/state/noobia/packet-apply` for the user packet and
 `/var/lib/noobia/packet-apply-root` for the root packet. Use `--root /`.
-Create `/var/lib/noobia/iris` as `noob:noob` mode 0700 before the user packet.
+Create `/var/lib/noobia/iris` as `iris:iris` mode 0700 before the user packet.
+The new relay watcher sets `IRIS_NEO_SENSES_DB=/home/iris/iris-senses.sqlite3`;
+the shared relay source keeps its old CLI defaults until the installed Nexus
+sync unit is switched to the separately reviewed `iris@` tunnel route.
 
 1. Temporarily stop `noob-neod.service`; stop only the identified Iris relay
    watcher and its child collector. Record the cutover time and DB counts in
    the install log. With the collector stopped, a single
    `irisctl-usb --direct ping` may confirm the USB endpoint and VM status.
-2. Install the user packet as `noob` and the root packet with `sudo -n`, using
+2. Install the user packet as `iris` and the root packet with `sudo -n`, using
    their pinned stage folders. Both calls must return a complete JSON receipt;
    if either fails, rollback both immediately. Add exactly one
-   `@reboot /home/noob/iris-nrp-watch.sh` line to the saved user crontab; keep
+   `@reboot /home/iris/iris-nrp-watch.sh` line to the saved user crontab; keep
    its existing relay watcher line. No other crontab entry changes.
 
    Set `USER_STAGE` and `ROOT_STAGE` to the verified transferred folders and
    `APPLY` to the verified staged copy of `packet_apply.py`:
 
    ```sh
-   python3 "$APPLY" --state /home/noob/.local/state/noobia/packet-apply \
+   python3 "$APPLY" --state /home/iris/.local/state/noobia/packet-apply \
      install "$USER_STAGE/MANIFEST.json" --from "$USER_STAGE" --root /
    sudo -n python3 "$APPLY" --state /var/lib/noobia/packet-apply-root \
      install "$ROOT_STAGE/MANIFEST.json" --from "$ROOT_STAGE" --root /
@@ -95,7 +114,7 @@ Create `/var/lib/noobia/iris` as `noob:noob` mode 0700 before the user packet.
 
    Expected: each prints `{"ok":true,"packet":"iris-nrp-...",...}`. No
    partial receipt may be treated as success.
-3. Start the broker watcher once as `noob` (no reboot). Check the Unix socket
+3. Start the broker watcher once as `iris` (no reboot). Check the Unix socket
    mode/owner and status locally:
 
    ```sh
@@ -104,7 +123,7 @@ Create `/var/lib/noobia/iris` as `noob:noob` mode 0700 before the user packet.
      --socket /var/lib/noobia/iris/nrp.sock request 'NRP/1 probe BROKER_STATUS'
    ```
 
-   Expected: `noob 600` and an `NRP/1 probe OK` JSON reply with
+   Expected: `iris 600` and an `NRP/1 probe OK` JSON reply with
    `upstream:false` before a durable subscriber. Start the relay watcher once.
    Status must then show `durable:1`, `upstream:true`, and one ESP TCP client.
    Restart `noob-neod.service` only after that state is observed.
@@ -117,6 +136,9 @@ Create `/var/lib/noobia/iris` as `noob:noob` mode 0700 before the user packet.
    broker. Check the Nexus sync timer still follows its previous state and
    the old relay-to-queue pump remains the only delivery path. Record hashes,
    receipt IDs, event IDs, status counters and the end state in forge-db.
+   Switch the separately reviewed Nexus `iris-senses-sync.service` to its
+   `iris@127.0.0.1:2222` route after the account rename, then check one timer
+   run and equal source/export/ack counts before declaring the cutover complete.
 
 ## Disable and rollback
 
@@ -128,7 +150,7 @@ files:
 ```sh
 sudo -n python3 "$APPLY" --state /var/lib/noobia/packet-apply-root \
   rollback iris-nrp-root-v1 --root /
-python3 "$APPLY" --state /home/noob/.local/state/noobia/packet-apply \
+python3 "$APPLY" --state /home/iris/.local/state/noobia/packet-apply \
   rollback iris-nrp-user-v1 --root /
 ```
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Root-free broker supervisor. Cron starts this at boot; flock prevents copies.
 set -o pipefail
-exec 9>/home/noob/iris-nrp-watch.lock
+exec 9>/home/iris/iris-nrp-watch.lock
 /usr/bin/flock -n 9 || exit 0
 attempts=0
 window_start=$(date +%s)
 while :; do
-    /usr/bin/python3 /home/noob/iris-nrp-broker.py \
+    /usr/bin/python3 /home/iris/iris-nrp-broker.py \
         --socket "${IRIS_NRP_SOCKET:-/var/lib/noobia/iris/nrp.sock}" \
         --host 192.168.77.1 --port 4242 \
         2>&1 | /usr/bin/logger -t iris-nrp-broker

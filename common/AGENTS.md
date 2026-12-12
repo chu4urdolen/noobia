@@ -205,7 +205,10 @@ and for Lynx's readiness, checks the devices' live state, and performs the
 graceful shutdown commands in this order: **Argus's Pi, Lynx's phone, Nexus
 last**. When cued for his final sweep, Argus completes the work, waits a
 bounded time for any dependency he triggered, verifies the result, and sends
-**READY** or **BLOCKED** to the coordinator in that same turn. He may hand off
+**READY** or **BLOCKED** to the coordinator in that same turn, with
+`forge-say <coordinator> "READY ..."`. A reply written in your own chat
+never reaches the coordinator: Forge talk is one-way. This holds for every
+Noob's readiness report. He may hand off
 an unfinished sweep only by naming its blocker and owner. If his answer does
 not arrive, the coordinator cues him once more, checks his live state, and
 pauses the shutdown until readiness is established; silence or a timeout is

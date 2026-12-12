@@ -63,6 +63,7 @@ Image: the ESP-IDF combined image `iris/firmware/iris_combined` (what Iris runs:
 | F.6 | Light pattern 👁 | A stored pattern plays on her RGB LED (Tom sees it), stops after its repeats, and `-1` stops it at once |
 | F.7 | Limits | Bad slots, malformed patterns, empty text and a full notify queue all return a clear error; nothing hangs |
 | F.8 | Flip | After F.1-F.7 pass, iris/mcp/iris_tools.json marks the seven tools `existing` |
+| F.9 | Tool latency | From her agent on Neo, time 10 calls each of `iris_light` and `iris_observe` (through ToolRegistry, one Python start per call): record median and worst. If a flow Iris wants is limited by it, Aria adds a warm handler path to the shared broker, with review (Aria, 2026-12-12) |
 
 ## Stage I1: broker (Aria's packet), unattended plus one attended step
 

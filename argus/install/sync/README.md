@@ -28,11 +28,15 @@ The staging command never deletes destination files or enables a unit.
 
 `argus/install/harness/argus-autonomyd.service` is a source unit, not yet
 installed. It runs `autonomyd.py` as `argus` with `NOOB_CONFIG` pointing to
-`/noobia/argus/noob.json`, keeps state writes within Argus's data
-folders, and logs to journald. The v2 profile and host-specific adapter must
-exist before activation. First run the unit's `ExecStartPre` command on the
-Pi as `argus`; it must report `ok: true` and `host: argus`. Then inspect
-its effective write paths and dependencies against the actual profile.
+`/noobia/argus/noob.json` and logs to journald. It currently grants no
+`ReadWritePaths`: the v2 profile and host-specific adapter do not yet exist,
+so its actual state directories are unknown. Before proposing the unit,
+identify every write path from that profile, create only those state
+directories, and add exact directory paths to `ReadWritePaths`. Never grant
+all of `/noobia/argus/data`, which would include Argus's databases. First
+run the unit's `ExecStartPre` command on the Pi as `argus`; it must report
+`ok: true` and `host: argus`. Then inspect its effective write paths and
+dependencies against the actual profile.
 Only after Argus sees the packet and a peer reviews it: stage by manifest,
 recheck remote hashes/modes, install source unit mode 0644 into
 `/etc/systemd/system`, `systemctl daemon-reload`, `systemctl enable --now`,

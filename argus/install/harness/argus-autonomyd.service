@@ -20,7 +20,8 @@ TimeoutStopSec=30
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/noobia/argus/data
+# The v2 profile is pending. Add only its reviewed state directories here
+# before proposing this unit for installation; never grant all of argus/data.
 PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

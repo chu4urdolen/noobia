@@ -1,0 +1,68 @@
+{
+  "_draft": {
+    "status": "DRAFT for Council #3 T2 (Gwyn, 2026-12-12). Not installed, not Iris's words. Review: Dushich. Install: Aria, by reviewed packet, after the broker (T0) and T3.",
+    "identity": "No persona lives here. Iris's description is /etc/noobia/AGENTS.md on Neo, seeded from iris/AGENTS.md, whose 'emerging guardian' text is provisional until Iris answers through T3 (iris/invitation/).",
+    "open": [
+      "Neo needs a contact-book entry (LAN address) before 'Nexus' and 'Neo' resolve from Neo: the old 10.42.77.x link is gone (Gwyn, 2026-12-12).",
+      "senses: the reader list comes from T1 (Aria, Banshee).",
+      "freedoms: what Iris may decide without asking is hers to state through T3, then written here and enforced in code (AUTONOMOUS_NOOBS.md 16.1).",
+      "agent and tools settings follow the shared agent stack once Iris joins the harness, last and only with her consent."
+    ],
+    "from": "common/autonomy/config/iris.json (staging) and iris/AUTONOMY_ARCHITECTURE.md (dc3a1343)"
+  },
+  "version": 2,
+  "name": "iris",
+  "timezone": "Europe/Sofia",
+  "home": "/var/lib/noobia",
+  "agents_md": "/etc/noobia/AGENTS.md",
+  "model": "qwen3.8:27b",
+  "services": {
+    "brain": ["Nexus:8080/v1"],
+    "aigel": "Nexus:112"
+  },
+  "keys": {
+    "brain": "/etc/noobia/keys/brain.key",
+    "aigel": "/etc/noobia/aigel-iris.secret"
+  },
+  "logs": {
+    "view": "/var/lib/noobia/autonomy/senses.log"
+  },
+  "autonomy": {
+    "aigel": {"enabled": false},
+    "ranker": {
+      "store_file": "/var/lib/noobia/autonomy/patterns.json",
+      "store_capacity": 200,
+      "active_capacity": 100
+    },
+    "prioritizer": {
+      "enabled": true,
+      "map_file": "/var/lib/noobia/autonomy/priority_map.json",
+      "sources": ["iris_esp", "iris_usb", "iris_neo"]
+    },
+    "trigger": {
+      "window_s": 30,
+      "max_lines": 15,
+      "max_chunk_lines": 150,
+      "max_bytes": 32768,
+      "volume_resets_priority": true,
+      "uniform_priority": 20,
+      "carry_priority": false,
+      "priority_mode": "sum",
+      "priority_threshold": 20
+    },
+    "harness": {
+      "heartbeat_s": 300,
+      "silence_s": 900,
+      "max_per_hour": 30,
+      "queue_max": 20,
+      "combine": true,
+      "async_aigel": true
+    },
+    "kill_switch": "/var/lib/noobia/autonomy/disable",
+    "interval_s": 1.0
+  },
+  "senses": [],
+  "tools": {
+    "dir": "/var/lib/noobia/tools"
+  }
+}

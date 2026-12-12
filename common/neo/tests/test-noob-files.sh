@@ -12,6 +12,7 @@ for (( i=0; i<50; ++i )); do
   sleep 0.02
 done
 export NOOB_FILES_CONFIG=/dev/null IRIS_USB_HOST=127.0.0.1
+export IRIS_USB_DIRECT=1
 export IRIS_USB_PORT=$(<"$temporary/port")
 export NOOB_ESP_DIR=$temporary/esp NOOB_IMG_DIR=$temporary/img
 export NOOB_VM_DIR=$temporary/vm NOOB_AUDIO_DIR=$temporary/audio

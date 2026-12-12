@@ -53,20 +53,29 @@ def capture(db: sqlite3.Connection, source: str, kind: str, raw: str) -> str:
     return event_id
 
 
-def collect(db: sqlite3.Connection, host: str, port: int, retry: float) -> None:
+def collect(db: sqlite3.Connection, host: str, port: int, retry: float,
+            socket_path: str | None = None) -> None:
     was_online = None
     while True:
         try:
-            with socket.create_connection((host, port), timeout=5) as sock:
+            if socket_path:
+                sock = socket.socket(socket.AF_UNIX)
+                sock.settimeout(5)
+                sock.connect(socket_path)
+                sock.sendall(b"SUBSCRIBE DURABLE\n")
+            else:
+                sock = socket.create_connection((host, port), timeout=5)
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 for option, value in (("TCP_KEEPIDLE", 10),
                                       ("TCP_KEEPINTVL", 5),
                                       ("TCP_KEEPCNT", 3)):
                     if hasattr(socket, option):
                         sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, option), value)
+            with sock:
                 sock.settimeout(None)
                 if was_online is not True:
-                    capture(db, "neo.usb", "LINK_UP", f"{host}:{port}")
+                    capture(db, "neo.usb", "COLLECTOR_UP" if socket_path else "LINK_UP",
+                            socket_path or f"{host}:{port}")
                 was_online = True
                 with sock.makefile("rb") as stream:
                     while True:
@@ -82,6 +91,8 @@ def collect(db: sqlite3.Connection, host: str, port: int, retry: float) -> None:
                         if raw.startswith("NRP/1 0 EVENT "):
                             kind = raw.split(" ", 4)[3]
                             capture(db, "iris.esp32", kind, raw)
+                        elif socket_path and raw in ("BROKER/1 LINK_UP", "BROKER/1 LINK_DOWN"):
+                            capture(db, "neo.usb", raw.split(" ", 1)[1], raw)
         except (OSError, ConnectionError) as exc:
             if was_online is not False:
                 capture(db, "neo.usb", "LINK_DOWN", type(exc).__name__)
@@ -195,6 +206,7 @@ def main() -> int:
     p = sub.add_parser("collect")
     p.add_argument("--host", default="192.168.77.1")
     p.add_argument("--port", type=int, default=4242)
+    p.add_argument("--socket", help="local NRP broker Unix socket; direct USB remains a rollback route")
     p.add_argument("--retry", type=float, default=3)
     p.add_argument("--journal", action="store_true", help="also capture Neo journal")
     p = sub.add_parser("export")
@@ -220,7 +232,7 @@ def main() -> int:
             if args.journal:
                 threading.Thread(target=journal_loop, args=(args.db or NEO_DB,),
                                  daemon=True).start()
-            collect(db, args.host, args.port, args.retry)
+            collect(db, args.host, args.port, args.retry, args.socket)
         elif args.command == "journal-once":
             print(json.dumps({"captured": poll_journal(db)}))
         elif args.command == "export":

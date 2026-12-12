@@ -1,0 +1,10 @@
+{
+  "packet": "iris-nrp-root-v1",
+  "files": [
+    {
+      "path": "usr/local/bin/noob-files",
+      "sha256": "53e9c5427b143dd3d4e5dd13e9b3d927c6791a10c663933b02c11cfd87f510ec",
+      "mode": "0755"
+    }
+  ]
+}

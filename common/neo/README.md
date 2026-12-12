@@ -1,8 +1,11 @@
 # NanoPi NEO / Iris adapter work
 
 The original NanoPi NEO boots Armbian community Debian 13 (kernel 6.18.54).
-Its dedicated Ethernet link to Nexus uses NetworkManager's shared connection:
-Nexus `10.42.77.1/24`; Neo currently receives `10.42.77.28` by DHCP.
+Its historical dedicated Ethernet link to Nexus used NetworkManager's shared
+connection: Nexus `10.42.77.1/24`; Neo received `10.42.77.28` by DHCP.
+On 2026-12-12 this link and the reverse tunnel were unavailable. The new LAN
+address is not yet verified; confirm Neo's identity before using an address
+for the Iris autonomy packet or contact book.
 Nexus can log in as `noob` with `/home/aria/.ssh/noobia_neo`. First-boot
 recovery passwords are in the ignored, mode-0600 `neo/private/` directory.
 
@@ -35,9 +38,11 @@ The USB adapter re-enumerated and renewed DHCP after reboot. Neo's dedicated
 Ethernet link to Nexus remains available as a fallback; while both links are
 up, their equal route metrics can make the chosen default route vary.
 
-Neo can command Iris directly over that private USB link. The user-owned
-`/home/noob/irisctl-usb` client speaks Noob `NRP/1` to
-`192.168.77.1:4242`; no BLE bridge or service on Neo is needed. Examples:
+Neo can command Iris over that private USB link. The currently installed
+user-owned `/home/noob/irisctl-usb` client speaks Noob `NRP/1` directly to
+`192.168.77.1:4242`. Staged source in `common/neo/irisctl-usb` instead uses
+the local NRP broker; see `../../iris/senses/BROKER_PACKET.md` for the reviewed
+cutover. Examples after that packet:
 
     /home/noob/irisctl-usb ping
     /home/noob/irisctl-usb info

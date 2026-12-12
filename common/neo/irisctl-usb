@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# NRP/1 over Iris's private USB NCM link. No daemon or Python is needed on Neo.
+# NRP/1 through the local single-client broker. --direct is a recovery route.
 host=${IRIS_USB_HOST:-192.168.77.1}
 port=${IRIS_USB_PORT:-4242}
 timeout_s=${IRIS_USB_TIMEOUT_S:-20}
+broker_socket=${IRIS_NRP_SOCKET:-/var/lib/noobia/iris/nrp.sock}
+direct=${IRIS_USB_DIRECT:-0}
 
 usage() {
-  echo 'usage: irisctl-usb [--host IP] [--port PORT] [--timeout SECONDS] ping|info|caps|status|run|stop|reset-vm|call NAME [ARGS...]|call-text NAME TEXT|load FILE|raw COMMAND [ARGS...]' >&2
+  echo 'usage: irisctl-usb [--socket PATH] [--direct] [--host IP] [--port PORT] [--timeout SECONDS] ping|info|caps|status|run|stop|reset-vm|call NAME [ARGS...]|call-text NAME TEXT|load FILE|raw COMMAND [ARGS...]' >&2
   echo '       irisctl-usb [OPTIONS] call-mixed NAME [NUMBERS...] ASCII (use "" for empty ASCII)' >&2
   exit 2
 }
@@ -16,6 +18,8 @@ while (( $# )); do
   case $1 in
     --host) (( $# >= 2 )) || usage; host=$2; shift 2 ;;
     --port) (( $# >= 2 )) || usage; port=$2; shift 2 ;;
+    --socket) (( $# >= 2 )) || usage; broker_socket=$2; shift 2 ;;
+    --direct) direct=1; shift ;;
     --timeout) (( $# >= 2 )) || usage; timeout_s=$2; shift 2 ;;
     *) break ;;
   esac
@@ -75,6 +79,11 @@ esac
 request_id="neo$$"
 frame="NRP/1 $request_id $command"
 (( ${#frame} <= 2200 )) || { echo 'command exceeds Iris frame limit' >&2; exit 2; }
+
+if [[ $direct != 1 ]]; then
+  exec python3 "${IRIS_NRP_CLIENT:-/var/lib/noobia/iris/nrp_client.py}" \
+    --socket "$broker_socket" --timeout "$timeout_s" request "$frame"
+fi
 
 if ! exec 3<>"/dev/tcp/$host/$port"; then
   echo "cannot connect to Iris at $host:$port" >&2

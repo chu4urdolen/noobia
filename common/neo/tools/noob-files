@@ -11,6 +11,7 @@ audio_dir=${NOOB_AUDIO_DIR:-/audio}
 host=${IRIS_USB_HOST:-192.168.77.1}
 port=${IRIS_USB_PORT:-4242}
 timeout_s=${IRIS_USB_TIMEOUT_S:-20}
+broker_socket=${IRIS_NRP_SOCKET:-/var/lib/noobia/iris/nrp.sock}
 max_bytes=${NOOB_FILE_MAX_BYTES:-67108864}
 chunk=${NOOB_FILE_CHUNK:-512}
 [[ $port =~ ^[0-9]+$ && $timeout_s =~ ^[1-9][0-9]*$ &&
@@ -24,7 +25,7 @@ request() {
   reply=''
   local line deadline=$((SECONDS + timeout_s))
   while (( SECONDS < deadline )); do
-    if IFS= read -r -t 1 line <&3; then
+    if IFS= read -r -t 1 line <&"$reply_fd"; then
       if [[ $line == "NRP/1 $request_id "* ]]; then
         [[ $line == "NRP/1 $request_id OK"* ]] || fail "$line"
         reply=$line
@@ -56,7 +57,15 @@ case $1 in
     [[ ! -e $destination && ! -L $destination ]] || fail 'destination already exists'
     temporary=$(mktemp "$directory/.download.XXXXXX")
     trap '[[ -z ${temporary:-} ]] || unlink "$temporary"' EXIT
-    exec 3<>"/dev/tcp/$host/$port"
+    if [[ ${IRIS_USB_DIRECT:-0} == 1 ]]; then
+      exec 3<>"/dev/tcp/$host/$port"
+      reply_fd=3
+    else
+      coproc NRP_PIPE { python3 "${IRIS_NRP_CLIENT:-/var/lib/noobia/iris/nrp_client.py}" \
+        --socket "$broker_socket" --timeout "$timeout_s" pipe; }
+      exec 3>&"${NRP_PIPE[1]}" 4<&"${NRP_PIPE[0]}"
+      reply_fd=4
+    fi
     counter=0 offset=0 expected=-1
     escaped=${path//\\/\\\\}; escaped=${escaped//\"/\\\"}
     while :; do

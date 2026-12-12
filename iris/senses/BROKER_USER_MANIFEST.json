@@ -1,0 +1,40 @@
+{
+  "packet": "iris-nrp-user-v1",
+  "files": [
+    {
+      "path": "home/noob/iris-nrp-broker.py",
+      "sha256": "ced0b5f94b21861298df0ee47567a67c18e561a30aae3b967213df1bf03d71e4",
+      "mode": "0644"
+    },
+    {
+      "path": "var/lib/noobia/iris/nrp_client.py",
+      "sha256": "ddca50e5f5335799a646013c473bde4d63d507b343ac8861995957df7214fbdb",
+      "mode": "0644"
+    },
+    {
+      "path": "home/noob/iris-senses-relay.py",
+      "sha256": "ea10704225e3618a14b8715cb7d7cc579370606ae1e175a00bac8d511cc5e796",
+      "mode": "0644"
+    },
+    {
+      "path": "home/noob/iris-senses-watch.sh",
+      "sha256": "43ad4f1ea538532e45b361bafc4221538bf5cc5d79f166786fb2b99bfba379ee",
+      "mode": "0755"
+    },
+    {
+      "path": "home/noob/iris-nrp-watch.sh",
+      "sha256": "becd867ec94922a7b2f00b03648f87e6ed1a4ca7b9f2b3bdd83940ff52255cda",
+      "mode": "0755"
+    },
+    {
+      "path": "home/noob/irisctl-usb",
+      "sha256": "c661dba26cb01dfd9e47eac2d40e84e284a79dddc7aaaeab257ede8155380ab6",
+      "mode": "0755"
+    },
+    {
+      "path": "home/noob/iris-photo-gif",
+      "sha256": "eab45bc82a167f51a429a8fa9e93aa53ea1f78155edffe9093d511ce5d3a19fa",
+      "mode": "0755"
+    }
+  ]
+}

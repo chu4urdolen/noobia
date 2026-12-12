@@ -50,10 +50,15 @@ def read_config(path):
 
 
 class IrisLink:
-    """Small NRP/1 client for Iris's private USB control connection."""
+    """Small NRP/1 client through the local broker, or explicit direct recovery."""
 
-    def __init__(self, host, port, timeout):
-        self.sock = socket.create_connection((host, port), timeout=timeout)
+    def __init__(self, host, port, timeout, socket_path=None):
+        if socket_path:
+            self.sock = socket.socket(socket.AF_UNIX)
+            self.sock.settimeout(timeout)
+            self.sock.connect(socket_path)
+        else:
+            self.sock = socket.create_connection((host, port), timeout=timeout)
         self.sock.settimeout(timeout)
         self.buffer = bytearray()
         self.counter = 0
@@ -215,6 +220,8 @@ def main():
     parser.add_argument("--cutoff", type=float, help="autocontrast percentile per tail (0..10)")
     parser.add_argument("--iris-host")
     parser.add_argument("--iris-port", type=int)
+    parser.add_argument("--iris-socket", help="local NRP broker socket")
+    parser.add_argument("--direct", action="store_true", help="explicit direct USB recovery")
     parser.add_argument("--iris-timeout", type=float)
     parser.add_argument("--keep-camera-jpeg", action="store_true")
     args = parser.parse_args()
@@ -251,7 +258,9 @@ def main():
                 output = Path(args.output_option)
             else:
                 output = Path.cwd() / f"iris_{time.strftime('%Y%m%d_%H%M%S')}_formatted.gif"
-            link = IrisLink(host, port, timeout)
+            socket_path = None if args.direct else (args.iris_socket or
+                os.environ.get("IRIS_NRP_SOCKET", "/var/lib/noobia/iris/nrp.sock"))
+            link = IrisLink(host, port, timeout, socket_path)
             try:
                 camera_jpeg = link.capture(chunk_size)
             finally:

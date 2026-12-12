@@ -5,7 +5,8 @@ exec 9>/home/noob/iris-senses-watch.lock
 attempts=0
 window_start=$(date +%s)
 while :; do
-    /usr/bin/python3 /home/noob/iris-senses-relay.py collect --journal
+    /usr/bin/python3 /home/noob/iris-senses-relay.py collect --journal \
+        --socket "${IRIS_NRP_SOCKET:-/var/lib/noobia/iris/nrp.sock}"
     status=$?
     now=$(date +%s)
     if [ $((now - window_start)) -ge 600 ]; then

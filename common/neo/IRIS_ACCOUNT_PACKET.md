@@ -11,6 +11,9 @@ Source: `common/neo/migrate_noob_to_iris.py`. One independent Dushich review
 of this script and procedure is required before execution. Aria performs the
 attended change; Tom is present at Neo's power/console if the SSH route is
 lost. The existing pinned SSH key and direct Ethernet route are used.
+Ethernet is a temporary bring-up and rescue link. The production route is
+Neo's USB network through Iris's Wi-Fi and the reverse SSH tunnel to Nexus
+loopback port 2222; this packet must preserve and verify that route.
 
 ## Preflight
 
@@ -18,7 +21,9 @@ lost. The existing pinned SSH key and direct Ethernet route are used.
    `02:81:76:b7:66:6f`, direct Ethernet link and Iris USB. Record Neo's
    `noob-neod.service`, cron, relay row count, free RAM/disk, and current
    `id noob`. Confirm no `iris` account, `/home/iris`, or target sudoers
-   drop-in already exists. The script's `check` action enforces these.
+   drop-in already exists. The script's `check` action enforces these. Confirm
+   the production tunnel works with the pinned key and
+   `ssh -p 2222 -o HostKeyAlias=10.42.77.28 noob@127.0.0.1 hostname`.
 2. Verify `/home/noob/.ssh/authorized_keys` contains the Nexus Neo public key
    (fingerprint `SHA256:OQ7I8H9eoh6xNf4JHyTqrE78N1RjJwpBmWR4MMDamYQ`),
    without copying private keys or printing passwords. Preserve the ignored
@@ -29,8 +34,11 @@ lost. The existing pinned SSH key and direct Ethernet route are used.
    stage that exact file to `/home/noob/migrate_noob_to_iris.py` (mode 0600).
    Run `sudo -S python3 ... check` and compare its JSON with step 1. Confirm
    `/usr/sbin/visudo` exists and the complete current crontab is backed up.
-4. Confirm the direct SSH route will remain reachable if the old reverse
-   tunnel stops. No other agent should install on Neo during the rename.
+4. Confirm the direct SSH rescue route will remain reachable while the
+   reverse tunnel restarts. No other agent should install on Neo during the
+   rename. `neo-tunnel.conf` is backed up; its current contents have no old
+   home path. The tunnel key and known-hosts file move with the home and are
+   not copied into Git or the packet.
 
 ## Apply
 
@@ -66,7 +74,9 @@ Reconnect with the same pinned key as `iris@10.42.77.28` and verify:
 - `sudo -k -n true` succeeds; `stat` shows root:root 0440 on the drop-in;
   `sudo -n visudo -cf /etc/sudoers` succeeds.
 - `pwd` and `$HOME` are `/home/iris`; `authorized_keys` retains the pinned
-  public key, and the reverse tunnel resumes.
+  public key, and the reverse tunnel resumes. Prove the production route by
+  reconnecting through Nexus `127.0.0.1:2222` as `iris` with the pinned
+  `HostKeyAlias=10.42.77.28` before treating the cutover as successful.
 - `noob-neod.service` (service name retained) and the relay are active as
   `iris`; one established Iris NRP TCP client remains; relay SQLite counts
   do not decrease, and new events appear without a gap beyond the bounded

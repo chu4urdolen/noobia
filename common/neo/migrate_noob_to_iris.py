@@ -28,7 +28,7 @@ SUDOERS = Path("/etc/sudoers.d/90-noobia-iris")
 SUDOERS_TEMP = Path("/etc/sudoers.d/.90-noobia-iris.pending")
 BACKUPS = Path("/var/lib/noobia/iris-account-migration")
 SCRIPTS = (
-    "neo-reverse-ssh.sh", "iris-senses-watch.sh", "iris-senses-relay.py",
+    "neo-reverse-ssh.sh", "neo-tunnel.conf", "iris-senses-watch.sh", "iris-senses-relay.py",
     "iris-automation-watch.sh", "iris-automation.py", "iris-nrp-watch.sh",
     "iris-nrp-broker.py",
 )

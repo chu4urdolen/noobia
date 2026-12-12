@@ -6,7 +6,7 @@
   "ble" on Nexus: irisctl over BLE, the backup control path.
 - planned: the function ID is reserved but not in the firmware yet; the tool
   answers that, and sends nothing, until a flash marks it existing.
-- nexus: Iris's casebook, a SQLite file in her Nexus home.
+- local: Iris's casebook, a SQLite file with her own memory (on Neo).
 """
 from __future__ import annotations
 
@@ -22,7 +22,11 @@ from typing import Any, Callable, Dict, List, Tuple
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 CATALOG = Path(__file__).with_name("iris_tools.json")
 IRISCTL = NOOBIA / "iris/tools/irisctl"
-CASEBOOK = Path(os.environ.get("IRIS_CASEBOOK", str(NOOBIA / "iris/private/casebook.sqlite3")))
+# Her casebook lives with her own memory on Neo (AUTONOMOUS_NOOBS section 7); on Nexus (tests,
+# backup use) it falls back to her private folder there.
+_NEO_MEMORY = Path("/var/lib/noobia/memory")
+CASEBOOK = Path(os.environ.get("IRIS_CASEBOOK") or (str(_NEO_MEMORY / "casebook.sqlite3") if _NEO_MEMORY.is_dir()
+                else str(NOOBIA / "iris/private/casebook.sqlite3")))
 
 
 def _irisctl(argv: List[str], timeout: float = 60.0) -> str:
@@ -174,6 +178,6 @@ def load(catalog: Path = CATALOG) -> List[Tuple[Dict[str, Any], Callable[[Dict[s
     for t in data["tools"]:
         spec = {"name": t["name"], "inputSchema": t["inputSchema"],
                 "description": t["description"] + (" [planned: needs the next firmware flash]" if t["status"] == "planned" else "")}
-        handler = NEXUS[t["name"]] if t["status"] == "nexus" else _nrp_handler(t, planned)
+        handler = NEXUS[t["name"]] if t["status"] == "local" else _nrp_handler(t, planned)
         tools.append((spec, handler))
     return tools

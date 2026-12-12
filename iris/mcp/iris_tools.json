@@ -1,100 +1,643 @@
 {
   "schema_version": 1,
   "noob": "iris",
-  "about": "Iris's MCP tools, from Rose's letter (from_rose @ 3fbd1a80) and Council #3. Iris's agent runs on Nexus and calls these over BLE through the ESP32's NRP/1 hub: functions on the ESP32 run there, NEO_* ones are forwarded to Neo over USB. 'existing' tools call functions already in the firmware. 'planned' tools have a reserved function ID and need a reviewed firmware build and flash; until then the MCP says so instead of calling. 'nexus' tools run on Nexus (her casebook). Definitions are a first version: Iris improves them over time.",
+  "about": "Iris's tools, from Rose's letter (from_rose @ 3fbd1a80) and Council #3. Iris's agent runs on Neo (inference on Nexus); Neo sends commands to the ESP32 over USB through its local NRP broker; functions on the ESP32 run there, NEO_* ones are served by Neo's noob-neod. From Nexus the same tools go over BLE (backup control). 'existing' tools call functions already in the firmware. 'planned' tools have a reserved function ID (280-288, written in 761f7cbd) and answer 'needs the next flash' until stage F flips them. 'nexus' tools are her casebook, kept with her own memory on Neo (/var/lib/noobia/memory/casebook.sqlite3). A first version: Iris improves them over time.",
   "planned_firmware": {
-    "280": {"name": "NEXUS_NOTIFY", "arguments": "numbers_and_ascii", "args": ["priority 1-7"], "ascii": "text",
-            "does": "Emit 'EVENT notify P<priority> <text>' on every transport (BLE to Nexus, USB to Neo), so a VM reflex can wake Iris's agent ('if the ultrasonic sees something, tell Nexus')."},
-    "281": {"name": "DUTY_MODE_SET", "arguments": "numbers", "args": ["mode 0=play 1=patrol 2=alert"],
-            "does": "Set her duty mode, kept in RAM and on SD; VM programs read it (DUTY_MODE_GET) to choose patrol or play behaviour."},
-    "282": {"name": "DUTY_MODE_GET", "arguments": "numbers", "args": [], "does": "Return the duty mode and how long it has been set."},
-    "283": {"name": "PHRASE_SET", "arguments": "numbers_and_ascii", "args": ["slot 0-31"], "ascii": "sentence (max 120)",
-            "does": "Store one of Iris's own premade sentences on SD, for fast replies from VM reflexes without waking her agent."},
-    "284": {"name": "PHRASE_GET", "arguments": "numbers", "args": ["slot 0-31, or -1 for the list"], "does": "Read one phrase, or list the used slots."},
-    "285": {"name": "PHRASE_SAY", "arguments": "numbers", "args": ["slot", "where 1=Nexus 2=OLED 3=both"],
-            "does": "Say a stored phrase: as a NEXUS_NOTIFY event, on Neo's OLED (via NEO_OLED_TEXT), or both."},
-    "286": {"name": "OBSERVE_SNAPSHOT", "arguments": "numbers", "args": [],
-            "does": "One reply with every cheap sense at once: distance mm, light, temperature, humidity, mic level, Wi-Fi RSSI, duty mode, uptime. Evidence for an investigation in one BLE round trip."},
-    "287": {"name": "LIGHT_PATTERN_SET", "arguments": "numbers_and_ascii", "args": ["slot 0-15"], "ascii": "steps 'R,G,B,ms;R,G,B,ms;...' (max 32 steps)",
-            "does": "Store a light pattern Iris invents, on SD."},
-    "288": {"name": "LIGHT_PATTERN_PLAY", "arguments": "numbers", "args": ["slot", "repeats 0=until stopped"], "does": "Play a stored pattern on her RGB LED; LED_RGB 0 0 0 or a new pattern stops it."}
+    "280": {
+      "name": "NEXUS_NOTIFY",
+      "arguments": "numbers_and_ascii",
+      "args": [
+        "priority 1-7"
+      ],
+      "ascii": "text",
+      "does": "Emit 'EVENT notify P<priority> <text>' on every transport (BLE to Nexus, USB to Neo), so a VM reflex can wake Iris's agent ('if the ultrasonic sees something, tell Nexus')."
+    },
+    "281": {
+      "name": "DUTY_MODE_SET",
+      "arguments": "numbers",
+      "args": [
+        "mode 0=play 1=patrol 2=alert"
+      ],
+      "does": "Set her duty mode, kept in RAM and on SD; VM programs read it (DUTY_MODE_GET) to choose patrol or play behaviour."
+    },
+    "282": {
+      "name": "DUTY_MODE_GET",
+      "arguments": "numbers",
+      "args": [],
+      "does": "Return the duty mode and how long it has been set."
+    },
+    "283": {
+      "name": "PHRASE_SET",
+      "arguments": "numbers_and_ascii",
+      "args": [
+        "slot 0-31"
+      ],
+      "ascii": "sentence (max 120)",
+      "does": "Store one of Iris's own premade sentences on SD, for fast replies from VM reflexes without waking her agent."
+    },
+    "284": {
+      "name": "PHRASE_GET",
+      "arguments": "numbers",
+      "args": [
+        "slot 0-31, or -1 for the list"
+      ],
+      "does": "Read one phrase, or list the used slots."
+    },
+    "285": {
+      "name": "PHRASE_SAY",
+      "arguments": "numbers",
+      "args": [
+        "slot",
+        "where 1=Nexus 2=OLED 3=both"
+      ],
+      "does": "Say a stored phrase: as a NEXUS_NOTIFY event, on Neo's OLED (via NEO_OLED_TEXT), or both."
+    },
+    "286": {
+      "name": "OBSERVE_SNAPSHOT",
+      "arguments": "numbers",
+      "args": [],
+      "does": "One reply with every cheap sense at once: distance mm, light, temperature, humidity, mic level, Wi-Fi RSSI, duty mode, uptime. Evidence for an investigation in one BLE round trip."
+    },
+    "287": {
+      "name": "LIGHT_PATTERN_SET",
+      "arguments": "numbers_and_ascii",
+      "args": [
+        "slot 0-15"
+      ],
+      "ascii": "steps 'R,G,B,ms;R,G,B,ms;...' (max 32 steps)",
+      "does": "Store a light pattern Iris invents, on SD."
+    },
+    "288": {
+      "name": "LIGHT_PATTERN_PLAY",
+      "arguments": "numbers",
+      "args": [
+        "slot",
+        "repeats 0=until stopped"
+      ],
+      "does": "Play a stored pattern on her RGB LED; LED_RGB 0 0 0 or a new pattern stops it."
+    }
   },
   "tools": [
-    {"name": "iris_observe", "status": "planned", "nrp": {"function": "OBSERVE_SNAPSHOT"},
-     "description": "Iris: take every cheap reading at once (distance, light, temperature, humidity, sound level, Wi-Fi signal, duty mode) as evidence for an observation.",
-     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}},
-    {"name": "iris_distance", "status": "existing", "nrp": {"function": "ULTRASONIC_READ", "args": ["samples", "timeout_us"]},
-     "description": "Iris: measure distance with her ultrasonic sensor (median of samples).",
-     "inputSchema": {"type": "object", "properties": {"samples": {"type": "integer", "minimum": 1, "maximum": 9, "default": 3},
-       "timeout_us": {"type": "integer", "minimum": 1000, "maximum": 60000, "default": 30000}}, "additionalProperties": false}},
-    {"name": "iris_light", "status": "existing", "nrp": {"function": "LIGHT_READ", "args": ["samples"]},
-     "description": "Iris: read the light level.",
-     "inputSchema": {"type": "object", "properties": {"samples": {"type": "integer", "minimum": 1, "maximum": 64, "default": 16}}, "additionalProperties": false}},
-    {"name": "iris_climate", "status": "existing", "nrp": {"function": "ENV_SNAPSHOT"},
-     "description": "Iris: read temperature and humidity.",
-     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}},
-    {"name": "iris_listen", "status": "existing", "nrp": {"function": "AUDIO_RECORD", "args": ["seconds"]},
-     "description": "Iris: record a short sound clip to her SD card (for investigating an unexpected sound).",
-     "inputSchema": {"type": "object", "properties": {"seconds": {"type": "integer", "minimum": 1, "maximum": 10, "default": 1}}, "additionalProperties": false}},
-    {"name": "iris_ir_listen", "status": "existing", "nrp": {"function": "IR_READ", "args": ["milliseconds"]},
-     "description": "Iris: listen for infrared signals (remotes and other mysterious IR sources).",
-     "inputSchema": {"type": "object", "properties": {"milliseconds": {"type": "integer", "minimum": 10, "maximum": 5000, "default": 100}}, "additionalProperties": false}},
-    {"name": "iris_wifi_scan", "status": "existing", "nrp": {"function": "WIFI_SCAN"},
-     "description": "Iris: passively list nearby Wi-Fi networks and signal strengths (names and signal only, never traffic).",
-     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}},
-    {"name": "iris_ble_scan", "status": "existing", "nrp": {"function": "BLE_SCAN", "args": ["seconds"]},
-     "description": "Iris: passively list nearby Bluetooth devices and signal strengths (devices appearing, never their data).",
-     "inputSchema": {"type": "object", "properties": {"seconds": {"type": "integer", "minimum": 1, "maximum": 10, "default": 3}}, "additionalProperties": false}},
-    {"name": "iris_led", "status": "existing", "nrp": {"function": "LED_RGB", "args": ["red", "green", "blue"]},
-     "description": "Iris: set her RGB LED colour (0 0 0 is off).",
-     "inputSchema": {"type": "object", "properties": {"red": {"type": "integer", "minimum": 0, "maximum": 255}, "green": {"type": "integer", "minimum": 0, "maximum": 255},
-       "blue": {"type": "integer", "minimum": 0, "maximum": 255}}, "required": ["red", "green", "blue"], "additionalProperties": false}},
-    {"name": "iris_screen_text", "status": "existing", "nrp": {"function": "NEO_OLED_TEXT", "ascii": "text"},
-     "description": "Iris: show a short text on Neo's OLED screen (forwarded from the ESP32 to Neo over USB).",
-     "inputSchema": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 120}}, "required": ["text"], "additionalProperties": false}},
-    {"name": "iris_vm_send", "status": "existing", "nrp": {"function": "VM_DOWNLOAD", "args": ["replace"], "ascii": "file"},
-     "description": "Iris: send one of her VM reflex programs (a .nvm file from iris/programs) to the ESP32 over BLE.",
-     "inputSchema": {"type": "object", "properties": {"file": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}\\.nvm$"},
-       "replace": {"type": "integer", "enum": [0, 1], "default": 0}}, "required": ["file"], "additionalProperties": false}},
-    {"name": "iris_notify_nexus", "status": "planned", "nrp": {"function": "NEXUS_NOTIFY", "args": ["priority"], "ascii": "text"},
-     "description": "Iris: send an event up to Nexus (what her VM reflexes use to wake her agent). Calling it from the agent tests the path.",
-     "inputSchema": {"type": "object", "properties": {"priority": {"type": "integer", "minimum": 1, "maximum": 7, "default": 5},
-       "text": {"type": "string", "maxLength": 200}}, "required": ["text"], "additionalProperties": false}},
-    {"name": "iris_duty_mode", "status": "planned", "nrp": {"function": "DUTY_MODE_SET", "args": ["mode"]},
-     "description": "Iris: say whether she is on duty or free to play: 0 play/explore, 1 patrol, 2 alert. Her reflexes follow it.",
-     "inputSchema": {"type": "object", "properties": {"mode": {"type": "integer", "enum": [0, 1, 2]}}, "required": ["mode"], "additionalProperties": false}},
-    {"name": "iris_phrase_set", "status": "planned", "nrp": {"function": "PHRASE_SET", "args": ["slot"], "ascii": "sentence"},
-     "description": "Iris: store one of her own premade sentences for fast reflex replies. She writes them; nobody writes them for her.",
-     "inputSchema": {"type": "object", "properties": {"slot": {"type": "integer", "minimum": 0, "maximum": 31},
-       "sentence": {"type": "string", "maxLength": 120}}, "required": ["slot", "sentence"], "additionalProperties": false}},
-    {"name": "iris_phrase_say", "status": "planned", "nrp": {"function": "PHRASE_SAY", "args": ["slot", "where"]},
-     "description": "Iris: say a stored phrase to Nexus (1), on her OLED (2), or both (3).",
-     "inputSchema": {"type": "object", "properties": {"slot": {"type": "integer", "minimum": 0, "maximum": 31},
-       "where": {"type": "integer", "enum": [1, 2, 3], "default": 3}}, "required": ["slot"], "additionalProperties": false}},
-    {"name": "iris_light_pattern_set", "status": "planned", "nrp": {"function": "LIGHT_PATTERN_SET", "args": ["slot"], "ascii": "steps"},
-     "description": "Iris: store a light pattern she invents: 'R,G,B,ms;R,G,B,ms;...' (up to 32 steps).",
-     "inputSchema": {"type": "object", "properties": {"slot": {"type": "integer", "minimum": 0, "maximum": 15},
-       "steps": {"type": "string", "maxLength": 255, "pattern": "^([0-9]{1,3},[0-9]{1,3},[0-9]{1,3},[0-9]{1,5};?){1,32}$"}}, "required": ["slot", "steps"], "additionalProperties": false}},
-    {"name": "iris_light_pattern_play", "status": "planned", "nrp": {"function": "LIGHT_PATTERN_PLAY", "args": ["slot", "repeats"]},
-     "description": "Iris: play one of her stored light patterns (repeats 0 = until stopped).",
-     "inputSchema": {"type": "object", "properties": {"slot": {"type": "integer", "minimum": 0, "maximum": 15},
-       "repeats": {"type": "integer", "minimum": 0, "maximum": 100, "default": 1}}, "required": ["slot"], "additionalProperties": false}},
-    {"name": "iris_case_open", "status": "nexus",
-     "description": "Iris: open a case in her casebook: a mystery, something unusual, or something investigated for no practical reason at all.",
-     "inputSchema": {"type": "object", "properties": {"title": {"type": "string", "maxLength": 120}, "duty": {"type": "boolean", "default": true}}, "required": ["title"], "additionalProperties": false}},
-    {"name": "iris_case_note", "status": "nexus",
-     "description": "Iris: add an entry to a case, labelled as an observation, hypothesis, test, conclusion, or retraction ('I was wrong').",
-     "inputSchema": {"type": "object", "properties": {"case_id": {"type": "integer"}, "kind": {"type": "string", "enum": ["observation", "hypothesis", "test", "conclusion", "retraction"]},
-       "text": {"type": "string", "maxLength": 2000}}, "required": ["case_id", "kind", "text"], "additionalProperties": false}},
-    {"name": "iris_case_close", "status": "nexus",
-     "description": "Iris: close a case as solved, unsolved (kept in her collection of mysteries), or a false alarm.",
-     "inputSchema": {"type": "object", "properties": {"case_id": {"type": "integer"}, "outcome": {"type": "string", "enum": ["solved", "unsolved", "false_alarm"]}},
-       "required": ["case_id", "outcome"], "additionalProperties": false}},
-    {"name": "iris_cases", "status": "nexus",
-     "description": "Iris: list her cases (open, or all), or read one case with all its entries.",
-     "inputSchema": {"type": "object", "properties": {"case_id": {"type": "integer"}, "all": {"type": "boolean", "default": false}}, "additionalProperties": false}},
-    {"name": "iris_discovery_of_the_day", "status": "nexus",
-     "description": "Iris: record the most interesting thing she noticed today (Rose's evening tradition, for exchanging with her twin when she arrives).",
-     "inputSchema": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 1000}}, "required": ["text"], "additionalProperties": false}}
+    {
+      "name": "iris_observe",
+      "status": "planned",
+      "nrp": {
+        "function": "OBSERVE_SNAPSHOT"
+      },
+      "description": "Iris: take every cheap reading at once (distance, light, temperature, humidity, sound level, Wi-Fi signal, duty mode) as evidence for an observation.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_distance",
+      "status": "existing",
+      "nrp": {
+        "function": "ULTRASONIC_READ",
+        "args": [
+          "samples",
+          "timeout_us"
+        ]
+      },
+      "description": "Iris: measure distance with her ultrasonic sensor (median of samples).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "samples": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9,
+            "default": 3
+          },
+          "timeout_us": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 60000,
+            "default": 30000
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_light",
+      "status": "existing",
+      "nrp": {
+        "function": "LIGHT_READ",
+        "args": [
+          "samples"
+        ]
+      },
+      "description": "Iris: read the light level.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "samples": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64,
+            "default": 16
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_climate",
+      "status": "existing",
+      "nrp": {
+        "function": "ENV_SNAPSHOT"
+      },
+      "description": "Iris: read temperature and humidity.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_listen",
+      "status": "existing",
+      "nrp": {
+        "function": "AUDIO_RECORD",
+        "args": [
+          "seconds"
+        ]
+      },
+      "description": "Iris: record a short sound clip to her SD card (for investigating an unexpected sound).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_ir_listen",
+      "status": "existing",
+      "nrp": {
+        "function": "IR_READ",
+        "args": [
+          "milliseconds"
+        ]
+      },
+      "description": "Iris: listen for infrared signals (remotes and other mysterious IR sources).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "milliseconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 5000,
+            "default": 100
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_wifi_scan",
+      "status": "existing",
+      "nrp": {
+        "function": "WIFI_SCAN"
+      },
+      "description": "Iris: passively list nearby Wi-Fi networks and signal strengths (names and signal only, never traffic).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_ble_scan",
+      "status": "existing",
+      "nrp": {
+        "function": "BLE_SCAN",
+        "args": [
+          "seconds"
+        ]
+      },
+      "description": "Iris: passively list nearby Bluetooth devices and signal strengths (devices appearing, never their data).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 3
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_led",
+      "status": "existing",
+      "nrp": {
+        "function": "LED_RGB",
+        "args": [
+          "red",
+          "green",
+          "blue"
+        ]
+      },
+      "description": "Iris: set her RGB LED colour (0 0 0 is off).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "red": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "green": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "blue": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "required": [
+          "red",
+          "green",
+          "blue"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_screen_text",
+      "status": "existing",
+      "nrp": {
+        "function": "NEO_OLED_TEXT",
+        "ascii": "text"
+      },
+      "description": "Iris: show a short text on Neo's OLED screen (forwarded from the ESP32 to Neo over USB).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_vm_send",
+      "status": "existing",
+      "nrp": {
+        "function": "VM_DOWNLOAD",
+        "args": [
+          "replace"
+        ],
+        "ascii": "file"
+      },
+      "description": "Iris: send one of her VM reflex programs (a .nvm file from iris/programs) to the ESP32 over BLE.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}\\.nvm$"
+          },
+          "replace": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "default": 0
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_notify_nexus",
+      "status": "planned",
+      "nrp": {
+        "function": "NEXUS_NOTIFY",
+        "args": [
+          "priority"
+        ],
+        "ascii": "text"
+      },
+      "description": "Iris: send an event up to Nexus (what her VM reflexes use to wake her agent). Calling it from the agent tests the path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7,
+            "default": 5
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_duty_mode",
+      "status": "planned",
+      "nrp": {
+        "function": "DUTY_MODE_SET",
+        "args": [
+          "mode"
+        ]
+      },
+      "description": "Iris: say whether she is on duty or free to play: 0 play/explore, 1 patrol, 2 alert. Her reflexes follow it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_phrase_set",
+      "status": "planned",
+      "nrp": {
+        "function": "PHRASE_SET",
+        "args": [
+          "slot"
+        ],
+        "ascii": "sentence"
+      },
+      "description": "Iris: store one of her own premade sentences for fast reflex replies. She writes them; nobody writes them for her.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 31
+          },
+          "sentence": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "slot",
+          "sentence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_phrase_say",
+      "status": "planned",
+      "nrp": {
+        "function": "PHRASE_SAY",
+        "args": [
+          "slot",
+          "where"
+        ]
+      },
+      "description": "Iris: say a stored phrase to Nexus (1), on her OLED (2), or both (3).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 31
+          },
+          "where": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3
+            ],
+            "default": 3
+          }
+        },
+        "required": [
+          "slot"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_light_pattern_set",
+      "status": "planned",
+      "nrp": {
+        "function": "LIGHT_PATTERN_SET",
+        "args": [
+          "slot"
+        ],
+        "ascii": "steps"
+      },
+      "description": "Iris: store a light pattern she invents: 'R,G,B,ms;R,G,B,ms;...' (up to 32 steps).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 15
+          },
+          "steps": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^([0-9]{1,3},[0-9]{1,3},[0-9]{1,3},[0-9]{1,5};?){1,32}$"
+          }
+        },
+        "required": [
+          "slot",
+          "steps"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_light_pattern_play",
+      "status": "planned",
+      "nrp": {
+        "function": "LIGHT_PATTERN_PLAY",
+        "args": [
+          "slot",
+          "repeats"
+        ]
+      },
+      "description": "Iris: play one of her stored light patterns (repeats 0 = until stopped).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 15
+          },
+          "repeats": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "default": 1
+          }
+        },
+        "required": [
+          "slot"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_case_open",
+      "status": "local",
+      "description": "Iris: open a case in her casebook: a mystery, something unusual, or something investigated for no practical reason at all.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "duty": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_case_note",
+      "status": "local",
+      "description": "Iris: add an entry to a case, labelled as an observation, hypothesis, test, conclusion, or retraction ('I was wrong').",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "observation",
+              "hypothesis",
+              "test",
+              "conclusion",
+              "retraction"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "case_id",
+          "kind",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_case_close",
+      "status": "local",
+      "description": "Iris: close a case as solved, unsolved (kept in her collection of mysteries), or a false alarm.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "solved",
+              "unsolved",
+              "false_alarm"
+            ]
+          }
+        },
+        "required": [
+          "case_id",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_cases",
+      "status": "local",
+      "description": "Iris: list her cases (open, or all), or read one case with all its entries.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "integer"
+          },
+          "all": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_discovery_of_the_day",
+      "status": "local",
+      "description": "Iris: record the most interesting thing she noticed today (Rose's evening tradition, for exchanging with her twin when she arrives).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    }
   ]
 }

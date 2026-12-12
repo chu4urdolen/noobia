@@ -6,7 +6,8 @@
       "Neo needs a contact-book entry (LAN address) before 'Nexus' and 'Neo' resolve from Neo: the old 10.42.77.x link is gone (Gwyn, 2026-12-12).",
       "senses: the reader list comes from T1 (Aria, Banshee).",
       "freedoms: what Iris may decide without asking is hers to state through T3, then written here and enforced in code (AUTONOMOUS_NOOBS.md 16.1).",
-      "agent and tools settings follow the shared agent stack once Iris joins the harness, last and only with her consent."
+      "agent and tools settings follow the shared agent stack once Iris joins the harness, last and only with her consent.",
+      "adapter.spec: autonomyd requires it (autonomyd.py:124-132); T1 names Iris's adapter (staging: iris_adapter:IrisAdapter)."
     ],
     "from": "common/autonomy/config/iris.json (staging) and iris/AUTONOMY_ARCHITECTURE.md (dc3a1343)"
   },
@@ -17,7 +18,9 @@
   "agents_md": "/etc/noobia/AGENTS.md",
   "model": "qwen3.8:27b",
   "services": {
-    "brain": ["Nexus:8080/v1"],
+    "brain": [
+      "Nexus:8080/v1"
+    ],
     "aigel": "Nexus:112"
   },
   "keys": {
@@ -28,7 +31,7 @@
     "view": "/var/lib/noobia/autonomy/senses.log"
   },
   "autonomy": {
-    "aigel": {"enabled": false},
+    "aigel_enabled": false,
     "ranker": {
       "store_file": "/var/lib/noobia/autonomy/patterns.json",
       "store_capacity": 200,
@@ -37,7 +40,11 @@
     "prioritizer": {
       "enabled": true,
       "map_file": "/var/lib/noobia/autonomy/priority_map.json",
-      "sources": ["iris_esp", "iris_usb", "iris_neo"]
+      "sources": [
+        "iris_esp",
+        "iris_usb",
+        "iris_neo"
+      ]
     },
     "trigger": {
       "window_s": 30,

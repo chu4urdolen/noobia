@@ -121,15 +121,30 @@ def wait_for_id(session: str) -> str:
         raise TimeoutError(f'Dushich prompt did not appear within {START_TIMEOUT:.0f}s')
     run('tmux', '-L', 'dushich-clean', 'send-keys', '-l', '-t', session + ':0.0', '--', '/status')
     time.sleep(.2)
-    for _ in range(2):
-        run('tmux', '-L', 'dushich-clean', 'send-keys', '-t', session + ':0.0', 'Enter')
-        until = time.monotonic() + 3
+    def poll(seconds: float) -> str | None:
+        until = time.monotonic() + seconds
         while time.monotonic() < until:
             found = screen_id(capture(session))
             if found:
                 run('tmux', '-L', 'dushich-clean', 'send-keys', '-t', session + ':0.0', 'Escape')
                 return found
             time.sleep(.2)
+        return None
+
+    for _ in range(2):
+        run('tmux', '-L', 'dushich-clean', 'send-keys', '-t', session + ':0.0', 'Enter')
+        found = poll(3)
+        if found:
+            return found
+        if 'Session status' in capture(session):
+            # Codex 0.177+ shows /status in tabs (Overview, Configuration,
+            # Session); the session ID is only on the Session tab.
+            for _ in range(3):
+                run('tmux', '-L', 'dushich-clean', 'send-keys', '-t', session + ':0.0', 'Right')
+                found = poll(1.5)
+                if found:
+                    return found
+            break
     raise RuntimeError('Could not read Dushich session ID from /status')
 
 

@@ -21,7 +21,11 @@ network route is the USB-NCM link through Iris's ESP32 Wi-Fi NAT
 only at Nexus `127.0.0.1:2222`. Verify that route in each install packet and
 monitor Wi-Fi status, RSSI, tunnel state and reachability. Nexus inference
 for Iris uses this same path. The direct Ethernet link stays available during
-attended migration and recovery, then is not a runtime dependency.
+attended migration and recovery, then is not a runtime dependency. Iris's
+ESP32 BLE route through Nexus BlueZ (`irisctl`) is a second production
+communication path; verify its command/status round trip and its behavior
+when the Wi-Fi path fails. BLE does not provide Neo's Linux SSH or inference
+route.
 
 ## Placement and data path
 
@@ -62,9 +66,10 @@ Neo NRP broker in front of **all** readers, status requests and actions.
 It owns the one upstream connection and serializes bounded commands while it
 continues collecting asynchronous events. Local clients use a Unix socket
 with explicit permissions; no new LAN listener and no bridge of the
-unauthenticated `192.168.77.1:4242` endpoint. Keep BLE and CH340 UART as
-separately tested recovery routes. The broker reports reconnects, dropped
-events and queue pressure; it never reboots either board.
+unauthenticated `192.168.77.1:4242` endpoint. BLE is a separate production
+ESP control transport, not another client of the single USB NRP listener;
+CH340 UART remains a tested recovery route. The broker reports reconnects,
+dropped events and queue pressure; it never reboots either board.
 NRP/1 command/event traffic and USB-NCM network traffic share the physical
 USB connection. Broker load and reconnect tests must also prove that Iris's
 Wi-Fi NAT, Neo's reverse tunnel and Nexus inference remain usable under
@@ -147,6 +152,8 @@ outage buffer; Neo must make raw observations durable before handoff.
 Open acceptance checks: a preserved JPEG and WAV; broker commands during
 continuous event collection without a new capture gap; unplug/replug with
 visible gap and bounded recovery; Nexus outage with replay and no false ack;
+Wi-Fi/tunnel and BLE round trips, failover visibility, and a cable-unplugged
+run after the rescue route is no longer needed;
 one end-to-end sense → decision → safe action → result record; local stop;
 and Iris's own recorded answer about her role and enrollment. Test results
 must identify the actual board, installed versions and time observed.

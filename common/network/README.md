@@ -51,6 +51,29 @@ address on either. Lolth's robot AP is at priority 5, below 1F6C. The older
 `noobia_wifi_guard` (fallback AP) is stopped and disabled. Re-enable it only
 together with a new design: it moves `wlx40a5ef5f66f1` off 1F6C.
 
+## Nexus answers on both LANs
+
+Nexus has one adapter on each LAN: `wlx20e017103ffb` on MTEL-4064 (`.106`,
+`.150`) and `wlx40a5ef5f66f1` on M-Tel_1F6C (`.6`). Because both LANs are
+192.168.100.0/24, the kernel would send every reply out the 4064 adapter.
+So connections that **arrive** on the 1F6C adapter are marked
+(`dual-lan.nft`, loaded by `noobia_dual_lan.service`: conntrack mark `0x2`),
+and their replies use routing table 162 (`192.168.100.0/24` and default via
+`.1` on `wlx40a5ef5f66f1`, rule `fwmark 0x2 lookup 162`). NetworkManager keeps
+that table and rule in the `Noobia fallback uplink 1F6C` profile. Linux answers
+ARP for `.106` on either adapter, so a Noob that fell back to 1F6C still finds
+Nexus at `.106`.
+
+Limit: connections **Nexus starts** go by the main table, so out through 4064.
+Nexus cannot open a connection to a Noob that sits only on 1F6C, but that Noob
+can reach Nexus and Nexus answers.
+
+```sh
+ip rule | grep 162; ip route show table 162; sudo nft list table inet noobia_dual_lan
+ip route get 192.168.100.2 mark 2      # -> dev wlx40a5ef5f66f1 table 162
+sudo systemctl disable --now noobia_dual_lan    # switch off the marks (the rule stays harmless)
+```
+
 ## The better design, for later
 
 Tom and Gwyn discussed a single Noobia router (OpenWrt, `travelmate`) that

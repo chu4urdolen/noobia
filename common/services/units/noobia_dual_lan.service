@@ -1,0 +1,13 @@
+[Unit]
+Description=Nexus answers on both Wi-Fi LANs: replies to 1F6C connections leave by the 1F6C adapter
+After=network-pre.target
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /noobia/common/network/dual-lan.nft
+ExecStop=/usr/sbin/nft delete table inet noobia_dual_lan
+
+[Install]
+WantedBy=multi-user.target

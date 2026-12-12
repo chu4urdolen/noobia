@@ -91,8 +91,8 @@ his `private/` tree (his never-touch list), (Argus said yes, 2026-12-12).
 `packet-apply` has its own one-file packet and installs itself from its stage:
 ```sh
 # on Nexus; STAGE_T, STAGE_11 are the folders pinned_sync printed
-ssh argus "python3 $STAGE_T/common/tools/packet_apply.py --state /noobia/argus/data/packets install $STAGE_T/manifest.json --from $STAGE_T"
-ssh argus "python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets install $STAGE_11/manifest.json --from $STAGE_11"
+ssh argus "python3 $STAGE_T/common/tools/packet_apply.py --state /noobia/argus/data/packets install --protect /noobia/argus/private --protect /noobia/argus/data $STAGE_T/manifest.json --from $STAGE_T"
+ssh argus "python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets install --protect /noobia/argus/private --protect /noobia/argus/data $STAGE_11/manifest.json --from $STAGE_11"
 #   -> each path: created / replaced / same; journal_db.py is not in the manifest, so it is untouched
 ```
 On the Pi:
@@ -148,6 +148,19 @@ around 150 KB a day; rotation can come with the harness.
   journal (2026-12-11 23:13:38Z). Nothing on Nexus acts on `noobia-sense`
   today (no autonomyd or Aigel thinking running). The boot id marks it as
   Nexus's.
+
+## What the installer may write (Argus's scoping condition)
+
+`packet-apply` runs as `argus`, with no root. It writes only:
+- the packet's own paths under `common/` and `argus/watcher/`;
+- its receipts and backups in `/noobia/argus/data/packets`.
+
+Staging comes from `/noobia/argus/data/install-staging` (Aria's pinned-sync).
+`--protect /noobia/argus/private --protect /noobia/argus/data` refuses the
+whole packet, before any receipt, if one of its paths would land in his
+private tree or among his databases, even through a symlinked folder (two
+tests). The only root steps are the plain `sudo install` of the unit files
+into `/etc/systemd/system` and the `systemctl` calls, written out below.
 
 ## Read-only WAL databases (Argus's watch item, fixed before install)
 

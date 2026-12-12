@@ -170,6 +170,22 @@ class PacketApplyTest(unittest.TestCase):
         pa.rollback("p1", self.root, self.state)
         self.assertFalse(stray.exists())
 
+    def test_protected_folders_are_refused_whole(self):
+        manifest = self.packet("p1", {"common/a.py": "a", "argus/private/x": "x"}).read_bytes()
+        with self.assertRaisesRegex(ValueError, "inside protected"):
+            pa.install(manifest, self.stage / "p1", self.root, self.state, allow_unpinned=True,
+                       protect=[self.root / "argus/private"])
+        self.assertFalse((self.root / "common/a.py").exists())          # nothing at all was installed
+        self.assertEqual(pa.receipts(self.state), {})
+
+    def test_protected_folder_reached_through_a_symlink(self):
+        (self.root / "argus/data").mkdir(parents=True)
+        (self.root / "common/sneaky").symlink_to(self.root / "argus/data")
+        manifest = self.packet("p1", {"common/sneaky/history.sqlite3": "x"}).read_bytes()
+        with self.assertRaisesRegex(ValueError, "inside protected"):
+            pa.install(manifest, self.stage / "p1", self.root, self.state, allow_unpinned=True,
+                       protect=[self.root / "argus/data"])
+
     def test_state_folder_is_required(self):
         os.environ.pop("PACKET_APPLY_STATE", None)
         with self.assertRaisesRegex(ValueError, "give --state"):

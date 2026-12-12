@@ -65,7 +65,7 @@ wakes, and at most 2 digests per hour plus spaced P1 wakes.
 
 **Install** (Aria, after Argus's yes and a peer review; after 1.1 and 1.2):
 ```sh
-ssh argus "python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets install $STAGE_1R/manifest.json --from $STAGE_1R"
+ssh argus "python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets install --protect /noobia/argus/private --protect /noobia/argus/data $STAGE_1R/manifest.json --from $STAGE_1R"
 # on the Pi: first a dry run, shown to Argus before the timer starts
 python3 /noobia/common/autonomy/senses/report.py --config /noobia/argus/watcher/report.json --dry-run
 #   -> {"ok": true, "result": "nothing new", ...}   (first run starts at the log ends)

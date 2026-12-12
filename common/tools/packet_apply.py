@@ -11,7 +11,9 @@ Runs on the target machine, after `pinned_sync.py` has staged the files.
 packet says, never in a silent default. MANIFEST may be "-" (stdin), so it can be piped
 from the machine that staged it. The stage folder must be pinned_sync's
 <packet>-<12 hex> folder, and the manifest's SHA-256 must start with those 12 characters
-(--allow-unpinned lifts this, for a local stage made by hand).
+(--allow-unpinned lifts this, for a local stage made by hand). --protect DIR (repeatable)
+refuses the whole packet, before its receipt, if any of its paths lands inside DIR, even
+through a symlinked folder. It runs as the files' owner and needs no root.
 
 The manifest format is the one pinned_sync uses: {"packet": NAME, "files": [{"path", "sha256", "mode"}]}.
 
@@ -95,8 +97,21 @@ def write_receipt(state: Path, receipt: dict) -> None:
     tmp.replace(state / "receipts" / f"{receipt['packet']}.json")
 
 
-def install(raw: bytes, stage: Path, root: Path, state: Path, allow_unpinned: bool = False) -> dict:
+def check_protected(root: Path, rel: str, protect) -> None:
+    """Refuse a destination inside a protected folder, also through a symlinked parent."""
+    dst = root / rel
+    for guard in protect:
+        guard = Path(guard)
+        for where in (dst, dst.resolve()):
+            if where == guard or guard in where.parents or where == guard.resolve() or guard.resolve() in where.parents:
+                raise ValueError(f"{rel} is inside protected {guard}: refused")
+
+
+def install(raw: bytes, stage: Path, root: Path, state: Path, allow_unpinned: bool = False,
+            protect=()) -> dict:
     manifest = load_manifest(raw)
+    for item in manifest["files"]:                          # before anything else, even the receipt
+        check_protected(root, item["path"], protect)
     name = manifest["packet"]
     pinned = re.fullmatch(r"(.+)-([0-9a-f]{12})", stage.name)        # pinned_sync's <packet>-<digest> folder
     if not pinned and not allow_unpinned:
@@ -220,6 +235,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("install"); p.add_argument("manifest", help="manifest file, or - for stdin"); p.add_argument("--from", dest="stage", required=True)
     p.add_argument("--root", default=str(NOOBIA))
     p.add_argument("--allow-unpinned", action="store_true", help="accept a stage folder not named <packet>-<digest>")
+    p.add_argument("--protect", action="append", default=[], metavar="DIR",
+                   help="refuse any manifest path inside DIR (repeatable), e.g. a Noob's private/ and data/")
     p = sub.add_parser("rollback"); p.add_argument("packet"); p.add_argument("--root", default=str(NOOBIA))
     sub.add_parser("list")
     args = parser.parse_args(argv)
@@ -227,7 +244,8 @@ def main(argv=None) -> int:
         state = state_dir(args.state)
         if args.cmd == "install":
             raw = sys.stdin.buffer.read(1 << 20) if args.manifest == "-" else Path(args.manifest).read_bytes()
-            result = install(raw, Path(args.stage), Path(args.root), state, allow_unpinned=args.allow_unpinned)
+            result = install(raw, Path(args.stage), Path(args.root), state, allow_unpinned=args.allow_unpinned,
+                             protect=[Path(d) for d in args.protect])
         elif args.cmd == "rollback":
             result = rollback(args.packet, Path(args.root), state)
         else:

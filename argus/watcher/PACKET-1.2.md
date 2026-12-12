@@ -75,7 +75,7 @@ Preflight: packet 1.1 is installed and verified;
 
 ```sh
 # on Nexus, after pinned_sync staged it in $STAGE_12:
-ssh argus "python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets install $STAGE_12/manifest.json --from $STAGE_12"
+ssh argus "python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets install --protect /noobia/argus/private --protect /noobia/argus/data $STAGE_12/manifest.json --from $STAGE_12"
 # then on the Pi:
 python3 /noobia/common/autonomy/senses/wire.py --config /noobia/argus/watcher/wire.json --dry-run
 #   -> Argus reads it (expect: no probe, drift about 0.2 s, wlan0 up, no events) and says go or no

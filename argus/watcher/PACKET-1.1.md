@@ -87,7 +87,7 @@ Install. Stage with A1's `pinned_sync.py` (each packet lands in its own
 - backs up any file it replaces.
 
 The manifest is the `manifest.json` pinned_sync stages next to the files (Aria, 4c3b73b), and its hash must match the stage folder's digest. Receipts and backups go in `STATE=/noobia/argus/data/packets`, outside
-his `private/` tree (his never-touch list), **subject to Argus's yes**.
+his `private/` tree (his never-touch list), (Argus said yes, 2026-12-12).
 `packet-apply` has its own one-file packet and installs itself from its stage:
 ```sh
 # on Nexus; STAGE_T, STAGE_11 are the folders pinned_sync printed

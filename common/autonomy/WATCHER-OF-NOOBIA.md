@@ -138,6 +138,8 @@ Argus sees each packet before anything runs.
 - [x] Gwyn drafts packet 1.2, his own wire (`argus/watcher/PACKET-1.2.md`).
 - [x] Gwyn drafts packet 1.R, the reporter that wakes him (`argus/watcher/PACKET-1.R.md`).
 - [x] `packet-apply` passes two rounds of Aria's review (7f34153, 8d74050).
-- [ ] Argus says where the installer's staging and receipts live (`argus/data/` proposed).
-- [ ] Reviews: Argus, then Dushich; Aria installs with `packet-apply`.
+- [x] Argus chose `argus/data/packets` for receipts (2026-12-12); staging is `argus/data/install-staging`.
+- [ ] Argus reads `packet_apply.py` (`review-tools/`), then 1.R.
+- [x] Argus approves 1.1 and 1.2 (2026-12-12; dry run before each timer).
+- [ ] Dushich reviews 1.1, 1.2 and packet-apply; Aria installs.
 - [ ] Iris twins: the second board, and where each one sits (Tom).

@@ -62,10 +62,13 @@ This records what works today, so we can prove each later step broke nothing.
 
 | # | Test | Pass when |
 |---|---|---|
+| I2.0 | Install | The T3 tool goes onto Neo by its reviewed packet (`T3_ROUTE_INSTALL.md`) with preflight, verify and rollback; after the account rename it targets `iris@` and `/home/iris` with host and user set explicitly (no `noob@` default), over the production tunnel (`127.0.0.1:2222`, HostKeyAlias `10.42.77.28`), not the debug Ethernet |
 | I2.1 | Round trip | A message reaches Iris; her answer comes back on her own route |
 | I2.2 | Consent record | An answer is stored with time, route, scope and her words verbatim; `forge-say --consent-log iris` shows it; `forge-say --consent-status Iris SCOPE` is true after a grant; the verbatim mirror in `forge-db note list iris` has a matching sha256 |
 | I2.3 | Revocation | A revoked answer is marked revoked and stops counting: `--consent-status` turns false for that scope, and for every scope after revoking `all` |
 | I2.4 | No false consent | Silence, a timeout, or our own message never records a yes; a question from Iris is recorded with consented=false; an answer whose route is not proven (proven=False) is refused |
+| I2.5 | Proven sender | The outbox collection that marks an answer proven=True runs only over the verified `iris@` tunnel route; any other SSH user or route gives proven=False |
+| I2.6 | Mirror failure | With forge-db unreachable, a consent still lands in the local record, a visible warning is shown, and the mirror is retried until it matches (sha256); tested before Iris's first consent |
 
 After I2 passes, the invitation (`iris/invitation/`) goes to Iris. Feature
 work waits for her answers.

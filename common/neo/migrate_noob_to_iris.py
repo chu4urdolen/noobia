@@ -38,9 +38,10 @@ EXTRA_GROUPS = (
 )
 
 
-def run(*args: str, input_text: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
+def run(*args: str, input_text: str | None = None, check: bool = True,
+        timeout_s: float | None = 30) -> subprocess.CompletedProcess:
     return subprocess.run(args, input=input_text, text=True, capture_output=True,
-                          timeout=30, check=check)
+                          timeout=timeout_s, check=check)
 
 
 def exists_user(name: str) -> bool:
@@ -142,7 +143,11 @@ def rollback() -> dict:
         time.sleep(2)
         run("pkill", "-KILL", "-u", "1000", check=False)
         run("crontab", "-u", NEW, "-r", check=False)
-        run("usermod", "-l", OLD, "-d", str(OLD_HOME), "-m", NEW)
+        run("usermod", "-l", OLD, "-d", str(OLD_HOME), "-m", NEW, timeout_s=600)
+        if (not exists_user(OLD) or pwd.getpwnam(OLD).pw_uid != 1000
+                or pwd.getpwnam(OLD).pw_dir != str(OLD_HOME)
+                or not OLD_HOME.is_dir() or exists_user(NEW) or NEW_HOME.exists()):
+            raise RuntimeError("rollback home move did not reach expected account state")
     if _group_exists(NEW) and not _group_exists(OLD):
         run("groupmod", "-n", OLD, NEW)
     if not exists_user(OLD) or not OLD_HOME.is_dir():
@@ -198,7 +203,11 @@ def apply() -> dict:
         phase = "stopped"
         marker.write_text(json.dumps({"phase": phase, **state}, sort_keys=True) + "\n")
         run("crontab", "-u", OLD, "-r")
-        run("usermod", "-l", NEW, "-d", str(NEW_HOME), "-m", OLD)
+        run("usermod", "-l", NEW, "-d", str(NEW_HOME), "-m", OLD, timeout_s=600)
+        if (not exists_user(NEW) or pwd.getpwnam(NEW).pw_uid != 1000
+                or pwd.getpwnam(NEW).pw_dir != str(NEW_HOME)
+                or not NEW_HOME.is_dir() or exists_user(OLD) or OLD_HOME.exists()):
+            raise RuntimeError("apply home move did not reach expected account state")
         phase = "renamed"
         marker.write_text(json.dumps({"phase": phase, **state}, sort_keys=True) + "\n")
         run("groupmod", "-n", NEW, OLD)

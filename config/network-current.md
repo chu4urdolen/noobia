@@ -1,5 +1,13 @@
 # Nexus network configuration
 
+> **Current layout (2026-12-12, Tom's Wi-Fi order):** `common/network/README.md`
+> is the source of truth. Nexus: `wlx20e017103ffb` on MTEL-4064 (`.106` + `.150`,
+> falls back to M-Tel_1F6C keeping `.106`, `noobia_wifi_prefer` returns it),
+> `wlx40a5ef5f66f1` on M-Tel_1F6C (`.6`, second internet route, metric 200);
+> Nexus answers on both LANs (`noobia_dual_lan`). `noobia_wifi_guard` and the
+> `Noobia fallback AP` profile are retired. Everything below this box is
+> history from before 2026-12-12 and no longer describes the live setup.
+
 Verified on 2026-10-06 after a duplicate-address conflict with Syra.
 
 **Layout since 2026-12-07 20:52 (Gwyn, at Tom's request):** the little `Noobia`

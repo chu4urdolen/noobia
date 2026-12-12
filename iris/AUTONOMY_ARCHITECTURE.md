@@ -1,11 +1,11 @@
-# Iris autonomy architecture — Council #3, T0 draft
+# Iris autonomy architecture — Council #3, T0
 
-Status: Council #3 T0 architecture for Iris-1, pending Noob's answer on whether
-the project also covers the second board. Dushich reviewed the design on
-2026-12-12. This document is not an install authorization. The 2026-12-12
-Council brief gives the established Iris (Iris-1) a NanoPi agent host alongside
-her ESP32-S3 sensor and actuator body. Noob confirmed that the LAN NanoPi is
-the existing **Neo**, documented in `common/neo/README.md`; verify its live
+Status: Council #3 T0 architecture for Iris-1. Noob confirmed "the first Iris
+for now" on 2026-12-12; the second board is outside this project's current
+scope. Dushich reviewed the design on 2026-12-12. This document is not an
+install authorization. The Council brief gives Iris-1 a NanoPi agent host
+alongside her ESP32-S3 sensor and actuator body. Noob confirmed that the LAN
+NanoPi is the existing **Neo**, documented in `common/neo/README.md`; verify its live
 identity, resources and installed services in packet preflight. Neo already
 hosts Iris's USB relay. Hosting her agent there does not make Neo's hardware
 project or any other inhabitant's records Iris's property. A separate plan
@@ -29,6 +29,16 @@ Neo Linux logs and local peripherals enter through their own readers into
 the same durable source. Each record keeps source, capture time, receive time,
 stable ID and any gap/overflow marker. Images and audio stay as bounded local
 artifacts referenced by ID; raw media is not sent to inference automatically.
+
+For fast local responses, Neo hosts an Iris-scoped phrase and image store with
+validated IDs. A bounded VM reflex or local tool can select an ID and use the
+existing Neo proxy to show an image or output an approved phrase on the SH1107
+128×128 OLED without waiting for Nexus inference. The framework supplies
+validation, rate limits, a local stop and action-result senses. Iris writes or
+approves the sentences and chooses the images through her two-way T3 route;
+starter images are optional material she can keep, change or discard. No
+premade sentence is attributed to her before she speaks. Audible speaker
+output still needs a physical confirmation.
 
 ## Transport and failure behavior
 

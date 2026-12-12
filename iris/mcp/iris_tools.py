@@ -63,16 +63,34 @@ def _nrp_client() -> str:
     return installed if Path(installed).is_file() else str(NOOBIA / "common/autonomy/nrp_client.py")
 
 
+_CLIENT = None
+
+
+def _client_module():
+    """Load the installed nrp_client once, in-process: a new Python costs ~0.8 s on Neo."""
+    global _CLIENT
+    if _CLIENT is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("iris_nrp_client", _nrp_client())
+        _CLIENT = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_CLIENT)
+    return _CLIENT
+
+
 def _broker_call(command: str) -> str:
-    """One NRP/1 frame through Neo's local broker (stdlib only; no sensekit needed)."""
+    """One NRP/1 frame through Neo's local broker, using the installed client's connect()."""
     req = f"mcp{os.getpid()}x{int(time.time() * 1000) % 100000}"
-    res = subprocess.run(["python3", _nrp_client(), "--socket", BROKER_SOCKET, "--timeout", "15",
-                          "request", f"NRP/1 {req} {command}"],
-                         capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL, check=False)
-    reply = (res.stdout or "").strip()
+    frame = f"NRP/1 {req} {command}"
+    if "\n" in frame or len(frame) > 4096:
+        raise ValueError("command does not fit one NRP/1 frame")
+    with _client_module().connect(BROKER_SOCKET, 15.0) as sock:
+        sock.sendall((frame + "\n").encode())
+        with sock.makefile("rb") as stream:
+            line = stream.readline(4098)
+    reply = line.decode("utf-8", "replace").rstrip("\r\n")
     prefix = f"NRP/1 {req} "
     if not reply.startswith(prefix):
-        raise RuntimeError(f"broker did not answer: {(res.stderr or reply).strip()[-300:]}")
+        raise RuntimeError(f"broker did not answer this request: {reply[:200]!r}")
     return reply[len(prefix):]
 
 

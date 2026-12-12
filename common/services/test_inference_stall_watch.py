@@ -8,8 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import inference_stall_watch as w  # noqa: E402
 
 NOW = 10_000.0
-IDLE = [(NOW - s, 0) for s in (120, 90, 60, 30, 0)]
-BUSY = [(NOW - s, 0 if s else 95) for s in (120, 90, 60, 30, 0)]
+IDLE = [(NOW - s, 0) for s in range(600, -1, -30)]
+BUSY = [(NOW - s, 0 if s else 95) for s in range(600, -1, -30)]
 
 
 class Judge(unittest.TestCase):
@@ -21,8 +21,9 @@ class Judge(unittest.TestCase):
         # 220 s was the longest healthy job in 7 days; it keeps the GPU busy.
         self.assertFalse(w.judge(NOW, 220, NOW - 220, 0, BUSY)["stalled"])
 
-    def test_two_minutes_with_idle_gpu_is_a_stall(self):
-        self.assertTrue(w.judge(NOW, 125, NOW - 125, 0, IDLE)["stalled"])
+    def test_ten_minutes_with_idle_gpu_is_a_stall(self):
+        self.assertFalse(w.judge(NOW, 300, NOW - 300, 0, IDLE)["stalled"])
+        self.assertTrue(w.judge(NOW, 605, NOW - 605, 0, IDLE)["stalled"])
 
     def test_busy_gpu_is_never_a_stall(self):
         self.assertFalse(w.judge(NOW, 900, NOW - 900, 0, BUSY)["stalled"])

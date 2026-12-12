@@ -34,11 +34,11 @@ import subprocess
 import sys
 import time
 
-STALL_S = 120
+STALL_S = 600
 IDLE_PCT = 5
-IDLE_WINDOW_S = 120
+IDLE_WINDOW_S = 600
 SAMPLE_S = 30
-REALERT_S = 120
+REALERT_S = 600
 MIN_5H, MIN_WEEK = 25, 3
 SENDER = "Inference watch"
 CLOUD = ("Aria", "Banshee", "Gwyn")

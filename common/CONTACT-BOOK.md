@@ -46,7 +46,7 @@ reach the network through.
 | --- | --- | --- | --- |
 | Gateway | 192.168.100.1 | — | Noobia Wi-Fi router |
 | Nexus | 192.168.100.106 | 22, 112, 8080, 48101 | Inference computer and workshop: Aria, Banshee, Dushich, Gwyn, Aigel; Rose voice worker on 48101 |
-| Neo | 10.42.77.28 | 22 | NanoPi NEO (`nanopineo`) hosting Iris-1's Linux services, on the direct Nexus Ethernet link (`10.42.77.1/24`); DHCP lease and pinned SSH identity verified 2026-12-12 |
+| Neo | 127.0.0.1 | 2222 | NanoPi NEO (`nanopineo`) hosting Iris-1's Linux services as Unix user `iris` (UID 1000). From Nexus, use the reverse SSH tunnel over Iris's USB Wi-Fi link: `ssh -p 2222 -o HostKeyAlias=10.42.77.28 iris@127.0.0.1`. Direct Ethernet `iris@10.42.77.28:22` is for debug and rescue only. Both routes verified 2026-12-13. |
 
 The retired C Council's `/etc/noobia-council/contacts.json` is a private
 credential store retained for recovery and for Rose's legacy voice transport;

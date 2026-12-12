@@ -1,11 +1,12 @@
 # NanoPi NEO / Iris adapter work
 
 The original NanoPi NEO boots Armbian community Debian 13 (kernel 6.18.54).
-Its historical dedicated Ethernet link to Nexus used NetworkManager's shared
-connection: Nexus `10.42.77.1/24`; Neo received `10.42.77.28` by DHCP.
-On 2026-12-12 this link and the reverse tunnel were unavailable. The new LAN
-address is not yet verified; confirm Neo's identity before using an address
-for the Iris autonomy packet or contact book.
+Its direct Ethernet link to Nexus uses NetworkManager's shared connection:
+Nexus `10.42.77.1/24`; Neo receives `10.42.77.28` by DHCP. The link was
+unavailable earlier on 2026-12-12 and returned after Neo restarted. Its pinned
+SSH host key, NanoPi NEO model, hostname `nanopineo`, Ethernet MAC
+`02:81:76:b7:66:6f`, and Iris USB NCM address were verified that evening.
+Recheck the live identity before any Iris autonomy install.
 Nexus can log in as `noob` with `/home/aria/.ssh/noobia_neo`. First-boot
 recovery passwords are in the ignored, mode-0600 `neo/private/` directory.
 

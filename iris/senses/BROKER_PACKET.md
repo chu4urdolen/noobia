@@ -31,11 +31,11 @@ link transition. This does not reconstruct events lost during a USB outage.
 
 ## Preflight, before any mutation
 
-1. Establish Neo's current LAN address from the router or the board; verify
+1. Establish Neo's current address from the direct Nexus Ethernet link; verify
    pinned SSH host key, model (`/proc/device-tree/model`), OS, hostname, MAC,
    interfaces and Iris USB NCM address against the historical Neo record.
-   The former `10.42.77.28` and Nexus loopback tunnel are offline at drafting
-   time. Update the contact book only after identity is verified. Refuse an
+   `10.42.77.28` was verified after Neo restarted on 2026-12-12 and is in the
+   contact book; reverify the DHCP lease before installation. Refuse an
    unknown host or a mismatch. Do not copy SSH keys or passwords into Git.
 2. Record `free -m`, `df -h /home/noob /var/lib`, CPU temperature and uptime;
    require 256 MiB free after stage and no thermal alarm. Record the current

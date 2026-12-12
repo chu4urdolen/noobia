@@ -71,7 +71,7 @@ Image: the ESP-IDF combined image `iris/firmware/iris_combined` (what Iris runs:
 |---|---|---|---|
 | H0-F1 | BLE answers short replies (PING, WIFI_STATUS) but long ones (CAPS, SELF_TEST) never arrive: 0 bytes in the bridge log, even after a 180 s wait | Gwyn, irisctl over BLE | Long replies are USB-only in 0.7.3; decide whether BLE needs chunked replies (firmware) for "all tools over BLE" |
 | H0-F2 | USB SELF_TEST from Neo answers at once: boot_init ready=32, pending=4, untested=4; camera and mic are boot-init ready only (not exercised) | Aria, irisctl-usb | 👁 photo and sound tests with Tom |
-| H0-F3 | ULTRASONIC_READ and DISTANCE_MM failed in SELF_TEST, yet live ULTRASONIC_READ over BLE returned 67 mm (12-12 21:5x) and 42 mm (22:4x) with 3/3 echoes; a near obstacle, or a reading that never changes? | Aria + Gwyn | 👁 Tom moves a hand 10-50 cm in front of the sensor; check the readings follow |
+| H0-F3 | ULTRASONIC_READ and DISTANCE_MM failed in SELF_TEST, but the sensor works: Tom's finger in front of it 👁 triggered the loaded VM reflex (police lights blinked), and live reads gave 67/42 mm | Aria + Gwyn + Tom | **Resolved 2026-12-13: sensor OK.** The self-test probe likely competes with the running VM/change thread for the sensor; check the probe while a VM runs |
 | H0-F4 | Iris's Wi-Fi is weak (about -70 dBm, Neo->Nexus RTT avg 150 ms, max 511 ms); a stall at 23:56 left a dead tunnel holding Nexus :2222 for ~3 min | Gwyn, iris-links | Tom: move Iris nearer the router/repeater or add an antenna; Aria: sshd ClientAlive 15x3 for the tunnel |
 | H0-F5 | Account rename noob -> iris verified: uid 1000, /home/iris, sudo -n, groups, direct + tunnel SSH, relay rows growing, USB PONG | Aria | Done |
 

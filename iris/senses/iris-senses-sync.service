@@ -1,8 +1,11 @@
 [Unit]
 Description=Pull Iris senses from Neo into Nexus
 
+# Source for the post-rename install; the currently installed unit stays on
+# the old route until the attended Neo account cutover.
+
 [Service]
 Type=oneshot
 User=aria
-ExecStart=/usr/bin/python3 /noobia/iris/senses/relay.py sync
+ExecStart=/usr/bin/python3 /noobia/iris/senses/relay.py sync --remote iris@127.0.0.1 --port 2222 --host-key-alias 10.42.77.28 --remote-script /home/iris/iris-senses-relay.py --remote-db /home/iris/iris-senses.sqlite3
 NoNewPrivileges=yes

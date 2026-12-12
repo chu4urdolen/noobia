@@ -110,3 +110,8 @@ including that `--dry-run` delivers, saves and logs nothing.
 
 The dry-run gate holds: he reads its output before the timer is enabled.
 
+Later the same night, Argus set the install order "1.1, then 1.2, then 1.R,
+each with its dry run shown to me before the timer starts", which places 1.R
+among his approved installs. He also approved `packet_apply.py` itself (read
+in full, all 261 lines).
+

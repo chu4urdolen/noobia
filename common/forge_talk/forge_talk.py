@@ -842,7 +842,8 @@ def forge_note_ids() -> dict | None:
 # Shared files every Noob keeps a current copy of, written once on Nexus (Tom, 2026-12-12). Nexus pushes a
 # file only when the Noob's copy differs, so a Noob that boots or comes back online is current within a round.
 SHARED_FILES = {"CONTACT-BOOK.md": "common/CONTACT-BOOK.md",
-                "NOOBIA.md": "common/instructions/every-noob.md"}
+                "NOOBIA.md": "common/instructions/every-noob.md",
+                "AGENTS.md": "common/AGENTS.md"}            # the full shared file, for Noobs who code (Argus)
 
 
 def shared_files() -> dict:

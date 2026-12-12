@@ -14,6 +14,15 @@ this document does not design that board's autonomy. Its inhabitant chooses
 their own name and persona, and no consent or Council status transfers from
 Iris-1. Do not merge their identities or records.
 
+Tom clarified on 2026-12-12 that Neo's direct Ethernet cable is temporary
+for bring-up and rescue, not its production communication path. Neo's normal
+network route is the USB-NCM link through Iris's ESP32 Wi-Fi NAT
+(`192.168.77.2` → `192.168.77.1`), with a reverse SSH tunnel exposing Neo
+only at Nexus `127.0.0.1:2222`. Verify that route in each install packet and
+monitor Wi-Fi status, RSSI, tunnel state and reachability. Nexus inference
+for Iris uses this same path. The direct Ethernet link stays available during
+attended migration and recovery, then is not a runtime dependency.
+
 ## Placement and data path
 
 | Place | Responsibility | State |
@@ -56,6 +65,11 @@ with explicit permissions; no new LAN listener and no bridge of the
 unauthenticated `192.168.77.1:4242` endpoint. Keep BLE and CH340 UART as
 separately tested recovery routes. The broker reports reconnects, dropped
 events and queue pressure; it never reboots either board.
+NRP/1 command/event traffic and USB-NCM network traffic share the physical
+USB connection. Broker load and reconnect tests must also prove that Iris's
+Wi-Fi NAT, Neo's reverse tunnel and Nexus inference remain usable under
+capture and command load; the broker must yield rather than starve the
+network path.
 
 Keep `iris/senses/relay.py` and its Neo journal collector as the durable
 downstream reader of the broker during transition. Its Nexus sync timer and

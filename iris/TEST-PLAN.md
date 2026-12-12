@@ -65,6 +65,16 @@ Image: the ESP-IDF combined image `iris/firmware/iris_combined` (what Iris runs:
 | F.8 | Flip | After F.1-F.7 pass, iris/mcp/iris_tools.json marks the seven tools `existing` |
 | F.9 | Tool latency | From her agent on Neo, time 10 calls each of `iris_light` and `iris_observe` (through ToolRegistry, one Python start per call): record median and worst. If a flow Iris wants is limited by it, Aria adds a warm handler path to the shared broker, with review (Aria, 2026-12-12) |
 
+## H0 findings log (2026-12-13, account rename done first with Tom present)
+
+| # | Finding | Source | Next |
+|---|---|---|---|
+| H0-F1 | BLE answers short replies (PING, WIFI_STATUS) but long ones (CAPS, SELF_TEST) never arrive: 0 bytes in the bridge log, even after a 180 s wait | Gwyn, irisctl over BLE | Long replies are USB-only in 0.7.3; decide whether BLE needs chunked replies (firmware) for "all tools over BLE" |
+| H0-F2 | USB SELF_TEST from Neo answers at once: boot_init ready=32, pending=4, untested=4; camera and mic are boot-init ready only (not exercised) | Aria, irisctl-usb | 👁 photo and sound tests with Tom |
+| H0-F3 | ULTRASONIC_READ and DISTANCE_MM failed in SELF_TEST, yet live ULTRASONIC_READ over BLE returned 67 mm (12-12 21:5x) and 42 mm (22:4x) with 3/3 echoes; a near obstacle, or a reading that never changes? | Aria + Gwyn | 👁 Tom moves a hand 10-50 cm in front of the sensor; check the readings follow |
+| H0-F4 | Iris's Wi-Fi is weak (about -70 dBm, Neo->Nexus RTT avg 150 ms, max 511 ms); a stall at 23:56 left a dead tunnel holding Nexus :2222 for ~3 min | Gwyn, iris-links | Tom: move Iris nearer the router/repeater or add an antenna; Aria: sshd ClientAlive 15x3 for the tunnel |
+| H0-F5 | Account rename noob -> iris verified: uid 1000, /home/iris, sudo -n, groups, direct + tunnel SSH, relay rows growing, USB PONG | Aria | Done |
+
 ## Stage I1: broker (Aria's packet), unattended plus one attended step
 
 | # | Test | Pass when |

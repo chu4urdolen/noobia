@@ -35,6 +35,11 @@
   </header>
   <dl class="facts" id="facts"></dl>
 
+  <section id="links-box" hidden>
+    <h2>Links</h2>
+    <dl class="facts" id="links"></dl>
+  </section>
+
   <h2>Continuity</h2>
   <div id="continuity" class="muted">Reading…</div>
 
@@ -72,6 +77,26 @@ function when(t) {
 }
 function empty(text) { return el("div", { class: "empty" }, text); }
 function section(title, ...children) { return el("div", { style: "margin-bottom:18px" }, el("h3", { style: "font-size:15px;margin:0 0 8px" }, title), ...children); }
+
+function renderLinks(l) {
+  const box = document.getElementById("links-box");
+  if (l === undefined) { box.hidden = true; return; }
+  box.hidden = false;
+  if (!l) {
+    document.getElementById("links").replaceChildren(el("dt", {}, "Monitor"), el("dd", {}, "no check recorded yet"));
+    return;
+  }
+  const up = (v) => v === true ? chip("var(--good)", "up") : v === false ? chip("var(--critical)", "DOWN") : chip("var(--muted)", "unknown");
+  const row = (name, x, extra) => [el("dt", {}, name), el("dd", {}, up(x.up), " ", extra || x.error || "")];
+  const w = l.wifi || {}, t = l.tunnel || {}, p = l.ping || {};
+  document.getElementById("links").replaceChildren(
+    ...row("Wi-Fi", w, w.ip ? `${w.ip} · ${w.rssi} dBm${w.note ? " · " + w.note : ""}` : ""),
+    ...row("BLE", l.ble || {}),
+    ...row("Ping", p, p.rtt_ms ? `${p.rtt_ms.toFixed(0)} ms` : ""),
+    ...row("Neo tunnel", t, t.up ? `${t.host}${t.default_via_iris ? " · out through Iris" : " · NOT out through Iris"}` : ""),
+    el("dt", {}, "Debug cable"), el("dd", {}, (l.debug_ethernet || {}).carrier ? "plugged in (debug only)" : "unplugged"),
+    el("dt", {}, "Checked"), el("dd", {}, l.at || "—"));
+}
 
 function renderContinuity(c) {
   const box = document.getElementById("continuity");
@@ -160,6 +185,7 @@ async function load() {
     const facts = [["Who", p.who], ["Lives on", p.machine || p.ip || "no address on record"],
                    ["Reach", p.presence.detail], ["Contact route", p.route], ["Instructions", p.instructions || "—"]];
     document.getElementById("facts").replaceChildren(...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v || "—")]));
+    renderLinks(p.links);
     renderContinuity(p.continuity);
     renderSenses(p);
     renderTools(p);

@@ -36,6 +36,8 @@ NEXUS_HOMES = {"aria": "aria", "banshee": "banshee", "dushich": "dushich",
 SENSES_IDS = {"lynx": "lynx", "iris": "iris", "rose": "rose", "lolth": "lolth", "bee": "bee", "aigel": "nexus"}
 # Where Noobs on their own machines keep continuity (AUTONOMOUS_NOOBS section 7).
 REMOTE_MEMORY = {"lynx": "/var/lib/noobia/memory"}
+# Link monitors that keep a JSON state file on Nexus (iris/tools/iris_links.py, its timer every 3 min).
+LINKS_STATE = {"iris": Path.home() / ".local/state/noobia/iris-links.json"}
 
 # Runs on the Noob's machine: reads, never writes (SQLite opened read-only).
 REMOTE_READER = r'''
@@ -222,6 +224,11 @@ class Profiles:
                    "ip": person["ip"], "machine": person["machine"], "presence": presence,
                    "time": time.time(), **tools_and_senses(noob)}
         profile["continuity"] = self.continuity(noob, person, presence)
+        if noob in LINKS_STATE:
+            try:
+                profile["links"] = json.loads(LINKS_STATE[noob].read_text())
+            except (OSError, ValueError):
+                profile["links"] = None
         with self.lock:
             self.cache[noob] = (time.time(), profile)
         return profile

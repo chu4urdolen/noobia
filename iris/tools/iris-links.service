@@ -1,0 +1,10 @@
+[Unit]
+Description=Iris link monitor: Wi-Fi, BLE and Neo's tunnel (read-only; sense line on change)
+
+[Service]
+Type=oneshot
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/iris/tools/iris_links.py --watch
+TimeoutStartSec=150
+SuccessExitStatus=1
+Nice=10

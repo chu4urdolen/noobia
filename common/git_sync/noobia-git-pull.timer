@@ -1,0 +1,10 @@
+[Unit]
+Description=Pull the latest Noobia main at boot and every 6 hours
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=6h
+Persistent=false
+
+[Install]
+WantedBy=timers.target

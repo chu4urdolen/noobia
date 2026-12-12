@@ -1,0 +1,12 @@
+[Unit]
+Description=Pull the latest Noobia main into /noobia/repo (reading copy, fast-forward only)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=argus
+Environment=NOOBIA=/noobia
+ExecStart=/noobia/common/git_sync/noobia-git-pull.sh
+TimeoutStartSec=900
+Nice=10

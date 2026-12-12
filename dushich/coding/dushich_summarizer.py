@@ -40,6 +40,8 @@ DEFAULT_MODEL = "qwen3.8:27b"
 OLLAMA_CHAT_URL = os.environ.get("NOOBIA_DUSHICH_OLLAMA_HOST", "http://127.0.0.1:11435").rstrip("/") + "/api/chat"
 
 
+GPU_WAIT_S = 3600  # Gwyn 2026-12-12: was 180 s, which killed Helper Dushich's asks while Lynx held the GPU
+
 def calculate_model_context_size(model: str = DEFAULT_MODEL) -> tuple[int, int]:
     """Return ``(context_size, desired_size)`` character budgets for ``model``.
 
@@ -123,7 +125,8 @@ def _ollama_infer(prompt: str, context_size: int, model: str = DEFAULT_MODEL) ->
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=180) as response:
+    # One request on the shared GPU can wait a long time behind Lynx (Lynx first); waiting is not failure.
+    with urllib.request.urlopen(request, timeout=GPU_WAIT_S) as response:
         data = json.loads(response.read().decode("utf-8"))
     return data["message"]["content"].strip()
 

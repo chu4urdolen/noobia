@@ -7,9 +7,9 @@ change to `noob-neod`, udev/GPIO, or the relay.
 ## What this packet installs (root-free under `/home/iris/`)
 
 Built by `iris/autonomy/build_harness_packet.py` into ignored
-`iris/private/harness-staging/iris-harness-v1-9d0ceb7ac50c/` (69 files,
+`iris/private/harness-staging/iris-harness-v1-4dcae174bbbb/` (69 files,
 `MANIFEST.json` SHA-256
-`9d0ceb7ac50cac8b0e77682431b49cb5a93eba3d1259dac0b2890b63e38ddaed`):
+`4dcae174bbbb2bd460469a2bd4ac9d8f379d1224c8e61b3bd9b6fcc9feb06671`):
 
 - Shared `common/autonomy/*.py` and subpackages (`agent/`, `memory/`, `sensekit/`,
   `senses/`, `reflex/`, incl. `#1204/#1372` durable pre-call `action_ledger.py` +
@@ -31,7 +31,7 @@ Built by `iris/autonomy/build_harness_packet.py` into ignored
 
 1. On Nexus: `python3 -m unittest discover -s /noobia/iris/autonomy -p 'test_harness_packet.py' -v`
    (4/4 OK, incl. isolated `python3 -I` import check) and `git diff --check`.
-2. Verify `MANIFEST.json` SHA-256 matches `9d0ceb7ac50cac8b0e77682431b49cb5a93eba3d1259dac0b2890b63e38ddaed`.
+2. Verify `MANIFEST.json` SHA-256 matches `4dcae174bbbb2bd460469a2bd4ac9d8f379d1224c8e61b3bd9b6fcc9feb06671`.
 3. On Iris (`ssh -p 2222 -o HostKeyAlias=10.42.77.28 iris@127.0.0.1`):
    - Confirm `id iris` (UID 1000), `>= 256 MiB` free disk, no thermal alarm,
      `curl -sS http://192.168.100.106:8080/health` returns `{"status":"ok"}`.
@@ -52,8 +52,8 @@ chmod 700 /home/iris/iris-noobia/{jobs,memory,autonomy,keys}
 test -s /home/iris/iris-noobia/keys/brain.key && stat -c '%U %a' /home/iris/iris-noobia/keys/brain.key
 python3 /home/iris/.local/state/noobia/broker-stage/packet_apply.py \
   --state /home/iris/.local/state/noobia/packet-apply \
-  install /home/iris/.local/state/noobia/harness-stage/iris-harness-v1-9d0ceb7ac50c/MANIFEST.json \
-  --from /home/iris/.local/state/noobia/harness-stage/iris-harness-v1-9d0ceb7ac50c \
+  install /home/iris/.local/state/noobia/harness-stage/iris-harness-v1-4dcae174bbbb/MANIFEST.json \
+  --from /home/iris/.local/state/noobia/harness-stage/iris-harness-v1-4dcae174bbbb \
   --root /
 systemctl --user daemon-reload
 systemctl --user enable --now iris-agent-worker.service

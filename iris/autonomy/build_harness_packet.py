@@ -64,10 +64,13 @@ def _noob_config() -> dict:
         },
         "tools": {
             "dir": "/home/iris/iris-noobia/tools",
-            "dropin_dir": "/var/lib/noobia/tools",
+            "dropin": "/var/lib/noobia/tools",
         },
         "agent": {
             "one_round": False,
+            "audit": "/home/iris/iris-noobia/agent-audit.jsonl",
+            "conversation_file": "/home/iris/iris-noobia/memory/conversation.json",
+            "broker": "/home/iris/iris-noobia/tool-broker.sock",
             "worker": {
                 "command": [
                     "/usr/bin/python3",

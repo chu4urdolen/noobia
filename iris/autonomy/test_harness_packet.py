@@ -98,6 +98,10 @@ class HarnessPacketTest(unittest.TestCase):
             self.assertEqual(ws.action_ledger, Path("/home/iris/iris-noobia/autonomy/action_ledger.db"))
             self.assertTrue(ws.replay_enabled)
             self.assertIsNone(ws.reply_url)  # aigel_enabled=False
+            from agent import Settings as AgentSettings
+            ag = AgentSettings.from_noob(noob)
+            self.assertTrue(str(ag.audit).startswith("/home/iris/iris-noobia/"))
+            self.assertTrue(str(ag.conversation_file).startswith("/home/iris/iris-noobia/"))
 
     def test_systemd_units_enforce_memory_caps_and_disable_switch(self):
         with tempfile.TemporaryDirectory() as tmp:

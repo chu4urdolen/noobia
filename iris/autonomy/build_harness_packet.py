@@ -66,7 +66,7 @@ def _noob_config() -> dict:
         },
         "tools": {
             "dir": "/home/iris/iris-noobia/broker-tools",
-            "dropin": "/home/iris/iris-noobia/tools",
+            "dropin": "/var/lib/noobia/tools",
         },
         "agent": {
             "one_round": False,

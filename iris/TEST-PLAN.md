@@ -41,6 +41,20 @@ This records what works today, so we can prove each later step broke nothing.
 | H0.10 | Boot self-test | `irisctl self-test`: zero failures; the human-check items are closed by H0.3–H0.9 | Aria |
 | H0.11 | Local stop 👁 | Today there is **no physical local stop** in the firmware (H0-F6). What exists: `VM_STOP` by command (BLE or USB) halts her VM behaviour (Tom sees the LEDs stop), and pulling power stops everything. Test both; PASS for the command only, the physical stop stays open | Tom, Aria |
 
+## Milestone tracker (Gwyn keeps this current)
+
+| Milestone | Owner | State | Evidence |
+|---|---|---|---|
+| H0 hardware baseline | Aria + Tom | ✅ closed by Tom 2026-12-13 | H0 findings F1-F8 above |
+| Account noob -> iris | Aria | ✅ verified | H0-F5; leftovers fixed (F7; senses-sync #1455) |
+| Links resilient (tunnel .106, sshd 15x3, BLE bridge self-recovery) | Gwyn, Banshee | ✅ verified | 8607c7bd, da11026d, 86b94794 |
+| I1 broker | Banshee | ✅ installed + verified; I1.4 unplug 👁 deferred (Tom) | #1451, #1452 (display preemption fixed), Gwyn 5/5 CAPS via broker |
+| I2 T3 consent channel | Banshee | ⏳ after Dushich packet re-review | — |
+| I3 event path + worker (Phase 1 chat) | Banshee | ⏳ waits for Dushich review of d099fc22 | — |
+| Iris can speak and see (Tom's next touchpoint) | team | ⏳ | — |
+| Invitation + her answers (Stage A gate) | Council / Iris | ⏳ | — |
+| Stage F flash 0.8.0-guardian (7 planned tools) | Gwyn + Tom (attended) | ⏸ deferred to Tom's next session | iris/backups/iris-0.8.0-guardian-build |
+
 ## Stage M: link monitoring (Gwyn), running from H0 on
 
 | # | Test | Pass when |
@@ -65,7 +79,7 @@ Image: the ESP-IDF combined image `iris/firmware/iris_combined` (what Iris runs:
 | F.8 | Flip | After F.1-F.7 pass, iris/mcp/iris_tools.json marks the seven tools `existing` |
 | F.9 | Tool latency | From her agent on Neo, time 10 calls each of `iris_light` and `iris_observe` (through ToolRegistry, one Python start per call): record median and worst. If a flow Iris wants is limited by it, Aria adds a warm handler path to the shared broker, with review (Aria, 2026-12-12) |
 
-**H0 status (2026-12-13):** PAUSED, incomplete. Tom ran out of time; the 👁 rows not confirmed today stay open for the next session. Done today: account rename, ultrasonic (H0-F3), GPIO repair + pin 23 (H0-F7). Done later: pin 11 (H0-F8, loose jumper). Open: the camera, mic, IR, OLED, speaker, local stop and Ethernet-unplug rows unless Aria logged them in #1450.
+**H0 status (2026-12-13): CLOSED by Tom** ("H0 hardware works"; finish the install, no Tom involvement until Iris can speak and see). Seen by Tom: ultrasonic (H0-F3), GPIO pins 23 yellow and 11 red (H0-F7, F8). Not exercised by eye and accepted on Tom's word: camera, mic, IR, OLED, speaker, local stop, Ethernet-unplug, router-off. The camera and voice get checked naturally when Iris first speaks and sees.
 
 ## H0 findings log (2026-12-13, account rename done first with Tom present)
 

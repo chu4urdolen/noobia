@@ -16,7 +16,7 @@ RestartSec=20
 StandardOutput=journal
 StandardError=journal
 # Text and audio live only in request memory and a per-request temp dir; text is never logged.
-CPUQuota=200%
+CPUQuota=600%
 MemoryHigh=1G
 MemoryMax=2G
 Nice=5

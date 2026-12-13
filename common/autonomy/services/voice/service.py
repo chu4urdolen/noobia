@@ -260,18 +260,18 @@ def _synthesize_one(sentence: str, req: Dict[str, Any]) -> bytes:
         if not need_sox and not req["reverb_mix"]:
             return raw.read_bytes()
 
-        cmd = [SOX, str(raw)]
-        if req["channels"] is not None:
-            cmd += ["-c", str(req["channels"])]
-        if req["sample_rate"] is not None:
-            cmd += ["-r", str(req["sample_rate"])]
-        cmd.append(str(out))
-
+        # Run pitch & volume on native mono audio FIRST, then resample/upmix at the end
+        # (avoids pitch-shifting 4x as many samples on 48 kHz stereo outputs like Lynx).
+        cmd = [SOX, str(raw), str(out)]
         effects: List[str] = []
         if req["cents"]:
             effects += ["gain", "-1", "pitch", str(req["cents"])]
         if abs(req["volume"] - 1.0) > 1e-4:
             effects += ["vol", f"{req['volume']:.4f}"]
+        if req["sample_rate"] is not None:
+            effects += ["rate", str(req["sample_rate"])]
+        if req["channels"] is not None:
+            effects += ["channels", str(req["channels"])]
         cmd += effects
 
         if need_sox:

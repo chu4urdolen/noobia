@@ -6,7 +6,9 @@
   "ble" on Nexus: irisctl over BLE, the backup control path.
 - planned: the function ID is reserved but not in the firmware yet; the tool
   answers that, and sends nothing, until a flash marks it existing.
-- local: Iris's casebook, a SQLite file with her own memory (on Neo).
+- local: Iris's casebook, a SQLite file with her own memory (on Neo), and
+  iris_look, her sight: a photo, read back through the broker, described by
+  Nexus's object detector.
 """
 from __future__ import annotations
 
@@ -83,15 +85,18 @@ def _broker_call(command: str) -> str:
     frame = f"NRP/1 {req} {command}"
     if "\n" in frame or len(frame) > 4096:
         raise ValueError("command does not fit one NRP/1 frame")
+    prefix = f"NRP/1 {req} "
     with _client_module().connect(BROKER_SOCKET, 15.0) as sock:
         sock.sendall((frame + "\n").encode())
         with sock.makefile("rb") as stream:
-            line = stream.readline(4098)
-    reply = line.decode("utf-8", "replace").rstrip("\r\n")
-    prefix = f"NRP/1 {req} "
-    if not reply.startswith(prefix):
-        raise RuntimeError(f"broker did not answer this request: {reply[:200]!r}")
-    return reply[len(prefix):]
+            for _ in range(200):  # skip events or other traffic until this request's reply
+                line = stream.readline(8192)
+                if not line:
+                    break
+                reply = line.decode("utf-8", "replace").rstrip("\r\n")
+                if reply.startswith(prefix):
+                    return reply[len(prefix):]
+    raise RuntimeError("broker closed or never answered this request")
 
 
 def nrp_argv(spec: Dict[str, Any], schema: Dict[str, Any], args: Dict[str, Any]) -> List[str]:
@@ -196,8 +201,127 @@ def _discovery(a):
         return json.dumps({"ok": True})
 
 
+# ---- iris_look: her sight --------------------------------------------------------------
+# The photo comes back with SD_READ through the broker (one connection, 512-byte chunks).
+# NEVER via NEO_FILE_DOWNLOAD: on 2026-12-13 the ESP32 reset ~1 s after receiving it (#1465).
+LOOK_CHUNK = 512
+LOOK_MAX_BYTES = 400_000
+LOOK_KEEP = 20
+# Nexus vision: the captioning analyzer first (YOLO11x + Florence-2, ~20 s on CPU; far better on
+# Iris's photos), then the fast detector (YOLOv8n) if the analyzer is unreachable or out of time.
+ANALYZE_URL = os.environ.get("IRIS_VISION_ANALYZE_URL", "http://192.168.100.106:5051/analyze")
+VISION_URL = os.environ.get("IRIS_VISION_URL", "http://192.168.100.106:5050/detect")
+LOOK_BUDGET_S = 43.0      # the agent wrapper kills a tool at 45 s
+_RUN = Path("/var/lib/noobia/iris")
+LOOK_DIR = Path(os.environ.get("IRIS_LOOK_DIR") or (str(_RUN / "look") if _RUN.is_dir()
+                else str(NOOBIA / "iris/private/look")))
+_CAPTURE_RE = re.compile(r"^OK value=(\d+) detail=(/captured/[A-Za-z0-9_.-]+\.jpe?g)\s*$")
+
+
+def _read_sd_file(path: str) -> bytes:
+    """Read one SD file through the broker, verifying size and order; bounded."""
+    data = bytearray()
+    size = None
+    deadline = time.monotonic() + 25
+    base = f"look{os.getpid()}x{int(time.time() * 1000) % 100000}"
+    with _client_module().connect(BROKER_SOCKET, 15.0) as sock, sock.makefile("rb") as stream:
+        n = 0
+        while True:
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"photo read took too long ({len(data)} bytes so far)")
+            req = f"{base}n{n}"; n += 1
+            sock.sendall(f'NRP/1 {req} CALL_MIXED SD_READ {len(data)} {LOOK_CHUNK} "{path}"\n'.encode())
+            prefix = f"NRP/1 {req} "
+            while True:
+                line = stream.readline(8192)
+                if not line:
+                    raise RuntimeError("broker closed the connection")
+                text = line.decode("utf-8", "replace").rstrip("\r\n")
+                if text.startswith(prefix):
+                    body = text[len(prefix):]
+                    break
+            if not body.startswith("OK "):
+                raise RuntimeError(f"SD_READ failed: {body[:160]}")
+            fields = dict(kv.split("=", 1) for kv in body.split() if "=" in kv)
+            total = int(fields.get("size", "-1"))
+            if size is None:
+                if not 0 < total <= LOOK_MAX_BYTES:
+                    raise RuntimeError(f"photo size {total} outside 1..{LOOK_MAX_BYTES}")
+                size = total
+            if total != size or int(fields.get("offset", "-1")) != len(data):
+                raise RuntimeError("photo changed or chunk out of order")
+            chunk = bytes.fromhex(fields.get("data", ""))
+            if not chunk and fields.get("eof") != "1":
+                raise RuntimeError("empty chunk before end of file")
+            data += chunk
+            if fields.get("eof") == "1":
+                break
+    if len(data) != size:
+        raise RuntimeError(f"short photo: {len(data)} of {size} bytes")
+    return bytes(data)
+
+
+def _post_jpeg(url: str, jpeg: bytes, timeout: float) -> Dict[str, Any]:
+    import urllib.request
+    req = urllib.request.Request(url, data=jpeg, method="POST", headers={"Content-Type": "image/jpeg"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read(65536).decode("utf-8", "replace"))
+
+
+def _describe(jpeg: bytes, seconds_left: float) -> Dict[str, Any]:
+    """Caption + objects from the analyzer if there is time, else objects from the detector."""
+    errors = []
+    for url, need in ((ANALYZE_URL, 25.0), (VISION_URL, 3.0)):
+        if seconds_left < need:
+            errors.append(f"{url}: skipped, {seconds_left:.0f}s left")
+            continue
+        start = time.monotonic()
+        try:
+            found = _post_jpeg(url, jpeg, timeout=seconds_left - 1)
+            out = {"objects": [{"label": o.get("label"), "confidence": round(float(o.get("confidence", 0)), 2)}
+                               for o in found.get("objects", [])[:20]], "described_by": url}
+            if found.get("caption"):
+                out["caption"] = str(found["caption"])[:400]
+            if errors:
+                out["vision_notes"] = errors
+            return out
+        except Exception as exc:
+            errors.append(f"{url}: {type(exc).__name__}: {exc}"[:160])
+            seconds_left -= time.monotonic() - start
+    return {"vision_error": "; ".join(errors)}
+
+
+def _look(a):
+    t0 = time.monotonic()
+    if transport() != "broker":
+        return json.dumps({"ok": False, "error": "iris_look needs Iris's NanoPi broker (it reads the photo "
+                           "over USB); over BLE a photo takes minutes. Use iris_camera_capture + fetch there."})
+    reply = _broker_call("CALL CAMERA_CAPTURE")
+    m = _CAPTURE_RE.match(reply)
+    if not m:
+        return json.dumps({"ok": False, "error": f"camera did not capture: {reply[:160]}"})
+    seq, sd_path = int(m.group(1)), m.group(2)
+    jpeg = _read_sd_file(sd_path)
+    if not jpeg.startswith(b"\xff\xd8"):
+        return json.dumps({"ok": False, "error": "the file read back is not a JPEG", "sd_path": sd_path})
+    LOOK_DIR.mkdir(parents=True, exist_ok=True)
+    local = LOOK_DIR / f"look-{time.strftime('%Y%m%dT%H%M%S')}-{seq:08d}.jpg"
+    tmp = local.with_suffix(".part")
+    tmp.write_bytes(jpeg); tmp.replace(local)
+    for old in sorted(LOOK_DIR.glob("look-*.jpg"))[:-LOOK_KEEP]:
+        old.unlink(missing_ok=True)
+    out: Dict[str, Any] = {"ok": True, "photo": str(local), "sd_path": sd_path, "bytes": len(jpeg),
+                           "read_s": round(time.monotonic() - t0, 1)}
+    if a.get("detect", True):
+        out.update(_describe(jpeg, LOOK_BUDGET_S - (time.monotonic() - t0)))
+        labels = [o["label"] for o in out.get("objects", [])]
+        out["seen"] = out.get("caption") or (", ".join(labels) if labels else "nothing the detector knows")
+    out["total_s"] = round(time.monotonic() - t0, 1)
+    return json.dumps(out)
+
+
 NEXUS = {"iris_case_open": _case_open, "iris_case_note": _case_note, "iris_case_close": _case_close,
-         "iris_cases": _cases, "iris_discovery_of_the_day": _discovery}
+         "iris_cases": _cases, "iris_discovery_of_the_day": _discovery, "iris_look": _look}
 
 
 def load(catalog: Path = CATALOG) -> List[Tuple[Dict[str, Any], Callable[[Dict[str, Any]], str]]]:

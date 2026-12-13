@@ -342,23 +342,111 @@ def _my_voice() -> Dict[str, Any]:
     return voice
 
 
+SAY_MAX = 4000            # a whole spoken chat reply
+SAY_PARALLEL = 3          # sentences synthesized ahead, side by side (Rose's voice pipeline)
+SAY_LOCK = Path(os.environ.get("IRIS_SAY_LOCK") or (str(_RUN / "say.lock") if _RUN.is_dir()
+                else "/tmp/iris-say.lock"))
+
+
+def _sentences(text: str, longest: int = 300) -> List[str]:
+    """Split at sentence ends; fold tiny pieces into the next; wrap very long ones at commas/spaces."""
+    parts = [x.strip() for x in re.split(r"(?<=[.!?…])\s+", text.strip()) if x.strip()]
+    merged: List[str] = []
+    for part in parts:
+        if merged and len(merged[-1]) < 20:
+            merged[-1] = merged[-1] + " " + part
+        else:
+            merged.append(part)
+    out: List[str] = []
+    for part in merged:
+        while len(part) > longest:
+            cut = max(part.rfind(", ", 0, longest), part.rfind(" ", 0, longest))
+            cut = cut if cut > longest // 3 else longest
+            out.append(part[:cut + 1].strip()); part = part[cut + 1:].strip()
+        if part:
+            out.append(part)
+    return out
+
+
+def _synth(text: str, voice: Dict[str, Any]) -> bytes:
+    import urllib.request
+    body = json.dumps({"text": text, **voice}).encode()
+    req = urllib.request.Request(VOICE_URL, data=body, method="POST", headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read(20_000_000)
+
+
+def _play(wav: bytes) -> None:
+    played = subprocess.run(APLAY, input=wav, capture_output=True, timeout=120)
+    if played.returncode != 0:
+        raise RuntimeError("aplay: " + played.stderr.decode("utf-8", "replace")[:200])
+
+
+def _pipeline(first_wav: bytes, rest: List[str], voice: Dict[str, Any]) -> None:
+    """Play sentence 1 while later sentences are synthesized in parallel; play them in text order."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=SAY_PARALLEL) as pool:
+        later = [pool.submit(_synth, sentence, voice) for sentence in rest]
+        _play(first_wav)
+        for future in later:
+            try:
+                _play(future.result(timeout=60))
+            except Exception:
+                continue          # one lost sentence must not silence the rest
+
+
+def _locked(blocking: bool):
+    import fcntl
+    SAY_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    fh = open(SAY_LOCK, "a")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+    except OSError:
+        fh.close()
+        return None
+    return fh
+
+
+def _speak_detached(first_wav: bytes, rest: List[str], voice: Dict[str, Any]) -> None:
+    """Speak in a detached grandchild, one utterance at a time (lock), so a long reply never
+    outlives the tool's time limit and two replies never talk over each other."""
+    pid = os.fork()
+    if pid:
+        os.waitpid(pid, 0)
+        return
+    try:
+        os.setsid()
+        if os.fork():
+            os._exit(0)
+        devnull = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(devnull, fd)
+        os.closerange(3, 1024)               # let the tool runner see EOF on every pipe it gave us
+        lock = _locked(blocking=True)
+        try:
+            _pipeline(first_wav, rest, voice)
+        finally:
+            if lock:
+                lock.close()
+    finally:
+        os._exit(0)
+
+
 def _say(a):
     import urllib.error
-    import urllib.request
     text = str(a.get("text", "")).strip()
     if not text:
         return json.dumps({"ok": False, "error": "text is required"})
+    if len(text) > SAY_MAX:
+        return json.dumps({"ok": False, "error": f"text is longer than {SAY_MAX} characters"})
     voice = _my_voice()
     for key in ("voice", "pitch_cents", "rate"):
         if key in a:
             voice[key] = a[key]
-    body = json.dumps({"text": text, **voice}).encode()
-    req = urllib.request.Request(VOICE_URL, data=body, method="POST",
-                                 headers={"Content-Type": "application/json"})
+    sentences = _sentences(text)
     t0 = time.monotonic()
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            wav = resp.read(20_000_000)
+        first = _synth(sentences[0], voice)          # synchronous: a wrong voice or a dead service is reported
     except urllib.error.HTTPError as exc:
         return json.dumps({"ok": False, "error": f"voice service: {exc.read(300).decode('utf-8', 'replace')}"})
     except (urllib.error.URLError, OSError) as exc:
@@ -368,15 +456,21 @@ def _say(a):
         VOICE_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = VOICE_FILE.with_suffix(".part")
         tmp.write_text(json.dumps(voice) + "\n", encoding="utf-8"); tmp.replace(VOICE_FILE)
-    try:
-        played = subprocess.run(APLAY, input=wav, capture_output=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return json.dumps({"ok": False, "error": f"could not play: {exc}"[:200]})
-    if played.returncode != 0:
-        return json.dumps({"ok": False, "error": "aplay: " + played.stderr.decode("utf-8", "replace")[:200]})
-    return json.dumps({"ok": True, "said": text, "voice": voice, "synth_s": round(synth_s, 1),
-                       "total_s": round(time.monotonic() - t0, 1),
-                       "saved_as_my_voice": bool(a.get("save_as_my_voice"))})
+    out = {"ok": True, "said": text, "voice": voice, "sentences": len(sentences), "first_synth_s": round(synth_s, 1),
+           "saved_as_my_voice": bool(a.get("save_as_my_voice"))}
+    lock = _locked(blocking=False) if len(sentences) == 1 else None
+    if lock:                                         # one sentence and nobody speaking: say it now
+        try:
+            _play(first)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            return json.dumps({"ok": False, "error": f"could not play: {exc}"[:200]})
+        finally:
+            lock.close()
+        out["total_s"] = round(time.monotonic() - t0, 1)
+        return json.dumps(out)
+    _speak_detached(first, sentences[1:], voice)
+    out["speaking"] = "started: the rest plays in order while later sentences are made"
+    return json.dumps(out)
 
 
 NEXUS = {"iris_case_open": _case_open, "iris_case_note": _case_note, "iris_case_close": _case_close,

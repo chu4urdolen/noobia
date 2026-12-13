@@ -71,6 +71,8 @@ class Settings:
     backends: list = field(default_factory=list)
     one_round: bool = True
     max_tool_rounds: int = 3                     # rounds of tool use per chat turn (agent.max_tool_rounds)
+    speak_tool: str | None = None                # her voice tool, when not 'speak' or '<name>_speech'
+    speak_replies: bool = False                  # speak every written chat reply aloud (Tom, 2026-12-13, Iris)
     sense_tools: frozenset = frozenset()          # empty = every tool
     sense_excluded: frozenset = frozenset()
     data_tools: frozenset = frozenset()           # a call to one of these earns a second round
@@ -99,7 +101,7 @@ class Settings:
         for attr in ('sense_tools', 'sense_excluded', 'data_tools', 'speech_tools'):
             if attr in a:
                 setattr(s, attr, frozenset(a[attr]))
-        for attr in ('one_round', 'action_phrases', 'feeling_phrases', 'context_files'):
+        for attr in ('one_round', 'action_phrases', 'feeling_phrases', 'context_files', 'speak_tool', 'speak_replies'):
             if attr in a:
                 setattr(s, attr, a[attr])
         if 'max_tool_rounds' in a:
@@ -448,6 +450,18 @@ def _output_text(output):
                      for part in item.get('content', []) if part.get('type') == 'output_text').strip()
 
 
+def spoken_text(text: str) -> str:
+    """A written reply as it should be heard: no tool lists, markdown marks, bullets or headings."""
+    t = re.sub(r'\s*\[tools:[^\]]*\]', '', text or '')
+    t = re.sub(r'```.*?```', ' ', t, flags=re.S)
+    t = re.sub(r'!?\[([^\]]*)\]\([^)]*\)', r'\1', t)          # [label](url) -> label
+    t = re.sub(r'^\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)', '', t, flags=re.M)
+    t = re.sub(r'[*_`~]{1,3}', '', t)
+    t = re.sub(r'([^.!?:;,\s])[ \t]*\n\s*', r'\1. ', t.strip())   # each line is its own sentence
+    t = re.sub(r'\s+', ' ', t).strip()
+    return re.sub(r'([.!?])\s*\.', r'\1', t)
+
+
 def one_round_answer(output, calls):
     """The reply of a one-call reaction: her words, without asking the model again."""
     text = _output_text(output)
@@ -665,7 +679,12 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     else:
         exclude = frozenset()
     speech = s.speech_tools
-    speak_tool = next((t for t in ('speak', f'{s.name.lower()}_speech') if t in entries), None)
+    speak_tool = next((t for t in (s.speak_tool, 'speak', f'{s.name.lower()}_speech') if t and t in entries), None)
+    speak_replies = bool(s.speak_replies and speak_tool and not sense)
+    if speak_replies:
+        instructions += (f'\n\nYour voice: every written reply you give is spoken aloud on your speaker, in your '
+                         f'own voice, automatically. Do not call {speak_tool} to repeat your reply; write it the '
+                         'way you would say it (no markdown, lists or headings).')
     is_heard_speech = sense and ('you heard someone say:' in prompt.lower())
     if sense and speak_tool:
         instructions += (f'\n\nVoice rule: whenever you call any tool, always also call {speak_tool} '
@@ -819,6 +838,12 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     calls.append({'type': 'function_call', 'name': speak_tool, 'arguments': json.dumps({'text': clean})})
                     answer = clean
                     ever_spoke = True
+            if speak_replies:
+                spoken = spoken_text(answer)
+                if spoken:
+                    sp = catalog.run(speak_tool, {'text': spoken}, exclude)
+                    if record:
+                        record({'event': 'tool', 'name': speak_tool, 'ok': sp.get('ok', False), 'reply': True})
             record_conversation_turn(prompt, answer, [c.get('name') for c in calls],
                                      base=base, model=model, key=key, send=send)
             _log_stream_agent(prompt, model, calls, answer, time.time() - t0, 'SENSE' if sense else 'CHAT')

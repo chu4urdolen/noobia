@@ -39,7 +39,10 @@ SOX = shutil.which("sox") or "/usr/bin/sox"
 DEFAULT_VOICE = "en_GB-alba-medium"
 VOICE_RE = re.compile(r"^[A-Za-z]{2}_[A-Za-z]{2}-[a-z0-9_]+-(x_low|low|medium|high)$")
 MAX_TEXT = 800
-LOCK = threading.Lock()
+# Sentences of one reply are synthesized side by side (like Rose's voice pipeline); a few at
+# a time keeps them inside the unit's CPUQuota (200%) without queueing a whole reply.
+PARALLEL = max(1, min(int(os.environ.get("NEXUS_VOICE_PARALLEL", "3")), 8))
+LOCK = threading.BoundedSemaphore(PARALLEL)
 
 
 def voices() -> list[str]:

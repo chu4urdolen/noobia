@@ -150,6 +150,37 @@ class AgentTest(unittest.TestCase):
         cfg = {"version": 2, "name": "iris", "agent": {"max_tool_rounds": 99}}
         self.assertEqual(Settings.from_noob(Noob.from_v2(cfg)).max_tool_rounds, 8)   # clamped
 
+    def _chat_reply(self, **over):
+        payloads, spoken = [], []
+
+        def send(base, key, payload):
+            payloads.append(payload)
+            return {'status': 'completed', 'output': [{
+                'type': 'message', 'content': [{'type': 'output_text', 'text': '**Hi** Tom!\n- I am here'}]}]}
+        la.use(lynx_settings(conversation_file=Path(self.tmp.name) / "conversation.json", **over))
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = self._catalog(Path(directory))
+            real = catalog.run
+            catalog.run = lambda name, args, *a, **k: (spoken.append((name, args)), real(name, args, *a, **k))[1]
+            answer = respond('CHAT: Tom: hello', catalog=catalog,
+                             choose=lambda: ('http://local', 'model', 'secret'), send=send)
+        return payloads, spoken, answer
+
+    def test_speak_replies_speaks_the_written_chat_reply_once(self):
+        payloads, spoken, answer = self._chat_reply(speak_replies=True, speak_tool='speak')
+        self.assertEqual(answer, '**Hi** Tom!\n- I am here')          # the page still gets the text
+        self.assertEqual(spoken, [('speak', {'text': 'Hi Tom! I am here'})])
+        self.assertIn('spoken aloud', payloads[0]['instructions'])
+
+    def test_replies_are_not_spoken_unless_asked(self):
+        payloads, spoken, _ = self._chat_reply()
+        self.assertEqual(spoken, [])
+        self.assertNotIn('spoken aloud', payloads[0]['instructions'])
+
+    def test_spoken_text_drops_markdown(self):
+        self.assertEqual(la.spoken_text('# Title\n**Bold** and `code` [tools: x]\n1. first\n2. second.'),
+                         'Title. Bold and code. first. second.')
+
     def test_sense_job_is_one_call_with_a_tool_and_no_thinking(self):
         for prompt in ('SENSE: You see a cat.', '[sense] legacy job ... cat'):
             payloads = self._run(prompt)

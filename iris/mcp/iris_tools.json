@@ -660,14 +660,14 @@
       "name": "iris_say",
       "status": "local",
       "timeout": 65,
-      "description": "Iris: say something out loud on her own speaker. Nexus's voice service turns the text into speech in her voice (Alba, pitched up 500 cents, chosen by Tom on 2026-12-13; it is hers to change) and her NanoPi plays it. To try another voice, pass voice / pitch_cents / rate; add save_as_my_voice=true to keep it. Voices: en_GB-alba-medium, en_GB-southern_english_female-low, en_US-hfc_female-medium, en_US-lessac-medium, en_US-ljspeech-medium (Kristin is Lynx's and Cori is Rose's).",
+      "description": "Iris: say something out loud on her own speaker. Nexus's voice service turns the text into speech in her voice (Alba, pitched up 500 cents, chosen by Tom on 2026-12-13; it is hers to change) and her NanoPi plays it. Long text is spoken sentence by sentence: the first plays while the next ones are made, so she starts talking quickly; it then finishes in the background, one utterance at a time. To try another voice, pass voice / pitch_cents / rate; add save_as_my_voice=true to keep it. Voices: en_GB-alba-medium, en_GB-southern_english_female-low, en_US-hfc_female-medium, en_US-lessac-medium, en_US-ljspeech-medium (Kristin is Lynx's and Cori is Rose's).",
       "inputSchema": {
         "type": "object",
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 800,
-            "description": "What to say, up to 800 characters"
+            "maxLength": 4000,
+            "description": "What to say, up to 4000 characters"
           },
           "voice": {
             "type": "string",

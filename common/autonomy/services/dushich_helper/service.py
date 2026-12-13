@@ -4,12 +4,15 @@
 Gives any autonomous Noob (Lynx, Rose, Iris, future NanoPi/ESP32 Noobs) a clean,
 plug-and-play HTTP route to delegate bounded coding tasks to Dushich on Nexus.
 
-Supports three explicit task kinds:
+Supports four explicit task kinds:
 - `script`: bounded standalone script + self-test in the job workdir.
 - `tool`: single-file drop-in Noobia tool (`# NOOBIA_TOOL: {...}` header, JSON stdin/stdout,
   self-tested) ready for safe `install_tool` into `/var/lib/noobia/tools/`.
 - `service`: background sense service package (`<name>_service.py`, OpenRC `.initd`, unit tests,
   `pattern.json` snippet, and `PACKET.md` install packet with SHA-256 hashes, verify, and rollback).
+- `vm`: STRICTLY DRAFT-ONLY NoobRuntime VM program draft for an ESP32 Noob (e.g. Iris):
+  `<name>.hex` (VM version-1 bytecode), annotated `<name>.asm.txt`, and `LOAD_PLAN.md`
+  (attended load command + local stop). Never auto-loads, flashes, or reboots anything.
 
 Maintains per-Noob rolling history with automatic compaction (`history.json`) so Dushich
 remembers prior work for that Noob without bloating his context window, and records exact
@@ -53,7 +56,7 @@ MAX_TASK_CHARS = 2000
 MAX_CONTEXT_CHARS = 3000
 HISTORY_RECENT_MAX = 4
 HISTORY_SUMMARY_MAX_CHARS = 1200
-VALID_KINDS = frozenset({"script", "tool", "service"})
+VALID_KINDS = frozenset({"script", "tool", "service", "vm"})
 NOOB_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 JOB_ID_RE = re.compile(r"^[a-f0-9]{12}$")
 
@@ -87,6 +90,14 @@ def _kind_instructions(kind: str) -> list[str]:
             "Deliverable kind: BACKGROUND SENSE SERVICE INSTALL PACKET.",
             "- Create inside the workdir: `<name>_service.py` (emits `NOOBIA P<n> <sense> <event> ... | <text>` via `syslog.LOG_USER`/`syslog.LOG_NOTICE`, `ident='noobia-sense'`, with hysteresis/cooldown, Principle 10 compliant — never reboots/powers off), `<name>.initd` (OpenRC), `test_<name>.py` (passing unit tests), `pattern.json` (autonomy pattern snippet), and `PACKET.md` (SHA-256 hashes, modes, preflight, install, verify, disable switch, rollback, power-mode integration).",
             "- Run the unit tests and confirm they pass.",
+        ]
+    if kind == "vm":
+        return [
+            "Deliverable kind: NOOBRUNTIME VM PROGRAM DRAFT (ESP32 Noob, e.g. Iris). STRICTLY DRAFT-ONLY.",
+            "- Study the target Noob's reference first: /noobia/iris/COMMANDS.md (VM + native calls), /noobia/iris/NATIVE_INTERFACE_NOTES.md, and the existing programs in /noobia/iris/programs/ (each .hex plus its annotated .asm and catalog.json entries).",
+            "- Deliverables, all inside the workdir: (1) `<name>.hex` — VM version-1 bytecode as wire-ready hex, using ONLY function IDs that are registered for that Noob (check /noobia/iris/config/functions.json and /noobia/iris/programs/catalog.json); (2) `<name>.asm.txt` — an annotated listing explaining every instruction/sequence, like the .asm files beside existing programs; (3) `LOAD_PLAN.md` — the exact ATTENDED load commands through the broker (e.g. `irisctl vm-load <name>` then `irisctl vm-run`), the local stop (`irisctl vm-stop` / `RESET_VM`), and a clear DRAFT-ONLY statement that loading requires Iris's explicit approval plus Tom's attendance.",
+            "- Validate what can be validated on the host (byte length, referenced function IDs exist, opcodes match existing examples, `node /noobia/iris/tools/update-vm-catalog.mjs --check` if a catalog copy was updated in the workdir); say honestly what could NOT be validated without the device.",
+            "- NEVER load, flash, reboot, or otherwise act on the ESP32 or any device. No network calls to the device. Drafts only; the Noob approves every program before it ever touches her VM.",
         ]
     return [
         "Deliverable kind: STANDALONE SCRIPT.",

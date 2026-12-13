@@ -7,9 +7,9 @@ change to `noob-neod`, udev/GPIO, or the relay.
 ## What this packet installs (root-free under `/home/iris/`)
 
 Built by `iris/autonomy/build_harness_packet.py` into ignored
-`iris/private/harness-staging/iris-harness-v1-ba7c9fe2a139/` (46 files,
+`iris/private/harness-staging/iris-harness-v1-9f34389130b4/` (46 files,
 `MANIFEST.json` SHA-256
-`ba7c9fe2a139e86dc2e203974d446347b407e3d038c6fb61a8509d067f1a3a19`):
+`9f34389130b426a5a8d961eedbac3b7f38cc14a67ef5f9cc1e65feda8da44df5`):
 
 - Shared `common/autonomy/*.py` and `common/autonomy/agent/*.py` (incl. `#1204/#1372`
   durable pre-call `action_ledger.py` + `replay.py`) -> `/home/iris/noobia/autonomy/`
@@ -30,13 +30,16 @@ Built by `iris/autonomy/build_harness_packet.py` into ignored
 
 1. On Nexus: `python3 -m unittest discover -s /noobia/iris/autonomy -p 'test_harness_packet.py' -v`
    (3/3 OK) and `git diff --check`.
-2. Verify `MANIFEST.json` SHA-256 matches `ba7c9fe2a139e86dc2e203974d446347b407e3d038c6fb61a8509d067f1a3a19`.
+2. Verify `MANIFEST.json` SHA-256 matches `9f34389130b426a5a8d961eedbac3b7f38cc14a67ef5f9cc1e65feda8da44df5`.
 3. On Iris (`ssh -p 2222 -o HostKeyAlias=10.42.77.28 iris@127.0.0.1`):
    - Confirm `id iris` (UID 1000), `>= 256 MiB` free disk, no thermal alarm,
      `curl -sS http://192.168.100.106:8080/health` returns `{"status":"ok"}`.
+   - Confirm Nexus inference key `/home/iris/iris-noobia/keys/brain.key` is provisioned
+     out-of-band (from Nexus `/home/aria/.config/noobia/gpt-oss-20b.api-key`, never in Git
+     or this manifest) and verify `stat -c '%U %a %s' /home/iris/iris-noobia/keys/brain.key`
+     shows `iris 600` and size `> 0`.
    - Confirm T3 (`T3_ROUTE_INSTALL.md`) is installed (`forge_say.py` verified).
-   - Confirm Aria's H0 baseline and broker cutover (`BROKER_PACKET.md`) are complete before
-     starting Phase 2.
+   - Confirm broker cutover (`BROKER_PACKET.md`) is complete and healthy.
 
 ## Two-phase install & activation
 
@@ -45,10 +48,11 @@ Built by `iris/autonomy/build_harness_packet.py` into ignored
 ```sh
 mkdir -p /home/iris/iris-noobia/{jobs,memory,autonomy,keys}
 chmod 700 /home/iris/iris-noobia/{jobs,memory,autonomy,keys}
+test -s /home/iris/iris-noobia/keys/brain.key && stat -c '%U %a' /home/iris/iris-noobia/keys/brain.key
 python3 /home/iris/.local/state/noobia/broker-stage/packet_apply.py \
   --state /home/iris/.local/state/noobia/packet-apply \
-  install /home/iris/.local/state/noobia/harness-stage/iris-harness-v1-ba7c9fe2a139/MANIFEST.json \
-  --from /home/iris/.local/state/noobia/harness-stage/iris-harness-v1-ba7c9fe2a139 \
+  install /home/iris/.local/state/noobia/harness-stage/iris-harness-v1-9f34389130b4/MANIFEST.json \
+  --from /home/iris/.local/state/noobia/harness-stage/iris-harness-v1-9f34389130b4 \
   --root /
 systemctl --user daemon-reload
 systemctl --user enable --now iris-agent-worker.service
@@ -66,8 +70,10 @@ Verify first:
 python3 /noobia/common/forge_talk/forge_say.py --consent-status Iris harness_enrollment
 ```
 Must return `"consented": true`. Only then:
-1. Install `iris-agent-tools-v1` (per `iris/mcp/AGENT_TOOLS_PACKET.md`, already staged).
-2. Enable and start `iris-autonomyd.service`:
+1. Validate config and senses wiring (`iris_env`, `iris_sound`, `iris_link`) with zero side effects:
+   `/home/iris/iris-noobia/bin/iris-autonomyd --check` (must exit 0).
+2. Install `iris-agent-tools-v1` (per `iris/mcp/AGENT_TOOLS_PACKET.md`, already staged).
+3. Enable and start `iris-autonomyd.service`:
    `systemctl --user enable --now iris-autonomyd.service`
 
 ## Disable and rollback

@@ -119,7 +119,7 @@ def _noob_config() -> dict:
             "kill_switch": "/home/iris/iris-noobia/autonomy/disable",
             "interval_s": 1.0,
         },
-        "senses": ["distance", "light", "climate", "sound", "ir", "wifi"],
+        "senses": ["iris_env", "iris_sound", "iris_link"],
     }
 
 

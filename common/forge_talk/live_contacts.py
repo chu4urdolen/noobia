@@ -32,7 +32,7 @@ for _p in (Path(__file__).resolve().parent, NOOBIA / "common/autonomy", Path("/u
         sys.path.insert(0, str(_p))
 import contacts  # noqa: E402
 
-TALKABLE = ("aria", "banshee", "gwyn", "dushich", "lynx", "argus")
+TALKABLE = ("aria", "banshee", "gwyn", "dushich", "lynx", "argus", "iris")
 PROBE_TIMEOUT_S = 0.6
 INTERVAL_S = 30
 SAVING_INTERVAL_S = 300

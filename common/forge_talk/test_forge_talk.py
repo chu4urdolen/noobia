@@ -580,6 +580,9 @@ class IrisRouteAndConsent(unittest.TestCase):
             os.environ["FORGE_TALK_OUTBOX"] = self.old_env
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_iris_is_messageable_in_the_live_contact_book(self):
+        self.assertEqual(lc.talk_key("Iris"), "iris")   # Lynx saw her as unreachable (2026-12-13)
+
     def test_iris_registered_remote_and_not_in_finished_quorum(self):
         iris = ft.find("Iris")
         self.assertEqual(iris.key, "iris")

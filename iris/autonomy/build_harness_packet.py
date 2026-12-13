@@ -28,6 +28,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 COMMON_AUTONOMY = REPO / "common" / "autonomy"
 IRIS_READERS = REPO / "iris" / "senses" / "readers.py"
+IRIS_ADAPTER = REPO / "iris" / "autonomy" / "iris_adapter.py"
+IRIS_PATTERNS = REPO / "iris" / "autonomy" / "patterns.json"
 IRIS_AGENTS_MD = REPO / "iris" / "AGENTS.md"
 CONTACT_BOOK = REPO / "common" / "CONTACT-BOOK.md"
 
@@ -90,6 +92,11 @@ def _noob_config() -> dict:
         },
         "autonomy": {
             "aigel_enabled": False,
+            "adapter": {
+                "path": "/home/iris/noobia",
+                "spec": "iris_adapter:IrisAdapter",
+                "state_dir": "/home/iris/iris-noobia/adapter",
+            },
             "ranker": {
                 "store_file": "/home/iris/iris-noobia/autonomy/patterns.json",
                 "store_capacity": 200,
@@ -263,8 +270,10 @@ def _collect_runtime_files() -> dict[str, tuple[bytes, str]]:
         b"from pathlib import Path\n__path__ = [str(Path(__file__).resolve().parent.parent)]\n",
         "0644",
     )
-    # Iris-specific sensekit readers (T1)
+    # Iris-specific sensekit readers (T1), adapter, and starter patterns
     files[str(HOME_REL / "noobia" / "iris_readers.py")] = (IRIS_READERS.read_bytes(), "0644")
+    files[str(HOME_REL / "noobia" / "iris_adapter.py")] = (IRIS_ADAPTER.read_bytes(), "0644")
+    files[str(APP_REL / "autonomy" / "patterns.json")] = (IRIS_PATTERNS.read_bytes(), "0644")
     # Contact book copy for Nexus:8080 resolution
     files[str(APP_REL / "CONTACT-BOOK.md")] = (CONTACT_BOOK.read_bytes(), "0644")
     # Provisional AGENTS.md (clearly provisional until Iris revises via T3)

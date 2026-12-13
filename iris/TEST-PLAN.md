@@ -54,7 +54,7 @@ This records what works today, so we can prove each later step broke nothing.
 | Iris can speak and see (Tom's next touchpoint) | team | 🟢 tools live on Iris: iris_say (voice: Alba +500 cents, Tom's pick; nexus_voice :5053 live) and iris_look (65 s; captions via :5051); speaker heard by Tom (H0.9 ✅) | aff0d275, 71d21345, #1477 |
 | Invitation + her answers (Stage A gate) | Banshee / Iris | ⏳ Part 1 answered, Part 2 sent; harness_enrollment consent pending | #1469 |
 | Iris's agent tools (24 + forge_say) | Banshee install, Dushich review | ✅ installed: iris-agent-tools-v1-d56f7732ba26 (51 files), installed runtime = repo (sha 3b902e7f) | #1478 |
-| Stage F flash 0.8.0-guardian (7 planned tools) | Gwyn + Tom (attended) | ⏸ deferred to Tom's next session | iris/backups/iris-0.8.0-guardian-build |
+| Stage F flash 0.8.0-guardian (7 planned tools) | Gwyn + Tom (attended) | ✅ flashed 2026-12-13 21:04 (Iris consented); F.0 F.1(USB) F.2 F.4(get) F.7(slots) ✅, F.8 flipped; F.3 F.5 F.6 with Iris, BLE check open | iris/backups/iris-0.8.0-guardian-build, iris/private/stage-f |
 
 ## Stage M: link monitoring (Gwyn), running from H0 on
 

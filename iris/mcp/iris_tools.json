@@ -80,7 +80,7 @@
   "tools": [
     {
       "name": "iris_observe",
-      "status": "planned",
+      "status": "existing",
       "nrp": {
         "function": "OBSERVE_SNAPSHOT"
       },
@@ -335,7 +335,7 @@
     },
     {
       "name": "iris_notify_agent",
-      "status": "planned",
+      "status": "existing",
       "nrp": {
         "function": "AGENT_NOTIFY",
         "args": [
@@ -366,7 +366,7 @@
     },
     {
       "name": "iris_duty_mode",
-      "status": "planned",
+      "status": "existing",
       "nrp": {
         "function": "DUTY_MODE_SET",
         "args": [
@@ -394,7 +394,7 @@
     },
     {
       "name": "iris_phrase_set",
-      "status": "planned",
+      "status": "existing",
       "nrp": {
         "function": "PHRASE_SET",
         "args": [
@@ -425,7 +425,7 @@
     },
     {
       "name": "iris_phrase_say",
-      "status": "planned",
+      "status": "existing",
       "nrp": {
         "function": "PHRASE_SAY",
         "args": [
@@ -460,7 +460,7 @@
     },
     {
       "name": "iris_light_pattern_set",
-      "status": "planned",
+      "status": "existing",
       "nrp": {
         "function": "LIGHT_PATTERN_SET",
         "args": [
@@ -492,7 +492,7 @@
     },
     {
       "name": "iris_light_pattern_play",
-      "status": "planned",
+      "status": "existing",
       "nrp": {
         "function": "LIGHT_PATTERN_PLAY",
         "args": [

@@ -19,7 +19,7 @@ from tool_registry import ToolRegistry  # noqa: E402
 
 
 class AgentToolsTest(unittest.TestCase):
-    def test_build_discovers_all_catalogue_tools_including_planned(self):
+    def test_build_discovers_all_catalogue_tools(self):
         catalogue = json.loads((HERE / "iris_tools.json").read_text())
         with tempfile.TemporaryDirectory() as tmp:
             stage = build(Path(tmp))
@@ -28,17 +28,25 @@ class AgentToolsTest(unittest.TestCase):
             reg = ToolRegistry([stage / "var/lib/noobia/tools"])
             self.assertEqual(set(reg.discover()), {t["name"] for t in catalogue["tools"]})
             self.assertEqual(len(json.loads(manifest)["files"]), 3 + 2 * len(catalogue["tools"]))
-            self.assertIn("planned", reg.discover()["iris_observe"]["description"])
+            # Stage F flashed 0.8.0-guardian (2026-12-13): the guardian tools are no longer planned.
+            self.assertNotIn("planned", reg.discover()["iris_observe"]["description"])
             with self.assertRaises(FileExistsError):
                 build(Path(tmp))
 
-    def test_planned_tool_answers_without_a_broker(self):
+    def test_planned_tool_answers_without_calling_the_firmware(self):
+        import iris_tools
+        tool = {"status": "planned", "nrp": {"function": "FUTURE_FN"}, "inputSchema": {"properties": {}}}
+        answer = json.loads(iris_tools._nrp_handler(tool, {"299": {"name": "FUTURE_FN"}})({}))
+        self.assertEqual((answer["ok"], answer["status"]), (False, "planned"))
+        self.assertIn("function 299", answer["detail"])
+
+    def test_existing_tool_without_a_broker_fails_clearly(self):
         env = os.environ.copy()
         env["IRIS_NRP_SOCKET"] = "/nonexistent/iris.sock"
         proc = subprocess.run([sys.executable, str(HERE / "agent_tool.py"), "iris_observe"],
                               input="{}", text=True, capture_output=True, timeout=5, env=env)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(json.loads(proc.stdout)["status"], "planned")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("unavailable", proc.stdout + proc.stderr)
 
     def test_local_casebook_and_argument_bounds(self):
         with tempfile.TemporaryDirectory() as tmp:

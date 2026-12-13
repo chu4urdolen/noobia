@@ -2,7 +2,7 @@
 
 A message goes into Iris's chat queue on her NanoPi the same way Forge talk delivers it
 (forge_talk.deliver_iris); her written answer is read back from that job's .done file.
-History is her own conversation file, filtered to the page's messages. Nothing is
+History is her own conversation file plus the forge_say messages she sent. Nothing is
 stored on Nexus. Every SSH call is bounded."""
 
 from __future__ import annotations
@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import sys
+from datetime import datetime
 from pathlib import Path
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
@@ -66,14 +68,62 @@ def job(job_id: str) -> dict:
     return {"job": job_id, "done": True, "ok": bool(d.get("ok")), "text": str(d.get("text", "")).strip()}
 
 
-def history(limit: int = 20) -> dict:
-    """The page's exchanges from Iris's own conversation file, newest last."""
+def _said(limit: int) -> list[dict]:
+    """What Iris sent with forge_say, from Forge talk's delivery records on Nexus (read-only)."""
+    try:
+        conn = sqlite3.connect(f"file:{forge_talk.TALK_DB}?mode=ro", uri=True, timeout=2)
+        try:
+            rows = conn.execute("SELECT at, target, text FROM messages WHERE sender = 'Iris' "
+                                "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for at, target, text in reversed(rows):
+        try:
+            ts = datetime.fromisoformat(at).timestamp()
+        except (TypeError, ValueError):
+            continue
+        text = re.sub(r"^Iris:\s*", "", text or "").strip()
+        out.append({"kind": "forge_say", "ts": ts, "to": target, "text": text})
+    return out
+
+
+def _norm(text: str) -> str:
+    return " ".join(str(text).split())[:120]
+
+
+def history(limit: int = 40) -> dict:
+    """Everything Iris said, newest last (Tom, 2026-12-13): her replies to prompts (the page's,
+    other Noobs' chats, and her senses), and the messages she sent with forge_say. Both are
+    spoken aloud on her speaker. ``turns`` keeps the page's own exchanges."""
     raw = _ssh(f"cat {CONVERSATION}", timeout=15)
     try:
         turns = json.loads(raw).get("turns", [])
     except (json.JSONDecodeError, AttributeError):
         turns = []
     prefix = f"CHAT: {SENDER}: "
-    rows = [{"ts": t.get("ts"), "message": t["prompt"][len(prefix):], "reply": t.get("reply", "")}
-            for t in turns if isinstance(t, dict) and str(t.get("prompt", "")).startswith(prefix)]
-    return {"turns": rows[-limit:]}
+    page, items = [], []
+    for t in turns:
+        if not isinstance(t, dict):
+            continue
+        prompt, reply = str(t.get("prompt", "")), str(t.get("reply", ""))
+        if prompt.startswith(prefix):
+            row = {"ts": t.get("ts"), "message": prompt[len(prefix):], "reply": reply}
+            page.append(row)
+            items.append({"kind": "page", **row})
+            continue
+        chat = re.match(r"CHAT:\s*([^:]{1,80}):\s*(.*)", prompt, re.S)
+        source, text = (chat.group(1).strip(), chat.group(2)) if chat else ("her senses", re.sub(r"^SENSE:\s*", "", prompt))
+        items.append({"kind": "reply", "ts": t.get("ts"), "from": source,
+                      "prompt": " ".join(text.split())[:300], "reply": reply})
+    replies = {_norm(i["reply"]): i for i in items if i["kind"] == "reply"}
+    for said in _said(limit):
+        same = replies.get(_norm(said["text"]))
+        if same is not None:          # her chat reply, routed back to its sender through Forge talk
+            same["sent_to"] = said["to"]
+        else:
+            items.append(said)
+    items.sort(key=lambda i: i.get("ts") or 0)
+    return {"items": items[-limit:], "turns": page[-limit:]}

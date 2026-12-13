@@ -684,19 +684,24 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         exclude = frozenset()
     speech = s.speech_tools
     speak_tool = next((t for t in (s.speak_tool, 'speak', f'{s.name.lower()}_speech') if t and t in entries), None)
-    speak_replies = bool(s.speak_replies and speak_tool and not sense)
+    # speak_replies (Tom, 2026-12-13, Iris): she has no talk tool. She speaks in two ways only,
+    # both read aloud automatically: her written reply to a prompt, and her forge_say messages.
+    # Her speech tools stay runnable by the agent itself but are hidden from her model.
+    speak_replies = bool(s.speak_replies and speak_tool)
+    model_exclude = exclude | (frozenset(t for t in speech | {speak_tool} if t in entries)
+                               if speak_replies else frozenset())
     if speak_replies:
-        instructions += (f'\n\nYour voice: every written reply you give is spoken aloud on your speaker, in your '
-                         f'own voice, automatically. Do not call {speak_tool} to repeat your reply; write it the '
-                         'way you would say it (no markdown, lists or headings).')
+        instructions += ('\n\nYour voice: you have no speaking tool. Every written reply you give is spoken aloud '
+                         'on your speaker, in your own voice, automatically, and so is every message you send '
+                         'with forge_say. Write your reply the way you would say it (no markdown, lists or headings).')
     is_heard_speech = sense and ('you heard someone say:' in prompt.lower())
-    if sense and speak_tool:
+    if sense and speak_tool and not speak_replies:
         instructions += (f'\n\nVoice rule: whenever you call any tool, always also call {speak_tool} '
                          'in the same turn with a brief, natural sentence in your own words.')
     if sense and not is_heard_speech:
         last_two = [t for item in conv['turns'][-2:] for t in (item.get('tools') or []) if t not in speech]
         avoid = f" (you just used {', '.join(dict.fromkeys(last_two))})" if last_two else ""
-        picks = ', '.join(free_time_picks(entries, exclude, conv['turns'], speech))
+        picks = ', '.join(free_time_picks(entries, model_exclude, conv['turns'], speech))
         instructions += (f'\n\nFree-time note: nobody is talking to you right now, so this is your own time to play, create, or explore. '
                          f'You do not need to just report routine Wi-Fi or darkness alerts{avoid}. '
                          + (f'You have not tried {picks} lately - feel free to play with one of them if the mood strikes!' if picks else ''))
@@ -715,7 +720,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                 })
         is_last = round_idx == max_rounds - 1
         payload = {'model': model, 'instructions': instructions, 'input': turn,
-                   'tools': catalog.definitions(exclude, notes), 'parallel_tool_calls': True,
+                   'tools': catalog.definitions(model_exclude, notes), 'parallel_tool_calls': True,
                    'store': False, 'max_output_tokens': 600 if one_round else 1200}
         if 'api.openai.com' not in base:
             payload['reasoning'] = NO_THINKING   # Qwen on Ollama: answer, do not think aloud
@@ -738,7 +743,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     args = json.loads(call.get('arguments', '{}'))
                 except (ValueError, TypeError):
                     return {'ok': False, 'error': 'Invalid JSON arguments'}
-                return catalog.run(call['name'], args, exclude, call_id=call.get('call_id'))
+                return catalog.run(call['name'], args, model_exclude, call_id=call.get('call_id'))
 
             if len(calls) > 1:
                 with ThreadPoolExecutor(max_workers=min(len(calls), 6)) as pool:
@@ -749,7 +754,8 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                 if record:
                     record({'event': 'tool', 'name': call['name'], 'ok': answer.get('ok', False)})
                 turn.append({'type': 'function_call_output', 'call_id': call['call_id'], 'output': json.dumps(answer)})
-            has_speech = any(c.get('name') in speech for c in calls)
+            # With speak_replies her speech tools are hidden: a call to one was refused, so it is not speech.
+            has_speech = not speak_replies and any(c.get('name') in speech for c in calls)
             if has_speech:
                 ever_spoke = True
             spoken_now = one_round_answer(output, calls) if has_speech else ''
@@ -814,12 +820,13 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             any_tool_ok = any(a.get('ok') for a in answers)
             need_followup_for_voice = sense and bool(speak_tool) and any_tool_ok and not ever_spoke
             if (need_followup_for_data or need_followup_for_voice) and not is_last:
+                how = '' if speak_replies else f', using {speak_tool}'
                 if need_followup_for_data and speak_tool and not ever_spoke:
                     turn.append({'role': 'user',
-                                 'content': f'Now briefly comment aloud on what the tool returned, using {speak_tool}.'})
+                                 'content': f'Now briefly comment aloud on what the tool returned{how}.'})
                 elif need_followup_for_voice and not has_data:
                     turn.append({'role': 'user',
-                                 'content': f'Now say one brief, natural sentence aloud about what you just did, using {speak_tool}.'})
+                                 'content': f'Now say one brief, natural sentence aloud about what you just did{how}.'})
                 continue
             has_action = any(c.get('name') not in speech for c in calls)
             if one_round or (ever_spoke and has_action) or (is_heard_speech and ever_spoke):
@@ -833,7 +840,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             raise RuntimeError('Inference response incomplete')
         answer = _output_text(output)
         if answer:
-            if sense and speak_tool and not ever_spoke:
+            if sense and speak_tool and not ever_spoke and not speak_replies:
                 clean = re.sub(r'\s*\[tools:[^\]]*\]', '', answer).strip()
                 if clean:
                     sp = catalog.run(speak_tool, {'text': clean}, exclude)
@@ -843,6 +850,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     answer = clean
                     ever_spoke = True
             if speak_replies:
+                answer = re.sub(r'\s*\[tools:[^\]]*\]', '', answer).strip() or answer
                 spoken = spoken_text(answer)
                 if spoken:
                     sp = catalog.run(speak_tool, {'text': spoken}, exclude)

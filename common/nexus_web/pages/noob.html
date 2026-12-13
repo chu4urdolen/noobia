@@ -29,6 +29,7 @@
             background: var(--surface-2); margin: 7px 0; }
   .bubble.mine { border-left: 3px solid var(--accent); }
   .bubble.noob { border-left: 3px solid var(--good); }
+  .bubble.other { border-left: 3px solid var(--muted, #888); opacity: .75; font-size: 13px; }
   .bubble strong { display: block; font-size: 12px; margin-bottom: 3px; }
   #chat-form textarea { width: 100%; min-height: 70px; resize: vertical; margin-top: 10px; font: inherit; }
 </style>
@@ -212,9 +213,9 @@ async function load() {
 // Page chat: only Noobs with a chat bridge on Nexus (Iris for now).
 const CHAT = { iris: "Iris" };
 const chatSlug = location.pathname.split("/").filter(Boolean)[1] || "";
-function bubble(who, text) {
+function bubble(who, text, label) {
   const log = document.getElementById("chatlog");
-  const node = el("div", { class: "bubble " + who }, el("strong", {}, who === "mine" ? "You" : CHAT[chatSlug]), text);
+  const node = el("div", { class: "bubble " + who }, el("strong", {}, label || (who === "mine" ? "You" : CHAT[chatSlug])), text);
   log.append(node); log.scrollTop = log.scrollHeight;
   return node;
 }
@@ -223,8 +224,17 @@ async function chatHistory() {
     const reply = await fetch("/api/v1/noob/" + chatSlug + "/history", { cache: "no-store" });
     const data = await reply.json();
     if (!reply.ok) throw new Error(data.error || "HTTP " + reply.status);
-    for (const t of data.turns) { bubble("mine", t.message); bubble("noob", t.reply); }
-    if (!data.turns.length) document.getElementById("chat-status").textContent = "No page conversation yet.";
+    // Everything she said, all spoken aloud: replies to prompts (yours, other Noobs', her senses) and forge_say.
+    document.getElementById("chatlog").replaceChildren();
+    const name = CHAT[chatSlug];
+    for (const t of data.items || []) {
+      if (t.kind === "page") { bubble("mine", t.message); bubble("noob", t.reply, name + " · reply"); }
+      else if (t.kind === "reply") {
+        bubble("other", t.prompt, t.from === "her senses" ? "Her senses" : t.from);
+        bubble("noob", t.reply, name + " · reply" + (t.sent_to ? " to " + t.sent_to : ""));
+      } else if (t.kind === "forge_say") bubble("noob", t.text, name + " → " + t.to + " · forge_say");
+    }
+    document.getElementById("chat-status").textContent = (data.items || []).length ? "" : "Nothing said yet.";
   } catch (err) { document.getElementById("chat-status").textContent = "History: " + err.message; }
 }
 async function waitFor(job, pending) {
@@ -252,6 +262,8 @@ if (CHAT[chatSlug]) {
   document.querySelector(".chat-name").textContent = CHAT[chatSlug];
   document.getElementById("message").placeholder = "Say something to " + CHAT[chatSlug] + "…";
   chatHistory();
+  // New replies and forge_say messages appear without a reload (not while a message is on its way).
+  setInterval(() => { if (!document.getElementById("send").disabled) chatHistory(); }, 30000);
   document.getElementById("chat-form").addEventListener("submit", async event => {
     event.preventDefault();
     const box = document.getElementById("message"), text = box.value.trim(), status = document.getElementById("chat-status");

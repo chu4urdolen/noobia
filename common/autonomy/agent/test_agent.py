@@ -172,6 +172,37 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(spoken, [('speak', {'text': 'Hi Tom! I am here'})])
         self.assertIn('spoken aloud', payloads[0]['instructions'])
 
+    def test_speak_replies_hides_her_talk_tool_from_the_model(self):
+        # Tom 2026-12-13: Iris has no talk tool; she speaks only through replies and forge_say.
+        payloads, _, _ = self._chat_reply(speak_replies=True, speak_tool='speak')
+        names = {t.get('name') for t in payloads[0]['tools']}
+        self.assertNotIn('speak', names)
+        self.assertIn('no speaking tool', payloads[0]['instructions'])
+        self.assertIn('forge_say', payloads[0]['instructions'])
+
+    def test_speak_replies_speaks_a_sense_reply_once_without_a_voice_rule(self):
+        payloads, spoken = [], []
+
+        def send(base, key, payload):
+            payloads.append(payload)
+            if len(payloads) == 1:
+                return {'status': 'completed', 'output': [{'type': 'function_call', 'name': 'speak',
+                                                           'arguments': '{"text": "sneaky"}', 'call_id': 'c1'}]}
+            return {'status': 'completed', 'output': [{
+                'type': 'message', 'content': [{'type': 'output_text', 'text': 'It got dark.'}]}]}
+        la.use(lynx_settings(conversation_file=Path(self.tmp.name) / "conversation.json",
+                             speak_replies=True, speak_tool='speak', one_round=False))
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = self._catalog(Path(directory))
+            real = catalog.run
+            catalog.run = lambda name, args, *a, **k: (spoken.append((name, args)), real(name, args, *a, **k))[1]
+            respond('SENSE: The light went dim.', catalog=catalog,
+                    choose=lambda: ('http://local', 'model', 'secret'), send=send)
+        self.assertNotIn('Voice rule', payloads[0]['instructions'])
+        self.assertNotIn('speak', {t.get('name') for t in payloads[0]['tools']})
+        self.assertEqual(spoken[0][0], 'speak')                       # her model's call is refused...
+        self.assertEqual([a for n, a in spoken[1:] if n == 'speak'], [{'text': 'It got dark.'}])  # ...her words are spoken once
+
     def test_replies_are_not_spoken_unless_asked(self):
         payloads, spoken, _ = self._chat_reply()
         self.assertEqual(spoken, [])

@@ -47,9 +47,8 @@ def clean_for_speech(text: str) -> str:
     s = re.sub(r"https?://\S+", " ", s)
     s = re.sub(r"(?m)^\s*(?:#{1,6}\s+|>\s*|[-*•]\s+)", "", s)
     s = re.sub(r"(?m)^\s*[-*_]{3,}\s*$", " ", s)
-    s = re.sub(r"[*`~|\\^<>]+", "", s)
-    s = re.sub(r"[/\\]+", " ", s)
-    s = re.sub(r"_+", " ", s)
+    s = re.sub(r"[*`~|^<>]+", "", s)
+    s = re.sub(r"[/\\\-–—_]+", " ", s)
     return " ".join(s.split())
 
 

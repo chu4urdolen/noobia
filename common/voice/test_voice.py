@@ -54,16 +54,12 @@ class TestUnifiedTTS(unittest.TestCase):
                          ("en_US-ljspeech-medium", 360, 1.55, 0.0))
 
     def test_clean_for_speech_strips_markdown_and_slashes(self) -> None:
-        raw = "> **Yes**, this is `en_US/norman_medium` — see [notes](https://example.com) and a\\b *really* clean!"
+        raw = "> **Yes**, this is `en_US/norman-medium` — see [notes](https://example.com) and a\\b *really* clean!"
         cleaned = voice_svc.clean_for_speech(raw)
-        self.assertNotIn("*", cleaned)
-        self.assertNotIn("`", cleaned)
-        self.assertNotIn("/", cleaned)
-        self.assertNotIn("\\", cleaned)
-        self.assertNotIn(">", cleaned)
+        for ch in ("*", "`", "/", "\\", "-", "—", ">"):
+            self.assertNotIn(ch, cleaned)
         self.assertNotIn("https://", cleaned)
-        self.assertIn("Yes, this is en US norman medium", cleaned)
-        self.assertIn("notes", cleaned)
+        self.assertIn("Yes, this is en US norman medium see notes and a b really clean!", cleaned)
 
     def test_pipelined_stream_preserves_order(self) -> None:
         with mock.patch("common.voice.pipelined_tts.synthesize_sentence", side_effect=lambda s, **kw: s.encode()):

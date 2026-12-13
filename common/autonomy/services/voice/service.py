@@ -149,11 +149,10 @@ def clean_for_speech(text: str) -> str:
     s = re.sub(r"(?m)^\s*(?:#{1,6}\s+|>\s*|[-*•]\s+)", "", s)
     # Strip horizontal rules
     s = re.sub(r"(?m)^\s*[-*_]{3,}\s*$", " ", s)
-    # Remove markdown emphasis / code / table / backslash symbols
-    s = re.sub(r"[*`~|\\^<>]+", "", s)
-    # Turn slashes and underscores into spaces so Piper doesn't pronounce them
-    s = re.sub(r"[/\\]+", " ", s)
-    s = re.sub(r"_+", " ", s)
+    # Remove markdown emphasis / code / table symbols (keep \ / - for space replacement below)
+    s = re.sub(r"[*`~|^<>]+", "", s)
+    # Turn slashes, backslashes, dashes, and underscores into spaces
+    s = re.sub(r"[/\\\-–—_]+", " ", s)
     return " ".join(s.split())
 
 

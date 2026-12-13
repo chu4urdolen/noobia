@@ -1,0 +1,88 @@
+# Iris-1 Stage I3/T4 Autonomy & Agent Worker — Staged Install Packet
+
+Status: **staged for Dushich review** (author Banshee, 2026-12-13). No live service is
+started by staging. No ESP32 flash, no root/sudo, no new LAN listening port, and no
+change to `noob-neod`, udev/GPIO, or the relay.
+
+## What this packet installs (root-free under `/home/iris/`)
+
+Built by `iris/autonomy/build_harness_packet.py` into ignored
+`iris/private/harness-staging/iris-harness-v1-ba7c9fe2a139/` (46 files,
+`MANIFEST.json` SHA-256
+`ba7c9fe2a139e86dc2e203974d446347b407e3d038c6fb61a8509d067f1a3a19`):
+
+- Shared `common/autonomy/*.py` and `common/autonomy/agent/*.py` (incl. `#1204/#1372`
+  durable pre-call `action_ledger.py` + `replay.py`) -> `/home/iris/noobia/autonomy/`
+- Iris T1 sensekit readers (`iris/senses/readers.py`) -> `/home/iris/noobia/iris_readers.py`
+- `CONTACT-BOOK.md` and provisional `AGENTS.md` -> `/home/iris/iris-noobia/`
+- `noob.json` v2 (`brain: ["Nexus:8080/v1"]`, `model: "qwen3.8-27b"`,
+  `aigel_enabled: false`, `replay_enabled: true`, `jobs: /home/iris/iris-noobia/jobs`,
+  `tools.dir: /home/iris/iris-noobia/tools`, `tools.dropin_dir: /var/lib/noobia/tools`)
+- T3 `forge_say` tool manifest & wrapper (`forge_say.json`, `forge_say.sh`) ->
+  `/home/iris/iris-noobia/tools/`
+- Launchers `iris-agent-worker`, `iris-autonomyd` -> `/home/iris/iris-noobia/bin/`
+- Systemd **user** units (`~/.config/systemd/user/`):
+  - `iris-agent-worker.service` (`MemoryHigh=96M`, `MemoryMax=128M`)
+  - `iris-autonomyd.service` (`MemoryHigh=64M`, `MemoryMax=96M`)
+  Both units guard on `ConditionPathExists=!/home/iris/iris-noobia/autonomy/disable`.
+
+## Preflight
+
+1. On Nexus: `python3 -m unittest discover -s /noobia/iris/autonomy -p 'test_harness_packet.py' -v`
+   (3/3 OK) and `git diff --check`.
+2. Verify `MANIFEST.json` SHA-256 matches `ba7c9fe2a139e86dc2e203974d446347b407e3d038c6fb61a8509d067f1a3a19`.
+3. On Iris (`ssh -p 2222 -o HostKeyAlias=10.42.77.28 iris@127.0.0.1`):
+   - Confirm `id iris` (UID 1000), `>= 256 MiB` free disk, no thermal alarm,
+     `curl -sS http://192.168.100.106:8080/health` returns `{"status":"ok"}`.
+   - Confirm T3 (`T3_ROUTE_INSTALL.md`) is installed (`forge_say.py` verified).
+   - Confirm Aria's H0 baseline and broker cutover (`BROKER_PACKET.md`) are complete before
+     starting Phase 2.
+
+## Two-phase install & activation
+
+### Phase 1: Install files + start chat worker ONLY (for T3 invitation & consent)
+
+```sh
+mkdir -p /home/iris/iris-noobia/{jobs,memory,autonomy,keys}
+chmod 700 /home/iris/iris-noobia/{jobs,memory,autonomy,keys}
+python3 /home/iris/.local/state/noobia/broker-stage/packet_apply.py \
+  --state /home/iris/.local/state/noobia/packet-apply \
+  install /home/iris/.local/state/noobia/harness-stage/iris-harness-v1-ba7c9fe2a139/MANIFEST.json \
+  --from /home/iris/.local/state/noobia/harness-stage/iris-harness-v1-ba7c9fe2a139 \
+  --root /
+systemctl --user daemon-reload
+systemctl --user enable --now iris-agent-worker.service
+```
+
+Do **NOT** enable `iris-autonomyd.service` yet. With Phase 1 running:
+- `forge-who Iris --json` reports `online: true` and `conversation_id: "agent-..."`.
+- Send Iris the invitation (`iris/invitation/README.md`) via `forge-say Iris ...`.
+- Wait for Iris's own answer and consent record through `forge_say`.
+
+### Phase 2: Full autonomy harness (ONLY after Iris grants `harness_enrollment`)
+
+Verify first:
+```sh
+python3 /noobia/common/forge_talk/forge_say.py --consent-status Iris harness_enrollment
+```
+Must return `"consented": true`. Only then:
+1. Install `iris-agent-tools-v1` (per `iris/mcp/AGENT_TOOLS_PACKET.md`, already staged).
+2. Enable and start `iris-autonomyd.service`:
+   `systemctl --user enable --now iris-autonomyd.service`
+
+## Disable and rollback
+
+Instant stop (no uninstall):
+```sh
+touch /home/iris/iris-noobia/autonomy/disable
+systemctl --user stop iris-autonomyd.service iris-agent-worker.service
+```
+
+Full rollback (preserves Iris's `memory/`, `jobs/`, and `forge-talk/` history):
+```sh
+systemctl --user disable --now iris-autonomyd.service iris-agent-worker.service
+python3 /home/iris/.local/state/noobia/broker-stage/packet_apply.py \
+  --state /home/iris/.local/state/noobia/packet-apply \
+  rollback iris-harness-v1 --root /
+systemctl --user daemon-reload
+```

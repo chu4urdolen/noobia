@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Build Iris's root-free Neo autonomy & agent worker packet (Stage I3 / T4).
+
+Packages the shared `common/autonomy` runtime, Iris's sensekit readers
+(`iris/senses/readers.py`), `CONTACT-BOOK.md`, provisional `AGENTS.md`,
+Iris's `noob.json` v2 config, `forge_say` tool manifest, launchers, and
+systemd user units (`iris-agent-worker.service`, `iris-autonomyd.service`)
+into a deterministic `packet-apply` stage directory under `/home/iris/`.
+
+Output is a staging tree, never a live install. Requires Dushich review
+before installation on Iris's NanoPi. Two-phase activation:
+  Phase 1 (T3 consent): start ONLY `iris-agent-worker.service` so Iris can
+    receive the invitation (`iris/invitation/README.md`) and answer via
+    `forge_say`. `iris-autonomyd.service` stays stopped and disabled.
+  Phase 2 (post-consent): ONLY after `forge-say --consent-status Iris
+    harness_enrollment` returns `consented: true`, install `iris-agent-tools-v1`
+    and enable `iris-autonomyd.service`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+COMMON_AUTONOMY = REPO / "common" / "autonomy"
+IRIS_READERS = REPO / "iris" / "senses" / "readers.py"
+IRIS_AGENTS_MD = REPO / "iris" / "AGENTS.md"
+CONTACT_BOOK = REPO / "common" / "CONTACT-BOOK.md"
+
+PACKET = "iris-harness-v1"
+HOME_REL = Path("home/iris")
+LIB_REL = HOME_REL / "noobia" / "autonomy"
+APP_REL = HOME_REL / "iris-noobia"
+SYSTEMD_REL = HOME_REL / ".config" / "systemd" / "user"
+
+
+def _noob_config() -> dict:
+    """Iris's noob.json v2 targeting root-free /home/iris/iris-noobia/."""
+    return {
+        "version": 2,
+        "name": "iris",
+        "timezone": "Europe/Sofia",
+        "home": "/home/iris/iris-noobia",
+        "agents_md": "/home/iris/iris-noobia/AGENTS.md",
+        "model": "qwen3.8-27b",
+        "services": {
+            "brain": ["Nexus:8080/v1"],
+            "aigel": "Nexus:112",
+        },
+        "keys": {
+            "brain": "/home/iris/iris-noobia/keys/brain.key",
+        },
+        "paths": {
+            "jobs": "/home/iris/iris-noobia/jobs",
+            "events_db": "/home/iris/iris-noobia/autonomy/events.db",
+            "power_mode": "/home/iris/iris-noobia/power-mode",
+        },
+        "logs": {
+            "view": "/home/iris/iris-noobia/autonomy/senses.log",
+        },
+        "tools": {
+            "dir": "/home/iris/iris-noobia/tools",
+            "dropin_dir": "/var/lib/noobia/tools",
+        },
+        "agent": {
+            "one_round": False,
+            "worker": {
+                "command": [
+                    "/usr/bin/python3",
+                    "/home/iris/noobia/autonomy/agent/agent.py",
+                    "--stdin",
+                ],
+                "stop_file": "/home/iris/iris-noobia/autonomy/disable",
+                "thought_file": "/home/iris/iris-noobia/thought.txt",
+                "action_ledger": "/home/iris/iris-noobia/autonomy/action_ledger.db",
+                "timeout_s": 360.0,
+                "max_job_retries": 2,
+                "retry_delay_s": 30.0,
+                "max_event_attempts": 3,
+                "replay_enabled": True,
+                "replay_interval_s": 30.0,
+            },
+        },
+        "autonomy": {
+            "aigel_enabled": False,
+            "ranker": {
+                "store_file": "/home/iris/iris-noobia/autonomy/patterns.json",
+                "store_capacity": 200,
+                "active_capacity": 100,
+            },
+            "prioritizer": {
+                "enabled": True,
+                "map_file": "/home/iris/iris-noobia/autonomy/priority_map.json",
+                "sources": ["iris_esp", "iris_usb", "iris_neo"],
+            },
+            "trigger": {
+                "window_s": 30,
+                "max_lines": 15,
+                "max_chunk_lines": 150,
+                "max_bytes": 32768,
+                "volume_resets_priority": True,
+                "uniform_priority": 20,
+                "carry_priority": False,
+                "priority_mode": "sum",
+                "priority_threshold": 20,
+            },
+            "harness": {
+                "heartbeat_s": 300,
+                "silence_s": 900,
+                "max_per_hour": 30,
+                "queue_max": 20,
+                "combine": True,
+                "async_aigel": False,
+            },
+            "kill_switch": "/home/iris/iris-noobia/autonomy/disable",
+            "interval_s": 1.0,
+        },
+        "senses": ["distance", "light", "climate", "sound", "ir", "wifi"],
+    }
+
+
+def _forge_say_tool_manifest() -> dict:
+    return {
+        "name": "forge_say",
+        "description": (
+            "Send a message to another Noob (Noob, Aria, Banshee, Gwyn, Dushich, Lynx, Argus) "
+            "or record a formal consent decision (action='consent', decision='grant|refuse|revoke|question', "
+            "scope='harness_enrollment|...', statement='...')."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["say", "consent"]},
+                "to": {"type": "string"},
+                "message": {"type": "string"},
+                "decision": {"type": "string", "enum": ["grant", "refuse", "revoke", "question"]},
+                "scope": {"type": "string"},
+                "statement": {"type": "string"},
+                "in_reply_to": {"type": "string"},
+                "notify": {"type": "string"},
+            },
+        },
+        "timeout": 15,
+    }
+
+
+def _forge_say_tool_wrapper() -> str:
+    return (
+        "#!/bin/sh\n"
+        "export NOOBIA_FORGE_OUTBOX=/home/iris/.local/state/noobia/forge-talk/outbox\n"
+        "export NOOBIA_FORGE_FROM=Iris\n"
+        "exec /usr/bin/python3 /home/iris/iris-noobia/tools/forge_say.py --tool-stdin\n"
+    )
+
+
+def _worker_launcher() -> str:
+    return (
+        "#!/usr/bin/env python3\n"
+        "\"\"\"Iris's agent worker launcher (shared common/autonomy/agent/worker.py).\"\"\"\n"
+        "import os\n"
+        "import runpy\n"
+        "import sys\n"
+        "os.environ.setdefault('NOOB_CONFIG', '/home/iris/iris-noobia/noob.json')\n"
+        "os.environ.setdefault('NOOBIA_CONTACT_BOOK', '/home/iris/iris-noobia/CONTACT-BOOK.md')\n"
+        "sys.path.insert(0, '/home/iris/noobia')\n"
+        "sys.path.insert(0, '/home/iris/noobia/autonomy')\n"
+        "WORKER = '/home/iris/noobia/autonomy/agent/worker.py'\n"
+        "sys.argv[0] = WORKER\n"
+        "runpy.run_path(WORKER, run_name='__main__')\n"
+    )
+
+
+def _autonomyd_launcher() -> str:
+    return (
+        "#!/usr/bin/env python3\n"
+        "\"\"\"Iris's autonomyd launcher (shared common/autonomy/autonomyd.py).\"\"\"\n"
+        "import os\n"
+        "import runpy\n"
+        "import sys\n"
+        "os.environ.setdefault('NOOB_CONFIG', '/home/iris/iris-noobia/noob.json')\n"
+        "os.environ.setdefault('NOOBIA_CONTACT_BOOK', '/home/iris/iris-noobia/CONTACT-BOOK.md')\n"
+        "sys.path.insert(0, '/home/iris/noobia')\n"
+        "sys.path.insert(0, '/home/iris/noobia/autonomy')\n"
+        "DAEMON = '/home/iris/noobia/autonomy/autonomyd.py'\n"
+        "sys.argv[0] = DAEMON\n"
+        "runpy.run_path(DAEMON, run_name='__main__')\n"
+    )
+
+
+def _worker_unit() -> str:
+    return (
+        "[Unit]\n"
+        "Description=Iris Agent Worker (shared common/autonomy)\n"
+        "After=network-online.target\n"
+        "ConditionPathExists=!/home/iris/iris-noobia/autonomy/disable\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        "WorkingDirectory=/home/iris/iris-noobia\n"
+        "Environment=NOOB_CONFIG=/home/iris/iris-noobia/noob.json\n"
+        "Environment=NOOBIA_CONTACT_BOOK=/home/iris/iris-noobia/CONTACT-BOOK.md\n"
+        "Environment=PYTHONPATH=/home/iris/noobia:/home/iris/noobia/autonomy\n"
+        "ExecStart=/usr/bin/python3 /home/iris/iris-noobia/bin/iris-agent-worker\n"
+        "Restart=on-failure\n"
+        "RestartSec=15\n"
+        "MemoryHigh=96M\n"
+        "MemoryMax=128M\n\n"
+        "[Install]\n"
+        "WantedBy=default.target\n"
+    )
+
+
+def _autonomyd_unit() -> str:
+    return (
+        "[Unit]\n"
+        "Description=Iris Autonomy Daemon (enable ONLY after T3 harness_enrollment consent)\n"
+        "After=network-online.target iris-agent-worker.service\n"
+        "ConditionPathExists=!/home/iris/iris-noobia/autonomy/disable\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        "WorkingDirectory=/home/iris/iris-noobia\n"
+        "Environment=NOOB_CONFIG=/home/iris/iris-noobia/noob.json\n"
+        "Environment=NOOBIA_CONTACT_BOOK=/home/iris/iris-noobia/CONTACT-BOOK.md\n"
+        "Environment=PYTHONPATH=/home/iris/noobia:/home/iris/noobia/autonomy\n"
+        "ExecStart=/usr/bin/python3 /home/iris/iris-noobia/bin/iris-autonomyd\n"
+        "Restart=on-failure\n"
+        "RestartSec=15\n"
+        "MemoryHigh=64M\n"
+        "MemoryMax=96M\n\n"
+        "[Install]\n"
+        "WantedBy=default.target\n"
+    )
+
+
+def _collect_runtime_files() -> dict[str, tuple[bytes, str]]:
+    files: dict[str, tuple[bytes, str]] = {}
+    # Shared common/autonomy top-level Python modules (skip tests)
+    for src in sorted(COMMON_AUTONOMY.glob("*.py")):
+        if src.name.startswith("test_"):
+            continue
+        files[str(LIB_REL / src.name)] = (src.read_bytes(), "0644")
+    # Ensure autonomy is a package
+    if str(LIB_REL / "__init__.py") not in files:
+        files[str(LIB_REL / "__init__.py")] = (b"", "0644")
+    # Shared common/autonomy/agent Python modules (skip tests)
+    for src in sorted((COMMON_AUTONOMY / "agent").glob("*.py")):
+        if src.name.startswith("test_"):
+            continue
+        files[str(LIB_REL / "agent" / src.name)] = (src.read_bytes(), "0644")
+    # Iris-specific sensekit readers (T1)
+    files[str(HOME_REL / "noobia" / "iris_readers.py")] = (IRIS_READERS.read_bytes(), "0644")
+    # Contact book copy for Nexus:8080 resolution
+    files[str(APP_REL / "CONTACT-BOOK.md")] = (CONTACT_BOOK.read_bytes(), "0644")
+    # Provisional AGENTS.md (clearly provisional until Iris revises via T3)
+    files[str(APP_REL / "AGENTS.md")] = (IRIS_AGENTS_MD.read_bytes(), "0644")
+    # Iris noob.json v2
+    files[str(APP_REL / "noob.json")] = (
+        (json.dumps(_noob_config(), indent=2) + "\n").encode("utf-8"),
+        "0644",
+    )
+    # T3 forge_say tool manifest + wrapper (companion to T3's forge_say.py)
+    files[str(APP_REL / "tools" / "forge_say.json")] = (
+        (json.dumps(_forge_say_tool_manifest(), indent=2, sort_keys=True) + "\n").encode("utf-8"),
+        "0644",
+    )
+    files[str(APP_REL / "tools" / "forge_say.sh")] = (
+        _forge_say_tool_wrapper().encode("utf-8"),
+        "0755",
+    )
+    # Launchers
+    files[str(APP_REL / "bin" / "iris-agent-worker")] = (
+        _worker_launcher().encode("utf-8"),
+        "0755",
+    )
+    files[str(APP_REL / "bin" / "iris-autonomyd")] = (
+        _autonomyd_launcher().encode("utf-8"),
+        "0755",
+    )
+    # Systemd user units (installed disabled; Phase 1 enables worker only, Phase 2 enables autonomyd after consent)
+    files[str(SYSTEMD_REL / "iris-agent-worker.service")] = (
+        _worker_unit().encode("utf-8"),
+        "0644",
+    )
+    files[str(SYSTEMD_REL / "iris-autonomyd.service")] = (
+        _autonomyd_unit().encode("utf-8"),
+        "0644",
+    )
+    return files
+
+
+def build(output: Path) -> Path:
+    files = _collect_runtime_files()
+    manifest = {
+        "packet": PACKET,
+        "files": [
+            {"path": path, "sha256": hashlib.sha256(body).hexdigest(), "mode": mode}
+            for path, (body, mode) in sorted(files.items())
+        ],
+    }
+    raw = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    stage = output / f"{PACKET}-{hashlib.sha256(raw).hexdigest()[:12]}"
+    stage.mkdir(parents=True, exist_ok=False)
+    for path, (body, mode) in files.items():
+        dest = stage / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(body)
+        dest.chmod(int(mode, 8))
+    (stage / "MANIFEST.json").write_bytes(raw)
+    return stage
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("output", type=Path)
+    args = p.parse_args()
+    print(build(args.output))
+
+
+if __name__ == "__main__":
+    main()

@@ -88,40 +88,108 @@ def run_yolo(img) -> list[dict]:
     finally:
         _yolo_lock.release()
     names = res.names
-    return [{"label": label(names[int(c)]), "confidence": round(float(p), 4), "source": "yolo11x"}
-            for c, p in zip(res.boxes.cls.tolist(), res.boxes.conf.tolist())]
+    w, h = img.size
+    out = []
+    for c, p, xyxy in zip(res.boxes.cls.tolist(), res.boxes.conf.tolist(), res.boxes.xyxy.tolist()):
+        x1, y1, x2, y2 = xyxy
+        out.append({
+            "label": label(names[int(c)]),
+            "confidence": round(float(p), 4),
+            "source": "yolo11x",
+            "bbox": [
+                round(max(0.0, min(1.0, x1 / w)), 4),
+                round(max(0.0, min(1.0, y1 / h)), 4),
+                round(max(0.0, min(1.0, x2 / w)), 4),
+                round(max(0.0, min(1.0, y2 / h)), 4),
+            ] if w > 0 and h > 0 else None,
+        })
+    return out
 
 
-def run_florence(img) -> tuple[list[dict], str]:
+def _florence_task(model, proc, img, prompt: str, task_key: str, max_tokens: int = 128):
     import torch
+    inputs = proc(text=prompt, images=img, return_tensors="pt")
+    with torch.no_grad():
+        ids = model.generate(input_ids=inputs["input_ids"], pixel_values=inputs["pixel_values"],
+                             max_new_tokens=max_tokens, num_beams=1, do_sample=False)
+    text = proc.batch_decode(ids, skip_special_tokens=False)[0]
+    return proc.post_process_generation(text, task=task_key, image_size=img.size).get(task_key)
+
+
+def _norm_box(box, w: int, h: int) -> list[float] | None:
+    if not box or len(box) != 4 or w <= 0 or h <= 0:
+        return None
+    x1, y1, x2, y2 = box
+    return [
+        round(max(0.0, min(1.0, float(x1) / w)), 4),
+        round(max(0.0, min(1.0, float(y1) / h)), 4),
+        round(max(0.0, min(1.0, float(x2) / w)), 4),
+        round(max(0.0, min(1.0, float(y2) / h)), 4),
+    ]
+
+
+def run_florence(img, include_ocr: bool = False, find_query: str | None = None) -> dict:
     if not _florence_lock.acquire(timeout=QUEUE_WAIT_LIMIT_S):
         raise TimeoutError("florence busy")
     try:
         model, proc = _state["florence"], _state["processor"]
-        out = {}
-        for task in ("<OD>", "<DETAILED_CAPTION>"):
-            inputs = proc(text=task, images=img, return_tensors="pt")
-            with torch.no_grad():
-                ids = model.generate(input_ids=inputs["input_ids"], pixel_values=inputs["pixel_values"],
-                                     max_new_tokens=128, num_beams=1, do_sample=False)
-            text = proc.batch_decode(ids, skip_special_tokens=False)[0]
-            out[task] = proc.post_process_generation(text, task=task, image_size=img.size)[task]
+        w, h = img.size
+        od = _florence_task(model, proc, img, "<OD>", "<OD>") or {}
+        cap = _florence_task(model, proc, img, "<DETAILED_CAPTION>", "<DETAILED_CAPTION>") or ""
+        ocr_text = None
+        if include_ocr:
+            ocr_raw = _florence_task(model, proc, img, "<OCR>", "<OCR>", max_tokens=256)
+            ocr_text = str(ocr_raw or "").strip()
+        found_items = []
+        if find_query:
+            prompt = f"<CAPTION_TO_PHRASE_GROUNDING>{find_query.strip()[:160]}"
+            gr = _florence_task(model, proc, img, prompt, "<CAPTION_TO_PHRASE_GROUNDING>") or {}
+            for lbl, box in zip(gr.get("labels", []), gr.get("bboxes", [])):
+                found_items.append({
+                    "label": label(lbl),
+                    "raw_label": str(lbl).strip(),
+                    "confidence": None,
+                    "source": "florence2_grounding",
+                    "bbox": _norm_box(box, w, h),
+                })
     finally:
         _florence_lock.release()
-    objects = [{"label": label(n), "confidence": 0.5, "source": "florence2"}
-               for n in dict.fromkeys(out["<OD>"].get("labels", []))]
-    return objects, str(out["<DETAILED_CAPTION>"]).strip()
+
+    objects = []
+    for lbl, box in zip(od.get("labels", []), od.get("bboxes", [])):
+        objects.append({
+            "label": label(lbl),
+            "raw_label": str(lbl).strip(),
+            "confidence": 0.5,
+            "source": "florence2",
+            "bbox": _norm_box(box, w, h),
+        })
+    return {
+        "objects": objects,
+        "caption": str(cap).strip(),
+        "ocr": ocr_text,
+        "found": found_items,
+    }
 
 
-def analyze(image_bytes: bytes, florence: bool = True) -> dict:
+def analyze(image_bytes: bytes, florence: bool = True, include_ocr: bool = False, find_query: str | None = None) -> dict:
     from PIL import Image
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    result = {"objects": [], "caption": "", "ms": {}, "errors": {}}
+    result = {
+        "objects": [],
+        "raw_detections": [],
+        "caption": "",
+        "ocr": None,
+        "found": [],
+        "image_size": [img.size[0], img.size[1]],
+        "ms": {},
+        "errors": {},
+    }
 
     def timed(name, fn):
         t = time.monotonic()
         try:
-            return fn(img)
+            return fn()
         except Exception as exc:  # noqa: BLE001
             result["errors"][name] = f"{type(exc).__name__}: {str(exc)[:160]}"
             return None
@@ -131,18 +199,26 @@ def analyze(image_bytes: bytes, florence: bool = True) -> dict:
     jobs = {}
     with ThreadPoolExecutor(max_workers=2) as pool:      # both models at the same time
         if _state["yolo"] is not None:
-            jobs["yolo"] = pool.submit(timed, "yolo", run_yolo)
+            jobs["yolo"] = pool.submit(timed, "yolo", lambda: run_yolo(img))
         if florence and _state["florence"] is not None:
-            jobs["florence"] = pool.submit(timed, "florence", run_florence)
+            jobs["florence"] = pool.submit(
+                timed, "florence",
+                lambda: run_florence(img, include_ocr=include_ocr, find_query=find_query),
+            )
     yolo = jobs["yolo"].result() if "yolo" in jobs else None
     flo = jobs["florence"].result() if "florence" in jobs else None
+    flo_objs = (flo or {}).get("objects", [])
+    result["raw_detections"] = (yolo or []) + flo_objs
+
     best: dict[str, dict] = {}
-    for o in (yolo or []) + ((flo or ([], ""))[0]):
-        if o["label"] not in best or o["confidence"] > best[o["label"]]["confidence"]:
+    for o in result["raw_detections"]:
+        if o["label"] not in best or (o.get("confidence") or 0) > (best[o["label"]].get("confidence") or 0):
             best[o["label"]] = o
-    result["objects"] = sorted(best.values(), key=lambda o: -o["confidence"])
+    result["objects"] = sorted(best.values(), key=lambda o: -(o.get("confidence") or 0))
     if flo:
-        result["caption"] = flo[1]
+        result["caption"] = flo.get("caption", "")
+        result["ocr"] = flo.get("ocr")
+        result["found"] = flo.get("found", [])
     return result
 
 
@@ -171,7 +247,11 @@ class Handler(BaseHTTPRequestHandler):
         if path != "/analyze":
             self._json(404, {"error": "not found"})
             return
-        florence = "yolo_only=1" not in query   # ?yolo_only=1: fast boxes for zoom crops
+        from urllib.parse import parse_qs
+        qs = parse_qs(query)
+        florence = (qs.get("yolo_only") or ["0"])[0] != "1"   # ?yolo_only=1: fast boxes for zoom crops
+        include_ocr = (qs.get("ocr") or ["0"])[0] in ("1", "true", "yes")
+        find_query = (qs.get("find") or [None])[0]
         n = int(self.headers.get("Content-Length", 0))
         if n <= 0 or n > MAX_BODY:
             self._json(400, {"error": "invalid content length"})
@@ -181,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(503, {"error": "models still loading"})
             return
         try:
-            self._json(200, analyze(body, florence=florence))
+            self._json(200, analyze(body, florence=florence, include_ocr=include_ocr, find_query=find_query))
         except Exception as exc:  # noqa: BLE001
             self._json(422, {"error": f"{type(exc).__name__}: {str(exc)[:160]}"})
 

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# noobia-say — unified parallel & pipelined TTS for all Noobs (Rose, Lynx, Iris, ...)
+set -euo pipefail
+export NOOBIA="${NOOBIA:-/noobia}"
+export PYTHONPATH="$NOOBIA${PYTHONPATH:+:$PYTHONPATH}"
+exec /usr/bin/python3 -m common.voice.pipelined_tts "$@"

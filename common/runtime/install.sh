@@ -85,6 +85,20 @@ batch() {
     "$R/hyperqueue/hq" --version
 }
 
+auris() {  # Python 3.12: CPU PyTorch + acoustic/speech perception stack; 5090 stays for Qwen
+    step "auris-venv (pinned in auris-requirements.txt)"
+    "$UV" venv --quiet --allow-existing --python 3.12 "$R/auris-venv"
+    "$UV" pip install --quiet --python "$R/auris-venv/bin/python" -r "$R/auris-requirements.txt" \
+        --index-strategy unsafe-best-match
+    step "Auris neural models (accent, expression, voice embeddings into models/hf)"
+    HF_HUB_DISABLE_XET=1 HF_HOME="$R/models/hf" "$R/auris-venv/bin/python" -c "
+from huggingface_hub import snapshot_download as d
+d('dima806/english_accents_classification')
+d('superb/wav2vec2-base-superb-er')
+d('microsoft/wavlm-base-plus-sv')
+"
+}
+
 case "${1:-all}" in
     codex) codex ;;
     forge) forge ;;
@@ -92,7 +106,8 @@ case "${1:-all}" in
     web) web ;;
     vision) vision ;;
     batch) batch ;;
-    all) codex; forge; detect; web; vision; batch ;;
-    *) echo "usage: install.sh [all|codex|forge|detect|web|vision|batch]" >&2; exit 2 ;;
+    auris) auris ;;
+    all) codex; forge; detect; web; vision; batch; auris ;;
+    *) echo "usage: install.sh [all|codex|forge|detect|web|vision|batch|auris]" >&2; exit 2 ;;
 esac
 step done

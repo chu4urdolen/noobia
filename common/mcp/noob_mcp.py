@@ -730,6 +730,32 @@ class NoobMCPServer:
         except Exception as exc:  # noqa: BLE001  a broken catalogue must not take the other tools down
             print(f"noob_mcp: Iris tool catalogue not loaded: {exc}", file=sys.stderr)
 
+        # 1c. Auris auditory perception tools (common/auris/mcp_tools.py -> nexus_auris :5054)
+        try:
+            import importlib.util
+            _aspec = importlib.util.spec_from_file_location("auris_mcp_tools", ROOT / "common" / "auris" / "mcp_tools.py")
+            _amod = importlib.util.module_from_spec(_aspec)
+            _aspec.loader.exec_module(_amod)
+            for spec, handler in _amod.load():
+                if spec["name"] not in self.tools:
+                    self.tools[spec["name"]] = spec
+                    self.handlers[spec["name"]] = handler
+        except Exception as exc:  # noqa: BLE001
+            print(f"noob_mcp: Auris tool catalogue not loaded: {exc}", file=sys.stderr)
+
+        # 1d. Oculus visual perception tools (common/oculus/mcp_tools.py -> nexus_oculus :5056)
+        try:
+            import importlib.util
+            _ospec = importlib.util.spec_from_file_location("oculus_mcp_tools", ROOT / "common" / "oculus" / "mcp_tools.py")
+            _omod = importlib.util.module_from_spec(_ospec)
+            _ospec.loader.exec_module(_omod)
+            for spec, handler in _omod.load():
+                if spec["name"] not in self.tools:
+                    self.tools[spec["name"]] = spec
+                    self.handlers[spec["name"]] = handler
+        except Exception as exc:  # noqa: BLE001
+            print(f"noob_mcp: Oculus tool catalogue not loaded: {exc}", file=sys.stderr)
+
         # 2. Register Dynamic Manifest Tools from Directories
         dirs = manifest_dirs if manifest_dirs is not None else [LOCAL_CALLS, ROSE_CALLS]
         for d in dirs:

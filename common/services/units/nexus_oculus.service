@@ -1,0 +1,26 @@
+[Unit]
+Description=Nexus Oculus Service: shared local visual perception orchestrator on CPU (port 5056)
+After=network.target nexus_vision.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+SyslogIdentifier=nexus-oculus
+Type=simple
+User=aria
+Group=aria
+WorkingDirectory=/noobia
+ExecStart=/noobia/common/services/nexus_oculus.sh
+Restart=on-failure
+RestartSec=20
+StandardOutput=journal
+StandardError=journal
+# Uploaded images live only in per-request temporary directories and are deleted after analysis.
+CPUQuota=200%
+MemoryHigh=1G
+MemoryMax=2G
+Nice=5
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

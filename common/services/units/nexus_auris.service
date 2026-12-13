@@ -1,0 +1,26 @@
+[Unit]
+Description=Nexus Auris Service: unified local voice and acoustic perception on CPU (port 5054)
+After=network.target nexus_hear.service nexus_voice.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+SyslogIdentifier=nexus-auris
+Type=simple
+User=aria
+Group=aria
+WorkingDirectory=/noobia
+ExecStart=/noobia/common/services/nexus_auris.sh
+Restart=on-failure
+RestartSec=20
+StandardOutput=journal
+StandardError=journal
+# Uploaded audio lives only in per-request temporary directories and is deleted after analysis.
+CPUQuota=400%
+MemoryHigh=4G
+MemoryMax=6G
+Nice=5
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

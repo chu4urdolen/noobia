@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# auris — Noobia's local auditory perception CLI (from Rose's AURIS.md).
+set -euo pipefail
+export NOOBIA="${NOOBIA:-/noobia}"
+export HF_HOME="${HF_HOME:-$NOOBIA/common/runtime/models/hf}"
+export PYTHONPATH="$NOOBIA${PYTHONPATH:+:$PYTHONPATH}"
+PY="$NOOBIA/common/runtime/auris-venv/bin/python"
+if [ ! -x "$PY" ]; then
+    echo "auris-venv not found. Run: $NOOBIA/common/runtime/install.sh auris" >&2
+    exit 1
+fi
+exec "$PY" -m common.auris.cli "$@"

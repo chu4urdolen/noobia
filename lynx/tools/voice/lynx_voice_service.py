@@ -76,30 +76,49 @@ class LynxVoiceHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            with tempfile.TemporaryDirectory(prefix="lynx-piper-") as tmp:
-                raw_wav = Path(tmp) / "raw.wav"
-                safe_wav = Path(tmp) / "safe.wav"
+            # Prefer shared nexus_voice (:5053) parallel/pipelined TTS with Lynx's preserved profile
+            # (en_US-kristin-medium, +500c pitch, volume 0.08, 48kHz stereo).
+            import urllib.request
+            nv_url = os.environ.get("NOOBIA_VOICE_URL", "http://127.0.0.1:5053")
+            wav_data = None
+            if voice_path == DEFAULT_VOICE:
+                try:
+                    nv_req = urllib.request.Request(
+                        f"{nv_url}/say",
+                        data=json.dumps({"noob": "lynx", "text": text}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(nv_req, timeout=30) as nv_resp:
+                        wav_data = nv_resp.read()
+                except Exception:
+                    wav_data = None
 
-                # 1. Synthesize via Piper
-                syn = subprocess.run([
-                    PIPER_BIN,
-                    "--model", voice_path,
-                    "--output_file", str(raw_wav)
-                ], input=text.encode("utf-8"), capture_output=True, timeout=8)
-                if syn.returncode != 0 or not raw_wav.is_file():
-                    raise RuntimeError(f"Piper error: {syn.stderr.decode()}")
+            if not wav_data:
+                with tempfile.TemporaryDirectory(prefix="lynx-piper-") as tmp:
+                    raw_wav = Path(tmp) / "raw.wav"
+                    safe_wav = Path(tmp) / "safe.wav"
 
-                # 2. Resample & scale volume to 0.08 with +500 cents pitch (1.33484) via rubberband
-                sox = subprocess.run([
-                    "ffmpeg", "-y", "-i", str(raw_wav),
-                    "-af", "volume=0.08,rubberband=pitch=1.33484",
-                    "-ar", "48000", "-ac", "2",
-                    str(safe_wav)
-                ], capture_output=True, timeout=8)
-                if sox.returncode != 0 or not safe_wav.is_file():
-                    raise RuntimeError(f"Volume scaling error: {sox.stderr.decode()}")
+                    # 1. Synthesize via Piper
+                    syn = subprocess.run([
+                        PIPER_BIN,
+                        "--model", voice_path,
+                        "--output_file", str(raw_wav)
+                    ], input=text.encode("utf-8"), capture_output=True, timeout=8)
+                    if syn.returncode != 0 or not raw_wav.is_file():
+                        raise RuntimeError(f"Piper error: {syn.stderr.decode()}")
 
-                wav_data = safe_wav.read_bytes()
+                    # 2. Resample & scale volume to 0.08 with +500 cents pitch (1.33484) via rubberband
+                    sox = subprocess.run([
+                        "ffmpeg", "-y", "-i", str(raw_wav),
+                        "-af", "volume=0.08,rubberband=pitch=1.33484",
+                        "-ar", "48000", "-ac", "2",
+                        str(safe_wav)
+                    ], capture_output=True, timeout=8)
+                    if sox.returncode != 0 or not safe_wav.is_file():
+                        raise RuntimeError(f"Volume scaling error: {sox.stderr.decode()}")
+
+                    wav_data = safe_wav.read_bytes()
 
             self.send_response(200)
             self.send_header("Content-Type", "audio/wav")

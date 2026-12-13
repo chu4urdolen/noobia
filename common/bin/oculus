@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# oculus — Noobia's shared local visual perception CLI (from OCULUS.md).
+set -euo pipefail
+export NOOBIA="${NOOBIA:-/noobia}"
+export PYTHONPATH="$NOOBIA${PYTHONPATH:+:$PYTHONPATH}"
+PY="$NOOBIA/common/runtime/vision-venv/bin/python"
+if [ ! -x "$PY" ]; then
+    echo "vision-venv not found. Run: $NOOBIA/common/runtime/install.sh vision" >&2
+    exit 1
+fi
+exec "$PY" -m common.oculus.cli "$@"

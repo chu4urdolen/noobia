@@ -33,6 +33,26 @@ touch "$LOG"
 exec 9>"$RUN_DIR/ble-bridge.lock"
 flock -n 9 || { echo "BLE bridge already running" >&2; exit 1; }
 
+# Resilience (Tom, 2026-12-13). A re-plugged dongle, a new USB hub or a
+# bluetoothd restart deletes the controller and silently drops our GATT
+# application and advertisement, while this process stays alive. So: wait for
+# a powered adapter before registering, and exit nonzero whenever the
+# controller disappears, advertising stops, or bluetoothctl ends. The unit's
+# Restart=on-failure then registers everything again from scratch.
+ADAPTER_WAIT_S=${IRIS_BLE_ADAPTER_WAIT_S:-30}
+HEALTH_EVERY_S=${IRIS_BLE_HEALTH_EVERY_S:-20}
+note() { printf "%s %s\n" "$(date '+%F %T')" "$*" | tee -a "$LOG" >&2; }
+adapter_powered() { bluetoothctl show 2>/dev/null | grep -q "Powered: yes"; }
+advertising() {
+  bluetoothctl show 2>/dev/null | grep -Eq "ActiveInstances: 0x[0-9a-f]*[1-9a-f]"
+}
+waited=0
+until adapter_powered; do
+  (( waited >= ADAPTER_WAIT_S )) &&
+    { note "bridge: no powered Bluetooth adapter after ${ADAPTER_WAIT_S}s; exiting for restart"; exit 1; }
+  sleep 1; waited=$((waited + 1))
+done
+
 coproc BLUEZ { bluetoothctl; }
 bridge_pid=$BLUEZ_PID
 socket_pid=
@@ -69,7 +89,26 @@ echo "Nexus BLE bridge registering; waiting for Iris." | tee -a "$LOG"
 # Mirror BlueZ output to a durable transcript. When Iris subscribes, publish
 # the acquired socket descriptor so irisctl can send without process trivia.
 stale_reset_sent=
-while IFS= read -r line <&"${BLUEZ[0]}"; do
+registered=
+started=$SECONDS
+last_check=$SECONDS
+while true; do
+  rc=0
+  IFS= read -r -t "$HEALTH_EVERY_S" line <&"${BLUEZ[0]}" || rc=$?
+  if (( rc != 0 )); then
+    (( rc > 128 )) || { note "bridge: bluetoothctl ended; exiting for restart"; exit 1; }
+    line=   # read timed out: only the health check below runs
+  fi
+  if (( SECONDS - last_check >= HEALTH_EVERY_S )); then
+    last_check=$SECONDS
+    if [[ -n $registered ]]; then
+      advertising ||
+        { note "bridge: advertising stopped (ActiveInstances 0); exiting for restart"; exit 1; }
+    elif (( SECONDS - started > 60 )); then
+      note "bridge: advertisement not registered within 60s; exiting for restart"; exit 1
+    fi
+  fi
+  [[ -n $line ]] || continue
   # bluetoothctl redraws its prompt with ANSI codes and carriage returns when
   # service-managed. Convert that stream into the stable lines irisctl parses.
   cleaned=$(printf "%s\n" "$line" | tr "\r" "\n" |
@@ -82,6 +121,10 @@ while IFS= read -r line <&"${BLUEZ[0]}"; do
       segment="#   ${BASH_REMATCH[1]}"
     fi
     printf "%s\n" "$segment" | tee -a "$LOG"
+    if [[ $segment == *"[DEL] Controller"* ]]; then
+      note "bridge: Bluetooth controller removed; exiting for restart"; exit 1
+    fi
+    [[ $segment != *"Advertising object registered"* ]] || registered=1
     if [[ -z $stale_reset_sent &&
           $segment == *"Advertising object registered"* ]]; then
       stale_reset_sent=1

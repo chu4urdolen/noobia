@@ -70,6 +70,7 @@ class Settings:
     power_mode: Path = Path('/var/lib/noobia/power-mode')
     backends: list = field(default_factory=list)
     one_round: bool = True
+    max_tool_rounds: int = 3                     # rounds of tool use per chat turn (agent.max_tool_rounds)
     sense_tools: frozenset = frozenset()          # empty = every tool
     sense_excluded: frozenset = frozenset()
     data_tools: frozenset = frozenset()           # a call to one of these earns a second round
@@ -101,6 +102,8 @@ class Settings:
         for attr in ('one_round', 'action_phrases', 'feeling_phrases', 'context_files'):
             if attr in a:
                 setattr(s, attr, a[attr])
+        if 'max_tool_rounds' in a:
+            s.max_tool_rounds = max(2, min(int(a['max_tool_rounds']), 8))
         return s
 
 
@@ -676,7 +679,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                          + (f'You have not tried {picks} lately - feel free to play with one of them if the mood strikes!' if picks else ''))
     one_round = s.one_round and sense and not is_heard_speech
     data_tools = s.data_tools | catalog.dropin_names()
-    max_rounds = 2 if one_round else 3
+    max_rounds = 2 if one_round else s.max_tool_rounds
     first_round = True
     ever_spoke = False
     for round_idx in range(max_rounds):
@@ -695,6 +698,12 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             payload['reasoning'] = NO_THINKING   # Qwen on Ollama: answer, do not think aloud
         if first_round and sense and payload['tools']:
             payload['tool_choice'] = 'required'   # a perception always gets a reaction (Tom)
+        elif is_last and not one_round and round_idx > 0 and payload['tools']:
+            # Out of tool rounds: answer in words with what she already did, rather than the
+            # whole turn failing with 'Tool round limit reached' (Iris, 2026-12-13: 5 of 8 chats lost).
+            payload['tool_choice'] = 'none'
+            turn.append({'role': 'user', 'content': 'That was your last tool round for this message: '
+                         'now answer in words, using what your tools already told you.'})
         first_round = False
         result = send(base, key, payload)
         output = result.get('output', [])

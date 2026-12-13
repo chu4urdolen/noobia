@@ -113,6 +113,43 @@ class AgentTest(unittest.TestCase):
                     choose=lambda: ('http://local', 'model', 'secret'), send=send)
         return payloads
 
+    def _chat_that_always_wants_tools(self, rounds):
+        """A chat where the model keeps calling tools; return the payloads it was sent and its answer."""
+        payloads = []
+
+        def send(base, key, payload):
+            payloads.append(payload)
+            if payload.get('tool_choice') == 'none':
+                return {'status': 'completed', 'output': [{
+                    'type': 'message', 'content': [{'type': 'output_text', 'text': 'Lynx is ready.'}]}]}
+            return {'status': 'completed', 'output': [{
+                'type': 'function_call', 'name': 'lynx_status', 'arguments': '{}',
+                'call_id': f'c{len(payloads)}'}]}
+        la.use(lynx_settings(conversation_file=Path(self.tmp.name) / "conversation.json",
+                             max_tool_rounds=rounds))
+        with tempfile.TemporaryDirectory() as directory:
+            answer = respond('How is Lynx?', catalog=self._catalog(Path(directory)),
+                             choose=lambda: ('http://local', 'model', 'secret'), send=send)
+        return payloads, answer
+
+    def test_last_tool_round_answers_in_words_instead_of_failing(self):
+        # Iris, 2026-12-13: chats that still wanted a tool on the last round failed whole.
+        payloads, answer = self._chat_that_always_wants_tools(3)
+        self.assertEqual(answer, 'Lynx is ready.')
+        self.assertEqual(len(payloads), 3)
+        self.assertEqual([p.get('tool_choice') for p in payloads], [None, None, 'none'])
+        notes = [i.get('content') for i in payloads[-1]['input'] if isinstance(i.get('content'), str)]
+        self.assertTrue(any('last tool round' in n for n in notes))
+
+    def test_max_tool_rounds_is_a_setting_and_defaults_to_three(self):
+        self.assertEqual(Settings().max_tool_rounds, 3)
+        payloads, answer = self._chat_that_always_wants_tools(6)
+        self.assertEqual(len(payloads), 6)
+        self.assertEqual(payloads[-1].get('tool_choice'), 'none')
+        from autonomy.noob import Noob
+        cfg = {"version": 2, "name": "iris", "agent": {"max_tool_rounds": 99}}
+        self.assertEqual(Settings.from_noob(Noob.from_v2(cfg)).max_tool_rounds, 8)   # clamped
+
     def test_sense_job_is_one_call_with_a_tool_and_no_thinking(self):
         for prompt in ('SENSE: You see a cat.', '[sense] legacy job ... cat'):
             payloads = self._run(prompt)

@@ -122,6 +122,24 @@ class IrisSensekitReadersTest(unittest.TestCase):
         finally:
             broker.close()
 
+    def test_sound_sense_reads_the_firmware_value_field(self):
+        # The live ESP32 answers MIC_LEVEL with value= (2026-12-13); the sense
+        # once read only rms=, so it never saw a level and never fired.
+        replies = {"CALL MIC_LEVEL": "OK value=47 detail=rms=47"}
+        broker = FakeUnixBroker(self.sock_path, replies)
+        try:
+            cli = readers.NrpBrokerClient(str(self.sock_path))
+            sense = readers.IrisSoundSense(cli)
+            self.assertEqual(sense.observe().get("rms"), 47.0)
+            sf = str(self.state_dir / "iris_sound.json")
+            sense.run(state_file=sf, now=2000.0)
+            broker.replies["CALL MIC_LEVEL"] = "OK value=2200 detail=rms=2200"
+            res, rc = sense.run(state_file=sf, now=2020.0)
+            self.assertEqual(rc, 0)
+            self.assertIn("to=loud", res["emitted"][0])
+        finally:
+            broker.close()
+
     def test_sound_sense_mic_level_bands(self):
         replies = {"CALL MIC_LEVEL": "OK rms=80 peak=140"}
         broker = FakeUnixBroker(self.sock_path, replies)

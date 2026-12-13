@@ -260,7 +260,9 @@ class IrisSoundSense(Sense):
         if not ok:
             return {"ok": False, "detail": body}
         kv = parse_kv(body)
-        rms = kv.get("rms", kv.get("level", kv.get("peak")))
+        # Firmware 0.8 answers "value=47 detail=rms=47": the level is in value=.
+        rms = next((kv[k] for k in ("rms", "level", "value", "peak")
+                    if isinstance(kv.get(k), (int, float))), None)
         obs: Dict[str, Any] = {"ok": True}
         if isinstance(rms, (int, float)):
             obs["rms"] = float(rms)

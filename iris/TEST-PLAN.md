@@ -37,7 +37,7 @@ This records what works today, so we can prove each later step broke nothing.
 | H0.6 | Sensors 👁 | Tom covers the photoresistor and the reading drops; he holds an object in front of the ultrasonic at about 20 and 50 cm and the readings follow; DHT11 gives a plausible room value (unattended) | Tom, Aria |
 | H0.7 | IR 👁 | Tom presses a real remote button and the receiver sees it (never confirmed so far); the loopback still works (unattended) | Tom, Aria |
 | H0.8 | Neo OLED 👁 | Shows a test image; Tom confirms | Tom, Aria |
-| H0.9 | Neo speaker 👁 | `speaker-test` is audible to Tom (never confirmed so far). Until it passes, phrases go to the OLED only | Tom, Aria |
+| H0.9 | Neo speaker 👁 | ✅ 2026-12-13: Tom heard the test tone and then Iris's voice on her speaker | Tom, Aria |
 | H0.10 | Boot self-test | `irisctl self-test`: zero failures; the human-check items are closed by H0.3–H0.9 | Aria |
 | H0.11 | Local stop 👁 | Today there is **no physical local stop** in the firmware (H0-F6). What exists: `VM_STOP` by command (BLE or USB) halts her VM behaviour (Tom sees the LEDs stop), and pulling power stops everything. Test both; PASS for the command only, the physical stop stays open | Tom, Aria |
 
@@ -51,9 +51,9 @@ This records what works today, so we can prove each later step broke nothing.
 | I1 broker | Banshee | ✅ installed + verified; I1.4 unplug 👁 deferred (Tom) | #1451, #1452 (display preemption fixed), Gwyn 5/5 CAPS via broker |
 | I2 T3 consent channel | Banshee | ✅ installed (#1445); her outbound forge_say drop-in being fixed (#1469) | #1445, #1469 |
 | I3 Phase 1 chat worker | Banshee | ✅ running; **Iris spoke 2026-12-13 13:45Z** and chose her name: Iris | #1469 (verbatim answer), harness 20e2af8e37ea |
-| Iris can speak and see (Tom's next touchpoint) | team | 🟡 speaks (chat); sight built: iris_look (118da468), captioner :5051 open to LAN (1b9314ac); her tools install after consent | #1467 |
+| Iris can speak and see (Tom's next touchpoint) | team | 🟢 tools live on Iris: iris_say (voice: Alba +500 cents, Tom's pick; nexus_voice :5053 live) and iris_look (65 s; captions via :5051); speaker heard by Tom (H0.9 ✅) | aff0d275, 71d21345, #1477 |
 | Invitation + her answers (Stage A gate) | Banshee / Iris | ⏳ Part 1 answered, Part 2 sent; harness_enrollment consent pending | #1469 |
-| Iris's agent tools (23 incl. iris_look) | Banshee install, Dushich review | ⏳ stage 4b47b2bca563 re-staged on Iris; installs after harness_enrollment | #1467 |
+| Iris's agent tools (24 + forge_say) | Banshee install, Dushich review | ✅ installed: iris-agent-tools-v1-d56f7732ba26 (51 files), installed runtime = repo (sha 3b902e7f) | #1478 |
 | Stage F flash 0.8.0-guardian (7 planned tools) | Gwyn + Tom (attended) | ⏸ deferred to Tom's next session | iris/backups/iris-0.8.0-guardian-build |
 
 ## Stage M: link monitoring (Gwyn), running from H0 on

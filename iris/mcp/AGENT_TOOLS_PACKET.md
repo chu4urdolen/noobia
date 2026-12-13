@@ -1,8 +1,9 @@
 # Iris Neo agent tools: staged T4 packet
 
-Status: source and offline stage for Dushich review. **No device install.** The
-agent joins the shared autonomy harness last, only after Iris grants the
-specific, revocable `harness_enrollment` scope through T3. Rose's suggested
+Status: reviewed by Dushich (Iris forge note #1507) and installed on Iris's
+NanoPi on 2026-12-13 from stage `iris-agent-tools-v1-af8a949d9a14`; the
+51-file packet receipt reports `ok:true`. Iris granted the specific, revocable
+`harness_enrollment` scope through T3 before installation. Rose's suggested
 tools are an invitation, not Iris's identity or consent.
 
 The packet turns the 24 definitions in `iris_tools.json` into the manifest

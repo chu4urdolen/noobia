@@ -99,6 +99,24 @@ d('microsoft/wavlm-base-plus-sv', ignore_patterns=['*optimizer*', '*checkpoint*'
 "
 }
 
+piper_voice_argus() {
+    step "Argus Piper voice (Ryan medium, pinned model and config)"
+    local base="https://huggingface.co/rhasspy/piper-voices/resolve/5512791644e2148e4be301d4c7fc2a4bf51a5057/en/en_US/ryan/medium"
+    local dest="$R/models/piper" file sha
+    mkdir -p "$dest"
+    for file in en_US-ryan-medium.onnx en_US-ryan-medium.onnx.json; do
+        case "$file" in
+            *.onnx) sha=abf4c274862564ed647ba0d2c47f8ee7c9b717d27bdad9219100eb310db4047a ;;
+            *) sha=44034c056cb15681b2ad494307c7f3f2e4499d1253c700c711fa0a4607ffe78d ;;
+        esac
+        if ! echo "$sha  $dest/$file" | sha256sum --check --status 2>/dev/null; then
+            curl -fsSL --retry 3 --max-time 300 -o "$dest/$file.tmp" "$base/$file"
+            echo "$sha  $dest/$file.tmp" | sha256sum --check --status
+            mv "$dest/$file.tmp" "$dest/$file"
+        fi
+    done
+}
+
 case "${1:-all}" in
     codex) codex ;;
     forge) forge ;;
@@ -107,7 +125,8 @@ case "${1:-all}" in
     vision) vision ;;
     batch) batch ;;
     auris) auris ;;
-    all) codex; forge; detect; web; vision; batch; auris ;;
-    *) echo "usage: install.sh [all|codex|forge|detect|web|vision|batch|auris]" >&2; exit 2 ;;
+    piper-voice-argus) piper_voice_argus ;;
+    all) codex; forge; detect; web; vision; batch; auris; piper_voice_argus ;;
+    *) echo "usage: install.sh [all|codex|forge|detect|web|vision|batch|auris|piper-voice-argus]" >&2; exit 2 ;;
 esac
 step done

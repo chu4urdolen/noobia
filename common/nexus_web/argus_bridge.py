@@ -5,8 +5,13 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
+sys.path.insert(0, str(NOOBIA))
+from common.voice.pipelined_tts import speak_pipelined  # noqa: E402
+
 TOOLS = NOOBIA / "argus/tools"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
        "-o", "ConnectTimeout=5", "argus"]
@@ -14,6 +19,27 @@ SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
 
 class ArgusUnavailable(Exception):
     pass
+
+
+_speech = ThreadPoolExecutor(max_workers=1, thread_name_prefix="argus-voice")
+ARGUS_VOICE_FLAG = Path.home() / ".config" / "noobia" / "argus-voice-on"
+
+
+def argus_voice_enabled() -> bool:
+    """Disabled by default until Argus finalizes his voice; enable via flag file or env."""
+    env = os.environ.get("NOOBIA_ARGUS_SPEAK", "").strip().lower()
+    if env in ("1", "true", "yes", "on"):
+        return True
+    if env in ("0", "false", "no", "off"):
+        return False
+    return ARGUS_VOICE_FLAG.is_file()
+
+
+def _speak_reply(reply: str) -> None:
+    try:
+        speak_pipelined(reply, noob="argus")
+    except Exception as exc:  # Speech must never discard Argus's written answer.
+        print(f"[argus_voice] playback failed: {type(exc).__name__}: {exc}", flush=True)
 
 
 def call(name, *args, payload=None, timeout=20):
@@ -53,7 +79,10 @@ def new_conversation():
 
 
 def chat(message):
-    return call("argus_web_chat.py", payload=json.dumps({"message": message}).encode(), timeout=1815)  # Argus's own turn limit (TURN_LIMIT_S) is 1800 s
+    result = call("argus_web_chat.py", payload=json.dumps({"message": message}).encode(), timeout=1815)  # Argus's own turn limit (TURN_LIMIT_S) is 1800 s
+    if argus_voice_enabled() and isinstance(result, dict) and isinstance(result.get("reply"), str) and result["reply"].strip():
+        _speech.submit(_speak_reply, result["reply"])
+    return result
 
 
 def heartbeat():

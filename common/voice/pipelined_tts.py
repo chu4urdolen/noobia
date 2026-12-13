@@ -8,8 +8,10 @@ starts speaking immediately while sentences 2..N synthesize in parallel.
 
 Preserved Noob voice profiles (defined in nexus_voice :5053):
   - rose: en_GB-cori-high (pitch 0)
-  - lynx: en_US-kristin-medium (pitch +500c, volume 0.08, 48kHz stereo)
+  - lynx: en_US-kristin-medium (pitch +500c, volume 0.20, 48kHz stereo)
   - iris: en_GB-alba-medium (Scottish, pitch +500c)
+  - argus: en_US-norman-medium (pitch -100c, rate 0.88, SoX reverb 0.18)
+  - banshee: en_US-ljspeech-medium (pitch +360c, rate 1.55)
 
 CLI usage:
     noobia-say --noob iris "Iris reporting. All systems operational."
@@ -131,7 +133,7 @@ def concat_wavs(wavs: List[bytes]) -> bytes:
 
 
 def _detect_player() -> Optional[List[str]]:
-    for cmd in (["paplay"], ["aplay", "-q"], ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet"]):
+    for cmd in (["pw-play"], ["paplay"], ["aplay", "-q"], ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet"]):
         if shutil.which(cmd[0]):
             return cmd
     return None
@@ -140,11 +142,15 @@ def _detect_player() -> Optional[List[str]]:
 def play_wav_bytes(wav_bytes: bytes, player_cmd: Optional[List[str]] = None) -> None:
     cmd = player_cmd or _detect_player()
     if not cmd:
-        raise RuntimeError("No audio player found (install paplay, aplay, or ffplay, or use --out)")
+        raise RuntimeError("No audio player found (install pw-play, paplay, aplay, or ffplay, or use --out)")
     with tempfile.TemporaryDirectory(prefix="noobia-play-") as td:
         p = Path(td) / "utterance.wav"
         p.write_bytes(wav_bytes)
-        subprocess.run(cmd + [str(p)], check=True, timeout=120)
+        env = os.environ.copy()
+        runtime = Path(f"/run/user/{os.getuid()}")
+        if cmd[0] == "pw-play" and "XDG_RUNTIME_DIR" not in env and runtime.is_dir():
+            env["XDG_RUNTIME_DIR"] = str(runtime)
+        subprocess.run(cmd + [str(p)], check=True, timeout=120, env=env)
 
 
 def speak_pipelined(
@@ -179,7 +185,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         description="Unified parallel & pipelined TTS for all Noobs (via nexus_voice :5053)",
     )
     ap.add_argument("text", nargs="*", help="Text to speak (reads stdin if omitted)")
-    ap.add_argument("--noob", choices=["rose", "lynx", "iris"], help="Preserved Noob voice profile")
+    ap.add_argument("--noob", choices=["rose", "lynx", "iris", "argus", "banshee"], help="Preserved Noob voice profile")
     ap.add_argument("--voice", help="Explicit Piper voice name")
     ap.add_argument("--pitch-cents", type=int, default=None)
     ap.add_argument("--rate", type=float, default=None)

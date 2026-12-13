@@ -26,6 +26,21 @@ import presence  # noqa: E402
 
 
 class ParserTest(unittest.TestCase):
+    def test_argus_chat_queues_own_voice_on_nexus_when_enabled(self):
+        with patch.object(argus_bridge, "argus_voice_enabled", return_value=True), \
+             patch.object(argus_bridge, "call", return_value={"reply": "I keep the record."}) as call, \
+             patch.object(argus_bridge._speech, "submit") as submit:
+            self.assertEqual(argus_bridge.chat("What happened?"), {"reply": "I keep the record."})
+        call.assert_called_once()
+        submit.assert_called_once_with(argus_bridge._speak_reply, "I keep the record.")
+
+    def test_argus_chat_silent_when_voice_disabled(self):
+        with patch.object(argus_bridge, "argus_voice_enabled", return_value=False), \
+             patch.object(argus_bridge, "call", return_value={"reply": "I keep the record."}), \
+             patch.object(argus_bridge._speech, "submit") as submit:
+            self.assertEqual(argus_bridge.chat("What happened?"), {"reply": "I keep the record."})
+        submit.assert_not_called()
+
     def test_argus_ssh_arguments_are_shell_quoted(self):
         with patch.object(argus_bridge.subprocess, "run") as run:
             run.return_value.returncode = 0

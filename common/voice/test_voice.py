@@ -30,6 +30,13 @@ class TestUnifiedTTS(unittest.TestCase):
         self.assertEqual(voice_svc.NOOB_PROFILES["lynx"]["channels"], 2)
         self.assertEqual(voice_svc.NOOB_PROFILES["iris"]["voice"], "en_GB-alba-medium")
         self.assertEqual(voice_svc.NOOB_PROFILES["iris"]["pitch_cents"], 500)
+        self.assertEqual(voice_svc.NOOB_PROFILES["argus"]["voice"], "en_US-norman-medium")
+        self.assertEqual(voice_svc.NOOB_PROFILES["argus"]["pitch_cents"], -100)
+        self.assertEqual(voice_svc.NOOB_PROFILES["argus"]["rate"], 0.88)
+        self.assertEqual(voice_svc.NOOB_PROFILES["argus"]["reverb_mix"], 0.18)
+        self.assertEqual(voice_svc.NOOB_PROFILES["banshee"]["voice"], "en_US-ljspeech-medium")
+        self.assertEqual(voice_svc.NOOB_PROFILES["banshee"]["pitch_cents"], 360)
+        self.assertEqual(voice_svc.NOOB_PROFILES["banshee"]["rate"], 1.55)
 
     def test_parse_applies_profile_defaults(self) -> None:
         req = voice_svc.parse(json.dumps({"noob": "lynx", "text": "Hello Lynx."}).encode("utf-8"))
@@ -38,6 +45,13 @@ class TestUnifiedTTS(unittest.TestCase):
         self.assertAlmostEqual(req["volume"], 0.20)
         self.assertEqual(req["sample_rate"], 48000)
         self.assertEqual(req["channels"], 2)
+
+        argus = voice_svc.parse(json.dumps({"noob": "argus", "text": "I keep the record."}).encode("utf-8"))
+        self.assertEqual((argus["voice"], argus["cents"], argus["rate"], argus["reverb_mix"]),
+                         ("en_US-norman-medium", -100, 0.88, 0.18))
+        banshee = voice_svc.parse(json.dumps({"noob": "banshee", "text": "I have an idea!"}).encode("utf-8"))
+        self.assertEqual((banshee["voice"], banshee["cents"], banshee["rate"], banshee["reverb_mix"]),
+                         ("en_US-ljspeech-medium", 360, 1.55, 0.0))
 
     def test_pipelined_stream_preserves_order(self) -> None:
         with mock.patch("common.voice.pipelined_tts.synthesize_sentence", side_effect=lambda s, **kw: s.encode()):

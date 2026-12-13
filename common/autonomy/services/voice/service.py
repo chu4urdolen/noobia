@@ -3,8 +3,10 @@
 
 Preserves every Noob's own voice while sharing one common engine:
   - Rose: en_GB-cori-high (pitch 0, rate 1.0)
-  - Lynx: en_US-kristin-medium (pitch +500 cents, volume 0.08, 48kHz stereo for speaker safety)
+  - Lynx: en_US-kristin-medium (pitch +500 cents, volume 0.20, 48kHz stereo for speaker safety)
   - Iris: en_GB-alba-medium (Scottish, pitch +500 cents, rate 1.0)
+  - Argus: en_US-norman-medium (pitch -100 cents, rate 0.88, reverb_mix 0.18)
+  - Banshee: en_US-ljspeech-medium (pitch +360 cents, rate 1.55)
 
 Endpoints:
     POST /say       JSON {"text": "...", "noob": "rose"|"lynx"|"iris",
@@ -81,18 +83,51 @@ NOOB_PROFILES: Dict[str, Dict[str, Any]] = {
         "channels": None,
         "description": "Iris — Scottish English (Alba +500c)",
     },
+    "argus": {
+        "voice": "en_US-norman-medium",
+        "pitch_cents": -100,
+        "rate": 0.88,
+        "volume": 1.0,
+        "reverb_mix": 0.18,
+        "sample_rate": None,
+        "channels": None,
+        "description": "Argus — Norman (-100c, rate 0.88, SoX reverb 0.18)",
+    },
+    "banshee": {
+        "voice": "en_US-ljspeech-medium",
+        "pitch_cents": 360,
+        "rate": 1.55,
+        "volume": 1.0,
+        "reverb_mix": 0.0,
+        "sample_rate": None,
+        "channels": None,
+        "description": "Banshee — LJSpeech (+360c, rate 1.55)",
+    },
 }
 
 
+def _piper_compatible(meta_path: Path) -> bool:
+    """Reject Piper models whose phoneme_id_map uses multi-codepoint keys unsupported by C++ piper."""
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+        pmap = data.get("phoneme_id_map")
+        if isinstance(pmap, dict) and any(len(k) != 1 for k in pmap):
+            return False
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def discover_voice_map() -> Dict[str, Path]:
-    """Discover all valid Piper .onnx models across common/runtime/models/piper and ~/piper/voices."""
+    """Discover all Piper-compatible .onnx models across common/runtime/models/piper and ~/piper/voices."""
     found: Dict[str, Path] = {}
     for root in VOICE_DIRS:
         if not root.is_dir():
             continue
         for p in sorted(root.rglob("*.onnx")):
             name = p.name[:-5]
-            if VOICE_RE.match(name) and p.with_name(p.name + ".json").is_file():
+            meta = p.with_name(p.name + ".json")
+            if VOICE_RE.match(name) and meta.is_file() and _piper_compatible(meta):
                 found.setdefault(name, p)
     return dict(sorted(found.items()))
 
@@ -161,6 +196,7 @@ def parse(body: bytes) -> Dict[str, Any]:
         cents = int(req.get("pitch_cents", profile.get("pitch_cents", 0)))
         rate = float(req.get("rate", profile.get("rate", 1.0)))
         volume = float(req.get("volume", profile.get("volume", 1.0)))
+        reverb_mix = float(req.get("reverb_mix", profile.get("reverb_mix", 0.0)))
         sample_rate = req.get("sample_rate", profile.get("sample_rate"))
         channels = req.get("channels", profile.get("channels"))
         if sample_rate is not None:
@@ -176,6 +212,8 @@ def parse(body: bytes) -> Dict[str, Any]:
         raise BadRequest("rate must be within 0.5..2.0")
     if not 0.01 <= volume <= 1.5:
         raise BadRequest("volume must be within 0.01..1.5")
+    if not 0.0 <= reverb_mix <= 0.5:
+        raise BadRequest("reverb_mix must be within 0..0.5")
     if sample_rate is not None and not 8000 <= sample_rate <= 96000:
         raise BadRequest("sample_rate must be within 8000..96000")
     if channels is not None and channels not in (1, 2):
@@ -189,6 +227,7 @@ def parse(body: bytes) -> Dict[str, Any]:
         "cents": cents,
         "rate": rate,
         "volume": volume,
+        "reverb_mix": reverb_mix,
         "sample_rate": sample_rate,
         "channels": channels,
     }
@@ -218,7 +257,7 @@ def _synthesize_one(sentence: str, req: Dict[str, Any]) -> bytes:
             or req["sample_rate"] is not None
             or req["channels"] is not None
         )
-        if not need_sox:
+        if not need_sox and not req["reverb_mix"]:
             return raw.read_bytes()
 
         cmd = [SOX, str(raw)]
@@ -235,8 +274,15 @@ def _synthesize_one(sentence: str, req: Dict[str, Any]) -> bytes:
             effects += ["vol", f"{req['volume']:.4f}"]
         cmd += effects
 
-        subprocess.run(cmd, capture_output=True, timeout=60, check=True)
-        return out.read_bytes()
+        if need_sox:
+            subprocess.run(cmd, capture_output=True, timeout=60, check=True)
+        base = out if need_sox else raw
+        if req["reverb_mix"]:
+            wet, final = Path(tmp) / "wet.wav", Path(tmp) / "final.wav"
+            subprocess.run([SOX, str(base), str(wet), "pad", "0", "0.6", "reverb", "-w", "75", "55", "95", "60", "35", "3"], capture_output=True, timeout=60, check=True)
+            subprocess.run([SOX, "-m", "-v", "0.85", str(base), "-v", f"{req['reverb_mix']:.3f}", str(wet), str(final), "gain", "-n", "-2"], capture_output=True, timeout=60, check=True)
+            return final.read_bytes()
+        return base.read_bytes()
 
 
 def _concat_wavs(wav_blobs: List[bytes]) -> bytes:

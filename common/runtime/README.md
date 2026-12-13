@@ -9,7 +9,7 @@ a Python virtual environment only works at the path where it was built.
 | --- | --- | --- |
 | `codex/node_modules/` | [`codex/package.json`](codex/package.json), [`package-lock.json`](codex/package-lock.json) (Codex CLI 0.169.0) | Dushich (helper, solo, task runner) and Aigel, both on local Ollama |
 | `forge-venv/` | [`forge-requirements.txt`](forge-requirements.txt) (fastembed, numpy, onnxruntime) | `forge-db` meaning search and `nexus_detect` CPU object detection |
-| `models/` | downloaded on first use / pinned in `install.sh` | `forge-db`: `bge-small-en-v1.5` (65 MB); `nexus_detect`: `yolov8n.onnx` (12 MB, Ultralytics YOLOv8n, AGPL-3.0) |
+| `models/` | downloaded on first use / pinned in `install.sh` | `forge-db`: `bge-small-en-v1.5` (65 MB); `nexus_detect`: `yolov8n.onnx` (12 MB, Ultralytics YOLOv8n, AGPL-3.0); Argus's Ryan Piper voice in `models/piper/` (run `install.sh piper-voice-argus`) |
 | `vision-venv/` | [`vision-requirements.txt`](vision-requirements.txt) (CPU PyTorch, Ultralytics, Transformers) | `nexus_vision` (:5051): YOLO11x + Florence-2-large in parallel for `nexus_detect`; weights in `models/` (`yolo11x.pt` AGPL-3.0, Florence-2 MIT) |
 | `web-venv/` | [`web-requirements.txt`](web-requirements.txt) (Playwright) | Checking apps and pages in a headless browser |
 | `batch-venv/` | [`batch-requirements.txt`](batch-requirements.txt) (numpy, CuPy with its CUDA libraries, about 2 GB) | `noobia-batch` jobs on Nexus, also on the graphics card |

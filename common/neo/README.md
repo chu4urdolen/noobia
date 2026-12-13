@@ -98,6 +98,6 @@ loop is `/home/noob/neo-reverse-ssh.sh`, configured by
 login. Its source files are kept here as [neo-reverse-ssh.sh](neo-reverse-ssh.sh),
 [neo-tunnel.conf](neo-tunnel.conf), and [noob-crontab](noob-crontab). The loop
 retries every 15 seconds after disconnection and prevents duplicate instances
-with `flock`. Nexus's Noobia Wi-Fi profile statically uses `192.168.100.6`;
+with `flock`. Nexus's Noobia Wi-Fi profile statically uses `192.168.100.106` (profile MTEL-4064; the old `.6` profile no longer autoconnects);
 if that changes, update `NEXUS_WIFI_ADDRESS` in Neo's config.
 `journalctl -t neo-reverse-ssh` on Neo shows reconnect events.

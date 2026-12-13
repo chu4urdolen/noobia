@@ -208,8 +208,9 @@ def _discovery(a):
 LOOK_CHUNK = 512
 LOOK_MAX_BYTES = 400_000
 LOOK_KEEP = 20
-# Nexus vision: the captioning analyzer first (YOLO11x + Florence-2, ~20 s on CPU; far better on
-# Iris's photos), then the fast detector (YOLOv8n) if the analyzer is unreachable or out of time.
+# Nexus vision: Oculus (:5056, preferred: quality, auto night-vision CLAHE+gamma, YOLO11x + Florence-2
+# agreement and captions) first, falling back to direct nexus_vision (:5051) and fast YOLOv8n (:5050).
+OCULUS_URL = os.environ.get("IRIS_OCULUS_URL", "http://192.168.100.106:5056/analyse?profile=auto&source=iris")
 ANALYZE_URL = os.environ.get("IRIS_VISION_ANALYZE_URL", "http://192.168.100.106:5051/analyze")
 VISION_URL = os.environ.get("IRIS_VISION_URL", "http://192.168.100.106:5050/detect")
 LOOK_BUDGET_S = float(os.environ.get("IRIS_LOOK_BUDGET_S", "62"))  # its wrapper timeout is 65 s
@@ -270,9 +271,9 @@ def _post_jpeg(url: str, jpeg: bytes, timeout: float) -> Dict[str, Any]:
 
 
 def _describe(jpeg: bytes, seconds_left: float, fast: bool = False) -> Dict[str, Any]:
-    """Describe a photo, or use only the quick CPU detector when requested."""
+    """Describe a photo via Oculus (:5056, preferred), with fallback to :5051 and :5050."""
     errors = []
-    sources = ((VISION_URL, 3.0),) if fast else ((ANALYZE_URL, 32.0), (VISION_URL, 3.0))
+    sources = ((VISION_URL, 3.0),) if fast else ((OCULUS_URL, 32.0), (ANALYZE_URL, 32.0), (VISION_URL, 3.0))
     for url, need in sources:
         if seconds_left < need:
             errors.append(f"{url}: skipped, {seconds_left:.0f}s left")
@@ -280,10 +281,31 @@ def _describe(jpeg: bytes, seconds_left: float, fast: bool = False) -> Dict[str,
         start = time.monotonic()
         try:
             found = _post_jpeg(url, jpeg, timeout=seconds_left - 1)
-            out = {"objects": [{"label": o.get("label"), "confidence": round(float(o.get("confidence", 0)), 2)}
-                               for o in found.get("objects", [])[:20]], "described_by": url}
-            if found.get("caption"):
-                out["caption"] = str(found["caption"])[:400]
+            if "detections" in found and "scene_description" in found:
+                # Oculus response schema
+                best: Dict[str, float] = {}
+                for d in found.get("detections") or []:
+                    lbl = d.get("label") or "unknown"
+                    sc = d.get("raw_score")
+                    conf = round(float(sc), 2) if sc is not None else 0.5
+                    if lbl not in best or conf > best[lbl]:
+                        best[lbl] = conf
+                objs = [{"label": k, "confidence": v} for k, v in sorted(best.items(), key=lambda kv: -kv[1])[:20]]
+                out: Dict[str, Any] = {"objects": objs, "described_by": url, "profile": found.get("profile")}
+                cap = (found.get("scene_description") or {}).get("caption")
+                if cap:
+                    out["caption"] = str(cap)[:400]
+                if found.get("quality"):
+                    out["quality"] = found["quality"]
+                if found.get("agreement"):
+                    out["agreement"] = found["agreement"].get("summary", [])[:10]
+                if found.get("limitations"):
+                    out["limitations"] = found["limitations"]
+            else:
+                out = {"objects": [{"label": o.get("label"), "confidence": round(float(o.get("confidence", 0)), 2)}
+                                   for o in found.get("objects", [])[:20]], "described_by": url}
+                if found.get("caption"):
+                    out["caption"] = str(found["caption"])[:400]
             if errors:
                 out["vision_notes"] = errors
             return out

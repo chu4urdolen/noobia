@@ -42,7 +42,9 @@ class DetectBayerTest(unittest.TestCase):
         self._orig_detector = service.DetectRequestHandler.detector
         service.DetectRequestHandler.detector = self.fake
         self._orig_vision = service.VISION_URL
+        self._orig_oculus = service.OCULUS_URL
         service.VISION_URL = "http://127.0.0.1:9/none"   # strong models absent in unit tests
+        service.OCULUS_URL = "http://127.0.0.1:9/none"
         self.server = service.make_server("127.0.0.1", 0)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -52,6 +54,7 @@ class DetectBayerTest(unittest.TestCase):
         self.server.server_close()
         service.DetectRequestHandler.detector = self._orig_detector
         service.VISION_URL = self._orig_vision
+        service.OCULUS_URL = self._orig_oculus
 
     def post(self, path, body):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=body, method="POST")

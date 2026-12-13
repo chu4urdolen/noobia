@@ -37,6 +37,7 @@ def _c1():
     return _C1
 
 
+OCULUS_URL = "http://127.0.0.1:5056/analyse"
 VISION_URL = "http://127.0.0.1:5051/analyze"
 DARK_MEAN = 60.0      # 0..255; Lynx's raw sensors have a fixed exposure and no AE
 DARK_MIN_CONF = 0.70  # scored labels in brightened (dark) frames must be at least this sure
@@ -115,8 +116,36 @@ def center_crop(png: bytes, factor: float = 2.0) -> bytes:
 
 
 def _strong(image: bytes, timeout: float = 35.0, yolo_only: bool = False) -> tuple[dict | None, str]:
-    """(result, note) from nexus_vision; (None, why) if it is down or slow."""
+    """(result, note) from Oculus (:5056, preferred) or nexus_vision (:5051); (None, why) if down."""
     import urllib.request
+    if not yolo_only:
+        try:
+            req = urllib.request.Request(
+                f"{OCULUS_URL}?profile=auto&source=lynx",
+                data=image,
+                headers={"Content-Type": "image/jpeg"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                oc = json.loads(r.read())
+            best: dict[str, dict] = {}
+            for d in oc.get("detections") or []:
+                lbl = d.get("label") or "unknown"
+                sc = d.get("raw_score")
+                conf = float(sc) if sc is not None else 0.5
+                if lbl not in best or conf > best[lbl]["confidence"]:
+                    best[lbl] = {"label": lbl, "confidence": round(conf, 4), "source": d.get("source_model", "oculus")}
+            cap = (oc.get("scene_description") or {}).get("caption") or ""
+            body = {
+                "objects": sorted(best.values(), key=lambda o: -o["confidence"]),
+                "caption": cap,
+                "oculus_profile": oc.get("profile"),
+                "oculus_quality": oc.get("quality"),
+                "oculus_agreement": oc.get("agreement"),
+            }
+            return body, f"oculus({oc.get('profile', 'auto')})"
+        except Exception:  # noqa: BLE001 - fall back to direct nexus_vision
+            pass
     try:
         url = VISION_URL + ("?yolo_only=1" if yolo_only else "")
         req = urllib.request.Request(url, data=image, method="POST")
@@ -197,10 +226,16 @@ def detect_bayer(detector, raw: bytes, width: int, height: int, phase: str = "rg
             print(f"dark frame: dropped {', '.join(dropped)}", flush=True)
     objects = [{"label": k, "confidence": round(v, 4)}
                for k, v in sorted(best.items(), key=lambda kv: -kv[1])]
-    return 200, {"objects": objects, "variants": len(variants), "caption": caption, "dark": was_dark,
-                 "strong_models": strong_note,
-                 "model_loaded": bool(getattr(detector, "model_loaded", False)),
-                 "decode_ms": int((t1 - t0) * 1000), "detect_ms": int((t2 - t1) * 1000)}
+    res_body = {
+        "objects": objects, "variants": len(variants), "caption": caption, "dark": was_dark,
+        "strong_models": strong_note,
+        "model_loaded": bool(getattr(detector, "model_loaded", False)),
+        "decode_ms": int((t1 - t0) * 1000), "detect_ms": int((t2 - t1) * 1000),
+    }
+    if strong and strong.get("oculus_profile"):
+        res_body["oculus_profile"] = strong["oculus_profile"]
+        res_body["oculus_quality"] = strong.get("oculus_quality")
+    return 200, res_body
 
 
 def dark_filter(best: dict[str, float], sources: dict[str, set]) -> tuple[dict[str, float], list[str]]:

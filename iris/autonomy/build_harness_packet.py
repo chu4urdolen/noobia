@@ -63,8 +63,8 @@ def _noob_config() -> dict:
             "view": "/home/iris/iris-noobia/autonomy/senses.log",
         },
         "tools": {
-            "dir": "/home/iris/iris-noobia/tools",
-            "dropin": "/var/lib/noobia/tools",
+            "dir": "/home/iris/iris-noobia/broker-tools",
+            "dropin": "/home/iris/iris-noobia/tools",
         },
         "agent": {
             "one_round": False,
@@ -273,15 +273,6 @@ def _collect_runtime_files() -> dict[str, tuple[bytes, str]]:
     files[str(APP_REL / "noob.json")] = (
         (json.dumps(_noob_config(), indent=2) + "\n").encode("utf-8"),
         "0644",
-    )
-    # T3 forge_say tool manifest + wrapper (companion to T3's forge_say.py)
-    files[str(APP_REL / "tools" / "forge_say.json")] = (
-        (json.dumps(_forge_say_tool_manifest(), indent=2, sort_keys=True) + "\n").encode("utf-8"),
-        "0644",
-    )
-    files[str(APP_REL / "tools" / "forge_say.sh")] = (
-        _forge_say_tool_wrapper().encode("utf-8"),
-        "0755",
     )
     # Launchers
     files[str(APP_REL / "bin" / "iris-agent-worker")] = (

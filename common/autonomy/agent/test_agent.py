@@ -203,7 +203,7 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(spoken[0][0], 'speak')                       # her model's call is refused...
         self.assertEqual([a for n, a in spoken[1:] if n == 'speak'], [{'text': 'It got dark.'}])  # ...her words are spoken once
 
-    def test_reply_that_repeats_her_forge_say_is_spoken_once(self):
+    def test_reply_after_a_spoken_forge_say_is_not_spoken_again(self):
         # Tom 2026-12-13 "Iris now speaks twice": she answered Lynx with forge_say and wrote
         # the same words as her reply; both were spoken.
         msg = 'Lynx, that is a beautiful question, and I want to answer it honestly.'
@@ -217,7 +217,7 @@ class AgentTest(unittest.TestCase):
                     {'type': 'function_call', 'name': 'forge_say',
                      'arguments': json.dumps({'to': 'Lynx', 'message': msg}), 'call_id': 'c1'}]}
             return {'status': 'completed', 'output': [{
-                'type': 'message', 'content': [{'type': 'output_text', 'text': msg}]}]}
+                'type': 'message', 'content': [{'type': 'output_text', 'text': 'I told Lynx: ' + msg.lower()}]}]}
         la.use(lynx_settings(conversation_file=Path(self.tmp.name) / "conversation.json",
                              speak_replies=True, speak_tool='speak', one_round=False,
                              data_tools=frozenset({'lynx_status'})))
@@ -237,10 +237,6 @@ class AgentTest(unittest.TestCase):
         said = [a['text'] for n, a in spoken if n == 'speak']
         self.assertEqual(len(payloads), 2)               # a sensor read takes her to a second round
         self.assertEqual(len(said), 1, said)
-
-    def test_same_words_ignores_case_and_punctuation(self):
-        self.assertTrue(la._same_words('Hi Lynx! I am here.', 'hi lynx i am here'))
-        self.assertFalse(la._same_words('It got dark.', 'Hi Lynx, I am here.'))
 
     def test_replies_are_not_spoken_unless_asked(self):
         payloads, spoken, _ = self._chat_reply()

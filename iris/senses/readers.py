@@ -251,11 +251,35 @@ class IrisSoundSense(Sense):
     """Read-only I2S microphone level (MSM261D3526H1CPM, GPIO35/36/37) via broker."""
 
     name = "iris_sound"
+    # Her own voice is not the room (Tom, 2026-12-13: 'why does she say the same thing multiple
+    # times?'): while her speaker plays (it holds this lock) and a few seconds after, the level is
+    # not read, so her own words cannot wake her to talk about the noise they made.
+    SAY_LOCK = Path(os.environ.get("IRIS_SAY_LOCK", "/var/lib/noobia/iris/say.lock"))
+    QUIET_AFTER_S = 5.0
 
-    def __init__(self, client: Optional[NrpBrokerClient] = None):
+    def __init__(self, client: Optional[NrpBrokerClient] = None, clock: Callable[[], float] = time.monotonic):
         self.client = client or NrpBrokerClient()
+        self.clock = clock
+        self._spoke_at = float("-inf")
+
+    def speaking(self) -> bool:
+        import fcntl
+        now = self.clock()
+        try:
+            with open(self.SAY_LOCK, "a") as fh:
+                try:
+                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(fh, fcntl.LOCK_UN)
+                except OSError:
+                    self._spoke_at = now
+                    return True
+        except OSError:
+            pass                                   # no speaker lock: nothing to wait for
+        return now - self._spoke_at < self.QUIET_AFTER_S
 
     def observe(self) -> Dict[str, Any]:
+        if self.speaking():
+            return {"ok": False, "detail": "her own speaker is playing"}
         ok, body = self.client.call("CALL MIC_LEVEL")
         if not ok:
             return {"ok": False, "detail": body}

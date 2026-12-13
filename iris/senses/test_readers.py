@@ -140,6 +140,27 @@ class IrisSensekitReadersTest(unittest.TestCase):
         finally:
             broker.close()
 
+    def test_sound_sense_does_not_hear_her_own_speaker(self):
+        import fcntl
+        replies = {"CALL MIC_LEVEL": "OK value=2200 detail=rms=2200"}
+        broker = FakeUnixBroker(self.sock_path, replies)
+        lock = self.state_dir / "say.lock"
+        t = [100.0]
+        try:
+            cli = readers.NrpBrokerClient(str(self.sock_path))
+            sense = readers.IrisSoundSense(cli, clock=lambda: t[0])
+            sense.SAY_LOCK = lock
+            self.assertEqual(sense.observe().get("rms"), 2200.0)      # speaker idle: she hears the room
+            with open(lock, "a") as fh:
+                fcntl.flock(fh, fcntl.LOCK_EX)                         # her speaker is playing
+                self.assertFalse(sense.observe()["ok"])
+            t[0] += 2.0
+            self.assertFalse(sense.observe()["ok"])                    # still the echo of her words
+            t[0] += 4.0
+            self.assertTrue(sense.observe()["ok"])                     # the room again
+        finally:
+            broker.close()
+
     def test_sound_sense_mic_level_bands(self):
         replies = {"CALL MIC_LEVEL": "OK rms=80 peak=140"}
         broker = FakeUnixBroker(self.sock_path, replies)

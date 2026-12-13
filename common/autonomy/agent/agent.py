@@ -454,12 +454,6 @@ def _output_text(output):
                      for part in item.get('content', []) if part.get('type') == 'output_text').strip()
 
 
-def _same_words(a, b, n=120):
-    """True when two utterances start with the same words (case and spacing ignored)."""
-    a, b = (' '.join(re.sub(r'[^\w\s]', ' ', x.lower()).split())[:n] for x in (a, b))
-    return bool(a) and bool(b) and (a.startswith(b[:60]) or b.startswith(a[:60]))
-
-
 def spoken_text(text: str) -> str:
     """A written reply as it should be heard: no tool lists, markdown marks, bullets or headings."""
     t = re.sub(r'\s*\[tools:[^\]]*\]', '', text or '')
@@ -861,9 +855,10 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             if speak_replies:
                 answer = re.sub(r'\s*\[tools:[^\]]*\]', '', answer).strip() or answer
                 spoken = spoken_text(answer)
-                # Her reply to a Noob is often the very message she just sent with forge_say,
-                # which was already spoken: say it once (Tom, 2026-12-13: 'Iris now speaks twice').
-                if spoken and any(_same_words(spoken, spoken_text(v)) for v in voiced):
+                # Her reply to a Noob is usually what she just sent with forge_say, in the same or
+                # other words; that was already spoken. Say it once (Tom, 2026-12-13: 'Iris now
+                # speaks twice', then 'why does she say the same thing multiple times?').
+                if spoken and voiced:
                     spoken = ''
                 if spoken:
                     sp = catalog.run(speak_tool, {'text': spoken}, exclude)

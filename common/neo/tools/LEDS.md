@@ -4,6 +4,24 @@ Ten physical 24-pin header pins are independently addressable:
 7, 11, 12, 13, 15, 19, 21, 22, 23, 24. Each LED needs its own resistor.
 Wiring is isolated in `hw_led_config.h`; OLED pins are not exposed here.
 
+Attended visual pinout in progress on 2026-12-13 (Tom):
+Tom reports the physical LED order as yellow, blue, red, green, yellow;
+that order is not yet a complete pin mapping.
+
+| Header pin | Observed LED |
+| --- | --- |
+| 7 | Blue |
+| 11 | No light seen; Tom is reseating its connection |
+| 12 | Green |
+| 13 | Yellow |
+| 15 | Unconfirmed |
+| 19, 21, 22, 24 | Unconfirmed |
+| 23 | Yellow |
+
+The software ON/OFF commands succeeded for all ten pins; that alone does not
+prove an LED is wired to each one. Only the individually confirmed pin
+observations appear above.
+
 `noob-neoctl led-set 23 0` switches physical pin 23 OFF; `led-set 23 1`
 switches it ON. `led-status 23` reads its held output. Native equivalents:
 `CALL LED_SET 23 0`, `CALL LED_STATUS 23` (or CALL_MIXED with empty ASCII).
@@ -32,7 +50,7 @@ CALL_MIXED SEQUENCE_SET 0 100 275 10 682 1 23 ""
 Compile Neo endpoint including both hardware modules:
 `cc -O2 -Wall -Wextra -Werror noob-neod.c hw_display.c hw_led.c -o noob-neod`.
 Install `71-noob-gpio.rules` into `/etc/udev/rules.d/` to grant only gpiochip0
-access to the runtime's noob group. Install both service files in
+access to Iris's runtime group. Install both service files in
 `/etc/systemd/system/`; reload udev/systemd and enable noob-gpio-init.
 
 Verified 2026-10-05: both startup units restarted successfully; pin 23 read

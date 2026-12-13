@@ -1,0 +1,26 @@
+[Unit]
+Description=Nexus Voice Service: Piper text-to-speech + SoX pitch on CPU (port 5053)
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+SyslogIdentifier=nexus-voice
+Type=simple
+User=aria
+Group=aria
+WorkingDirectory=/noobia/common/autonomy/services/voice
+ExecStart=/noobia/common/services/nexus_voice.sh
+Restart=on-failure
+RestartSec=20
+StandardOutput=journal
+StandardError=journal
+# Text and audio live only in request memory and a per-request temp dir; text is never logged.
+CPUQuota=200%
+MemoryHigh=1G
+MemoryMax=2G
+Nice=5
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

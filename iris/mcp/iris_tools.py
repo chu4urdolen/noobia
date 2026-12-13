@@ -8,7 +8,8 @@
   answers that, and sends nothing, until a flash marks it existing.
 - local: Iris's casebook, a SQLite file with her own memory (on Neo), and
   iris_look, her sight: a photo, read back through the broker, described by
-  Nexus's object detector.
+  Nexus's vision; and iris_say, her voice: Nexus's voice service speaks her words
+  and her NanoPi plays them on her speaker.
 """
 from __future__ import annotations
 
@@ -320,8 +321,66 @@ def _look(a):
     return json.dumps(out)
 
 
+# ---- iris_say: her voice -----------------------------------------------------------------
+# Nexus's voice service (Piper + SoX, :5053) turns her words into a WAV; her NanoPi plays it on
+# the PCM5102A speaker. Her voice (Tom chose Alba +500 cents on 2026-12-13; it is hers to change)
+# lives in VOICE_FILE so she can change it without a new packet.
+VOICE_URL = os.environ.get("IRIS_VOICE_URL", "http://192.168.100.106:5053/say")
+VOICE_FILE = Path(os.environ.get("IRIS_VOICE_FILE") or (str(_RUN / "voice.json") if _RUN.is_dir()
+                  else str(NOOBIA / "iris/private/voice.json")))
+VOICE_DEFAULT = {"voice": "en_GB-alba-medium", "pitch_cents": 500, "rate": 1.0}
+APLAY = ["aplay", "-q", "-D", os.environ.get("IRIS_ALSA_DEVICE", "plughw:0,0")]
+
+
+def _my_voice() -> Dict[str, Any]:
+    voice = dict(VOICE_DEFAULT)
+    try:
+        saved = json.loads(VOICE_FILE.read_text(encoding="utf-8"))
+        voice.update({k: saved[k] for k in VOICE_DEFAULT if k in saved})
+    except (OSError, ValueError):
+        pass
+    return voice
+
+
+def _say(a):
+    import urllib.error
+    import urllib.request
+    text = str(a.get("text", "")).strip()
+    if not text:
+        return json.dumps({"ok": False, "error": "text is required"})
+    voice = _my_voice()
+    for key in ("voice", "pitch_cents", "rate"):
+        if key in a:
+            voice[key] = a[key]
+    body = json.dumps({"text": text, **voice}).encode()
+    req = urllib.request.Request(VOICE_URL, data=body, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    t0 = time.monotonic()
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            wav = resp.read(20_000_000)
+    except urllib.error.HTTPError as exc:
+        return json.dumps({"ok": False, "error": f"voice service: {exc.read(300).decode('utf-8', 'replace')}"})
+    except (urllib.error.URLError, OSError) as exc:
+        return json.dumps({"ok": False, "error": f"voice service unreachable: {exc}"[:200]})
+    synth_s = time.monotonic() - t0
+    if a.get("save_as_my_voice"):
+        VOICE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = VOICE_FILE.with_suffix(".part")
+        tmp.write_text(json.dumps(voice) + "\n", encoding="utf-8"); tmp.replace(VOICE_FILE)
+    try:
+        played = subprocess.run(APLAY, input=wav, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return json.dumps({"ok": False, "error": f"could not play: {exc}"[:200]})
+    if played.returncode != 0:
+        return json.dumps({"ok": False, "error": "aplay: " + played.stderr.decode("utf-8", "replace")[:200]})
+    return json.dumps({"ok": True, "said": text, "voice": voice, "synth_s": round(synth_s, 1),
+                       "total_s": round(time.monotonic() - t0, 1),
+                       "saved_as_my_voice": bool(a.get("save_as_my_voice"))})
+
+
 NEXUS = {"iris_case_open": _case_open, "iris_case_note": _case_note, "iris_case_close": _case_close,
-         "iris_cases": _cases, "iris_discovery_of_the_day": _discovery, "iris_look": _look}
+         "iris_cases": _cases, "iris_discovery_of_the_day": _discovery, "iris_look": _look, "iris_say": _say}
 
 
 def load(catalog: Path = CATALOG) -> List[Tuple[Dict[str, Any], Callable[[Dict[str, Any]], str]]]:

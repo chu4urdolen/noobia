@@ -23,6 +23,14 @@
   input[type=search] { width: 100%; max-width: 360px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line);
                        background: var(--surface); color: var(--text); font: inherit; margin-bottom: 10px; }
   .note-off { border-left: 3px solid var(--line); padding-left: 12px; color: var(--muted); }
+  .chatlog { min-height: 120px; max-height: 430px; overflow: auto; background: var(--surface);
+             border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .bubble { white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px 11px; border-radius: 9px;
+            background: var(--surface-2); margin: 7px 0; }
+  .bubble.mine { border-left: 3px solid var(--accent); }
+  .bubble.noob { border-left: 3px solid var(--good); }
+  .bubble strong { display: block; font-size: 12px; margin-bottom: 3px; }
+  #chat-form textarea { width: 100%; min-height: 70px; resize: vertical; margin-top: 10px; font: inherit; }
 </style>
 </head>
 <body>
@@ -38,6 +46,13 @@
   <section id="links-box" hidden>
     <h2>Links</h2>
     <dl class="facts" id="links"></dl>
+  </section>
+
+  <section id="chat-box" hidden>
+    <h2>Talk with <span class="chat-name"></span></h2>
+    <div id="chatlog" class="chatlog" role="log" aria-live="polite"></div>
+    <form id="chat-form"><textarea id="message" maxlength="1500" aria-label="Message"></textarea>
+      <div class="controls"><button id="send" type="submit">Send</button> <span id="chat-status" class="muted"></span></div></form>
   </section>
 
   <h2>Continuity</h2>
@@ -193,6 +208,67 @@ async function load() {
     document.getElementById("name").textContent = "Unknown Noob";
     document.getElementById("continuity").replaceChildren(el("div", { class: "error" }, err.message));
   }
+}
+// Page chat: only Noobs with a chat bridge on Nexus (Iris for now).
+const CHAT = { iris: "Iris" };
+const chatSlug = location.pathname.split("/").filter(Boolean)[1] || "";
+function bubble(who, text) {
+  const log = document.getElementById("chatlog");
+  const node = el("div", { class: "bubble " + who }, el("strong", {}, who === "mine" ? "You" : CHAT[chatSlug]), text);
+  log.append(node); log.scrollTop = log.scrollHeight;
+  return node;
+}
+async function chatHistory() {
+  try {
+    const reply = await fetch("/api/v1/noob/" + chatSlug + "/history", { cache: "no-store" });
+    const data = await reply.json();
+    if (!reply.ok) throw new Error(data.error || "HTTP " + reply.status);
+    for (const t of data.turns) { bubble("mine", t.message); bubble("noob", t.reply); }
+    if (!data.turns.length) document.getElementById("chat-status").textContent = "No page conversation yet.";
+  } catch (err) { document.getElementById("chat-status").textContent = "History: " + err.message; }
+}
+async function waitFor(job, pending) {
+  const status = document.getElementById("chat-status");
+  const started = Date.now();
+  while (Date.now() - started < 10 * 60000) {
+    await new Promise(r => setTimeout(r, 4000));
+    try {
+      const reply = await fetch("/api/v1/noob/" + chatSlug + "/chat/" + job, { cache: "no-store" });
+      const d = await reply.json();
+      if (!reply.ok) throw new Error(d.error || "HTTP " + reply.status);
+      if (d.done) {
+        pending.lastChild.textContent = d.text || "(no words)";
+        if (!d.ok) pending.lastChild.textContent = "Her turn did not finish: " + (d.text || "no reason given");
+        status.textContent = "";
+        return;
+      }
+      status.textContent = CHAT[chatSlug] + " is thinking… " + Math.round((Date.now() - started) / 1000) + " s";
+    } catch (err) { status.textContent = "Still waiting (" + err.message + ")"; }
+  }
+  status.textContent = "No answer within 10 minutes; she may still reply later (reload).";
+}
+if (CHAT[chatSlug]) {
+  document.getElementById("chat-box").hidden = false;
+  document.querySelector(".chat-name").textContent = CHAT[chatSlug];
+  document.getElementById("message").placeholder = "Say something to " + CHAT[chatSlug] + "…";
+  chatHistory();
+  document.getElementById("chat-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const box = document.getElementById("message"), text = box.value.trim(), status = document.getElementById("chat-status");
+    if (!text) return;
+    document.getElementById("send").disabled = true;
+    status.textContent = "Sending…";
+    try {
+      const reply = await fetch("/api/v1/noob/" + chatSlug + "/chat", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: text }) });
+      const d = await reply.json();
+      if (!reply.ok) throw new Error(d.error || "HTTP " + reply.status);
+      bubble("mine", text); box.value = "";
+      const pending = bubble("noob", "…");
+      await waitFor(d.job, pending);
+    } catch (err) { status.textContent = "Not sent: " + err.message; }
+    document.getElementById("send").disabled = false;
+  });
 }
 load();
 setInterval(load, 60000);

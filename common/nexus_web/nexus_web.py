@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import argus_bridge  # noqa: E402
+import iris_bridge  # noqa: E402
 import ipaddress
 import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -248,6 +249,17 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
             if noob_page:
                 self._reply(200, read_page("noob.html"), "text/html; charset=utf-8")
                 return
+            iris_job = re.fullmatch(r"/api/v1/noob/iris/(chat/([0-9a-f]{32})|history)", path)
+            if iris_job:
+                if not self._argus_auth():
+                    return
+                try:
+                    self._json(200, iris_bridge.job(iris_job.group(2)) if iris_job.group(2) else iris_bridge.history())
+                except ValueError as exc:
+                    self._json(400, {"error": str(exc)})
+                except iris_bridge.IrisUnavailable as exc:
+                    self._json(502, {"error": str(exc)})
+                return
             noob_api = re.fullmatch(r"/api/v1/noob/([a-z0-9]{1,32})", path)
             if noob_api:
                 found = profiles.get(noob_api.group(1)) if profiles else None
@@ -332,6 +344,23 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 try:
                     self._json(200, argus_bridge.heartbeat() if p.endswith("heartbeat") else argus_bridge.new_conversation())
                 except argus_bridge.ArgusUnavailable as exc:
+                    self._json(502, {"error": str(exc)})
+                return
+            if p == "/api/v1/noob/iris/chat":
+                if not self._argus_auth(write=True):
+                    return
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 1 <= size <= 8192:
+                        raise ValueError("message body must be 1..8192 bytes")
+                    payload = json.loads(self.rfile.read(size))
+                    message = payload.get("message") if isinstance(payload, dict) else None
+                    if not isinstance(message, str):
+                        raise ValueError("message must be text")
+                    self._json(202, iris_bridge.send(message))
+                except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    self._json(400, {"error": str(exc)})
+                except iris_bridge.IrisUnavailable as exc:
                     self._json(502, {"error": str(exc)})
                 return
             if p == "/api/v1/argus/chat":

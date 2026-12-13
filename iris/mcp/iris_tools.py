@@ -269,10 +269,11 @@ def _post_jpeg(url: str, jpeg: bytes, timeout: float) -> Dict[str, Any]:
         return json.loads(resp.read(65536).decode("utf-8", "replace"))
 
 
-def _describe(jpeg: bytes, seconds_left: float) -> Dict[str, Any]:
-    """Caption + objects from the analyzer if there is time, else objects from the detector."""
+def _describe(jpeg: bytes, seconds_left: float, fast: bool = False) -> Dict[str, Any]:
+    """Describe a photo, or use only the quick CPU detector when requested."""
     errors = []
-    for url, need in ((ANALYZE_URL, 32.0), (VISION_URL, 3.0)):
+    sources = ((VISION_URL, 3.0),) if fast else ((ANALYZE_URL, 32.0), (VISION_URL, 3.0))
+    for url, need in sources:
         if seconds_left < need:
             errors.append(f"{url}: skipped, {seconds_left:.0f}s left")
             continue
@@ -314,7 +315,8 @@ def _look(a):
     out: Dict[str, Any] = {"ok": True, "photo": str(local), "sd_path": sd_path, "bytes": len(jpeg),
                            "read_s": round(time.monotonic() - t0, 1)}
     if a.get("detect", True):
-        out.update(_describe(jpeg, LOOK_BUDGET_S - (time.monotonic() - t0)))
+        out.update(_describe(jpeg, LOOK_BUDGET_S - (time.monotonic() - t0),
+                             fast=bool(a.get("fast", False))))
         labels = [o["label"] for o in out.get("objects", [])]
         out["seen"] = out.get("caption") or (", ".join(labels) if labels else "nothing the detector knows")
     out["total_s"] = round(time.monotonic() - t0, 1)

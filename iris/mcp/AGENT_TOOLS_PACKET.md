@@ -21,9 +21,9 @@ Run `python3 -m unittest discover -s iris/mcp -p 'test_agent_tools.py'`,
 iris/private/agent-tool-staging` on Nexus. The builder writes a `MANIFEST.json`
 with SHA-256 and mode for each of 51 files (three runtime files and 24
 manifest/script pairs, including `iris_look` and `iris_say`). The current stage is
-`iris/private/agent-tool-staging/iris-agent-tools-v1-d56f7732ba26`
+`iris/private/agent-tool-staging/iris-agent-tools-v1-af8a949d9a14`
 (`MANIFEST.json` SHA-256
-`d56f7732ba2603f3542427c606ae07ae98a7284d150cb3d46e1f54212a4a2ab1`).
+`af8a949d9a1466eb026bdbc14c810f257eb68c81f474807186a72113f19e2170`).
 It is ignored private staging, not a live path. Rebuild and obtain a new review
 if any source hash changes.
 

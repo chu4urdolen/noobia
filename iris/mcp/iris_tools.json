@@ -642,7 +642,7 @@
     {
       "name": "iris_look",
       "status": "local",
-      "description": "Iris: look through her camera. Takes one photo, reads it back over USB through her broker (about 13 s), keeps it on her NanoPi (last 20), and asks Nexus's vision to describe it: a caption plus objects (20-30 s; the whole look takes 35-45 s), or objects only from the fast detector if the captioner can't be reached. Returns the photo's path and what was seen. Set detect=false to only take the photo. Note: her camera is mounted sideways, so photos are rotated 90 degrees.",
+      "description": "Iris: look through her camera. Takes one photo, reads it back over USB through her broker (about 13 s), and keeps the last 20 on her NanoPi. By default Nexus returns a caption and objects (about 35-45 s total). Set fast=true for object labels only using the CPU detector (about 1 s inference, plus photo capture and transfer). An empty object list means the detector found no known objects, not that the scene is empty. Set detect=false to only take the photo. Her camera is mounted sideways; photos are returned unrotated.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -650,6 +650,11 @@
             "type": "boolean",
             "default": true,
             "description": "Ask Nexus's vision what is in the photo"
+          },
+          "fast": {
+            "type": "boolean",
+            "default": false,
+            "description": "Use the fast object detector without waiting for a caption"
           }
         },
         "additionalProperties": false

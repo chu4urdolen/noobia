@@ -65,6 +65,8 @@ Image: the ESP-IDF combined image `iris/firmware/iris_combined` (what Iris runs:
 | F.8 | Flip | After F.1-F.7 pass, iris/mcp/iris_tools.json marks the seven tools `existing` |
 | F.9 | Tool latency | From her agent on Neo, time 10 calls each of `iris_light` and `iris_observe` (through ToolRegistry, one Python start per call): record median and worst. If a flow Iris wants is limited by it, Aria adds a warm handler path to the shared broker, with review (Aria, 2026-12-12) |
 
+**H0 status (2026-12-13):** PAUSED, incomplete. Tom ran out of time; the 👁 rows not confirmed today stay open for the next session. Done today: account rename, ultrasonic (H0-F3), GPIO repair + pin 23 (H0-F7). Open: pin 11 (H0-F8), and the camera, mic, IR, OLED, speaker, local stop and Ethernet-unplug rows unless Aria logged them in #1450.
+
 ## H0 findings log (2026-12-13, account rename done first with Tom present)
 
 | # | Finding | Source | Next |
@@ -76,6 +78,7 @@ Image: the ESP-IDF combined image `iris/firmware/iris_combined` (what Iris runs:
 | H0-F5 | Account rename noob -> iris verified: uid 1000, /home/iris, sudo -n, groups, direct + tunnel SSH, relay rows growing, USB PONG | Aria | Done |
 | H0-F6 | No physical local stop: the firmware has no button or switch that halts her behaviour; only `VM_STOP` by command and power removal (Principle 4 asks for an accessible local override) | Gwyn, from Aria's H0.11 question | Firmware item after 0.8.0: e.g. a long press on the BOOT button (GPIO0) runs VM_STOP and pauses patterns; Tom to choose the control |
 | H0-F7 | Rename side effect: an old udev rule on Iris's NanoPi names the deleted `noob` group, so `/dev/gpiochip0` came up root:root and GPIO users lost access | Aria, during H0 (2026-12-13) | **Resolved 2026-12-13 (Aria, Dushich reviewed):** rule now `GROUP="iris"`; `/dev/gpiochip0` 660 root:iris, noob-neod active; NanoPi header pin 23 ON/OFF returned OK and Tom saw the yellow LED 👁. A sweep found no other live use of the old name. Lesson: a rename must grep udev rules, cron, systemd units and sudoers for the old name |
+| H0-F8 | NanoPi header pin 11 LED gives no light: the 5 s blink command returns OK, and nothing changes after Tom reseated it (pin 23 works, so GPIO access is fine) | Aria + Tom, 2026-12-13 (#1450) | Check the LED's polarity and resistor, the wire, and the pin mapping (header pin 11 vs gpiochip line); retry 👁 next session |
 
 ## Stage I1: broker (Aria's packet), unattended plus one attended step
 

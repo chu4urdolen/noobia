@@ -39,7 +39,9 @@ MAX_BODY = 20 * 1024 * 1024
 YOLO_MIN_CONF = 0.45   # brightened night frames are noisy; 0.35 produced "kite"
 
 _state = {"yolo": None, "florence": None, "processor": None, "errors": {}, "loading": True}
-_lock = threading.Lock()      # torch CPU inference: one image at a time per model
+_yolo_lock = threading.Lock()      # torch CPU inference: one image at a time per model
+_florence_lock = threading.Lock()  # Florence-2 runs independently of YOLO11x zoom tiles
+QUEUE_WAIT_LIMIT_S = 25.0          # drop stale queued requests before Lynx's 60s client timeout
 
 
 def label(text: str) -> str:
@@ -79,7 +81,12 @@ def load_models() -> None:
 
 
 def run_yolo(img) -> list[dict]:
-    res = _state["yolo"].predict(img, conf=YOLO_MIN_CONF, verbose=False, device="cpu")[0]
+    if not _yolo_lock.acquire(timeout=QUEUE_WAIT_LIMIT_S):
+        raise TimeoutError("yolo busy")
+    try:
+        res = _state["yolo"].predict(img, conf=YOLO_MIN_CONF, verbose=False, device="cpu")[0]
+    finally:
+        _yolo_lock.release()
     names = res.names
     return [{"label": label(names[int(c)]), "confidence": round(float(p), 4), "source": "yolo11x"}
             for c, p in zip(res.boxes.cls.tolist(), res.boxes.conf.tolist())]
@@ -87,15 +94,20 @@ def run_yolo(img) -> list[dict]:
 
 def run_florence(img) -> tuple[list[dict], str]:
     import torch
-    model, proc = _state["florence"], _state["processor"]
-    out = {}
-    for task in ("<OD>", "<DETAILED_CAPTION>"):
-        inputs = proc(text=task, images=img, return_tensors="pt")
-        with torch.no_grad():
-            ids = model.generate(input_ids=inputs["input_ids"], pixel_values=inputs["pixel_values"],
-                                 max_new_tokens=128, num_beams=1, do_sample=False)
-        text = proc.batch_decode(ids, skip_special_tokens=False)[0]
-        out[task] = proc.post_process_generation(text, task=task, image_size=img.size)[task]
+    if not _florence_lock.acquire(timeout=QUEUE_WAIT_LIMIT_S):
+        raise TimeoutError("florence busy")
+    try:
+        model, proc = _state["florence"], _state["processor"]
+        out = {}
+        for task in ("<OD>", "<DETAILED_CAPTION>"):
+            inputs = proc(text=task, images=img, return_tensors="pt")
+            with torch.no_grad():
+                ids = model.generate(input_ids=inputs["input_ids"], pixel_values=inputs["pixel_values"],
+                                     max_new_tokens=128, num_beams=1, do_sample=False)
+            text = proc.batch_decode(ids, skip_special_tokens=False)[0]
+            out[task] = proc.post_process_generation(text, task=task, image_size=img.size)[task]
+    finally:
+        _florence_lock.release()
     objects = [{"label": label(n), "confidence": 0.5, "source": "florence2"}
                for n in dict.fromkeys(out["<OD>"].get("labels", []))]
     return objects, str(out["<DETAILED_CAPTION>"]).strip()
@@ -137,11 +149,14 @@ def analyze(image_bytes: bytes, florence: bool = True) -> dict:
 class Handler(BaseHTTPRequestHandler):
     def _json(self, code, body):
         data = json.dumps(body).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def do_GET(self):  # noqa: N802
         if self.path == "/health":
@@ -166,8 +181,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(503, {"error": "models still loading"})
             return
         try:
-            with _lock:
-                self._json(200, analyze(body, florence=florence))
+            self._json(200, analyze(body, florence=florence))
         except Exception as exc:  # noqa: BLE001
             self._json(422, {"error": f"{type(exc).__name__}: {str(exc)[:160]}"})
 

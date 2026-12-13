@@ -83,7 +83,7 @@ def zoom_tiles(png: bytes, overlap: float = 0.15) -> list[bytes]:
     for left in (0, w - tw):
         for top in (0, h - th):
             out = io.BytesIO()
-            img.crop((left, top, left + tw, top + th)).save(out, format="PNG")
+            img.crop((left, top, left + tw, top + th)).convert("RGB").save(out, format="JPEG", quality=90)
             tiles.append(out.getvalue())
     return tiles
 
@@ -93,7 +93,7 @@ def _zoom_tiles(png: bytes) -> tuple[dict | None, str]:
     merged: dict[str, dict] = {}
     notes = []
     for tile in zoom_tiles(png):
-        res, note = _strong(tile, 30.0, True)
+        res, note = _strong(tile, 15.0, True)
         notes.append(note.split(" ", 1)[0])
         for o in (res or {}).get("objects", []):
             if o.get("label") not in merged or o["confidence"] > merged[o["label"]]["confidence"]:
@@ -114,7 +114,7 @@ def center_crop(png: bytes, factor: float = 2.0) -> bytes:
     return out.getvalue()
 
 
-def _strong(image: bytes, timeout: float = 45.0, yolo_only: bool = False) -> tuple[dict | None, str]:
+def _strong(image: bytes, timeout: float = 35.0, yolo_only: bool = False) -> tuple[dict | None, str]:
     """(result, note) from nexus_vision; (None, why) if it is down or slow."""
     import urllib.request
     try:

@@ -22,6 +22,25 @@ from worker import WorkerSettings  # noqa: E402
 
 
 class HarnessPacketTest(unittest.TestCase):
+    def test_senses_lines_reach_the_harness_view_reader(self):
+        # 2026-12-13: iris-senses wrote bare "NOOBIA P15 ..." lines; the file view keeps only
+        # lines tagged noobia-sense, so the harness saw nothing and never reacted.
+        from views import ViewReader
+        src = bhp._senses_launcher()
+        head = src.split("def main():")[0]
+        head = head.replace("import sense as sense_lib\n", "")
+        head = head.replace("from iris_readers import NrpBrokerClient, build_iris_scheduler\n", "")
+        with tempfile.TemporaryDirectory() as tmp:
+            view = Path(tmp) / "senses.log"
+            ns = {}
+            exec(head, ns)
+            ns["VIEW"] = view
+            ns["sense_lib"] = type("S", (), {"format_line": staticmethod(
+                lambda p, s, e, f, t: f"NOOBIA P{p} {s} {e} | {t}")})
+            reader = ViewReader("noobia-sense", backend="file", log_file=view)
+            ns["_FileSense"]().emit(15, "iris_env", "light_change", {}, "Light shifted")
+            self.assertEqual(reader.read_new(), ["NOOBIA P15 iris_env light_change | Light shifted"])
+
     def test_build_manifest_hashes_and_packet_apply_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "stage"

@@ -227,7 +227,7 @@ def _senses_launcher() -> str:
         "        if VIEW.exists() and VIEW.stat().st_size > MAX_BYTES:\n"
         "            VIEW.write_text('', encoding='utf-8')\n"
         "        with VIEW.open('a', encoding='utf-8') as fh:\n"
-        "            fh.write(line + '\\n')\n"
+        "            fh.write('noobia-sense: ' + line + '\\n')   # the view reader keeps only tagged lines\n"
         "        return line\n"
         "\n"
         "def main():\n"

@@ -454,6 +454,12 @@ def _output_text(output):
                      for part in item.get('content', []) if part.get('type') == 'output_text').strip()
 
 
+def _same_words(a, b, n=120):
+    """True when two utterances start with the same words (case and spacing ignored)."""
+    a, b = (' '.join(re.sub(r'[^\w\s]', ' ', x.lower()).split())[:n] for x in (a, b))
+    return bool(a) and bool(b) and (a.startswith(b[:60]) or b.startswith(a[:60]))
+
+
 def spoken_text(text: str) -> str:
     """A written reply as it should be heard: no tool lists, markdown marks, bullets or headings."""
     t = re.sub(r'\s*\[tools:[^\]]*\]', '', text or '')
@@ -710,6 +716,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     max_rounds = 2 if one_round else s.max_tool_rounds
     first_round = True
     ever_spoke = False
+    voiced = []          # what was already said aloud this turn (forge_say messages, words beside tools)
     for round_idx in range(max_rounds):
         if round_idx > 0:
             fresh = _drain_fresh_senses()
@@ -777,6 +784,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     fto = str(fargs.get('to') or '').strip()
                     utterance = fmsg if (not fto or fmsg.lower().startswith(fto.lower())) else f'To {fto}: {fmsg}'
                     sp = catalog.run(speak_tool, {'text': utterance}, exclude)
+                    voiced.append(fmsg)
                     if record:
                         record({'event': 'tool', 'name': speak_tool, 'ok': sp.get('ok', False)})
                     calls.append({'type': 'function_call', 'name': speak_tool, 'arguments': json.dumps({'text': utterance})})
@@ -812,6 +820,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                 text_out = _output_text(output)
                 if text_out:
                     sp = catalog.run(speak_tool, {'text': text_out}, exclude)
+                    voiced.append(text_out)
                     if record:
                         record({'event': 'tool', 'name': speak_tool, 'ok': sp.get('ok', False)})
                     calls.append({'type': 'function_call', 'name': speak_tool, 'arguments': json.dumps({'text': text_out})})
@@ -852,6 +861,10 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             if speak_replies:
                 answer = re.sub(r'\s*\[tools:[^\]]*\]', '', answer).strip() or answer
                 spoken = spoken_text(answer)
+                # Her reply to a Noob is often the very message she just sent with forge_say,
+                # which was already spoken: say it once (Tom, 2026-12-13: 'Iris now speaks twice').
+                if spoken and any(_same_words(spoken, spoken_text(v)) for v in voiced):
+                    spoken = ''
                 if spoken:
                     sp = catalog.run(speak_tool, {'text': spoken}, exclude)
                     if record:

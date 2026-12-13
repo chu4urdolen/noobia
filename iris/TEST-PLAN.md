@@ -39,7 +39,7 @@ This records what works today, so we can prove each later step broke nothing.
 | H0.8 | Neo OLED 👁 | Shows a test image; Tom confirms | Tom, Aria |
 | H0.9 | Neo speaker 👁 | `speaker-test` is audible to Tom (never confirmed so far). Until it passes, phrases go to the OLED only | Tom, Aria |
 | H0.10 | Boot self-test | `irisctl self-test`: zero failures; the human-check items are closed by H0.3–H0.9 | Aria |
-| H0.11 | Local stop 👁 | Iris's local stop halts her VM behaviour (Tom sees the LEDs and OLED stop); releasing it resumes | Tom, Aria |
+| H0.11 | Local stop 👁 | Today there is **no physical local stop** in the firmware (H0-F6). What exists: `VM_STOP` by command (BLE or USB) halts her VM behaviour (Tom sees the LEDs stop), and pulling power stops everything. Test both; PASS for the command only, the physical stop stays open | Tom, Aria |
 
 ## Stage M: link monitoring (Gwyn), running from H0 on
 
@@ -54,7 +54,7 @@ Image: the ESP-IDF combined image `iris/firmware/iris_combined` (what Iris runs:
 
 | # | Test | Pass when |
 |---|---|---|
-| F.0 | Before | `esptool read_flash` full readback saved with sha256; `irisctl info` says 0.7.3-usb-control; `irisctl caps` saved; VM snapshot noted |
+| F.0 | Before | `esptool read_flash` full readback saved with sha256; `irisctl info` says 0.7.3-usb-control; CAPS saved **over USB from Iris's NanoPi** (`irisctl-usb call CAPS`; long BLE replies are broken in 0.7.3, H0-F1); VM snapshot noted |
 | F.1 | Boots | After flash, `irisctl info` says 0.8.0-guardian; `ping` and `caps` answer over BLE **and** over USB from Neo (broker); Neo still gets DHCP and internet through Iris's Wi-Fi; CAPS lists 280-288; all earlier functions still listed; INIT GUARDIAN ok |
 | F.2 | Observe | `iris_observe` returns distance, light, temperature, humidity, mic, Wi-Fi RSSI and duty in one reply |
 | F.3 | Notify 👁 | `iris_notify_agent` text arrives as `EVENT NOTIFY` both at Neo (broker subscribers) and at Nexus (BLE); a VM reflex (ultrasonic near → AGENT_NOTIFY + blink) reaches her agent on Neo when Tom puts a hand in front of the sensor |
@@ -74,6 +74,7 @@ Image: the ESP-IDF combined image `iris/firmware/iris_combined` (what Iris runs:
 | H0-F3 | ULTRASONIC_READ and DISTANCE_MM failed in SELF_TEST, but the sensor works: Tom's finger in front of it 👁 triggered the loaded VM reflex (police lights blinked), and live reads gave 67/42 mm | Aria + Gwyn + Tom | **Resolved 2026-12-13: sensor OK.** The self-test probe likely competes with the running VM/change thread for the sensor; check the probe while a VM runs |
 | H0-F4 | Iris's Wi-Fi is weak (about -70 dBm, Neo->Nexus RTT avg 150 ms, max 511 ms); a stall at 23:56 left a dead tunnel holding Nexus :2222 for ~3 min | Gwyn, iris-links | Tom: move Iris nearer the router/repeater or add an antenna; Aria: sshd ClientAlive 15x3 for the tunnel |
 | H0-F5 | Account rename noob -> iris verified: uid 1000, /home/iris, sudo -n, groups, direct + tunnel SSH, relay rows growing, USB PONG | Aria | Done |
+| H0-F6 | No physical local stop: the firmware has no button or switch that halts her behaviour; only `VM_STOP` by command and power removal (Principle 4 asks for an accessible local override) | Gwyn, from Aria's H0.11 question | Firmware item after 0.8.0: e.g. a long press on the BOOT button (GPIO0) runs VM_STOP and pauses patterns; Tom to choose the control |
 
 ## Stage I1: broker (Aria's packet), unattended plus one attended step
 

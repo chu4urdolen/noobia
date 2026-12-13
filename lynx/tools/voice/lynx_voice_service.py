@@ -77,7 +77,7 @@ class LynxVoiceHandler(BaseHTTPRequestHandler):
 
         try:
             # Prefer shared nexus_voice (:5053) parallel/pipelined TTS with Lynx's preserved profile
-            # (en_US-kristin-medium, +500c pitch, volume 0.08, 48kHz stereo).
+            # (en_US-kristin-medium, +500c pitch, volume 0.20, 48kHz stereo).
             import urllib.request
             nv_url = os.environ.get("NOOBIA_VOICE_URL", "http://127.0.0.1:5053")
             wav_data = None
@@ -108,10 +108,10 @@ class LynxVoiceHandler(BaseHTTPRequestHandler):
                     if syn.returncode != 0 or not raw_wav.is_file():
                         raise RuntimeError(f"Piper error: {syn.stderr.decode()}")
 
-                    # 2. Resample & scale volume to 0.08 with +500 cents pitch (1.33484) via rubberband
+                    # 2. Resample & scale volume to 0.20 with +500 cents pitch (1.33484) via rubberband
                     sox = subprocess.run([
                         "ffmpeg", "-y", "-i", str(raw_wav),
-                        "-af", "volume=0.08,rubberband=pitch=1.33484",
+                        "-af", "volume=0.20,rubberband=pitch=1.33484",
                         "-ar", "48000", "-ac", "2",
                         str(safe_wav)
                     ], capture_output=True, timeout=8)

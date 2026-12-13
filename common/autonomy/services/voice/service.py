@@ -67,10 +67,10 @@ NOOB_PROFILES: Dict[str, Dict[str, Any]] = {
         "voice": "en_US-kristin-medium",
         "pitch_cents": 500,
         "rate": 1.0,
-        "volume": 0.08,
+        "volume": 0.20,
         "sample_rate": 48000,
         "channels": 2,
-        "description": "Lynx — US English (Kristin +500c, volume 0.08, 48kHz stereo speaker-safe)",
+        "description": "Lynx — US English (Kristin +500c, volume 0.20, 48kHz stereo speaker-safe)",
     },
     "iris": {
         "voice": "en_GB-alba-medium",

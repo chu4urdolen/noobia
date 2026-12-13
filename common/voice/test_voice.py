@@ -25,7 +25,7 @@ class TestUnifiedTTS(unittest.TestCase):
         self.assertEqual(voice_svc.NOOB_PROFILES["rose"]["voice"], "en_GB-cori-high")
         self.assertEqual(voice_svc.NOOB_PROFILES["lynx"]["voice"], "en_US-kristin-medium")
         self.assertEqual(voice_svc.NOOB_PROFILES["lynx"]["pitch_cents"], 500)
-        self.assertAlmostEqual(voice_svc.NOOB_PROFILES["lynx"]["volume"], 0.08)
+        self.assertAlmostEqual(voice_svc.NOOB_PROFILES["lynx"]["volume"], 0.20)
         self.assertEqual(voice_svc.NOOB_PROFILES["lynx"]["sample_rate"], 48000)
         self.assertEqual(voice_svc.NOOB_PROFILES["lynx"]["channels"], 2)
         self.assertEqual(voice_svc.NOOB_PROFILES["iris"]["voice"], "en_GB-alba-medium")
@@ -35,7 +35,7 @@ class TestUnifiedTTS(unittest.TestCase):
         req = voice_svc.parse(json.dumps({"noob": "lynx", "text": "Hello Lynx."}).encode("utf-8"))
         self.assertEqual(req["voice"], "en_US-kristin-medium")
         self.assertEqual(req["cents"], 500)
-        self.assertAlmostEqual(req["volume"], 0.08)
+        self.assertAlmostEqual(req["volume"], 0.20)
         self.assertEqual(req["sample_rate"], 48000)
         self.assertEqual(req["channels"], 2)
 

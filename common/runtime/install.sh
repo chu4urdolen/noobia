@@ -93,9 +93,9 @@ auris() {  # Python 3.12: CPU PyTorch + acoustic/speech perception stack; 5090 s
     step "Auris neural models (accent, expression, voice embeddings into models/hf)"
     HF_HUB_DISABLE_XET=1 HF_HOME="$R/models/hf" "$R/auris-venv/bin/python" -c "
 from huggingface_hub import snapshot_download as d
-d('dima806/english_accents_classification')
-d('superb/wav2vec2-base-superb-er')
-d('microsoft/wavlm-base-plus-sv')
+d('dima806/english_accents_classification', ignore_patterns=['*optimizer*', '*checkpoint*'])
+d('superb/wav2vec2-base-superb-er', ignore_patterns=['*optimizer*', '*checkpoint*'])
+d('microsoft/wavlm-base-plus-sv', ignore_patterns=['*optimizer*', '*checkpoint*'])
 "
 }
 

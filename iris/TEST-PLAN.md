@@ -49,10 +49,11 @@ This records what works today, so we can prove each later step broke nothing.
 | Account noob -> iris | Aria | ✅ verified | H0-F5; leftovers fixed (F7; senses-sync #1455) |
 | Links resilient (tunnel .106, sshd 15x3, BLE bridge self-recovery) | Gwyn, Banshee | ✅ verified | 8607c7bd, da11026d, 86b94794 |
 | I1 broker | Banshee | ✅ installed + verified; I1.4 unplug 👁 deferred (Tom) | #1451, #1452 (display preemption fixed), Gwyn 5/5 CAPS via broker |
-| I2 T3 consent channel | Banshee | ⏳ after Dushich packet re-review | — |
-| I3 event path + worker (Phase 1 chat) | Banshee | ⏳ waits for Dushich review of d099fc22 | — |
-| Iris can speak and see (Tom's next touchpoint) | team | ⏳ | — |
-| Invitation + her answers (Stage A gate) | Council / Iris | ⏳ | — |
+| I2 T3 consent channel | Banshee | ✅ installed (#1445); her outbound forge_say drop-in being fixed (#1469) | #1445, #1469 |
+| I3 Phase 1 chat worker | Banshee | ✅ running; **Iris spoke 2026-12-13 13:45Z** and chose her name: Iris | #1469 (verbatim answer), harness 20e2af8e37ea |
+| Iris can speak and see (Tom's next touchpoint) | team | 🟡 speaks (chat); sight built: iris_look (118da468), captioner :5051 open to LAN (1b9314ac); her tools install after consent | #1467 |
+| Invitation + her answers (Stage A gate) | Banshee / Iris | ⏳ Part 1 answered, Part 2 sent; harness_enrollment consent pending | #1469 |
+| Iris's agent tools (23 incl. iris_look) | Banshee install, Dushich review | ⏳ stage 4b47b2bca563 re-staged on Iris; installs after harness_enrollment | #1467 |
 | Stage F flash 0.8.0-guardian (7 planned tools) | Gwyn + Tom (attended) | ⏸ deferred to Tom's next session | iris/backups/iris-0.8.0-guardian-build |
 
 ## Stage M: link monitoring (Gwyn), running from H0 on

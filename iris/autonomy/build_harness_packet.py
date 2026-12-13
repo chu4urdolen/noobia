@@ -200,6 +200,78 @@ def _autonomyd_launcher() -> str:
     )
 
 
+def _senses_launcher() -> str:
+    return (
+        "#!/usr/bin/env python3\n"
+        "\"\"\"Iris's read-only sensekit loop (broker socket -> autonomy/senses.log).\"\"\"\n"
+        "from pathlib import Path\n"
+        "import signal\n"
+        "import sys\n"
+        "import time\n"
+        "sys.path.insert(0, '/home/iris/noobia')\n"
+        "sys.path.insert(0, '/home/iris/noobia/autonomy')\n"
+        "import sense as sense_lib\n"
+        "from iris_readers import NrpBrokerClient, build_iris_scheduler\n"
+        "\n"
+        "VIEW = Path('/home/iris/iris-noobia/autonomy/senses.log')\n"
+        "STATE = Path('/home/iris/iris-noobia/autonomy/sense-state')\n"
+        "SOCK = '/var/lib/noobia/iris/nrp.sock'\n"
+        "MAX_BYTES = 4 * 1024 * 1024\n"
+        "\n"
+        "class _FileSense:\n"
+        "    def emit(self, priority, sense, event, fields=None, text=''):\n"
+        "        line = sense_lib.format_line(priority, sense, event, fields or {}, text)\n"
+        "        VIEW.parent.mkdir(parents=True, exist_ok=True)\n"
+        "        if VIEW.exists() and VIEW.stat().st_size > MAX_BYTES:\n"
+        "            VIEW.write_text('', encoding='utf-8')\n"
+        "        with VIEW.open('a', encoding='utf-8') as fh:\n"
+        "            fh.write(line + '\\n')\n"
+        "        return line\n"
+        "\n"
+        "def main():\n"
+        "    stop = []\n"
+        "    signal.signal(signal.SIGTERM, lambda *_: stop.append(1))\n"
+        "    signal.signal(signal.SIGINT, lambda *_: stop.append(1))\n"
+        "    STATE.mkdir(parents=True, exist_ok=True)\n"
+        "    VIEW.parent.mkdir(parents=True, exist_ok=True)\n"
+        "    VIEW.touch(exist_ok=True)\n"
+        "    sched = build_iris_scheduler(\n"
+        "        NrpBrokerClient(socket_path=SOCK),\n"
+        "        sense_mod=_FileSense(),\n"
+        "        state_dir=STATE,\n"
+        "    )\n"
+        "    while not stop:\n"
+        "        try:\n"
+        "            sched.step()\n"
+        "        except Exception as exc:\n"
+        "            print(f'iris-senses error: {exc}', file=sys.stderr, flush=True)\n"
+        "        time.sleep(1.0)\n"
+        "\n"
+        "if __name__ == '__main__':\n"
+        "    main()\n"
+    )
+
+
+def _senses_unit() -> str:
+    return (
+        "[Unit]\n"
+        "Description=Iris Sensekit Readers (broker socket -> autonomy/senses.log)\n"
+        "After=network-online.target\n"
+        "ConditionPathExists=!/home/iris/iris-noobia/autonomy/disable\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        "WorkingDirectory=/home/iris/iris-noobia\n"
+        "Environment=PYTHONPATH=/home/iris/noobia:/home/iris/noobia/autonomy\n"
+        "ExecStart=/usr/bin/python3 /home/iris/iris-noobia/bin/iris-senses\n"
+        "Restart=on-failure\n"
+        "RestartSec=15\n"
+        "MemoryHigh=48M\n"
+        "MemoryMax=64M\n\n"
+        "[Install]\n"
+        "WantedBy=default.target\n"
+    )
+
+
 def _worker_unit() -> str:
     return (
         "[Unit]\n"
@@ -292,13 +364,21 @@ def _collect_runtime_files() -> dict[str, tuple[bytes, str]]:
         _autonomyd_launcher().encode("utf-8"),
         "0755",
     )
-    # Systemd user units (installed disabled; Phase 1 enables worker only, Phase 2 enables autonomyd after consent)
+    files[str(APP_REL / "bin" / "iris-senses")] = (
+        _senses_launcher().encode("utf-8"),
+        "0755",
+    )
+    # Systemd user units (installed disabled; Phase 1 enables worker only, Phase 2 enables autonomyd+senses after consent)
     files[str(SYSTEMD_REL / "iris-agent-worker.service")] = (
         _worker_unit().encode("utf-8"),
         "0644",
     )
     files[str(SYSTEMD_REL / "iris-autonomyd.service")] = (
         _autonomyd_unit().encode("utf-8"),
+        "0644",
+    )
+    files[str(SYSTEMD_REL / "iris-senses.service")] = (
+        _senses_unit().encode("utf-8"),
         "0644",
     )
     return files

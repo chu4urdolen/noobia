@@ -70,6 +70,8 @@ def _noob_config() -> dict:
         },
         "agent": {
             "one_round": False,
+            # Iris's chats chain tools (look, say, forge_say); 3 rounds cut 5 of 8 short (Gwyn, 2026-12-13).
+            "max_tool_rounds": 6,
             "audit": "/home/iris/iris-noobia/agent-audit.jsonl",
             "conversation_file": "/home/iris/iris-noobia/memory/conversation.json",
             "broker": "/home/iris/iris-noobia/tool-broker.sock",

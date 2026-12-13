@@ -26,3 +26,11 @@ its history; the original transcript remains in Dushich's home as a backup.
 
 Solo conversation IDs are registered in `private/conversations.json` (mode
 0600), which is excluded from Git. Historical home data is archived under `coding/private/`.
+
+Solo Dushich can choose a context trim with [`compact.py`](compact.py). The
+`prepare` command requires his recent forge or journal checkpoint, a bounded private
+handoff, explicit confirmation that async work and verdicts are settled, no
+held locks, and no uncommitted files except individually named unrelated
+untracked files. It arms a one-hour watcher. He types Codex's `/compact` at
+the idle prompt himself; only a confirmed transcript compaction is logged in
+his journal. The command never changes project files, locks, or forge notes.

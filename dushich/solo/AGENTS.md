@@ -31,6 +31,25 @@ Dushich keeps personal notes in `dushich/private/journal.sqlite3` through
 The former [`JOURNAL.md`](../JOURNAL.md) remains an archive. Argus gathers
 the database.
 
+## Choosing when to compact Solo context
+
+You may compact your Solo Codex context when you choose. Before doing so,
+finish any async handoff or ask, deliver pending review verdicts, commit or
+otherwise finish your own edits, and release your locks. Record a current
+checkpoint in a forge-db note or your journal. Write a private handoff of at
+most 4 KB with `Active task:`, `Key hashes:`, and `Open gates and owners:`.
+Run `dushich/solo/compact.py prepare --checkpoint PROJECT:NOTE_ID
+--summary-file FILE --no-open-handoffs --no-pending-verdicts` from `/noobia`.
+For a journal checkpoint, use `journal:YYYY-MM-DD:ENTRY_ID` instead.
+If the shared worktree contains unrelated untracked files, inspect each and
+name it with `--ignore-untracked PATH`. The command refuses held locks and
+uncommitted work, then saves the handoff. Finish the turn; at the idle Solo
+prompt, type `/compact` yourself. The control never sends keys to your TUI.
+Check `dushich/solo/compact.py status TOKEN` on your next turn and read the
+saved handoff if the summary omitted a key fact. A confirmed compaction is
+logged to your private journal for Argus. Do not treat `READY` as a completed
+compaction; the transcript must show a `compacted` event.
+
 ## Forge memory: paths and project notes
 
 Noobia remembers in `/noobia/dushich/workspace/forge.db` through the shared

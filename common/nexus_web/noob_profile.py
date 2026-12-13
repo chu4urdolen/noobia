@@ -36,6 +36,8 @@ NEXUS_HOMES = {"aria": "aria", "banshee": "banshee", "dushich": "dushich",
 SENSES_IDS = {"lynx": "lynx", "iris": "iris", "rose": "rose", "lolth": "lolth", "bee": "bee", "aigel": "nexus"}
 # Where Noobs on their own machines keep continuity (AUTONOMOUS_NOOBS section 7).
 REMOTE_MEMORY = {"lynx": "/var/lib/noobia/memory"}
+# Noobs whose tools are described by one catalogue file rather than per-tool JSON files.
+TOOL_CATALOGUES = {"iris": NOOBIA / "iris/mcp/iris_tools.json"}
 # Link monitors that keep a JSON state file on Nexus (iris/tools/iris_links.py, its timer every 3 min).
 LINKS_STATE = {"iris": Path.home() / ".local/state/noobia/iris-links.json"}
 
@@ -183,8 +185,18 @@ def tools_and_senses(noob: str) -> dict:
     m = senses_module()
     conf = m.NOOB_CONFIGS.get(sid, {})
     tools = []
+    catalogue = TOOL_CATALOGUES.get(noob)
     try:
-        tools = m.scan_tools(sid)
+        if catalogue:
+            data = json.loads(catalogue.read_text(encoding="utf-8"))
+            for t in data.get("tools", []):
+                status = t.get("status", "")
+                note = {"planned": "[planned: needs the next firmware flash] ",
+                        "local": "[runs on her NanoPi] "}.get(status, "")
+                tools.append({"name": t.get("name"), "description": note + t.get("description", ""),
+                              "is_sense": False, "timeout_s": t.get("timeout", 45)})
+        else:
+            tools = m.scan_tools(sid)
     except Exception:  # noqa: BLE001
         tools = []
     return {"known": True, "senses_id": sid, "title": conf.get("title"),

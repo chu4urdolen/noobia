@@ -181,6 +181,14 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(la.spoken_text('# Title\n**Bold** and `code` [tools: x]\n1. first\n2. second.'),
                          'Title. Bold and code. first. second.')
 
+    def test_last_private_backend_is_tried_even_if_its_health_check_fails(self):
+        nexus = {'name': 'n', 'tier': 'nexus', 'base_url': 'http://nexus/v1', 'model': 'm', 'key_path': '/k'}
+        local = {'name': 'l', 'tier': 'local', 'base_url': 'http://local/v1', 'model': 'm2', 'key_path': '/k'}
+        la.use(lynx_settings(backends=[nexus]))
+        self.assertEqual(la.backend(check=lambda u: False, key_reader=lambda p: 'k')[0], 'http://nexus')
+        la.use(lynx_settings(backends=[nexus, local]))   # with another tier left, a sick one is skipped
+        self.assertEqual(la.backend(check=lambda u: 'local' in u, key_reader=lambda p: 'k')[0], 'http://local')
+
     def test_sense_job_is_one_call_with_a_tool_and_no_thinking(self):
         for prompt in ('SENSE: You see a cat.', '[sense] legacy job ... cat'):
             payloads = self._run(prompt)

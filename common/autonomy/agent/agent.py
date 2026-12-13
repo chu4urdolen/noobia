@@ -169,9 +169,13 @@ def healthy(url, timeout=2.0):
 
 def backend(check=healthy, key_reader=read_key):
     """(base_url without /v1, model, key, tier): the first healthy private tier, then cloud."""
-    for b in settings().backends:
+    backends = settings().backends
+    for i, b in enumerate(backends):
         tier, base = b.get('tier', ''), b.get('base_url', '')
-        if tier in ('nexus', 'local') and not check(base):
+        last = i == len(backends) - 1
+        # The health check only chooses between tiers. With nothing after this one, a slow
+        # check (Iris's Wi-Fi, 2026-12-13) must not lose the turn: try the request itself.
+        if tier in ('nexus', 'local') and not last and not check(base):
             continue
         key_path = b.get('key_path')
         if tier == 'cloud' and not key_path:

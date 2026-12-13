@@ -475,8 +475,30 @@ def _say(a):
     return json.dumps(out)
 
 
+VOICE_SAMPLE = "This is how I could sound."
+VOICE_SET = "This is my voice now."
+
+
+def _voice(a):
+    """Her own voice: read it, hear a candidate (a fixed sentence, saved nothing), or keep one.
+    She has no talk tool (Tom, 2026-12-13): her replies and forge_say are spoken in this voice."""
+    action = str(a.get("action", "get"))
+    if action == "get":
+        return json.dumps({"ok": True, "voice": _my_voice(), "saved": VOICE_FILE.is_file()})
+    if action not in ("sample", "set"):
+        return json.dumps({"ok": False, "error": "action must be get, sample or set"})
+    if not any(k in a for k in ("voice", "pitch_cents", "rate")):
+        return json.dumps({"ok": False, "error": "give voice, pitch_cents or rate"})
+    trial = {k: a[k] for k in ("voice", "pitch_cents", "rate") if k in a}
+    out = json.loads(_say({"text": VOICE_SET if action == "set" else VOICE_SAMPLE, **trial,
+                           "save_as_my_voice": action == "set"}))
+    out.pop("said", None)
+    return json.dumps(out)
+
+
 NEXUS = {"iris_case_open": _case_open, "iris_case_note": _case_note, "iris_case_close": _case_close,
-         "iris_cases": _cases, "iris_discovery_of_the_day": _discovery, "iris_look": _look, "iris_say": _say}
+         "iris_cases": _cases, "iris_discovery_of_the_day": _discovery, "iris_look": _look, "iris_say": _say,
+         "iris_voice": _voice}
 
 
 def load(catalog: Path = CATALOG) -> List[Tuple[Dict[str, Any], Callable[[Dict[str, Any]], str]]]:

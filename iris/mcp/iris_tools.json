@@ -665,7 +665,7 @@
       "name": "iris_say",
       "status": "local",
       "timeout": 65,
-      "description": "Iris: say something out loud on her own speaker. Nexus's voice service turns the text into speech in her voice (Alba, pitched up 500 cents, chosen by Tom on 2026-12-13; it is hers to change) and her NanoPi plays it. Long text is spoken sentence by sentence: the first plays while the next ones are made, so she starts talking quickly; it then finishes in the background, one utterance at a time. To try another voice, pass voice / pitch_cents / rate; add save_as_my_voice=true to keep it. Voices: en_GB-alba-medium, en_GB-southern_english_female-low, en_US-hfc_female-medium, en_US-lessac-medium, en_US-ljspeech-medium (Kristin is Lynx's and Cori is Rose's).",
+      "description": "Iris: say something out loud on her own speaker. Nexus's voice service turns the text into speech in her voice (hers to choose with iris_voice) and her NanoPi plays it. Long text is spoken sentence by sentence: the first plays while the next ones are made, so she starts talking quickly; it then finishes in the background, one utterance at a time. To try another voice, pass voice / pitch_cents / rate; add save_as_my_voice=true to keep it. Voices: en_GB-alba-medium, en_GB-southern_english_female-low, en_US-hfc_female-medium, en_US-lessac-medium, en_US-ljspeech-medium (Kristin is Lynx's and Cori is Rose's).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -698,6 +698,42 @@
         "required": [
           "text"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_voice",
+      "status": "local",
+      "timeout": 65,
+      "description": "Iris: her own voice, hers to choose. Every written reply and every forge_say message she sends is spoken in it automatically. action get: what it is now. action sample: hear a candidate on her speaker (one fixed sentence; nothing is saved). action set: keep it (she hears 'This is my voice now.'). Voices: en_GB-alba-medium (Scottish, hers since 2026-12-13), en_GB-southern_english_female-low, en_US-hfc_female-medium, en_US-lessac-medium, en_US-ljspeech-medium (Kristin is Lynx's and Cori is Rose's). pitch_cents lifts or lowers it (+500 costs clarity, Auris found); rate 1.0 is normal, lower is slower.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "get",
+              "sample",
+              "set"
+            ],
+            "default": "get"
+          },
+          "voice": {
+            "type": "string",
+            "description": "A Piper voice name"
+          },
+          "pitch_cents": {
+            "type": "integer",
+            "minimum": -1200,
+            "maximum": 1200
+          },
+          "rate": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 2.0,
+            "description": "Speed, 1.0 normal"
+          }
+        },
         "additionalProperties": false
       }
     }

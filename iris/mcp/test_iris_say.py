@@ -93,6 +93,19 @@ class IrisSayTest(unittest.TestCase):
         self.assertEqual(played, "".join(f"[This is sentence number {i} of my reply.]" for i in range(1, 7)))
         self.assertGreaterEqual(FakeVoice.peak, 2)             # later sentences were made side by side
 
+    def test_iris_voice_get_sample_and_set(self):
+        self.assertEqual(json.loads(it._voice({}))["voice"]["voice"], "en_GB-alba-medium")
+        r = json.loads(it._voice({"action": "sample", "pitch_cents": 0, "rate": 0.8}))
+        self.assertTrue(r["ok"], r)
+        self.assertFalse(it.VOICE_FILE.exists())                 # a sample keeps nothing
+        self.assertEqual(self.out.read_text(), f"[{it.VOICE_SAMPLE}]")
+        r = json.loads(it._voice({"action": "set", "pitch_cents": 0, "rate": 0.8}))
+        self.assertTrue(r["ok"] and r["saved_as_my_voice"], r)
+        self.assertEqual(json.loads(it._voice({"action": "get"}))["voice"],
+                         {"voice": "en_GB-alba-medium", "pitch_cents": 0, "rate": 0.8})
+        self.assertFalse(json.loads(it._voice({"action": "set"}))["ok"])      # nothing to set
+        self.assertFalse(json.loads(it._voice({"action": "shout"}))["ok"])
+
     def test_dead_voice_service_is_reported(self):
         it.VOICE_URL = "http://127.0.0.1:9/say"
         r = json.loads(it._say({"text": "Hello. Again."}))

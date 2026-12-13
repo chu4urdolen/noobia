@@ -90,6 +90,20 @@ def _said(limit: int) -> list[dict]:
     return out
 
 
+MARK = "---IRIS-JOBS---"
+
+
+def _complete(reply: str, full: list[str]) -> str:
+    """The full text of a reply her memory file clipped (a finished job that starts with it)."""
+    head = " ".join(reply.split())
+    if len(head) < 20:
+        return reply
+    for text in full:
+        if " ".join(text.split()).startswith(head) and len(text) > len(reply):
+            return text
+    return reply
+
+
 def _norm(text: str) -> str:
     return " ".join(str(text).split())[:120]
 
@@ -98,17 +112,30 @@ def history(limit: int = 40) -> dict:
     """Everything Iris said, newest last (Tom, 2026-12-13): her replies to prompts (the page's,
     other Noobs' chats, and her senses), and the messages she sent with forge_say. Both are
     spoken aloud on her speaker. ``turns`` keeps the page's own exchanges."""
-    raw = _ssh(f"cat {CONVERSATION}", timeout=15)
+    # Her memory file keeps only the start of each reply; the finished jobs keep the whole
+    # text. One SSH call reads both, and each clipped reply is replaced by its full text.
+    raw = _ssh(f"cat {CONVERSATION}; echo; echo {MARK}; cd {JOBS} && "
+               "for f in $(ls -t -- *.done 2>/dev/null | head -60); do cat -- \"$f\"; echo; done", timeout=20)
+    conv, _, done = raw.partition(MARK)
     try:
-        turns = json.loads(raw).get("turns", [])
+        turns = json.loads(conv).get("turns", [])
     except (json.JSONDecodeError, AttributeError):
         turns = []
+    full = []
+    for line in done.splitlines():
+        try:
+            text = str(json.loads(line).get("text", "")).strip()
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if text:
+            full.append(text)
     prefix = f"CHAT: {SENDER}: "
     page, items = [], []
     for t in turns:
         if not isinstance(t, dict):
             continue
         prompt, reply = str(t.get("prompt", "")), str(t.get("reply", ""))
+        reply = _complete(reply, full)
         if prompt.startswith(prefix):
             row = {"ts": t.get("ts"), "message": prompt[len(prefix):], "reply": reply}
             page.append(row)

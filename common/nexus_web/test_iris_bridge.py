@@ -74,6 +74,15 @@ class IrisBridgeTest(unittest.TestCase):
         self.assertEqual(len(said), 1)
         self.assertEqual((said[0]["to"], said[0]["text"]), ("Lynx", "Hi Lynx!"))
 
+    def test_history_restores_replies_her_memory_clipped(self):
+        conv = {"turns": [{"ts": 5, "prompt": f"CHAT: {ib.SENDER}: tell me", "reply": "Here is the start of a long"}]}
+        jobs = json.dumps({"ok": True, "text": "Here is the start of a long answer that her memory cut short."})
+        out = json.dumps(conv) + "\n" + ib.MARK + "\n" + jobs + "\n"
+        with mock.patch.object(ib.forge_talk, "_run", return_value=done(out)), \
+             mock.patch.object(ib, "_said", return_value=[]):
+            self.assertEqual(ib.history()["turns"][0]["reply"],
+                             "Here is the start of a long answer that her memory cut short.")
+
     def test_ssh_failure_is_iris_unavailable(self):
         with mock.patch.object(ib.forge_talk, "_run", return_value=done("", 255)):
             with self.assertRaises(ib.IrisUnavailable):

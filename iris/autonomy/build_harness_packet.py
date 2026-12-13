@@ -154,9 +154,8 @@ def _forge_say_tool_manifest() -> dict:
 def _forge_say_tool_wrapper() -> str:
     return (
         "#!/bin/sh\n"
-        "export NOOBIA_FORGE_OUTBOX=/home/iris/.local/state/noobia/forge-talk/outbox\n"
-        "export NOOBIA_FORGE_FROM=Iris\n"
-        "exec /usr/bin/python3 /home/iris/iris-noobia/tools/forge_say.py --tool-stdin\n"
+        "export FORGE_TALK_DIR=/home/iris/.local/state/noobia/forge-talk\n"
+        "exec /usr/bin/python3 /home/iris/iris-noobia/tools/forge_say.py\n"
     )
 
 

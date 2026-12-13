@@ -211,7 +211,7 @@ LOOK_KEEP = 20
 # Iris's photos), then the fast detector (YOLOv8n) if the analyzer is unreachable or out of time.
 ANALYZE_URL = os.environ.get("IRIS_VISION_ANALYZE_URL", "http://192.168.100.106:5051/analyze")
 VISION_URL = os.environ.get("IRIS_VISION_URL", "http://192.168.100.106:5050/detect")
-LOOK_BUDGET_S = 43.0      # the agent wrapper kills a tool at 45 s
+LOOK_BUDGET_S = float(os.environ.get("IRIS_LOOK_BUDGET_S", "62"))  # its wrapper timeout is 65 s
 _RUN = Path("/var/lib/noobia/iris")
 LOOK_DIR = Path(os.environ.get("IRIS_LOOK_DIR") or (str(_RUN / "look") if _RUN.is_dir()
                 else str(NOOBIA / "iris/private/look")))
@@ -271,7 +271,7 @@ def _post_jpeg(url: str, jpeg: bytes, timeout: float) -> Dict[str, Any]:
 def _describe(jpeg: bytes, seconds_left: float) -> Dict[str, Any]:
     """Caption + objects from the analyzer if there is time, else objects from the detector."""
     errors = []
-    for url, need in ((ANALYZE_URL, 25.0), (VISION_URL, 3.0)):
+    for url, need in ((ANALYZE_URL, 32.0), (VISION_URL, 3.0)):
         if seconds_left < need:
             errors.append(f"{url}: skipped, {seconds_left:.0f}s left")
             continue

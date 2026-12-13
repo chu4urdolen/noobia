@@ -34,7 +34,9 @@ def build(output: Path, catalogue: Path | None = None) -> Path:
         name = tool["name"]
         meta = {"description": tool["description"] +
                 (" [planned: requires a reviewed firmware flash]" if tool["status"] == "planned" else ""),
-                "inputSchema": tool["inputSchema"], "timeout": 45}
+                "inputSchema": tool["inputSchema"],
+                # ToolRegistry clamps to 65 s; slow tools (iris_look: photo + captioner) say so.
+                "timeout": min(int(tool.get("timeout", 45)), 65)}
         files[str(TOOLS / f"{name}.json")] = ((json.dumps(meta, sort_keys=True, indent=2) + "\n").encode(), "0644")
         files[str(TOOLS / f"{name}.sh")] = (
             ("#!/bin/sh\nexec /usr/bin/python3 /var/lib/noobia/iris/tool-runtime/agent_tool.py " + name + "\n").encode(), "0755")

@@ -642,7 +642,7 @@
     {
       "name": "iris_look",
       "status": "local",
-      "description": "Iris: look through her camera. Takes one photo, reads it back over USB through her broker (about 13 s), keeps it on her NanoPi (last 20), and asks Nexus's vision to describe it: a caption plus objects (about 20 s), or objects only from the fast detector if the captioner can't be reached. Returns the photo's path and what was seen. Set detect=false to only take the photo. Note: her camera is mounted sideways, so photos are rotated 90 degrees.",
+      "description": "Iris: look through her camera. Takes one photo, reads it back over USB through her broker (about 13 s), keeps it on her NanoPi (last 20), and asks Nexus's vision to describe it: a caption plus objects (20-30 s; the whole look takes 35-45 s), or objects only from the fast detector if the captioner can't be reached. Returns the photo's path and what was seen. Set detect=false to only take the photo. Note: her camera is mounted sideways, so photos are rotated 90 degrees.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -653,7 +653,8 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "timeout": 65
     }
   ]
 }

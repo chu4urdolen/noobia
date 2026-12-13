@@ -136,9 +136,30 @@ def voices() -> List[str]:
     return list(discover_voice_map().keys())
 
 
+def clean_for_speech(text: str) -> str:
+    """Strip markdown and punctuation noise (*, `, #, >, /, \\, URLs) before TTS."""
+    s = text.replace("\r\n", "\n").replace("\r", "\n")
+    # Drop fenced code blocks
+    s = re.sub(r"```[\s\S]*?```", " ", s)
+    # Markdown links [label](url) -> label
+    s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+    # Strip raw URLs
+    s = re.sub(r"https?://\S+", " ", s)
+    # Strip leading markdown headings, blockquotes, and list markers per line
+    s = re.sub(r"(?m)^\s*(?:#{1,6}\s+|>\s*|[-*•]\s+)", "", s)
+    # Strip horizontal rules
+    s = re.sub(r"(?m)^\s*[-*_]{3,}\s*$", " ", s)
+    # Remove markdown emphasis / code / table / backslash symbols
+    s = re.sub(r"[*`~|\\^<>]+", "", s)
+    # Turn slashes and underscores into spaces so Piper doesn't pronounce them
+    s = re.sub(r"[/\\]+", " ", s)
+    s = re.sub(r"_+", " ", s)
+    return " ".join(s.split())
+
+
 def split_sentences(text: str, max_chunk: int = 320) -> List[str]:
     """Split text into natural sentences for Rose-style parallel/pipelined synthesis."""
-    cleaned = " ".join(text.split())
+    cleaned = clean_for_speech(text)
     if not cleaned:
         return []
     # Split on sentence-ending punctuation followed by whitespace
@@ -174,7 +195,9 @@ def parse(body: bytes) -> Dict[str, Any]:
     text = req.get("text")
     if not isinstance(text, str) or not text.strip():
         raise BadRequest("text is required")
-    text = " ".join(text.split())
+    text = clean_for_speech(text)
+    if not text:
+        raise BadRequest("text has no speakable content after cleanup")
     if len(text) > MAX_TEXT:
         raise BadRequest(f"text is longer than {MAX_TEXT} characters")
 

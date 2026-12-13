@@ -39,9 +39,23 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 DEFAULT_VOICE_URL = os.environ.get("NOOBIA_VOICE_URL", "http://127.0.0.1:5053")
 
 
+def clean_for_speech(text: str) -> str:
+    """Strip markdown and symbols (*, `, #, >, /, \\, URLs) before TTS sentence splitting."""
+    s = text.replace("\r\n", "\n").replace("\r", "\n")
+    s = re.sub(r"```[\s\S]*?```", " ", s)
+    s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+    s = re.sub(r"https?://\S+", " ", s)
+    s = re.sub(r"(?m)^\s*(?:#{1,6}\s+|>\s*|[-*•]\s+)", "", s)
+    s = re.sub(r"(?m)^\s*[-*_]{3,}\s*$", " ", s)
+    s = re.sub(r"[*`~|\\^<>]+", "", s)
+    s = re.sub(r"[/\\]+", " ", s)
+    s = re.sub(r"_+", " ", s)
+    return " ".join(s.split())
+
+
 def split_sentences(text: str, max_chunk: int = 320) -> List[str]:
     """Split text into sentences for pipelined synthesis and playback."""
-    cleaned = " ".join(text.split())
+    cleaned = clean_for_speech(text)
     if not cleaned:
         return []
     raw_parts = re.split(r"(?<=[.!?;])\s+", cleaned)

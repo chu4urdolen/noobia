@@ -75,6 +75,7 @@ Image: the ESP-IDF combined image `iris/firmware/iris_combined` (what Iris runs:
 | H0-F4 | Iris's Wi-Fi is weak (about -70 dBm, Neo->Nexus RTT avg 150 ms, max 511 ms); a stall at 23:56 left a dead tunnel holding Nexus :2222 for ~3 min | Gwyn, iris-links | Tom: move Iris nearer the router/repeater or add an antenna; Aria: sshd ClientAlive 15x3 for the tunnel |
 | H0-F5 | Account rename noob -> iris verified: uid 1000, /home/iris, sudo -n, groups, direct + tunnel SSH, relay rows growing, USB PONG | Aria | Done |
 | H0-F6 | No physical local stop: the firmware has no button or switch that halts her behaviour; only `VM_STOP` by command and power removal (Principle 4 asks for an accessible local override) | Gwyn, from Aria's H0.11 question | Firmware item after 0.8.0: e.g. a long press on the BOOT button (GPIO0) runs VM_STOP and pauses patterns; Tom to choose the control |
+| H0-F7 | Rename side effect: an old udev rule on Iris's NanoPi names the deleted `noob` group, so `/dev/gpiochip0` came up root:root and GPIO users lost access | Aria, during H0 (2026-12-13) | Aria: one-line fix to the `iris` group, reversible packet, Dushich reviewing; H0 stays open until it's applied and verified. Lesson: a rename must grep udev rules, cron, systemd units and sudoers for the old name |
 
 ## Stage I1: broker (Aria's packet), unattended plus one attended step
 

@@ -109,6 +109,24 @@ class HarnessPacketTest(unittest.TestCase):
             self.assertIn("ConditionPathExists=!/home/iris/iris-noobia/autonomy/disable", w)
             self.assertIn("ConditionPathExists=!/home/iris/iris-noobia/autonomy/disable", a)
 
+    def test_staged_runtime_imports_cleanly_in_isolation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = bhp.build(Path(tmp))
+            noobia_root = stage / "home/iris/noobia"
+            auton_root = noobia_root / "autonomy"
+            code = (
+                "import sys; "
+                f"sys.path[:0] = [{str(noobia_root)!r}, {str(auton_root)!r}]; "
+                "import autonomy.agent.agent; "
+                "import autonomy.agent.worker; "
+                "import autonomy.autonomyd; "
+                "import iris_readers; "
+                "print('IMPORTS_OK')"
+            )
+            res = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("IMPORTS_OK", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

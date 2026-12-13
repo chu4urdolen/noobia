@@ -245,11 +245,22 @@ def _collect_runtime_files() -> dict[str, tuple[bytes, str]]:
     # Ensure autonomy is a package
     if str(LIB_REL / "__init__.py") not in files:
         files[str(LIB_REL / "__init__.py")] = (b"", "0644")
-    # Shared common/autonomy/agent Python modules (skip tests)
-    for src in sorted((COMMON_AUTONOMY / "agent").glob("*.py")):
-        if src.name.startswith("test_"):
+    # Shared common/autonomy subpackages needed at runtime (skip tests)
+    for sub in ("agent", "memory", "sensekit", "senses", "reflex"):
+        sub_dir = COMMON_AUTONOMY / sub
+        if not sub_dir.is_dir():
             continue
-        files[str(LIB_REL / "agent" / src.name)] = (src.read_bytes(), "0644")
+        for src in sorted(sub_dir.glob("*.py")):
+            if src.name.startswith("test_"):
+                continue
+            files[str(LIB_REL / sub / src.name)] = (src.read_bytes(), "0644")
+        if str(LIB_REL / sub / "__init__.py") not in files:
+            files[str(LIB_REL / sub / "__init__.py")] = (b"", "0644")
+    # Allow both `import autonomy.*` and `import common.autonomy.*` to resolve cleanly
+    files[str(HOME_REL / "noobia" / "common" / "__init__.py")] = (
+        b"from pathlib import Path\n__path__ = [str(Path(__file__).resolve().parent.parent)]\n",
+        "0644",
+    )
     # Iris-specific sensekit readers (T1)
     files[str(HOME_REL / "noobia" / "iris_readers.py")] = (IRIS_READERS.read_bytes(), "0644")
     # Contact book copy for Nexus:8080 resolution

@@ -498,10 +498,19 @@ def _speak_detached(first_wav: bytes, rest: List[str], voice: Dict[str, Any]) ->
         try:
             _pipeline(first_wav, rest, voice)
         finally:
+            _mark_speech()
             if lock:
                 lock.close()
     finally:
         os._exit(0)
+
+
+def _mark_speech():
+    """Stamp speech finish for the relay's quiet window without growing the lock file."""
+    try:
+        SAY_LOCK.touch()
+    except OSError:
+        pass
 
 
 def _say(a):
@@ -538,6 +547,7 @@ def _say(a):
             return json.dumps({"ok": False, "error": f"could not play: {exc}"[:200]})
         finally:
             lock.close()
+        _mark_speech()
         out["total_s"] = round(time.monotonic() - t0, 1)
         return json.dumps(out)
     _speak_detached(first, sentences[1:], voice)

@@ -1,0 +1,11 @@
+[Unit]
+Description=Feed whitelisted Iris relay events into her autonomy view
+ConditionPathExists=/home/iris/iris-senses.sqlite3
+ConditionPathExists=!/home/iris/iris-noobia/autonomy/disable
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/iris/iris-noobia
+ExecStart=/usr/bin/python3 /home/iris/iris-senses-relay.py --db /home/iris/iris-senses.sqlite3 feed --view /home/iris/iris-noobia/autonomy/senses.log --disable-file /home/iris/iris-noobia/autonomy/disable
+MemoryHigh=24M
+MemoryMax=32M

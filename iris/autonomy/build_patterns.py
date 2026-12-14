@@ -19,6 +19,8 @@ def rules() -> list[dict]:
         ("usb-up", "iris_usb", "link_up", "Iris's USB link to Neo is available.", 0),
         ("neo-journal-error", "iris_neo", "journal_error",
          "Neo could not read Iris's service journal.", 30),
+        ("neo-log-alert", "iris_neo", "log_alert",
+         "Iris's Neo reported a service warning or error.", 300),
         ("mic-rise", "iris_esp", "mic_rise", "Iris heard a sudden sound.", 5),
         ("mic-loudness-rise", "iris_esp", "mic_loudness_rise", "Iris heard a sudden rise in sound.", 5),
         ("light-change", "iris_esp", "light_change",

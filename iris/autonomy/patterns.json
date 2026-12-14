@@ -64,6 +64,27 @@
    "origin": "iris"
   },
   {
+   "id": "iris-neo-log-alert",
+   "match": {
+    "sense": "iris_neo",
+    "event": "log_alert"
+   },
+   "template": "Iris's Neo reported a service warning or error.",
+   "message": "Iris's Neo reported a service warning or error.",
+   "to_noob": true,
+   "cooldown_s": 300,
+   "examples": {
+    "must": [
+     "NOOBIA P20 iris_neo log_alert id=iris-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | observed"
+    ],
+    "must_not": [
+     "NOOBIA P5 iris_neo log id=iris-ffffffffffffffffffffffffffffffff | Neo service message"
+    ]
+   },
+   "hits": 0,
+   "origin": "iris"
+  },
+  {
    "id": "iris-mic-rise",
    "match": {
     "sense": "iris_esp",
@@ -170,5 +191,8 @@
    "ignore": true
   }
  ],
- "archive": []
+ "archive": [],
+ "version": 1,
+ "store_capacity": 200,
+ "active_capacity": 100
 }

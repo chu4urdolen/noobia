@@ -58,9 +58,7 @@ the gap, but cannot reconstruct those events. Continuous capture while other
 USB command clients are active requires the staged broker packet. The currently
 installed relay captures ESP events, Neo journal, and link state;
 hardware telemetry, image/audio references, and disk quota alarms remain open.
-The Nexus relay-to-agent pump is implemented and has queued one real ESP
-microphone detector event. Its periodic service and the inference worker still
-need live verification.
+The old relay-to-agent pump timer on Nexus is inactive. The proposed Neo-local relay feed is staged, not installed. After Iris approves and Aria installs the reviewed packet, `relay.py feed` will read fresh ESP detector events and Neo journal alert rows from this DB, append canonical lines to her autonomy view, and run every 30 seconds. Journal alerts use the same `error|failed|failure|warning|critical` word-boundary regex as `iris/autonomy/normalize.py`; a new `iris_neo log_alert` pattern will render a concise message. The feed owns `feed_state` and `processing` only. It never uses `events.delivered`, which remains the active Nexus sync's ACK flag. It suppresses mic events around `iris_say` activity. See `iris/autonomy/RELAY_FEED_PACKET.md` for exact preflight, install, verify, and rollback.
 The live VM and BLE route are left intact.
 
 The installed Neo boot path needs a post-reboot check; we did not reboot Neo

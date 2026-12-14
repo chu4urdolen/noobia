@@ -1,13 +1,23 @@
 import io
 from contextlib import redirect_stdout
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+import os
 import subprocess
+import time
 
-from relay import ack, capture, connect, export, ingest, neo_is_offline, poll_journal, sync
+from relay import (ack, capture, connect, export, feed, feed_line, ingest,
+                   main, neo_is_offline, parse_feed_kinds, poll_journal, sweep, sync)
+
+NOOBIA = Path(__file__).resolve().parents[2]
+if str(NOOBIA) not in sys.path:
+    sys.path.insert(0, str(NOOBIA))
+
+from common.autonomy.sense import parse_line  # noqa: E402
 
 
 class RelayTest(unittest.TestCase):
@@ -110,6 +120,202 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT value FROM meta").fetchone()[0], "cursor-private")
             db.close()
+
+
+
+class FeedTest(unittest.TestCase):
+    def _kinds(self):
+        return parse_feed_kinds("MIC_LOUDNESS_RISE=20,ULTRASONIC_CHANGE=20")
+
+    def test_feed_line_matches_installed_patterns(self):
+        import json as _json
+        patterns = _json.loads((NOOBIA / "iris/autonomy/patterns.json").read_text())
+        known = {(x["match"]["sense"], x["match"]["event"]) for x in patterns["store"]}
+        for kind in ("MIC_LOUDNESS_RISE", "ULTRASONIC_CHANGE"):
+            event_id = "iris-" + "a" * 32
+            line = feed_line(20, kind, event_id, "2026-12-14T22:59:42Z",
+                             "NRP/1 0 EVENT " + kind + " time_ms=1 older=52 newer=117")
+            self.assertTrue(line.startswith("noobia-sense: "))
+            parsed = parse_line(line)
+            self.assertIsNotNone(parsed, line)
+            self.assertEqual((parsed["sense"], parsed["event"]),
+                             ("iris_esp", kind.lower()))
+            self.assertIn(("iris_esp", kind.lower()), known)   # an installed pattern owns this pair
+            self.assertEqual(parsed["p"], 20)
+            self.assertEqual(parsed["fields"]["id"], event_id)
+            self.assertIn("time_ms=1", parsed["text"])
+            self.assertLessEqual(len(line.encode("utf-8")), 512)
+
+    def test_journal_regex_only_feeds_alerts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "neo.db")
+            view = Path(tmp) / "senses.log"
+            kinds = parse_feed_kinds("LOG=20")
+            feed(db, view, Path(tmp) / "nope", 20, kinds, 300, 1800)
+            capture(db, "neo.neod", "LOG", "periodic status healthy")
+            alert_id = capture(db, "neo.neod", "LOG", "USB broker failed to reconnect")
+            result = feed(db, view, Path(tmp) / "nope", 20, kinds, 300, 1800)
+            self.assertEqual((result["skipped"], result["fed"]), (1, 1))
+            parsed = parse_line(view.read_text())
+            self.assertEqual((parsed["sense"], parsed["event"]), ("iris_neo", "log_alert"))
+            self.assertEqual(parsed["fields"]["id"], alert_id)
+            self.assertEqual(db.execute("SELECT sum(delivered) FROM events").fetchone()[0], 0)
+            db.close()
+
+    def test_first_run_seeds_cursor_and_skips_backlog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "neo.db")
+            view = Path(tmp) / "autonomy" / "senses.log"
+            for _ in range(3):
+                capture(db, "iris.esp32", "MIC_LOUDNESS_RISE",
+                        "NRP/1 0 EVENT MIC_LOUDNESS_RISE time_ms=1 older=52 newer=117")
+            s = feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)
+            self.assertEqual((s["rows"], s["fed"]), (0, 0))     # backlog stays history
+            self.assertFalse(view.exists())
+            relay_id = capture(db, "iris.esp32", "ULTRASONIC_CHANGE", "NRP/1 0 EVENT ULTRASONIC_CHANGE time_ms=2")
+            s2 = feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)
+            self.assertEqual(s2["fed"], 1)
+            self.assertIn(relay_id, view.read_text())
+            s3 = feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)
+            self.assertEqual(s3["rows"], 0)
+            db.close()
+
+    def test_feed_never_touches_delivered_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "neo.db")
+            view = Path(tmp) / "autonomy" / "senses.log"
+            feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)   # seed cursor
+            relay_id = capture(db, "iris.esp32", "MIC_LOUDNESS_RISE",
+                               "NRP/1 0 EVENT MIC_LOUDNESS_RISE time_ms=1 older=52 newer=117")
+            s = feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)
+            self.assertEqual(s["fed"], 1)
+            self.assertEqual(db.execute("SELECT sum(delivered) FROM events").fetchone()[0], 0)
+            output = io.StringIO()
+            with redirect_stdout(output):
+                export(db, 10)                                      # Nexus sync can still pull it
+            import json
+            self.assertIn(relay_id, json.loads(output.getvalue())["id"])
+            db.close()
+
+    def test_cooldown_marks_second_recent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "neo.db")
+            view = Path(tmp) / "autonomy" / "senses.log"
+            feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)   # seed cursor
+            capture(db, "iris.esp32", "MIC_LOUDNESS_RISE", "NRP/1 0 EVENT MIC_LOUDNESS_RISE time_ms=1 older=52 newer=117")
+            capture(db, "iris.esp32", "MIC_LOUDNESS_RISE", "NRP/1 0 EVENT MIC_LOUDNESS_RISE time_ms=2 older=52 newer=120")
+            s = feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)
+            self.assertEqual((s["fed"], s["recent"]), (1, 1))
+            self.assertEqual(len(view.read_text().splitlines()), 1)
+            self.assertEqual({r[0] for r in db.execute("SELECT DISTINCT state FROM processing")},
+                             {"fed", "recent"})
+            db.close()
+
+    def test_self_speech_is_suppressed(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "neo.db")
+            view = Path(tmp) / "autonomy" / "senses.log"
+            feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)   # seed cursor
+            lock = Path(tmp) / "say.lock"
+            relay_id = capture(db, "iris.esp32", "MIC_LOUDNESS_RISE",
+                               "NRP/1 0 EVENT MIC_LOUDNESS_RISE time_ms=1 older=52 newer=117")
+            with open(lock, "a") as fh:
+                fcntl.flock(fh, fcntl.LOCK_EX)     # iris_say speaking right now
+                s = feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800, say_lock=lock)
+            self.assertEqual((s["fed"], s["self_speech"]), (0, 1))
+            self.assertFalse(view.exists())
+            # after the lock is released, the stamped finish time still covers the quiet window
+            os.utime(lock, (time.time(), time.time()))
+            s2 = feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800, say_lock=lock)
+            self.assertEqual(s2["rows"], 0)        # cursor already advanced; never re-fed
+            db.close()
+
+    def test_stale_row_is_closed_out_not_fed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "neo.db")
+            view = Path(tmp) / "autonomy" / "senses.log"
+            feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)   # seed cursor
+            db.execute("INSERT INTO events VALUES (?,?,?,?,?,0)",
+                       ("iris-" + "b" * 32, "2020-01-01T00:00:00Z", "iris.esp32",
+                        "MIC_LOUDNESS_RISE", "NRP/1 0 EVENT MIC_LOUDNESS_RISE x"))
+            s = feed(db, view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)
+            self.assertEqual((s["stale"], s["fed"]), (1, 0))
+            self.assertFalse(view.exists())
+            self.assertEqual(db.execute("SELECT sum(delivered) FROM events").fetchone()[0], 0)
+            db.close()
+
+    def test_kill_switch_disables_and_touches_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "neo.db")
+            view = Path(tmp) / "autonomy" / "senses.log"
+            kill = Path(tmp) / "disable"
+            kill.write_text("off")
+            relay_id = capture(db, "iris.esp32", "MIC_LOUDNESS_RISE", "NRP/1 0 EVENT MIC_LOUDNESS_RISE x")
+            s = feed(db, view, kill, 20, self._kinds(), 300, 1800)
+            self.assertTrue(s["disabled"])
+            self.assertEqual(db.execute("SELECT delivered FROM events WHERE id=?", (relay_id,)).fetchone()[0], 0)
+            self.assertFalse(view.exists())
+            self.assertIsNone(db.execute("SELECT value FROM feed_state").fetchone())
+            db.close()
+
+    def test_view_write_failure_keeps_rows_pending(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "neo.db")
+            feed(db, Path(tmp) / "v", Path(tmp) / "nope", 20, self._kinds(), 300, 1800)  # seed cursor
+            bad_view = Path(tmp)  # a directory: opening it for append must fail
+            relay_id = capture(db, "iris.esp32", "MIC_LOUDNESS_RISE", "NRP/1 0 EVENT MIC_LOUDNESS_RISE x")
+            cursor_before = db.execute("SELECT value FROM feed_state WHERE name='feed'").fetchone()[0]
+            with self.assertRaises(OSError):
+                feed(db, bad_view, Path(tmp) / "nope", 20, self._kinds(), 300, 1800)
+            self.assertEqual(db.execute("SELECT delivered FROM events WHERE id=?", (relay_id,)).fetchone()[0], 0)
+            self.assertIsNone(db.execute("SELECT id FROM processing WHERE id=?", (relay_id,)).fetchone())
+            cursor_after = db.execute("SELECT value FROM feed_state WHERE name='feed'").fetchone()[0]
+            self.assertEqual(cursor_before, cursor_after)   # retry on the next tick
+            db.close()
+
+    def test_sweep_advances_cursor_without_touching_delivered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = connect(Path(tmp) / "neo.db")
+            feed(db, Path(tmp) / "v", Path(tmp) / "nope", 20, self._kinds(), 300, 1800)   # seed cursor
+            for _ in range(3):
+                capture(db, "neo.usb", "LINK_UP", "x")
+            s = sweep(db)
+            self.assertEqual(s["superseded"], 3)
+            self.assertEqual(db.execute("SELECT sum(delivered) FROM events").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM processing WHERE state='superseded'").fetchone()[0], 3)
+            s2 = feed(db, Path(tmp) / "v", Path(tmp) / "nope", 20, self._kinds(), 300, 1800)
+            self.assertEqual(s2["rows"], 0)
+            db.close()
+
+    def test_sweep_cli_requires_confirm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dbpath = Path(tmp) / "neo.db"
+            db = connect(dbpath)
+            capture(db, "neo.usb", "LINK_UP", "x")
+            db.close()
+            old_argv = sys.argv
+            try:
+                sys.argv = ["relay.py", "--db", str(dbpath), "sweep"]
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = main()
+                self.assertEqual(rc, 0)
+                self.assertIn("requires --confirm", buf.getvalue())
+                db = connect(dbpath)
+                self.assertEqual(db.execute("SELECT sum(delivered) FROM events").fetchone()[0], 0)
+                db.execute("CREATE TABLE IF NOT EXISTS feed_state (name TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+                self.assertIsNone(db.execute("SELECT value FROM feed_state WHERE name='feed'").fetchone())
+                db.close()
+            finally:
+                sys.argv = old_argv
+
+    def test_parse_feed_kinds_rejects_bad_specs(self):
+        for bad in ("", "NOTIFY", "NOTIFY=100", "NO-TIFY=5", "NOTIFY=-1"):
+            with self.assertRaises(ValueError):
+                parse_feed_kinds(bad)
+        self.assertEqual(parse_feed_kinds("NOTIFY=30,ULTRASONIC_CHANGE=20"),
+                         {"NOTIFY": 30, "ULTRASONIC_CHANGE": 20})
 
 
 if __name__ == "__main__":

@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+from datetime import datetime
 from pathlib import Path
 import socket
 import sqlite3
@@ -164,6 +166,236 @@ def ack(db: sqlite3.Connection, ids: list[str]) -> None:
         db.executemany("UPDATE events SET delivered=1 WHERE id=?", ((i,) for i in ids))
 
 
+
+FEED_DEFAULT_KINDS = {"MIC_LOUDNESS_RISE": 20, "ULTRASONIC_CHANGE": 20, "LOG": 20}
+FEED_MIC_KINDS = {"MIC_LOUDNESS_RISE", "MIC_RISE"}
+FEED_SPEECH_LEAD_S = 120.0        # covers a short utterance missed between timer ticks
+FEED_SPEECH_QUIET_S = 10.0        # and this far after it (her tail, room echo)
+FEED_LOG_ALERT = re.compile(r"\b(error|failed|failure|warning|critical)\b", re.I)
+FEED_MAX_LIMIT = 100
+FEED_DEFAULT_LIMIT = 20
+FEED_DEFAULT_COOLDOWN_S = 300.0
+FEED_DEFAULT_FRESH_S = 1800.0
+FEED_TEXT_MAX = 300
+FEED_CURSOR_NAME = "feed"
+FEED_SAY_LOCK = Path(os.environ.get("IRIS_SAY_LOCK", "/var/lib/noobia/iris/say.lock"))
+
+
+def _utc_to_epoch(value: str) -> float | None:
+    if not value:
+        return None
+    try:
+        text = str(value).strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        return datetime.fromisoformat(text).timestamp()
+    except (ValueError, TypeError):
+        return None
+
+
+def parse_feed_kinds(spec: str) -> dict:
+    kinds = {}
+    for part in str(spec or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        name, sep, value = part.partition("=")
+        name, value = name.strip(), value.strip()
+        if not sep or not name.isascii() or not name or any(not (c.isalpha() or c == "_") for c in name):
+            raise ValueError(f"bad feed kind: {part!r}")
+        if not value.isdigit() or not 0 <= int(value) <= 99:
+            raise ValueError(f"bad feed priority: {part!r}")
+        kinds[name] = int(value)
+    if not kinds:
+        raise ValueError("no feed kinds given")
+    return kinds
+
+
+def _clean_feed_text(raw: str) -> str:
+    text = str(raw or "")
+    if text.startswith("NRP/1 0 EVENT "):
+        text = text[len("NRP/1 0 EVENT "):]
+    text = " ".join(text.split())
+    if len(text) > FEED_TEXT_MAX:
+        text = text[:FEED_TEXT_MAX].rstrip()
+    return text
+
+
+def feed_line(priority: int, kind: str, event_id: str, utc: str, raw: str,
+              source: str = "iris.esp32") -> str:
+    """One canonical view line. Sense/event must match Iris's installed patterns
+    (`iris_esp` / `mic_loudness_rise`, `ultrasonic_change` in autonomy/patterns.json),
+    so the ranker, cooldowns and to_noob routing apply exactly as for live senses."""
+    if isinstance(priority, bool) or not isinstance(priority, int) or not (0 <= priority <= 99):
+        raise ValueError(f"feed priority out of range: {priority!r}")
+    sense = "iris_neo" if kind == "LOG" else "iris_esp"
+    event = "log_alert" if kind == "LOG" else str(kind).lower()
+    if kind == "LOG" and not source.startswith("neo."):
+        raise ValueError("LOG feed source must be Neo journal")
+    if kind != "LOG" and source != "iris.esp32":
+        raise ValueError("ESP feed source mismatch")
+    if not re.fullmatch(r"[a-z0-9_]{1,24}", event):
+        raise ValueError(f"bad feed event name: {kind!r}")
+    if not event_id.startswith("iris-") or len(event_id) != 37:
+        raise ValueError("bad feed event id")
+    line = f"NOOBIA P{priority} {sense} {event} id={event_id}"
+    text = _clean_feed_text(raw)
+    if text:
+        line += " | " + text
+    tagged = "noobia-sense: " + line
+    if len(tagged.encode("utf-8")) > 512:
+        raise ValueError("feed line exceeds view byte limit")
+    return tagged
+
+
+def _ensure_feed_tables(db: sqlite3.Connection) -> None:
+    db.execute("CREATE TABLE IF NOT EXISTS processing ("
+               "id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, "
+               "handled_epoch REAL NOT NULL, handled_utc TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS feed_state (name TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+
+
+def _cursor(db: sqlite3.Connection) -> int | None:
+    _ensure_feed_tables(db)
+    row = db.execute("SELECT value FROM feed_state WHERE name=?", (FEED_CURSOR_NAME,)).fetchone()
+    return None if row is None else int(row[0])
+
+
+def _seed_cursor(db: sqlite3.Connection) -> int:
+    """First run starts at the current max rowid: the backlog is history, never fed."""
+    cur = _cursor(db)
+    if cur is not None:
+        return cur
+    max_row = int(db.execute("SELECT COALESCE(MAX(rowid), 0) FROM events").fetchone()[0])
+    with db:
+        db.execute("INSERT INTO feed_state (name, value) VALUES (?, ?)", (FEED_CURSOR_NAME, max_row))
+    return max_row
+
+
+def _recent_handled(db: sqlite3.Connection, cutoff_epoch: float) -> set:
+    _ensure_feed_tables(db)
+    return {row[0] for row in db.execute(
+        "SELECT DISTINCT kind FROM processing WHERE state='fed' AND handled_epoch > ?", (cutoff_epoch,))}
+
+
+def _speech_last(say_lock: Path | None, now_epoch: float) -> float | None:
+    """When her speaker last finished (iris_say stamps the shared say.lock on finish),
+    or now while it still holds the lock. None when no lock file and nothing to check."""
+    if say_lock is None:
+        return None
+    last = None
+    try:
+        last = say_lock.stat().st_mtime
+    except OSError:
+        last = None
+    try:
+        fh = open(say_lock, "a")
+    except OSError:
+        return last                           # cannot open (missing dir, no permission): no signal
+    try:
+        import fcntl
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return now_epoch                  # held: she is speaking right now
+        fcntl.flock(fh, fcntl.LOCK_UN)
+    finally:
+        fh.close()
+    return last
+
+
+def _in_speech_window(epoch: float | None, speech_last: float | None) -> bool:
+    if speech_last is None:
+        return False
+    if epoch is None:
+        return True                           # untimed while speech activity is known: stay quiet
+    return (speech_last - FEED_SPEECH_LEAD_S) <= epoch <= (speech_last + FEED_SPEECH_QUIET_S)
+
+
+def feed(db, view, disable_file, limit: int, kinds: dict,
+         cooldown_s: float, fresh_s: float, say_lock: Path | None = None) -> dict:
+    """Feed whitelisted fresh relay events into the autonomy view. The feed owns its own
+    cursor (feed_state) and audit trail (processing); it never reads or writes
+    events.delivered, which belongs to the Nexus archive sync. The view is appended and
+    fsync'd before the cursor advances, so a crash costs at most one duplicate batch."""
+    limit = max(1, min(int(limit), FEED_MAX_LIMIT))
+    if disable_file is not None and Path(disable_file).exists():
+        return {"disabled": True, "fed": 0, "skipped": 0, "stale": 0, "recent": 0,
+                "self_speech": 0, "rows": 0, "view": str(view),
+                "cursor": _cursor(db)}
+    now_epoch = time.time()
+    cursor = _seed_cursor(db)
+    handled = _recent_handled(db, now_epoch - cooldown_s)
+    speech = _speech_last(say_lock if say_lock is not None else FEED_SAY_LOCK, now_epoch)
+    rows = db.execute("SELECT rowid, id, utc, source, kind, raw FROM events "
+                      "WHERE rowid > ? ORDER BY rowid ASC LIMIT ?", (cursor, limit)).fetchall()
+    summary = {"disabled": False, "fed": 0, "skipped": 0, "stale": 0, "recent": 0,
+               "self_speech": 0, "rows": len(rows), "view": str(view), "cursor": cursor}
+    lines: list[str] = []
+    decisions: list[tuple[str, str, str]] = []
+    in_batch: set = set()
+    max_row = cursor
+    for rowid, event_id, utc, source, kind, raw in rows:
+        epoch = _utc_to_epoch(utc)
+        age = (now_epoch - epoch) if epoch is not None else (fresh_s + 1)
+        if kind not in kinds or (kind == "LOG" and (not source.startswith("neo.") or
+                                                   not FEED_LOG_ALERT.search(raw or ""))) or (kind != "LOG" and source != "iris.esp32"):
+            state = "skipped"
+        elif kind in FEED_MIC_KINDS and _in_speech_window(epoch, speech):
+            state = "self_speech"
+        elif age > fresh_s:
+            state = "stale"
+        elif kind in handled or kind in in_batch:
+            state = "recent"
+        else:
+            lines.append(feed_line(kinds[kind], kind, event_id, utc or "", raw or "", source))
+            in_batch.add(kind)
+            state = "fed"
+        decisions.append((event_id, kind, state))
+        summary[state] = summary.get(state, 0) + 1
+        max_row = max(max_row, rowid)
+    if lines:
+        Path(view).parent.mkdir(parents=True, exist_ok=True)
+        with open(view, "a", encoding="utf-8") as fh:
+            for entry in lines:
+                fh.write(entry + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+    now_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    with db:
+        for event_id, kind, state in decisions:
+            db.execute("INSERT OR REPLACE INTO processing (id, kind, state, "
+                       "handled_epoch, handled_utc) VALUES (?, ?, ?, ?, ?)",
+                       (event_id, kind, state, now_epoch, now_utc))
+        if rows:
+            db.execute("UPDATE feed_state SET value=? WHERE name=?", (max_row, FEED_CURSOR_NAME))
+    summary["cursor"] = int(max_row)
+    return summary
+
+
+def sweep(db) -> dict:
+    """Advance the feed cursor past whatever backlog has piled up since the last run and
+    audit the newest rows in processing. Never touches events.delivered (Nexus sync owns
+    it) and replays nothing into the view."""
+    _ensure_feed_tables(db)
+    cursor = _seed_cursor(db)
+    max_row = int(db.execute("SELECT COALESCE(MAX(rowid), 0) FROM events").fetchone()[0])
+    skipped = 0
+    if max_row > cursor:
+        now_epoch = time.time()
+        now_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        rows = db.execute("SELECT id, kind FROM events WHERE rowid > ? "
+                          "ORDER BY rowid DESC LIMIT 500", (cursor,)).fetchall()
+        with db:
+            for event_id, kind in rows:
+                db.execute("INSERT OR REPLACE INTO processing (id, kind, state, "
+                           "handled_epoch, handled_utc) VALUES (?, ?, ?, ?, ?)",
+                           (event_id, kind, "superseded", now_epoch, now_utc))
+            db.execute("UPDATE feed_state SET value=? WHERE name=?", (max_row, FEED_CURSOR_NAME))
+        skipped = max_row - cursor
+    return {"superseded": int(skipped), "cursor": int(max_row)}
+
+
 def ingest(db: sqlite3.Connection, rows: list[dict]) -> list[str]:
     ids = []
     with db:
@@ -227,6 +459,19 @@ def main() -> int:
     p.add_argument("--remote-script", default="/home/noob/iris-senses-relay.py")
     p.add_argument("--remote-db", default=str(NEO_DB))
     p.add_argument("--limit", type=int, default=100)
+    p = sub.add_parser("feed")
+    p.add_argument("--view", type=Path,
+                   default=Path("/home/iris/iris-noobia/autonomy/senses.log"))
+    p.add_argument("--disable-file", type=Path,
+                   default=Path("/home/iris/iris-noobia/autonomy/disable"))
+    p.add_argument("--limit", type=int, default=FEED_DEFAULT_LIMIT)
+    p.add_argument("--kinds", default=",".join(f"{k}={v}" for k, v in FEED_DEFAULT_KINDS.items()))
+    p.add_argument("--cooldown-s", type=float, default=FEED_DEFAULT_COOLDOWN_S)
+    p.add_argument("--fresh-s", type=float, default=FEED_DEFAULT_FRESH_S)
+    p.add_argument("--say-lock", type=Path, default=None,
+                   help="iris_say lock; mic events around it are her own voice (default: $IRIS_SAY_LOCK or /var/lib/noobia/iris/say.lock)")
+    p = sub.add_parser("sweep")
+    p.add_argument("--confirm", action="store_true")
     sub.add_parser("status")
     sub.add_parser("journal-once")
     args = parser.parse_args()
@@ -243,6 +488,15 @@ def main() -> int:
             collect(db, args.host, args.port, args.retry, args.socket)
         elif args.command == "journal-once":
             print(json.dumps({"captured": poll_journal(db)}))
+        elif args.command == "feed":
+            print(json.dumps(feed(db, args.view, args.disable_file, args.limit,
+                                  parse_feed_kinds(args.kinds),
+                                  args.cooldown_s, args.fresh_s, args.say_lock)))
+        elif args.command == "sweep":
+            if not args.confirm:
+                print(json.dumps({"superseded": 0, "note": "requires --confirm"}))
+            else:
+                print(json.dumps(sweep(db)))
         elif args.command == "export":
             export(db, max(1, min(args.limit, 1000)))
         elif args.command == "ack":
@@ -254,8 +508,12 @@ def main() -> int:
                                                args.port, args.host_key_alias)}))
         else:
             total, pending = db.execute("SELECT count(*), sum(delivered=0) FROM events").fetchone()
-            print(json.dumps({"total": total, "pending": pending or 0,
-                              "db_bytes": db_path.stat().st_size}))
+            out = {"total": total, "pending": pending or 0, "db_bytes": db_path.stat().st_size}
+            cur = db.execute("SELECT value FROM feed_state WHERE name=?",
+                             (FEED_CURSOR_NAME,)).fetchone()
+            if cur is not None:
+                out["feed_cursor"] = cur[0]
+            print(json.dumps(out))
         return 0
     except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error) as exc:
         if args.command == "sync" and neo_is_offline(exc):

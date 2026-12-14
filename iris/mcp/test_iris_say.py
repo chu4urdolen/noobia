@@ -81,6 +81,9 @@ class IrisSayTest(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.out.read_text(), "[Hello Tom.]")
         self.assertNotIn("speaking", r)
+        self.assertTrue(it.SAY_LOCK.exists())
+        self.assertEqual(it.SAY_LOCK.read_text(), "")  # timestamp is the mtime; the lock stays bounded
+        self.assertLess(time.time() - it.SAY_LOCK.stat().st_mtime, 2)
 
     def test_long_reply_plays_in_order_with_parallel_synthesis_in_the_background(self):
         text = " ".join(f"This is sentence number {i} of my reply." for i in range(1, 7))

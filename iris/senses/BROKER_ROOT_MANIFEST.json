@@ -5,6 +5,16 @@
       "path": "usr/local/bin/noob-files",
       "sha256": "53e9c5427b143dd3d4e5dd13e9b3d927c6791a10c663933b02c11cfd87f510ec",
       "mode": "0755"
+    },
+    {
+      "path": "usr/local/bin/irisctl-usb",
+      "sha256": "c661dba26cb01dfd9e47eac2d40e84e284a79dddc7aaaeab257ede8155380ab6",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/systemd/system/noob-neod.service.d/10-nrp-broker.conf",
+      "sha256": "de9e5355cd212961fb0c3f0383217a532a67fd3f7ef3f6bba36ead65c493dbff",
+      "mode": "0644"
     }
   ]
 }

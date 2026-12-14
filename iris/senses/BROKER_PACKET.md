@@ -1,10 +1,12 @@
 # Iris-1 Neo NRP broker packet (T0)
 
-Status: source and offline packet only. No Neo or ESP change has been made by
-this packet. Install requires Dushich's independent review of the final source,
-manifests and this procedure, followed by a live preflight. Aria installs; Noob
-is nearby for the local power/USB stop. No flash, VM load, network listener,
-reboot, or inference/harness activation is included.
+Status: the broker is installed on Neo. This document records the original
+attended cutover procedure; it is not an instruction to reinstall the same
+packet ID. The root manifest was refreshed on 2026-12-14 to include two
+root-owned files already installed on Neo. A future reinstall needs a new
+packet ID, independent review, live preflight, and Noob nearby for the local
+power/USB stop. No flash, VM load, network listener, reboot, or
+inference/harness activation is included.
 
 This revision targets the single `iris` account after the reviewed
 `common/neo/IRIS_ACCOUNT_PACKET.md` rename. It must not be installed while
@@ -18,17 +20,22 @@ The two pinned manifests are `BROKER_USER_MANIFEST.json` and
 and constructs `packet-apply` stage folders under ignored
 `iris/private/packet-staging-iris-account/`. The user packet replaces Neo's relay, watcher,
 `irisctl-usb`, and photo converter and adds the broker, client helper and broker
-watcher. The root packet replaces only the established
-`/usr/local/bin/noob-files`, which `noob-neod.service` invokes. File modes and
-hashes are in the manifests. The existing Neo SQLite journal and Nexus sync
-copy are retained.
+watcher. The root manifest now records `/usr/local/bin/noob-files`, the
+broker-aware `/usr/local/bin/irisctl-usb`, and the `noob-neod.service` sandbox
+drop-in `/etc/systemd/system/noob-neod.service.d/10-nrp-broker.conf`. Their
+live hashes and modes were checked on Neo on 2026-12-14. File modes and hashes
+are in the manifests. The existing Neo SQLite journal and Nexus sync copy are
+retained.
 
 This `iris@` revision stages in `iris/private/packet-staging-iris-account/`:
 user `iris-nrp-user-v1-9472e1e5493f` (manifest SHA-256
 `9472e1e5493fbd4529d25b05bcdacf117f9437b203d482df1a61c806ce18794f`),
-root `iris-nrp-root-v1-16948edeaea1` (manifest SHA-256
+root `iris-nrp-root-v1-16948edeaea1` (original manifest SHA-256
 `16948edeaea19afbc1b28566331bfb8cde813b99c7dbbe988f11e592b3ebf885`).
-Rebuild and re-review if either source or manifest changes.
+The refreshed root manifest SHA-256 is
+`d3d7ca56f8cb2d1dd5377abc6adb48a167102cbae995722148280ebdcb4c58e2`;
+its stage folder suffix is `d3d7ca56f8cb`. Rebuild and re-review for any
+future installation.
 
 The local protocol is a mode-0600 Unix socket at
 `/var/lib/noobia/iris/nrp.sock` inside a mode-0700 directory owned by `iris`.

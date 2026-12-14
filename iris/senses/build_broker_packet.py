@@ -27,6 +27,8 @@ MAP = {
     },
     "iris-nrp-root-v1": {
         "usr/local/bin/noob-files": "common/neo/tools/noob-files",
+        "usr/local/bin/irisctl-usb": "common/neo/irisctl-usb",
+        "etc/systemd/system/noob-neod.service.d/10-nrp-broker.conf": "iris/senses/10-nrp-broker.conf",
     },
 }
 

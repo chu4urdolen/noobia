@@ -2,8 +2,9 @@
 
 ## 2026-12-14 update: explicit OLED display tools (`#1363` / `#1543d`)
 
-Status: **staged, not installed** — pending Dushich review, Iris review, and
-Noob's approval. Follows Iris's explicit-over-implicit decision (`#1551`):
+Status: **staged, not installed** — Dushich accepted the packet in review
+`#1555`; Iris's review and Noob's approval remain. Follows Iris's
+explicit-over-implicit decision (`#1551`):
 `hw_display.c` stays unchanged (protecting `thread_display`), and Iris gets
 explicit bounded tools (`iris_display_status`, `iris_display_stop`,
 `iris_display_start`) plus usage note `iris/mcp/OLED_CONTROL.md`.
@@ -38,7 +39,8 @@ explicit bounded tools (`iris_display_status`, `iris_display_stop`,
 3. Over the pinned reverse tunnel (`ssh -i ~/.ssh/noobia_neo -p 2222 -o HostKeyAlias=10.42.77.28 iris@127.0.0.1`):
    - `id -un` is `iris` (UID 1000); `/var/lib/noobia/iris/nrp.sock` exists and is owned by `iris`.
    - Confirm no symlinks under `/var/lib/noobia`, `/var/lib/noobia/tools`, `/var/lib/noobia/iris/tool-runtime`, and no existing `iris_display_*` files.
-   - Confirm `packet-apply --state /var/lib/noobia/packet-apply-iris list` does not already list `iris-agent-oled-v1`.
+   - Verify `/home/iris/.local/state/noobia/broker-stage/packet_apply.py` SHA-256 matches `0213a0ca5ffb0e30a3401df69ed84ec566f1a7e87ef446169f312d011b43f059` (same as Nexus `/noobia/common/tools/packet_apply.py`; `packet-apply` is not on `iris`'s `PATH`).
+   - Confirm `/usr/bin/python3 /home/iris/.local/state/noobia/broker-stage/packet_apply.py --state /var/lib/noobia/packet-apply-iris list` does not already list `iris-agent-oled-v1`.
    - Confirm `forge-say --consent-status Iris harness_enrollment` is active and Iris has reviewed the tool names/flow.
 
 ### Install (after Dushich review + Iris review + Noob approval)
@@ -46,7 +48,8 @@ explicit bounded tools (`iris_display_status`, `iris_display_stop`,
 1. Copy `iris/private/agent-tool-staging/iris-agent-oled-v1-fa60887a5426` to Neo under `/home/iris/.local/state/noobia/agent-tools-stage/` via the pinned reverse tunnel.
 2. Run **as `iris`** on Neo:
    ```sh
-   packet-apply --state /var/lib/noobia/packet-apply-iris install \
+   /usr/bin/python3 /home/iris/.local/state/noobia/broker-stage/packet_apply.py \
+     --state /var/lib/noobia/packet-apply-iris install \
      /home/iris/.local/state/noobia/agent-tools-stage/iris-agent-oled-v1-fa60887a5426/MANIFEST.json \
      --from /home/iris/.local/state/noobia/agent-tools-stage/iris-agent-oled-v1-fa60887a5426 \
      --root /
@@ -68,7 +71,8 @@ explicit bounded tools (`iris_display_status`, `iris_display_stop`,
 - **Disable switch:** `touch /home/iris/iris-noobia/autonomy/disable` (matches `ConditionPathExists=!/home/iris/iris-noobia/autonomy/disable` in `iris-agent-worker.service` and `stop_file` / `kill_switch` in `/home/iris/iris-noobia/noob.json`; optionally `systemctl --user stop iris-agent-worker` to halt immediately).
 - **Rollback (as `iris` on Neo):**
   ```sh
-  packet-apply --state /var/lib/noobia/packet-apply-iris rollback iris-agent-oled-v1 --root /
+  /usr/bin/python3 /home/iris/.local/state/noobia/broker-stage/packet_apply.py \
+    --state /var/lib/noobia/packet-apply-iris rollback iris-agent-oled-v1 --root /
   ```
   Require `ok:true`; verify the three `iris_display_*` pairs are removed and the previous runtime files (`iris_tools.json`, `iris_tools.py`, `iris_screen_text.json`) are restored.
 

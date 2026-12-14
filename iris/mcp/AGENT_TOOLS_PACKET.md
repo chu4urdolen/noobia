@@ -1,5 +1,86 @@
 # Iris Neo agent tools: staged T4 packet
 
+## 2026-12-14 update: explicit OLED display tools (`#1363` / `#1543d`)
+
+Status: **staged, not installed** — pending Dushich review, Iris review, and
+Noob's approval. Follows Iris's explicit-over-implicit decision (`#1551`):
+`hw_display.c` stays unchanged (protecting `thread_display`), and Iris gets
+explicit bounded tools (`iris_display_status`, `iris_display_stop`,
+`iris_display_start`) plus usage note `iris/mcp/OLED_CONTROL.md`.
+
+- **Packet ID:** `iris-agent-oled-v1` (new packet ID; `iris-agent-tools-v1` was already installed 2026-12-13)
+- **Stage directory:** `iris/private/agent-tool-staging/iris-agent-oled-v1-fa60887a5426`
+- **MANIFEST.json SHA-256:** `fa60887a5426ad4a1f8cec26dc06b696f83ce8fa9855b5a0a657bbaff9c31248`
+- **Total files:** `59` (3 runtime files + 28 tool manifest/script pairs; all 59
+  listed in `MANIFEST.json` with SHA-256 and mode).
+- **Offline dry run:** verified `packet-apply --state <tmp-state> install <stage>/MANIFEST.json --from <stage> --root <tmp-root>` (`ok:true`) and `packet-apply --state <tmp-state> rollback iris-agent-oled-v1 --root <tmp-root>` (`ok:true`).
+- **Changed / added files in this update:**
+
+| Mode | SHA-256 | Target path |
+|---|---|---|
+| `0644` | `0bdd50cdec6182e98daa401588ab5567f6698e787dccfc887e99fba2f94903cf` | `var/lib/noobia/iris/tool-runtime/iris_tools.json` |
+| `0644` | `e4c3efe24c268a30627ab240dd091655f6d8cf4614404077f7f077cb15b66623` | `var/lib/noobia/iris/tool-runtime/iris_tools.py` |
+| `0644` | `fba2b3aec4e3369fc50916015c69bb9e3fda38e81faff74c07cbc83c5c9dc652` | `var/lib/noobia/tools/iris_screen_text.json` |
+| `0644` | `7cdf27b7bf2a879bfd97bf7c5f43b9068108b64e44556daf4037ca0ac2c121a2` | `var/lib/noobia/tools/iris_display_status.json` |
+| `0755` | `20415fe3ce647263d46b40876f2c6d82361c9037b39ca965c4ac656506d89397` | `var/lib/noobia/tools/iris_display_status.sh` |
+| `0644` | `d4d6ec0f7ac7a19a22a2a499a500f3c63875eb8e07330ebd46e798285c8746ae` | `var/lib/noobia/tools/iris_display_stop.json` |
+| `0755` | `4225c302d83ce14916da5fac552cb590b1ed249a14de0e9aadc3146355ab514a` | `var/lib/noobia/tools/iris_display_stop.sh` |
+| `0644` | `9415125f378a65dd63146d94bdcdc5807f91b97aad2468c6ed0f37c5639e5f6b` | `var/lib/noobia/tools/iris_display_start.json` |
+| `0755` | `76c97b2231bb10582e45b392bd1caef84d4e7ef345d1e31bb78b4afe685decb7` | `var/lib/noobia/tools/iris_display_start.sh` |
+
+*(Unchanged runtime file `var/lib/noobia/iris/tool-runtime/agent_tool.py`: `0644`, `988ec91f80638640962934a8e8b230daa0f39645602673efeb2b0f7fa95b9904`.)*
+
+### Preflight (read-only)
+
+1. Offline checks on Nexus:
+   `python3 -m unittest discover -s iris/mcp -p 'test_agent_tools.py' -v` (5/5 OK) and `git diff --check` (clean).
+2. Verify `MANIFEST.json` SHA-256 matches `fa60887a5426ad4a1f8cec26dc06b696f83ce8fa9855b5a0a657bbaff9c31248` (built with `python3 iris/mcp/build_agent_tools.py iris/private/agent-tool-staging --packet iris-agent-oled-v1`).
+3. Over the pinned reverse tunnel (`ssh -i ~/.ssh/noobia_neo -p 2222 -o HostKeyAlias=10.42.77.28 iris@127.0.0.1`):
+   - `id -un` is `iris` (UID 1000); `/var/lib/noobia/iris/nrp.sock` exists and is owned by `iris`.
+   - Confirm no symlinks under `/var/lib/noobia`, `/var/lib/noobia/tools`, `/var/lib/noobia/iris/tool-runtime`, and no existing `iris_display_*` files.
+   - Confirm `packet-apply --state /var/lib/noobia/packet-apply-iris list` does not already list `iris-agent-oled-v1`.
+   - Confirm `forge-say --consent-status Iris harness_enrollment` is active and Iris has reviewed the tool names/flow.
+
+### Install (after Dushich review + Iris review + Noob approval)
+
+1. Copy `iris/private/agent-tool-staging/iris-agent-oled-v1-fa60887a5426` to Neo under `/home/iris/.local/state/noobia/agent-tools-stage/` via the pinned reverse tunnel.
+2. Run **as `iris`** on Neo:
+   ```sh
+   packet-apply --state /var/lib/noobia/packet-apply-iris install \
+     /home/iris/.local/state/noobia/agent-tools-stage/iris-agent-oled-v1-fa60887a5426/MANIFEST.json \
+     --from /home/iris/.local/state/noobia/agent-tools-stage/iris-agent-oled-v1-fa60887a5426 \
+     --root /
+   ```
+   Require `ok:true` receipt for `iris-agent-oled-v1` (59 files). Does not restart services or touch the live OLED.
+
+### Verify (read-only, no live display change)
+
+1. On Neo: `ToolRegistry([Path('/var/lib/noobia/tools')]).discover()` lists all **28** `iris_*` tools including `iris_display_status`, `iris_display_stop`, `iris_display_start` (each with `timeout: 15`).
+2. Read-only live broker check (makes no display change):
+   `echo '{}' | /var/lib/noobia/tools/iris_display_status.sh`
+   Expected: exit 0, JSON with `"ok": true`, `"function": "NEO_DISPLAY_STATUS"`, `"via": "broker"`, and boolean `"running"` / `"channel_busy"` fields.
+3. Argument-bounds negative check (sends nothing):
+   `echo '{"image":"../bad.gif"}' | /var/lib/noobia/tools/iris_display_start.sh`
+   Expected: non-zero exit with validation error (`does not match its format`).
+
+### Disable and rollback
+
+- **Disable switch:** `touch /home/iris/iris-noobia/autonomy/disable` (matches `ConditionPathExists=!/home/iris/iris-noobia/autonomy/disable` in `iris-agent-worker.service` and `stop_file` / `kill_switch` in `/home/iris/iris-noobia/noob.json`; optionally `systemctl --user stop iris-agent-worker` to halt immediately).
+- **Rollback (as `iris` on Neo):**
+  ```sh
+  packet-apply --state /var/lib/noobia/packet-apply-iris rollback iris-agent-oled-v1 --root /
+  ```
+  Require `ok:true`; verify the three `iris_display_*` pairs are removed and the previous runtime files (`iris_tools.json`, `iris_tools.py`, `iris_screen_text.json`) are restored.
+
+### Attendance
+
+- **Install + read-only verify:** unattended OK once Noob approves (no live OLED change, no ESP32 flash).
+- **Any live visual test** (`iris_display_stop` → `iris_screen_text` → `iris_display_start`): attended (👁 Tom) or at Iris's pace after her CH340 capture.
+
+---
+
+## Previous baseline (2026-12-13)
+
 Status: reviewed by Dushich (Iris forge note #1507) and installed on Iris's
 NanoPi on 2026-12-13 from stage `iris-agent-tools-v1-af8a949d9a14`; the
 51-file packet receipt reports `ok:true`. Iris granted the specific, revocable

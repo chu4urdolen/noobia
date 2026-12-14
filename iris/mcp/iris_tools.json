@@ -285,7 +285,7 @@
         "function": "NEO_OLED_TEXT",
         "ascii": "text"
       },
-      "description": "Iris: show a short text on Neo's OLED screen (forwarded from the ESP32 to Neo over USB).",
+      "description": "Iris: show a short text on Neo's OLED screen (forwarded from the ESP32 to Neo over USB). If the OLED channel is busy with thread_display, check iris_display_status and call iris_display_stop first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -296,6 +296,71 @@
         },
         "required": [
           "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_display_status",
+      "status": "existing",
+      "timeout": 15,
+      "nrp": {
+        "function": "NEO_DISPLAY_STATUS"
+      },
+      "description": "Iris: check Neo's OLED display channel state (running, channel_busy, type, exit). Use before iris_screen_text and after iris_display_stop to confirm the channel is free.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_display_stop",
+      "status": "existing",
+      "timeout": 15,
+      "nrp": {
+        "function": "NEO_DISPLAY_STOP"
+      },
+      "description": "Iris: explicitly request stopping Neo's active OLED display thread (e.g. background GIF). Confirm with iris_display_status that channel_busy is false before calling iris_screen_text.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_display_start",
+      "status": "existing",
+      "timeout": 15,
+      "nrp": {
+        "function": "NEO_DISPLAY_START",
+        "args": [
+          "interval_ms"
+        ],
+        "ascii": "image"
+      },
+      "description": "Iris: start or resume an OLED display animation thread on Neo (e.g. Iris_formatted.gif) with a bounded frame interval (1000..60000 ms).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "image": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^(?!.*\\.\\.)[A-Za-z0-9_.-]{1,100}$",
+            "default": "Iris_formatted.gif",
+            "description": "Formatted GIF basename on Neo (1..100 chars, [A-Za-z0-9_.-], no '..')."
+          },
+          "interval_ms": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 60000,
+            "default": 5000,
+            "description": "Frame/loop interval in milliseconds (1000..60000)."
+          }
+        },
+        "required": [
+          "image"
         ],
         "additionalProperties": false
       }

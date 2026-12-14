@@ -32,6 +32,11 @@ class AgentToolsTest(unittest.TestCase):
             self.assertNotIn("planned", reg.discover()["iris_observe"]["description"])
             with self.assertRaises(FileExistsError):
                 build(Path(tmp))
+            oled_stage = build(Path(tmp), packet="iris-agent-oled-v1")
+            self.assertTrue(oled_stage.name.startswith("iris-agent-oled-v1-"))
+            self.assertEqual(json.loads((oled_stage / "MANIFEST.json").read_text())["packet"], "iris-agent-oled-v1")
+            with self.assertRaises(ValueError):
+                build(Path(tmp), packet="../bad")
 
     def test_planned_tool_answers_without_calling_the_firmware(self):
         import iris_tools
@@ -62,6 +67,96 @@ class AgentToolsTest(unittest.TestCase):
                                                 "additionalProperties": False}, {"n": 0})
         self.assertRaises(ValueError, validate, {"properties": {}, "additionalProperties": False},
                           {"unexpected": 1})
+
+    def test_explicit_oled_display_tools_bounds_and_offline_flow(self):
+        from unittest import mock
+        import iris_tools
+
+        catalogue = json.loads((HERE / "iris_tools.json").read_text())
+        by_name = {t["name"]: t for t in catalogue["tools"]}
+        for name in ("iris_display_status", "iris_display_stop", "iris_display_start"):
+            self.assertIn(name, by_name)
+            self.assertEqual(by_name[name]["status"], "existing")
+            self.assertEqual(by_name[name]["timeout"], 15)
+
+        start_tool = by_name["iris_display_start"]
+        self.assertEqual(
+            iris_tools.nrp_command(start_tool["nrp"], start_tool["inputSchema"], {"image": "Iris_formatted.gif"}),
+            'CALL_MIXED NEO_DISPLAY_START 5000 "Iris_formatted.gif"',
+        )
+        self.assertEqual(
+            iris_tools.nrp_command(start_tool["nrp"], start_tool["inputSchema"],
+                                   {"image": "calm.gif", "interval_ms": 10000}),
+            'CALL_MIXED NEO_DISPLAY_START 10000 "calm.gif"',
+        )
+        self.assertEqual(
+            iris_tools.nrp_command(by_name["iris_display_status"]["nrp"],
+                                   by_name["iris_display_status"]["inputSchema"], {}),
+            "CALL NEO_DISPLAY_STATUS",
+        )
+        self.assertEqual(
+            iris_tools.nrp_command(by_name["iris_display_stop"]["nrp"],
+                                   by_name["iris_display_stop"]["inputSchema"], {}),
+            "CALL NEO_DISPLAY_STOP",
+        )
+
+        # Bounds enforced in both validate() and nrp_argv().
+        for bad in (
+            {"image": "Iris_formatted.gif", "interval_ms": 999},
+            {"image": "Iris_formatted.gif", "interval_ms": 60001},
+            {"image": ""},
+            {"image": "../evil.gif"},
+            {"image": "dir/file.gif"},
+            {"image": "a" * 101},
+        ):
+            self.assertRaises(ValueError, validate, start_tool["inputSchema"], bad)
+            self.assertRaises(ValueError, iris_tools.nrp_argv, start_tool["nrp"], start_tool["inputSchema"], bad)
+        self.assertRaises(ValueError, validate, by_name["iris_display_stop"]["inputSchema"], {"extra": 1})
+
+        # Offline mocked broker flow: status (busy) -> stop -> status (free) -> screen_text -> start.
+        handlers = {spec["name"]: fn for spec, fn in iris_tools.load()}
+        replies = iter([
+            "OK value=1 detail=value=1 running=1 channel_busy=1 type=thread exit=-1",
+            "OK value=0 detail=display stop requested",
+            "OK value=0 detail=value=0 running=0 channel_busy=0 type=thread exit=0",
+            "OK value=0 detail=text drawn",
+            "OK value=1 detail=display requested; retry while Neo boots",
+        ])
+        seen_calls = []
+
+        def fake_broker(cmd, timeout=15.0):
+            seen_calls.append((cmd, timeout))
+            return next(replies)
+
+        with mock.patch.object(iris_tools, "transport", return_value="broker"), \
+             mock.patch.object(iris_tools, "_broker_call", side_effect=fake_broker):
+            st_busy = json.loads(handlers["iris_display_status"]({}))
+            self.assertTrue(st_busy["ok"] and st_busy["running"] and st_busy["channel_busy"])
+            self.assertEqual((st_busy["type"], st_busy["exit"]), ("thread", -1))
+
+            stopped = json.loads(handlers["iris_display_stop"]({}))
+            self.assertTrue(stopped["ok"] and stopped["stop_requested"])
+            self.assertIn("iris_display_status", stopped["next"])
+
+            st_free = json.loads(handlers["iris_display_status"]({}))
+            self.assertTrue(st_free["ok"])
+            self.assertFalse(st_free["running"])
+            self.assertFalse(st_free["channel_busy"])
+
+            txt = json.loads(handlers["iris_screen_text"]({"text": "Hello Iris"}))
+            self.assertTrue(txt["ok"])
+
+            resumed = json.loads(handlers["iris_display_start"]({"image": "Iris_formatted.gif", "interval_ms": 5000}))
+            self.assertTrue(resumed["ok"] and resumed["start_requested"])
+            self.assertEqual((resumed["image"], resumed["interval_ms"]), ("Iris_formatted.gif", 5000))
+
+        self.assertEqual(seen_calls, [
+            ("CALL NEO_DISPLAY_STATUS", 15.0),
+            ("CALL NEO_DISPLAY_STOP", 15.0),
+            ("CALL NEO_DISPLAY_STATUS", 15.0),
+            ('CALL_MIXED NEO_OLED_TEXT "Hello Iris"', 15.0),
+            ('CALL_MIXED NEO_DISPLAY_START 5000 "Iris_formatted.gif"', 15.0),
+        ])
 
 
 if __name__ == "__main__":

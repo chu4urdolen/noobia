@@ -80,14 +80,14 @@ def _client_module():
     return _CLIENT
 
 
-def _broker_call(command: str) -> str:
+def _broker_call(command: str, timeout: float = 15.0) -> str:
     """One NRP/1 frame through Neo's local broker, using the installed client's connect()."""
     req = f"mcp{os.getpid()}x{int(time.time() * 1000) % 100000}"
     frame = f"NRP/1 {req} {command}"
     if "\n" in frame or len(frame) > 4096:
         raise ValueError("command does not fit one NRP/1 frame")
     prefix = f"NRP/1 {req} "
-    with _client_module().connect(BROKER_SOCKET, 15.0) as sock:
+    with _client_module().connect(BROKER_SOCKET, timeout) as sock:
         sock.sendall((frame + "\n").encode())
         with sock.makefile("rb") as stream:
             for _ in range(200):  # skip events or other traffic until this request's reply
@@ -105,21 +105,67 @@ def nrp_argv(spec: Dict[str, Any], schema: Dict[str, Any], args: Dict[str, Any])
     props = schema.get("properties", {})
     nums = []
     for name in spec.get("args", []):
-        value = args.get(name, props.get(name, {}).get("default"))
+        rule = props.get(name, {})
+        value = args.get(name, rule.get("default"))
         if not isinstance(value, int) or isinstance(value, bool):
             raise ValueError(f"{name} must be an integer")
+        if "minimum" in rule and value < rule["minimum"]:
+            raise ValueError(f"{name} must be >= {rule['minimum']}")
+        if "maximum" in rule and value > rule["maximum"]:
+            raise ValueError(f"{name} must be <= {rule['maximum']}")
         nums.append(str(value))
     fn = spec["function"]
     if "ascii" in spec:
-        text = str(args.get(spec["ascii"], ""))
+        key = spec["ascii"]
+        rule = props.get(key, {})
+        raw = args.get(key, rule.get("default", ""))
+        if not isinstance(raw, str):
+            raise ValueError(f"{key} must be a string")
+        text = raw
+        if "minLength" in rule and len(text) < rule["minLength"]:
+            raise ValueError(f"{key} must be at least {rule['minLength']} characters")
+        if "maxLength" in rule and len(text) > rule["maxLength"]:
+            raise ValueError(f"{key} must be at most {rule['maxLength']} characters")
+        if "pattern" in rule and re.fullmatch(rule["pattern"], text) is None:
+            raise ValueError(f"{key} does not match its allowed format")
         if len(text.encode()) > 255 or not re.fullmatch(r"[\x20-\x7e]*", text):
-            raise ValueError(f"{spec['ascii']} must be printable ASCII, at most 255 bytes")
+            raise ValueError(f"{key} must be printable ASCII, at most 255 bytes")
         return ["call-mixed", fn, *nums, text]
     return ["ble", f"mcp{os.getpid()}", "CALL", fn, *nums]
 
 
+def _display_fields(fn: str, answer: str, ok: bool, schema: Dict[str, Any], args: Dict[str, Any]) -> Dict[str, Any]:
+    """Structured fields for Iris's explicit OLED display tools."""
+    if not ok:
+        return {}
+    if fn == "NEO_DISPLAY_STATUS":
+        extra: Dict[str, Any] = {}
+        for key in ("running", "channel_busy"):
+            m = re.search(rf"\b{key}=([01])\b", answer)
+            if m:
+                extra[key] = m.group(1) == "1"
+        m = re.search(r"\btype=([A-Za-z0-9_-]+)\b", answer)
+        if m:
+            extra["type"] = m.group(1)
+        m = re.search(r"\bexit=(-?\d+)\b", answer)
+        if m:
+            extra["exit"] = int(m.group(1))
+        return extra
+    if fn == "NEO_DISPLAY_STOP":
+        return {"stop_requested": True,
+                "next": "check iris_display_status until channel_busy is false before iris_screen_text"}
+    if fn == "NEO_DISPLAY_START":
+        props = schema.get("properties", {})
+        return {"start_requested": True,
+                "image": args.get("image", props.get("image", {}).get("default", "")),
+                "interval_ms": args.get("interval_ms", props.get("interval_ms", {}).get("default", 5000))}
+    return {}
+
+
 def _nrp_handler(tool: Dict[str, Any], planned: Dict[str, Any]) -> Callable[[Dict[str, Any]], str]:
     spec, schema = tool["nrp"], tool["inputSchema"]
+    broker_timeout = max(1.0, min(float(tool.get("timeout", 15.0)), 60.0))
+    ble_timeout = max(1.0, min(float(tool.get("timeout", 60.0)), 60.0))
 
     def handle(args: Dict[str, Any]) -> str:
         if tool["status"] == "planned":
@@ -128,12 +174,14 @@ def _nrp_handler(tool: Dict[str, Any], planned: Dict[str, Any]) -> Callable[[Dic
                                "detail": f"{spec['function']} (function {fid}) is defined but not in Iris's firmware yet; "
                                          "it arrives with the next reviewed flash."})
         if transport() == "broker":
-            answer = _broker_call(nrp_command(spec, schema, args))
+            answer = _broker_call(nrp_command(spec, schema, args), timeout=broker_timeout)
             ok = answer.startswith("OK ")
         else:
-            answer = _irisctl(nrp_argv(spec, schema, args))
+            answer = _irisctl(nrp_argv(spec, schema, args), timeout=ble_timeout)
             ok = " OK" in answer
-        return json.dumps({"ok": ok, "function": spec["function"], "via": transport(), "answer": answer})
+        out: Dict[str, Any] = {"ok": ok, "function": spec["function"], "via": transport(), "answer": answer}
+        out.update(_display_fields(spec["function"], answer, ok, schema, args))
+        return json.dumps(out)
     return handle
 
 

@@ -16,9 +16,26 @@ depend() {
     after lynx-charging-stack
 }
 
+# MP2650 2S charger control (Gwyn for Tom, 2026-12-14): the guard drives the
+# MP2650 charge current when lynx-mp2650-charge is loaded. Its remove()
+# restores the bootloader's value. Disable: touch /etc/lynx/mp2650-charge.disable
+MP2650_KO=/usr/local/lib/lynx/lynx-mp2650-charge.ko
+start_pre() {
+    [ -e /etc/lynx/mp2650-charge.disable ] && return 0
+    grep -q '^lynx_mp2650_charge ' /proc/modules && return 0
+    # One driver per chip: the read-only diagnostic monitor yields.
+    grep -q '^lynx_mp2650_monitor ' /proc/modules && rmmod lynx_mp2650_monitor
+    insmod "$MP2650_KO" allow_writes=1 max_ma=600 ||
+        ewarn "lynx-mp2650-charge not loaded; the guard falls back to the MT6375 limit"
+    return 0
+}
+
 stop_post() {
     if ! /bin/busybox sh /usr/libexec/lynx/lynx-charge-guard.sh --restore; then
         eerror "charge guard could not restore the original charger limit; check /var/log/lynx-charge-guard.log"
         return 1
+    fi
+    if grep -q '^lynx_mp2650_charge ' /proc/modules; then
+        rmmod lynx_mp2650_charge || ewarn "lynx-mp2650-charge could not be unloaded"
     fi
 }

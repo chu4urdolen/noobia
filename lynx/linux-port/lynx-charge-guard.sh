@@ -12,6 +12,15 @@
 #   level 2  hot   >= HOT_mC      input limit LEVEL2_INPUT_mA
 #   level 3  max   >= MAX_mC      input limit LEVEL3_INPUT_mA (lowest)
 #
+# 2026-12-14 (Gwyn for Tom): the MT6375 input limit turned out not to feed
+# her 2S battery; an MP2650 buck-boost charger does, left by her bootloader
+# at 300 mA. When lynx-mp2650-charge is loaded (MP2650/charge_current_ma
+# exists), the guard drives the MP2650 charge current instead:
+#   level 0  NORMAL_CHARGE_mA (set at start)   level 1  LEVEL1_CHARGE_mA
+#   level 2  LEVEL2_CHARGE_mA                  level 3  LEVEL3_CHARGE_mA
+# and --restore writes back the value the module read at load
+# (original_charge_current_ma). The MT6375 is then left untouched.
+#
 # A step DOWN needs READS_TO_ACT consecutive readings at or above the next
 # threshold; a step UP needs READS_TO_ACT consecutive readings at least
 # HYSTERESIS_mC below the current level's threshold. An unreadable or
@@ -38,6 +47,11 @@ HYSTERESIS_mC=2000
 LEVEL1_INPUT_mA=300
 LEVEL2_INPUT_mA=200
 LEVEL3_INPUT_mA=100
+MP2650=${CHARGE_GUARD_MP2650:-/sys/bus/i2c/devices/1-005c}
+NORMAL_CHARGE_mA=${CHARGE_GUARD_NORMAL_CHARGE_mA:-600}
+LEVEL1_CHARGE_mA=300
+LEVEL2_CHARGE_mA=200
+LEVEL3_CHARGE_mA=100
 
 log() { echo "LYNX_CHARGE_GUARD $*"; "$BB" logger -t lynx-charge-guard "$*" 2>/dev/null || true; }
 
@@ -53,6 +67,26 @@ battery_mC() {
 
 threshold() { case "$1" in 1) echo $WARM_mC ;; 2) echo $HOT_mC ;; 3) echo $MAX_mC ;; *) echo 0 ;; esac; }
 limit_for() { case "$1" in 1) echo $LEVEL1_INPUT_mA ;; 2) echo $LEVEL2_INPUT_mA ;; 3) echo $LEVEL3_INPUT_mA ;; esac; }
+charge_for() { case "$1" in 0) echo $NORMAL_CHARGE_mA ;; 1) echo $LEVEL1_CHARGE_mA ;; 2) echo $LEVEL2_CHARGE_mA ;; 3) echo $LEVEL3_CHARGE_mA ;; esac; }
+mp2650_present() { [ -e "$MP2650/charge_current_ma" ]; }
+
+apply_mp2650() {
+    want=$(charge_for "$1")
+    echo "$want" > "$MP2650/charge_current_ma" 2>/dev/null || { log "MP2650_WRITE_FAILED level=$1 want=$want"; return 1; }
+    got=$("$BB" cat "$MP2650/charge_current_ma" 2>/dev/null)
+    [ "$got" = "$want" ] || { log "MP2650_READBACK_MISMATCH level=$1 want=$want got=$got"; return 1; }
+    "$BB" mkdir -p "$STATE"
+    echo "$1" > "$STATE/level"
+    log "LEVEL level=$1 charge_current_mA=$got"
+}
+
+restore_mp2650() {
+    orig=$("$BB" cat "$MP2650/original_charge_current_ma" 2>/dev/null) || return 1
+    echo "$orig" > "$MP2650/charge_current_ma" 2>/dev/null || return 1
+    [ "$("$BB" cat "$MP2650/charge_current_ma" 2>/dev/null)" = "$orig" ] || return 1
+    "$BB" rm -f "$STATE/level"
+    log "MP2650_RESTORED charge_current_mA=$orig"
+}
 
 boot_id() { "$BB" cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown; }
 
@@ -75,6 +109,7 @@ save_original() {
 
 apply_level() {
     target=$1
+    if mp2650_present; then apply_mp2650 "$target"; return; fi
     if [ "$target" = 0 ]; then
         want=$("$BB" cat "$STATE/original_input_mA" 2>/dev/null) || return 1
     else
@@ -91,6 +126,7 @@ apply_level() {
 }
 
 restore() {
+    if mp2650_present; then restore_mp2650; return; fi
     [ -s "$STATE/original_input_mA" ] || return 0   # nothing of ours to undo
     apply_level 0 || return 1
     "$BB" rm -f "$STATE/original_input_mA" "$STATE/original_boot" "$STATE/level"
@@ -130,16 +166,37 @@ watch() {
     take_lock || exit 1
     trap 'restore; rc=$?; drop_lock; exit $rc' TERM INT
     lvl=0 up=0 down=0
-    save_original || log "NO_CHARGER_CONTROL $CHG"
+    if mp2650_present; then
+        # Start at level 0 only from a cool battery; otherwise begin at the
+        # top level and let the usual hysteresis step it up as she cools.
+        if [ -e "$DISABLE" ]; then
+            lvl=3    # the loop restores the original at once
+        elif t=$(battery_mC) && [ "$t" -lt "$WARM_mC" ]; then
+            apply_level 0
+        else
+            lvl=3; apply_level 3
+        fi
+    else
+        save_original || log "NO_CHARGER_CONTROL $CHG"
+    fi
     while :; do
         if [ -e "$DISABLE" ]; then
-            [ "$lvl" != 0 ] && { restore; lvl=0; }
+            if mp2650_present; then
+                # Disabled: the bootloader's value, whatever the level.
+                [ "$lvl" != off ] && restore && lvl=off
+            else
+                [ "$lvl" != 0 ] && { restore; lvl=0; }
+            fi
+            up=0 down=0
+        elif [ "$lvl" = off ]; then
+            # Re-enabled: start cautious, the hysteresis steps it up.
+            apply_level 3 && lvl=3
             up=0 down=0
         elif t=$(battery_mC); then
             set -- $(decide "$lvl" "$t" "$up" "$down")
             new=$1 nup=$2 ndown=$3
             if [ "$new" != "$lvl" ]; then
-                if save_original && apply_level "$new"; then
+                if { mp2650_present || save_original; } && apply_level "$new"; then
                     log "STEP from=$lvl to=$new battery_mC=$t"
                     lvl=$new
                 fi

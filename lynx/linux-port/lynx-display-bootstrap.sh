@@ -89,7 +89,7 @@ touch_event() {
     for input in /sys/class/input/input*; do
         [ "$(cat "$input/name" 2>/dev/null)" = touchpanel ] || continue
         for event in "$input"/event*; do
-            [ -d "$event" ] && { echo "/dev/input/${event##*/}"; return 0; }
+            [ -e "$event" ] && { echo "/dev/input/${event##*/}"; return 0; }
         done
     done
     return 1

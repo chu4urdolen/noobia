@@ -12,7 +12,7 @@ Each finds the input whose `name` is `touchpanel` under `/sys/class/input/input*
 
 | Target on Lynx | Source | Old sha256 (live, = repo before) | New sha256 | Mode |
 |---|---|---|---|---|
-| `/usr/local/bin/lynx-display-bootstrap` | `lynx/linux-port/lynx-display-bootstrap.sh` | `243f842ad3569b991cd2c51b8daf7bee4c5a3944f6280198359a0d55b80a90cf` | `c620a28090f7513c37d6ed4c43c8c09ec6dd6045f4dc2bd92933566ccdaef214` | 0700 |
+| `/usr/local/bin/lynx-display-bootstrap` | `lynx/linux-port/lynx-display-bootstrap.sh` | `243f842ad3569b991cd2c51b8daf7bee4c5a3944f6280198359a0d55b80a90cf` | `18ce5e69609e97ef9d5bae9f8b7922151782e02300f3411300ab5ca306333bb0` | 0700 |
 | `/usr/local/bin/lynx-noobd` | `lynx/tools/lynx_noob_runtime.py` | `23d8463b63214c005f136849a17ca6e5a6e33f63a6de146dd9f4780793aa20b4` | `fd6126cc3ea1221018b124a5bc230e73d9de50cc5580a9eff04b6af85af19f24` | 0755 |
 | `/usr/local/bin/lynx-portrait-display` | `lynx/tools/lynx_drm_dmabuf_pattern.c`, built on Lynx as `lynx-thoughts.c` | `ff43fa6bf2dc0b9179d725da4188724edfd318edaf92573968b0e160c32c2d35` | `34511ec3275857c4336e26fb31cf2eb10f6770dba57210476c3b2f9afa17ada6` (source `99a85d8f…e610d6`) | 0755 |
 

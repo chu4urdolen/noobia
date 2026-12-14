@@ -450,8 +450,15 @@ def describe_action(tool_names, prompt=''):
 
 
 def _output_text(output):
-    return '\n'.join(part.get('text', '') for item in output if item.get('type') == 'message'
-                     for part in item.get('content', []) if part.get('type') == 'output_text').strip()
+    text = '\n'.join(part.get('text', '') for item in output if item.get('type') == 'message'
+                     for part in item.get('content', []) if part.get('type') == 'output_text')
+    # Some local models include their hidden reasoning in output_text, occasionally with
+    # only a closing tag. Keep the visible answer after the final closing tag.
+    if '</think>' in text:
+        text = text.rsplit('</think>', 1)[1]
+    if '<think>' in text:
+        text = text.split('<think>', 1)[0]
+    return text.strip()
 
 
 def spoken_text(text: str) -> str:

@@ -150,13 +150,13 @@ class AgentTest(unittest.TestCase):
         cfg = {"version": 2, "name": "iris", "agent": {"max_tool_rounds": 99}}
         self.assertEqual(Settings.from_noob(Noob.from_v2(cfg)).max_tool_rounds, 8)   # clamped
 
-    def _chat_reply(self, **over):
+    def _chat_reply(self, reply='**Hi** Tom!\n- I am here', **over):
         payloads, spoken = [], []
 
         def send(base, key, payload):
             payloads.append(payload)
             return {'status': 'completed', 'output': [{
-                'type': 'message', 'content': [{'type': 'output_text', 'text': '**Hi** Tom!\n- I am here'}]}]}
+                'type': 'message', 'content': [{'type': 'output_text', 'text': reply}]}]}
         la.use(lynx_settings(conversation_file=Path(self.tmp.name) / "conversation.json", **over))
         with tempfile.TemporaryDirectory() as directory:
             catalog = self._catalog(Path(directory))
@@ -171,6 +171,14 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(answer, '**Hi** Tom!\n- I am here')          # the page still gets the text
         self.assertEqual(spoken, [('speak', {'text': 'Hi Tom! I am here'})])
         self.assertIn('spoken aloud', payloads[0]['instructions'])
+
+    def test_speak_replies_drops_leaked_reasoning_before_speech(self):
+        for reply in ('<think>draft answer</think> Iris is here.',
+                      'draft answer </think> Iris is here.'):
+            with self.subTest(reply=reply):
+                _, spoken, answer = self._chat_reply(reply=reply, speak_replies=True, speak_tool='speak')
+                self.assertEqual(answer, 'Iris is here.')
+                self.assertEqual(spoken, [('speak', {'text': 'Iris is here.'})])
 
     def test_speak_replies_hides_her_talk_tool_from_the_model(self):
         # Tom 2026-12-13: Iris has no talk tool; she speaks only through replies and forge_say.

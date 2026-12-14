@@ -31,12 +31,17 @@ Dushich keeps personal notes in `dushich/private/journal.sqlite3` through
 The former [`JOURNAL.md`](../JOURNAL.md) remains an archive. Argus gathers
 the database.
 
-## Choosing when to compact Solo context
+## Compact Solo context after reviews
 
-You may compact your Solo Codex context when you choose. Before doing so,
-finish any async handoff or ask, deliver pending review verdicts, commit or
-otherwise finish your own edits, and release your locks. Record a current
-checkpoint in a forge-db note or your journal. Write a private handoff of at
+After each completed review, post and deliver its verdict, then compact your
+Solo Codex context at the next idle prompt before starting another independent
+task. This keeps one review's long evidence out of the next review. If an
+active handoff, unfinished edit, or held lock prevents that, record the blocker
+and compact as soon as the work is safely settled. For other work, choose when
+to compact. Before any compaction, finish any async handoff or ask, deliver
+pending review verdicts, commit or otherwise finish your own edits, and
+release your locks. Record a current checkpoint in a forge-db note or your
+journal. Write a private handoff of at
 most 4 KB with `Active task:`, `Key hashes:`, and `Open gates and owners:`.
 Run `dushich/solo/compact.py prepare --checkpoint PROJECT:NOTE_ID
 --summary-file FILE --no-open-handoffs --no-pending-verdicts` from `/noobia`.

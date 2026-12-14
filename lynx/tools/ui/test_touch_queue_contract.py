@@ -46,7 +46,8 @@ class TouchQueueContract(unittest.TestCase):
         self.assertEqual(len(fake.touch.events.items), 0)  # poll consumed it
 
     def test_single_shared_device_and_queue(self):
-        self.assertEqual(rt.TOUCH_DEVICE, "/dev/input/event0")
+        self.assertEqual(rt.INPUT_CLASS, Path("/sys/class/input"))  # found by name, any slot
+        self.assertTrue(callable(rt.touch_device))
         source = (TOOLS / "lynx_noob_runtime.py").read_text()
         self.assertNotIn("EVIOCGRAB", source)  # no exclusive grab
         self.assertEqual(source.count("self.touch.events.pop("), 1)  # only TOUCH_POLL pops

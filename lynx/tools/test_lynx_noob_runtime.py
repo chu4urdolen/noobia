@@ -19,6 +19,19 @@ class RuntimeTest(unittest.TestCase):
     def setUp(self):
         self.runtime = Runtime()
 
+    def test_touch_device_is_found_by_name_not_slot(self):
+        # 2026-12-14: a boot at the 20% reserve put the keypad at input0.
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for slot, name in ((0, 'mtk-kpd'), (1, 'mt6983-mt6338 Headset Jack'),
+                               (2, 'touchpanel')):
+                (root / f'input{slot}' / f'event{slot}').mkdir(parents=True)
+                (root / f'input{slot}' / 'name').write_text(name + '\n')
+            with patch.object(lynx_noob_runtime, 'INPUT_CLASS', root):
+                self.assertEqual(lynx_noob_runtime.touch_device(), '/dev/input/event2')
+                (root / 'input2' / 'name').write_text('panel\n')
+                self.assertIsNone(lynx_noob_runtime.touch_device())
+
     def test_agent_catalog_tool_is_also_an_nrp_native(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

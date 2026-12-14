@@ -22,6 +22,7 @@
 #include <glob.h>
 #include <ifaddrs.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <linux/dma-buf.h>
 #include <linux/dma-heap.h>
 #include <linux/input.h>
@@ -51,8 +52,6 @@
 #define STRIDE (WIDTH * 4U)
 #define HEAP_DEVICE "/dev/dma_heap/system"
 #define DRM_DEVICE "/dev/dri/card0"
-#define TOUCH_DEVICE "/dev/input/event0"
-#define TOUCH_NAME "/sys/class/input/input0/name"
 #define BRIGHTNESS_DEVICE "/sys/kernel/oplus_display/oplus_brightness"
 #define FRAME_DIR "/var/lib/lynx-display/frames"
 #define SELECTION_FILE "/var/lib/lynx-display/selection"
@@ -178,23 +177,50 @@ static int set_brightness(unsigned int value)
 	return rc;
 }
 
+/* Find the touchpanel's event node by name. Its input slot depends on driver
+ * load order (2026-12-14: a boot at the 20% reserve delayed the display, the
+ * keypad took input0, and the panel became input1/event1). */
+static bool find_touch_event(char *path, size_t size)
+{
+	glob_t inputs;
+	bool found = false;
+	if (glob("/sys/class/input/input*/name", 0, NULL, &inputs) != 0)
+		return false;
+	for (size_t i = 0; i < inputs.gl_pathc && !found; i++) {
+		char name[64] = { 0 };
+		int fd = open(inputs.gl_pathv[i], O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+		ssize_t count = read(fd, name, sizeof(name) - 1);
+		close(fd);
+		if (count <= 0 || strcmp(name, "touchpanel\n"))
+			continue;
+		char pattern[PATH_MAX];
+		size_t dir_len = strlen(inputs.gl_pathv[i]) - strlen("name");
+		if (dir_len + strlen("event*") >= sizeof(pattern))
+			continue;
+		memcpy(pattern, inputs.gl_pathv[i], dir_len);
+		strcpy(pattern + dir_len, "event*");
+		glob_t events;
+		if (glob(pattern, 0, NULL, &events) == 0 && events.gl_pathc > 0) {
+			const char *base = strrchr(events.gl_pathv[0], '/');
+			int written = snprintf(path, size, "/dev/input/%s", base ? base + 1 : events.gl_pathv[0]);
+			found = written > 0 && (size_t)written < size;
+		}
+		globfree(&events);
+	}
+	globfree(&inputs);
+	return found;
+}
+
 static int verify_touch_device(void)
 {
-	char name[64] = { 0 };
-	int fd = open(TOUCH_NAME, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return -1;
-	ssize_t count = read(fd, name, sizeof(name) - 1);
-	int saved_errno = errno;
-	close(fd);
-	errno = saved_errno;
-	if (count < 0)
-		return -1;
-	if (strcmp(name, "touchpanel\n")) {
+	char device[64];
+	if (!find_touch_event(device, sizeof(device))) {
 		errno = ENODEV;
 		return -1;
 	}
-	return open(TOUCH_DEVICE, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	return open(device, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 }
 
 static uint64_t monotonic_milliseconds(void)
@@ -2989,7 +3015,8 @@ static int paint_lynx_page(uint32_t *pixels, enum lynx_page page,
 	status_item(pixels, 0, 2, "POWER BUS", value);
 
 	bool audio_ok = file_contains("/proc/asound/cards", "mt6983mt6338");
-	bool touch_ok = file_contains("/sys/class/input/input0/name", "touchpanel") && access("/dev/input/event0", R_OK) == 0;
+	char touch_device[64];
+	bool touch_ok = find_touch_event(touch_device, sizeof(touch_device)) && access(touch_device, R_OK) == 0;
 	snprintf(value, sizeof(value), "AUDIO %s  TOUCH %s", audio_ok ? "OK" : "N/A", touch_ok ? "OK" : "N/A");
 	status_item(pixels, 0, 3, "AUDIO & TOUCH", value);
 

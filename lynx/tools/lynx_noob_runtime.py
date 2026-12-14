@@ -38,7 +38,7 @@ GAUGE = Path("/sys/bus/i2c/devices/7-0055/battery_snapshot")
 THERMAL = Path("/sys/class/thermal")
 SOUND_CARDS = Path("/proc/asound/cards")
 TFA_FIRMWARE = Path("/sys/module/snd_soc_tfa98xx/parameters/fw_name")
-TOUCH_DEVICE = "/dev/input/event0"
+INPUT_CLASS = Path("/sys/class/input")  # touchpanel found by name: touch_device()
 HF_MANAGER = Path("/dev/hf_manager")
 HF_SAMPLE = Path("/usr/local/bin/lynx-hf-sample")
 FUSION = {3: "orientation", 9: "gravity", 10: "linear_acc", 11: "rot_vec"}
@@ -243,7 +243,7 @@ class TouchInput:
         if self.fd is not None or time.monotonic() < self.retry_at:
             return
         try:
-            fd = os.open(TOUCH_DEVICE, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+            fd = os.open(touch_device() or "/dev/input/no-touchpanel", os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
             name = bytearray(64)
             fcntl.ioctl(fd, self.NAME_IOCTL, name, True)
             if name.split(b"\0", 1)[0] != b"touchpanel":
@@ -1521,6 +1521,20 @@ def serve(host, port, peer, local_socket="", local_uid=0, nexus_key_file=""):
         haptic_stop()
         for conn in buffers:
             conn.close()
+
+
+def touch_device():
+    """The touchpanel's event node, found by name: its input slot depends on
+    driver load order (2026-12-14, a boot at the 20% reserve moved it)."""
+    for name_file in sorted(INPUT_CLASS.glob("input*/name")):
+        try:
+            if name_file.read_text().strip() != "touchpanel":
+                continue
+        except OSError:
+            continue
+        for event in sorted(name_file.parent.glob("event*")):
+            return "/dev/input/" + event.name
+    return None
 
 
 if __name__ == "__main__":

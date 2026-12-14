@@ -82,12 +82,25 @@ load_modules() {
     done < "$LIST"
 }
 
+# The touchpanel is found by name: its input slot depends on driver load order
+# (2026-12-14: a boot at the 20% reserve delayed the display, the keypad took
+# input0, and every display start failed although the panel was fine).
+touch_event() {
+    for input in /sys/class/input/input*; do
+        [ "$(cat "$input/name" 2>/dev/null)" = touchpanel ] || continue
+        for event in "$input"/event*; do
+            [ -d "$event" ] && { echo "/dev/input/${event##*/}"; return 0; }
+        done
+    done
+    return 1
+}
+
 status() {
     [ "$(uname -r)" = "$KERNEL" ]
     [ -c /dev/dri/card0 ]
     [ "$(cat /sys/class/drm/card0-DSI-1/status)" = connected ]
-    [ "$(cat /sys/class/input/input0/name)" = touchpanel ]
-    [ -c /dev/input/event0 ]
+    touch=$(touch_event)
+    [ -c "$touch" ]
     /usr/local/bin/lynx-status --assert-ready >/dev/null
     echo "display and touch ready"
 }

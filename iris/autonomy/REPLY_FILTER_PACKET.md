@@ -19,8 +19,8 @@ It replaces the installed agent file, whose observed SHA-256 on 2026-12-14 was
    `git diff --check`.
 2. Neo, over the pinned `noobia_neo` SSH tunnel: confirm UID `iris`, free disk,
    the current `agent.py` hash above, an active `iris-agent-worker.service`,
-   the absence of `iris-reply-filter-v1` in the packet receipt list, and no
-   symlink along `/home/iris/noobia/autonomy/agent/agent.py`.
+   the absence of `iris-reply-filter-v1` in its dedicated packet receipt list,
+   and no symlink along `/home/iris/noobia/autonomy/agent/agent.py`.
 3. Confirm Iris's review of this speech change and Noob's approval. Install
    when Iris has no running agent job. The existing worker launches `agent.py`
    as a subprocess for each job, so no worker restart is needed.
@@ -34,7 +34,7 @@ above. As `iris` on Neo:
 
 ```sh
 /usr/bin/python3 /home/iris/.local/state/noobia/broker-stage/packet_apply.py \
-  --state /home/iris/.local/state/noobia/packet-apply \
+  --state /home/iris/.local/state/noobia/packet-apply-reply-filter \
   install /home/iris/.local/state/noobia/reply-filter-stage/iris-reply-filter-v1-8d4e966c430b/MANIFEST.json \
   --from /home/iris/.local/state/noobia/reply-filter-stage/iris-reply-filter-v1-8d4e966c430b \
   --root /
@@ -46,7 +46,7 @@ Expected: `{"ok": true, "packet": "iris-reply-filter-v1", "files":
 ## Verify
 
 Read-only: hash installed `agent.py` and confirm it matches the new SHA-256;
-check packet receipt `list` shows `iris-reply-filter-v1: installed`. Confirm
+check the dedicated packet receipt `list` shows `iris-reply-filter-v1: installed`. Confirm
 the worker remains active. A future normal reply exercises the filter; do not
 prompt Iris merely to create speech for this test.
 
@@ -58,15 +58,19 @@ immediately if needed. To restore the exact previous file, as `iris`:
 
 ```sh
 /usr/bin/python3 /home/iris/.local/state/noobia/broker-stage/packet_apply.py \
-  --state /home/iris/.local/state/noobia/packet-apply \
+  --state /home/iris/.local/state/noobia/packet-apply-reply-filter \
   rollback iris-reply-filter-v1 --root /
 ```
 
 Expect `ok:true`, `agent.py: restored`, and the old SHA-256 above. Remove the
 disable switch and restart the worker only if it was stopped for rollback.
+Roll back this overlay before rolling back `iris-harness-v1`. Its receipt uses
+a separate state because the harness receipt also lists `agent.py`; in one
+state, `packet-apply` would keep the new file during reply-filter rollback.
 
-Offline rehearsal with a throwaway root and state: install returned
-`ok:true/replaced`, installed hash matched, rollback returned
+Offline rehearsal with a throwaway root, a simulated installed harness receipt,
+and a dedicated overlay state: install returned `ok:true/replaced`, installed
+hash matched, rollback returned
 `ok:true/restored`, and the original bytes were restored. No Neo file or
 service was changed during staging or rehearsal.
 

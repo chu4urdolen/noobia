@@ -127,6 +127,15 @@ class HostStatsTest(unittest.TestCase):
 
 
 class NoobProfileTest(unittest.TestCase):
+    def test_iris_page_lists_reader_channels_and_manual_inputs(self):
+        profile = noob_profile.tools_and_senses("iris")
+        self.assertEqual([s["name"] for s in profile["senses"]],
+                         ["Light", "Temperature", "Humidity", "Distance", "Sound level",
+                          "ESP link health", "Camera", "IR receiver"])
+        self.assertIn("Three scheduled Neo readers", profile["senses_note"])
+        self.assertEqual(profile["senses"][-2]["cadence"], "On demand")
+        self.assertEqual(profile["senses"][-1]["cadence"], "Manual fixture")
+
     def test_slugs(self):
         self.assertEqual([noob_profile.slug(n) for n in ("Gwyn App Nub", "Lynx", "Aigel")], ["gwyn", "lynx", "aigel"])
 

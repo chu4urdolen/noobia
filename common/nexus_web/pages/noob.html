@@ -160,8 +160,9 @@ function renderSenses(p) {
                el("div", { class: "chips", style: "margin-bottom:12px" }, ...live.map(s => chip("var(--series)", s))));
   }
   if (p.known && p.senses.length) {
+    if (p.senses_note) parts.push(el("div", { class: "counts" }, p.senses_note));
     parts.push(el("div", { class: "tablewrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, el("th", {}, "Sensory service"), el("th", {}, "Kind"), el("th", {}, "Cadence"), el("th", {}, "What it senses"))),
+      el("thead", {}, el("tr", {}, el("th", {}, "Sense / input"), el("th", {}, "Kind"), el("th", {}, "Cadence"), el("th", {}, "What it senses"))),
       el("tbody", {}, ...p.senses.map(s => el("tr", {}, el("td", {}, s.name), el("td", {}, s.subsystem || ""),
         el("td", {}, s.cadence || ""), el("td", { class: "desc" }, s.desc || "")))))));
   }

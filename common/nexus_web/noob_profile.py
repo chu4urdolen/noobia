@@ -38,6 +38,21 @@ SENSES_IDS = {"lynx": "lynx", "iris": "iris", "rose": "rose", "lolth": "lolth", 
 REMOTE_MEMORY = {"lynx": "/var/lib/noobia/memory"}
 # Noobs whose tools are described by one catalogue file rather than per-tool JSON files.
 TOOL_CATALOGUES = {"iris": NOOBIA / "iris/mcp/iris_tools.json"}
+# Iris's page lists inputs, not service units. The Senses & Tools manager's
+# three old service rows omit channels shared by her scheduled Neo readers.
+# Keep cadence and fixture status explicit; this is a capability catalogue,
+# not a claim that every sensor returned a reading on this request.
+IRIS_SENSES = [
+    {"name": "Light", "subsystem": "Environment", "cadence": "Every 15 s", "desc": "Photoresistor on GPIO1; iris_env watches light changes."},
+    {"name": "Temperature", "subsystem": "Environment", "cadence": "Every 15 s", "desc": "DHT11 temperature, read by iris_env."},
+    {"name": "Humidity", "subsystem": "Environment", "cadence": "Every 15 s", "desc": "DHT11 humidity, read by iris_env."},
+    {"name": "Distance", "subsystem": "Proximity", "cadence": "Every 15 s", "desc": "Ultrasonic range, read by iris_env."},
+    {"name": "Sound level", "subsystem": "Audio", "cadence": "Every 5 s", "desc": "I2S microphone level; iris_sound ignores her own speech."},
+    {"name": "ESP link health", "subsystem": "System", "cadence": "Every 10 s", "desc": "iris_link checks broker reachability and dropped events."},
+    {"name": "Camera", "subsystem": "Vision", "cadence": "On demand", "desc": "ESP32-S3 camera capture."},
+    {"name": "IR receiver", "subsystem": "Infrared", "cadence": "Manual fixture", "desc": "IR_READ is available as a manual fixture, outside the scheduled readers."},
+]
+IRIS_SENSES_NOTE = "Three scheduled Neo readers cover light, temperature, humidity, distance, sound, and link health. Camera is on demand; IR is a manual fixture."
 # Link monitors that keep a JSON state file on Nexus (iris/tools/iris_links.py, its timer every 3 min).
 LINKS_STATE = {"iris": Path.home() / ".local/state/noobia/iris-links.json"}
 
@@ -199,9 +214,11 @@ def tools_and_senses(noob: str) -> dict:
             tools = m.scan_tools(sid)
     except Exception:  # noqa: BLE001
         tools = []
+    senses = IRIS_SENSES if noob == "iris" else conf.get("services", [])
     return {"known": True, "senses_id": sid, "title": conf.get("title"),
+            "senses_note": IRIS_SENSES_NOTE if noob == "iris" else None,
             "senses": [{k: s.get(k) for k in ("name", "subsystem", "cadence", "desc")}
-                       for s in conf.get("services", [])],
+                       for s in senses],
             "tools": [{"name": t.get("name"), "description": t.get("description"),
                        "is_sense": t.get("is_sense"), "timeout_s": t.get("timeout_s")} for t in tools]}
 

@@ -11,6 +11,16 @@ SESSION = '11111111-1111-1111-1111-111111111111'
 
 
 class MirrorTests(unittest.TestCase):
+    def test_completed_review_rotates_only_after_recorded_verdict(self):
+        def events(body):
+            return [{'type': 'item.completed', 'item': {'type': 'agent_message', 'text': body}}]
+        self.assertEqual(mirror.review_reply(events('ACCEPT, recorded in #1555.\n[review-complete #1555]')),
+                         ('ACCEPT, recorded in #1555.', True))
+        self.assertEqual(mirror.review_reply(events('REVISE: pending finding.')),
+                         ('REVISE: pending finding.', False))
+        self.assertEqual(mirror.review_reply(events('Ordinary answer.\n[review-complete #1555]')),
+                         ('Ordinary answer.\n[review-complete #1555]', False))
+
     def test_only_the_conversation_open_in_the_forge_is_watched(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

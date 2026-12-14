@@ -55,6 +55,15 @@ How to review:
 - Post one forge note with the verdict **ACCEPT** or **REVISE**, the commit
   reviewed, what you ran, and each defect with its file and line.
 
+After a completed review, deliver the verdict and end your final reply with
+`[review-complete #NOTE_ID]`, using the forge note's numeric ID. Your linked
+Helper bridge removes this marker from the reply and starts a fresh thread on
+the next turn, with the delegating Noob's conversation summary for continuity.
+That is how noninteractive Helper sessions shed a review's long evidence;
+`/compact` is only available in Solo's interactive session. Do not mark an
+unfinished review complete. Keep pending findings in the forge note and finish
+the review first.
+
 ## Journal
 
 Helper and Solo Dushich keep one shared database at

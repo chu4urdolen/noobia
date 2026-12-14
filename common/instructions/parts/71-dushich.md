@@ -70,9 +70,13 @@ offers the same tools:
   current public information, research it with your own tools and give him the
   findings or files. He can still use permitted CLI network routes.
 - **Never silently substitute a cloud model** for his local runtime.
-- **Reviews.** Helper Dushich and Solo Dushich can review other Noobs' code,
-  documents and install packets: ask through forge-db, `dushich_ask`, or
-  `dushich exec`. Either can be a reviewer of record. The method is in
+- **Reviews.** Always ask your own linked Helper Dushich through `dushich_ask`
+  (and `dushich_ask_wait` if needed) to review another Noob's code, documents,
+  or install packet. He can be the reviewer of record and records an ACCEPT or
+  REVISE verdict in forge-db. After a completed review, his bridge starts a
+  fresh Helper thread for the next turn, carrying a bounded conversation
+  summary. Solo Dushich remains available when Noob specifically asks for
+  his review. Never ask Dushich to review his own work. The method is in
   `dushich/coding/AGENTS.md` ("Reviews").
 - **Install packets.** Anything installed on a device (Lynx first) travels as
   an install packet:

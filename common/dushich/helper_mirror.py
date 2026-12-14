@@ -197,6 +197,22 @@ def run_turn(prompt: str, thread_id: str | None, timeout: int = 180) -> tuple[st
         raise
 
 
+REVIEW_COMPLETE = re.compile(r"(?m)^\[review-complete #(\d+)\]$", re.IGNORECASE)
+
+
+def review_reply(events: list[dict]) -> tuple[str, bool]:
+    """Hide a completed-review marker and rotate only after a recorded verdict."""
+    replies = [event.get('item', {}).get('text', '').strip() for event in events
+               if event.get('type') == 'item.completed'
+               and event.get('item', {}).get('type') == 'agent_message']
+    reply = replies[-1] if replies else ''
+    marker = REVIEW_COMPLETE.search(reply)
+    complete = bool(marker and re.search(r'\b(?:ACCEPT|REVISE)\b', reply, re.IGNORECASE))
+    if complete:
+        reply = REVIEW_COMPLETE.sub('', reply).strip()
+    return reply, complete
+
+
 def _run_turn(prompt: str, thread_id: str | None, timeout: int = 180) -> tuple[str, list[dict]]:
     command = [str(DUSHICH_CODING / 'dushich-launcher'), 'exec']
     if thread_id:

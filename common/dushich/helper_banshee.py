@@ -219,14 +219,11 @@ def ask(conversation_id: str, question: str) -> str:
                      if summary else '')
                   + 'Banshee says:\n' + question)
         thread_id, events = shared.run_turn(prompt, state.get('thread_id'), shared.HELPER_TURN_S)
-        state['thread_id'] = thread_id
+        answer, review_complete = shared.review_reply(events)
+        state['thread_id'] = None if review_complete else thread_id
         save_state(conversation_id, state)
-    replies = [event.get('item', {}).get('text', '').strip() for event in events
-               if event.get('type') == 'item.completed'
-               and event.get('item', {}).get('type') == 'agent_message']
-    if not replies or not replies[-1]:
+    if not answer:
         raise RuntimeError('Helper Dushich did not send a visible answer')
-    answer = replies[-1]
     now_str = datetime.now(timezone.utc).strftime('%H:%M:%S')
     log_activity(conversation_id, {'time': now_str, 'type': 'answer', 'answer': answer})
     return answer

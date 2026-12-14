@@ -1,7 +1,7 @@
 # Iris explicit OLED display control
 
-Source-only usage note for `#1363` / `#1543d` (not yet installed on Neo; rebuild
-and review the agent-tools packet before any install).
+Usage note for `#1363` / `#1543d` (installed on Neo 2026-12-14 as
+`iris-agent-oled-v1`; live stop/text/start remains for Iris to try at her pace).
 
 ## Why explicit control
 

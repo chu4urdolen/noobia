@@ -2,8 +2,12 @@
 
 ## 2026-12-14 update: explicit OLED display tools (`#1363` / `#1543d`)
 
-Status: **staged, not installed** — Dushich accepted the packet in review
-`#1555`; Iris's review and Noob's approval remain. Follows Iris's
+Status: **installed on Neo 2026-12-14** after Dushich's packet review
+`#1555`, Iris's review `#1577`, and Noob's approval `#1559`. The dedicated
+receipt state reports `iris-agent-oled-v1: installed`; all 28 Iris tools are
+discoverable, the three display tools each have a 15 s timeout, read-only
+`iris_display_status` returned broker status, and an invalid image name was
+rejected before dispatch. Iris's agent worker remained active. Follows Iris's
 explicit-over-implicit decision (`#1551`):
 `hw_display.c` stays unchanged (protecting `thread_display`), and Iris gets
 explicit bounded tools (`iris_display_status`, `iris_display_stop`,

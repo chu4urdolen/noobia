@@ -15,13 +15,14 @@ and tone with Noob's ear:
 The shared `nexus_voice` (`:5053`) profile is `argus`: `en_US-norman-medium`,
 `-100` cents, rate `0.88`, `reverb_mix: 0.18`.
 
-## Playback gate (disabled by default until Argus confirms)
+## Playback gate (ON — Norman confirmed, Nexus gate file in place)
 
 Both Argus page-chat replies (`common/nexus_web/argus_bridge.py`) and
 `forge-say` messages sent by Argus (`common/forge_talk/forge_talk.py`) route
-to the shared pipelined TTS (`noobia-say --noob argus`) on Nexus, gated off
-by default until `~/.config/noobia/argus-voice-on` exists (or
-`NOOBIA_ARGUS_SPEAK=1` is set). Written replies and Forge talk delivery never
+to the shared pipelined TTS (`noobia-say --noob argus`) on Nexus. Playback is
+gated by `~/.config/noobia/argus-voice-on` (or `NOOBIA_ARGUS_SPEAK=1`);
+Norman is confirmed and the Nexus gate file is in place (checked 2026-12-14),
+so Argus speaks on this route. Written replies and Forge talk delivery never
 fail if playback fails.
 
 **Open need:** Argus needs his own speaker on his Pi. Choose and test it with

@@ -170,19 +170,23 @@ class IrisEnvironmentSense(Sense):
             val = kv.get("raw", kv.get("adc", kv.get("light")))
             if isinstance(val, (int, float)):
                 obs["light"] = float(val)
-        ok, body = self.client.call("CALL DHT_READ")
+        ok, body = self.client.call("CALL TEMP_HUMIDITY_READ 0")
         if ok:
             kv = parse_kv(body)
-            if isinstance(kv.get("temp_c"), (int, float)):
-                obs["temp_c"] = float(kv["temp_c"])
-            if isinstance(kv.get("humidity"), (int, float)):
-                obs["humidity"] = float(kv["humidity"])
-        ok, body = self.client.call("CALL DISTANCE_READ")
+            # NRP replies put the first measurement inside detail=, for example
+            # value=231 detail=temperature_c=23.1 humidity_pct=37.6.
+            kv.update(parse_kv(str(kv.get("detail", ""))))
+            if isinstance(kv.get("temperature_c"), (int, float)):
+                obs["temp_c"] = float(kv["temperature_c"])
+            if isinstance(kv.get("humidity_pct"), (int, float)):
+                obs["humidity"] = float(kv["humidity_pct"])
+        ok, body = self.client.call("CALL ULTRASONIC_READ 3 30000")
         if ok:
             kv = parse_kv(body)
-            dist = kv.get("cm", kv.get("distance_cm"))
-            if isinstance(dist, (int, float)) and dist >= 0:
-                obs["distance_cm"] = float(dist)
+            kv.update(parse_kv(str(kv.get("detail", ""))))
+            dist_mm = kv.get("distance_mm", kv.get("value"))
+            if isinstance(dist_mm, (int, float)) and dist_mm >= 0:
+                obs["distance_cm"] = float(dist_mm) / 10.0
         return obs
 
     def detect(

@@ -88,8 +88,8 @@ class IrisSensekitReadersTest(unittest.TestCase):
     def test_env_sense_bands_hysteresis_and_deltas(self):
         replies = {
             "CALL LIGHT_READ": "OK raw=300",
-            "CALL DHT_READ": "OK temp_c=22.0 humidity=45",
-            "CALL DISTANCE_READ": "OK cm=180.0",
+            "CALL TEMP_HUMIDITY_READ 0": "OK value=220 detail=temperature_c=22.0 humidity_pct=45",
+            "CALL ULTRASONIC_READ 3 30000": "OK value=1800 detail=distance_mm=1800",
         }
         broker = FakeUnixBroker(self.sock_path, replies)
         try:
@@ -110,8 +110,8 @@ class IrisSensekitReadersTest(unittest.TestCase):
 
             # Real shift: dark -> bright, far -> near, temp +2.0C, humidity +10%.
             broker.replies["CALL LIGHT_READ"] = "OK raw=3200"
-            broker.replies["CALL DISTANCE_READ"] = "OK cm=25.0"
-            broker.replies["CALL DHT_READ"] = "OK temp_c=24.0 humidity=55"
+            broker.replies["CALL ULTRASONIC_READ 3 30000"] = "OK value=250 detail=distance_mm=250"
+            broker.replies["CALL TEMP_HUMIDITY_READ 0"] = "OK value=240 detail=temperature_c=24.0 humidity_pct=55"
             res3, rc3 = sense.run(state_file=sf, now=1050.0)
             self.assertEqual(rc3, 0)
             joined = "\n".join(res3["emitted"])
@@ -119,6 +119,8 @@ class IrisSensekitReadersTest(unittest.TestCase):
             self.assertIn("iris_env proximity_change", joined)
             self.assertIn("iris_env temp_shift", joined)
             self.assertIn("iris_env humidity_shift", joined)
+            self.assertIn("CALL TEMP_HUMIDITY_READ 0", " ".join(broker.seen_commands))
+            self.assertIn("CALL ULTRASONIC_READ 3 30000", " ".join(broker.seen_commands))
         finally:
             broker.close()
 

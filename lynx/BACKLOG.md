@@ -1,5 +1,8 @@
 # Lynx: consolidated development backlog
 
+> **What is still unfinished, reviewed 2026-12-16:** [`../rose/ROSE-ASKED.md`](../rose/ROSE-ASKED.md), section 3.
+> The states in the tables below are mostly from 25 November.
+
 > **Status, 2026-12-04 (Lynx finishing, Councils of Noobia #1 and #2):** the
 > finishing plan, its outcome and the lessons are in [`FINISHING.md`](FINISHING.md).
 > Resilience gaps G1 to G11 are tracked in [`RESILIENCE-MATRIX.md`](RESILIENCE-MATRIX.md),

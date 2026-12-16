@@ -32,12 +32,14 @@ IRIS_ADAPTER = REPO / "iris" / "autonomy" / "iris_adapter.py"
 IRIS_PATTERNS = REPO / "iris" / "autonomy" / "patterns.json"
 IRIS_AGENTS_MD = REPO / "iris" / "AGENTS.md"
 CONTACT_BOOK = REPO / "common" / "CONTACT-BOOK.md"
+JOURNAL_TOOL = COMMON_AUTONOMY / "tools" / "journal.py"
 
 PACKET = "iris-harness-v1"
 HOME_REL = Path("home/iris")
 LIB_REL = HOME_REL / "noobia" / "autonomy"
 APP_REL = HOME_REL / "iris-noobia"
 SYSTEMD_REL = HOME_REL / ".config" / "systemd" / "user"
+DROPIN_REL = Path("var/lib/noobia/tools")
 
 
 def _noob_config() -> dict:
@@ -352,6 +354,8 @@ def _collect_runtime_files() -> dict[str, tuple[bytes, str]]:
     files[str(HOME_REL / "noobia" / "iris_readers.py")] = (IRIS_READERS.read_bytes(), "0644")
     files[str(HOME_REL / "noobia" / "iris_adapter.py")] = (IRIS_ADAPTER.read_bytes(), "0644")
     files[str(APP_REL / "autonomy" / "patterns.json")] = (IRIS_PATTERNS.read_bytes(), "0644")
+    # Her journal tool, beside the journal_db.py it uses (first installed by iris-journal-v1)
+    files[str(DROPIN_REL / "journal.py")] = (JOURNAL_TOOL.read_bytes(), "0755")
     # Contact book copy for Nexus:8080 resolution
     files[str(APP_REL / "CONTACT-BOOK.md")] = (CONTACT_BOOK.read_bytes(), "0644")
     # Provisional AGENTS.md (clearly provisional until Iris revises via T3)

@@ -32,7 +32,7 @@ longer in the repository, so nobody can check them for leftovers.
 | Kismet on Argus, passive only | not started | Tom's go, and a monitor-mode Wi-Fi adapter |
 | Full investigations, to a conclusion | 3 cases, none concluded as of this evening | hers; no push |
 | Raise the alarm when something is truly wrong | tool live, test F.3 open (#1543) | Iris and Lynx, at her pace |
-| A life beyond duty: journal, stories, maps, insects | no journal tool; light patterns and phrases exist | `iris-journal-v1` in review (#1618) |
+| A life beyond duty: journal, stories, maps, insects | journal tool installed 16 December (#1626); light patterns and phrases exist | hers to use |
 | Tell Rose about a discovery | Rose is switched off | after Rose wakes |
 
 ## 2. Iris: the plan (IRIS-01..21)
@@ -54,7 +54,7 @@ outage trial (02), Aigel routing (05), the assembler joined to deployment (11). 
 | 13 service deployment | not built |
 | 14 coding agent | drafts only; the result notice never reaches her, and VM jobs time out (#1616) |
 | 15 long-term memory | recall was written for the old Nexus design (`iris/autonomy/memory.py`); on her NanoPi no memory database or recall tool (checked) |
-| 16 journal | #1618 |
+| 16 journal | tool installed 16 December (#1626); open: whether Argus collects it, which is her choice |
 | 17 self-repair | no ladder from script to Aigel to Aria |
 | 18 hardware | IR sending, Hall sensor, long radio coexistence test |
 | 19 first autonomous experience | no recorded proof with an action she chose |
@@ -103,7 +103,7 @@ Her machine is off (checked); last recorded run 29 November. `ROSE-WAKE-UP.md` i
 ## 5. Suggested order
 
 **We can start without Tom** (each install still needs a review and that Noob's yes):
-1. Iris's journal, already in review.
+1. ~~Iris's journal~~: installed 16 December (#1626).
 2. Iris's result notice and the VM time limit, then her breathing light again if she still wants it.
 3. Lynx's cellular feeder: nine of Rose's items with one small piece.
 4. Iris's long-term memory, and her `AGENTS.md` offered to her.

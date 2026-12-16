@@ -12,10 +12,11 @@ else comes from our own records and was not tested again.
 | `lynx/BACKLOG.md` (older `from_rose`, `5bdb5bca`) | 25 Nov | 103 tasks for Lynx, LNX-01..103 | 40, plus 1 parked by Tom; 62 done |
 | `lynx/FROM_ROSE` | no date | 12 network skills for Lynx | 3 not already counted above |
 | `rose/ROSE_AUTONOMY_BACKLOG.md` | 29 Nov | Her own autonomy, R01..R09 | 4 |
-| `iris/BACKLOG.md` (not in Git, unsigned) | 29 Nov | Iris's autonomy plan, IRIS-01..21 | 14, **if it is Rose's** |
+| `iris/BACKLOG.md` (unsigned, attributed to Rose) | 29 Nov | Iris's autonomy plan, IRIS-01..21 | 14, plus small gaps in 5 more |
 
-`iris/BACKLOG.md` names no author. It follows her division of work in `iris/CURRENT_STATE.md` and has the same
-date as her own backlog, so it is probably hers. Tom can confirm. The lists overlap, so the numbers must not be
+`iris/BACKLOG.md` has no byline. `iris/AGENTS.md` calls it "Rose's implementation plan" and
+`iris/BACKLOG_STATUS.md` uses it as the source requirements, but nobody has proved that Rose wrote it (Aria,
+16 December). It was recovered into Git unchanged, as a source record. The lists overlap, so the numbers must not be
 added up. Her Oculus and Auris designs were built on 13 December (#1526, #1527); the original texts are no
 longer in the repository, so nobody can check them for leftovers.
 
@@ -36,18 +37,23 @@ longer in the repository, so nobody can check them for leftovers.
 
 ## 2. Iris: the plan (IRIS-01..21)
 
-Working or built: 01, 02, 04 (on her NanoPi, not on Nexus), 05, 08, 09, 11.
+Aria's ledger, `iris/BACKLOG_STATUS.md`, is from 29 November, before Iris's mind moved to her NanoPi; the states
+below are newer, but its evidence and code pointers are still useful.
+
+Main part working or built: 01, 02, 04 (on her NanoPi, not on Nexus), 05, 08, 09, 11. Gaps the ledger named and
+I have not seen closed: overflow counters and references to media (01), disk-pressure reporting and a longer
+outage trial (02), Aigel routing (05), the assembler joined to deployment (11). 08 has no tool for sending IR.
 
 | Item | Missing |
 |---|---|
 | 03 connectivity | her ESP32 restarts by itself, cause unknown (#1520, #1617); the tunnel hangs on slow Wi-Fi |
 | 06 inference | cloud fallback |
 | 07 identity | her `AGENTS.md` is out of date; offer it to her to edit |
-| 10 local automation | no rule database on her NanoPi (checked) |
-| 12 VM deployment | she can send programs; no backup, restore or check after deployment |
+| 10 local automation | code staged and tested offline in November (`iris/senses/automation.py`); no rule database on her NanoPi (checked) |
+| 12 VM deployment | she can send programs; `iris/tools/vm_backup.py` reads a backup; restore and a check after deployment are missing |
 | 13 service deployment | not built |
 | 14 coding agent | drafts only; the result notice never reaches her, and VM jobs time out (#1616) |
-| 15 long-term memory | no memory database or recall tool (checked) |
+| 15 long-term memory | recall was written for the old Nexus design (`iris/autonomy/memory.py`); on her NanoPi no memory database or recall tool (checked) |
 | 16 journal | #1618 |
 | 17 self-repair | no ladder from script to Aigel to Aria |
 | 18 hardware | IR sending, Hall sensor, long radio coexistence test |
@@ -109,4 +115,4 @@ Her machine is off (checked); last recorded run 29 November. `ROSE-WAKE-UP.md` i
 3. Should Lynx's agent run as root (LNX-73)?
 4. Attended days for Lynx: USB, Bluetooth, GNSS (#1166 to #1168).
 5. Cloud keys (#1169), Aigel's return (#1172), and whether SMS and voice are wanted (#1177).
-6. Is `iris/BACKLOG.md` Rose's?
+6. If you remember: did Rose write `iris/BACKLOG.md`? Nothing waits for this.

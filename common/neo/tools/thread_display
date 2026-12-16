@@ -26,7 +26,8 @@ while :; do
     printf 'sensor_error=%s\n' "${reading:-ESP unavailable}"
   fi
   if [[ ${NOOB_OVERLAY_STATUS:-1} == 1 ]]; then
-    if [[ $reading == NRP/1* ]]; then
+    vm=$(/usr/bin/timeout 8 "$espctl" --timeout 5 status) || vm=''
+    if [[ $vm == NRP/1* ]]; then
       wifi=$(/usr/bin/timeout 8 "$espctl" --timeout 5 call WIFI_STATUS) || wifi=''
       if [[ $wifi =~ connected=1.*ip=([0-9.]+) ]]; then
         ip="IP ${BASH_REMATCH[1]}"
@@ -38,7 +39,6 @@ while :; do
       ble=$(/usr/bin/timeout 8 "$espctl" --timeout 5 call BLE_STATUS) || ble=''
       if [[ $ble == *' OK value=1 '* ]]; then ble_label='BLE:ON'
       elif [[ $ble == *' OK '* ]]; then ble_label='BLE:OFF'; fi
-      vm=$(/usr/bin/timeout 8 "$espctl" --timeout 5 status) || vm=''
       if [[ $vm =~ state=([A-Z]+) ]]; then
         state=${BASH_REMATCH[1]}
         case $state in RUNNING|WAITING) state=RUN ;; STOPPED) state=STOP ;; FAULTED) state=FAULT ;; esac

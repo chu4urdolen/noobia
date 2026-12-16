@@ -9,9 +9,11 @@ case ${1:-} in
     [[ ${SCENARIO:-} != offline ]] || exit 1
     case ${4:-$3} in
       SD_READ)
-        bytes=$(tr -d '[:space:]' < "$(dirname "$0")/../../iris/programs/vm_police_on_all.hex")
+        bytes=$(tr -d '[:space:]' < "$(dirname "$0")/../../../iris/programs/vm_police_on_all.hex")
         printf 'NRP/1 1 OK size=%d data=%s\n' "$(( ${#bytes} / 2 ))" "$bytes" ;;
-      TEMP_HUMIDITY_READ) echo 'NRP/1 1 OK temperature_c=22.1 humidity_pct=61.0' ;;
+      TEMP_HUMIDITY_READ)
+        [[ ${SCENARIO:-} != sensor_fail ]] || exit 1
+        echo 'NRP/1 1 OK temperature_c=22.1 humidity_pct=61.0' ;;
       WIFI_STATUS)
         if [[ ${SCENARIO:-} == partial ]]; then exit 1; fi
         echo 'NRP/1 1 OK value=-72 detail=connected=1 configured=1 ip=192.168.100.8' ;;
@@ -26,10 +28,10 @@ esac
 
 fixture=$(realpath "$0")
 thread=$(dirname "$fixture")/../tools/thread_display
-for scenario in connected offline partial; do
+for scenario in connected offline partial sensor_fail; do
   status=0
   output=$(SCENARIO=$scenario NOOB_DISPLAY_CONFIG=/dev/null \
-    NOOB_VM_CATALOG_DIR="$(dirname "$fixture")/../../iris/programs" \
+    NOOB_VM_CATALOG_DIR="$(dirname "$fixture")/../../../iris/programs" \
     NOOB_DISPLAY_TOOL="$fixture" NOOB_ESP_CTL="$fixture" \
     bash "$thread" Iris_formatted.gif 5000) || status=$?
   [[ $status == 42 ]]
@@ -42,6 +44,10 @@ for scenario in connected offline partial; do
     partial)
       [[ $output == *'IP unavailable'* && $output == *'BLE:?'* ]]
       [[ $output != *'WiFi disconnected'* ]] ;;
+    sensor_fail)
+      [[ $output == *'IP 192.168.100.8'* && $output == *'police_all RUN'* ]]
+      [[ $output == *'--C --% BLE:ON'* ]]
+      [[ $output != *'ESP link unavailable'* ]] ;;
   esac
 done
-echo 'status overlay: connected, missing USB and partial failures passed'
+echo 'status overlay: connected, missing USB, partial failures, and sensor cooldown passed'

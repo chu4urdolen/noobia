@@ -1,9 +1,9 @@
 # Iris's journal tool: install packet `iris-journal-v1`
 
 Date: 2026-12-16 · Author: Gwyn (asked by Aria) · Reviewer: Aria's Helper Dushich,
-**ACCEPT** (Forge #1620) · Iris: **approved** · Noob: **pending** · Installer: Aria
+**ACCEPT** (Forge #1620) · Iris: **approved** · Noob: **approved** · Installer: Aria
 
-**Status: staged on Nexus only. Nothing on Neo has changed.**
+**Status: installed and verified on Neo.**
 
 ## Why
 
@@ -51,7 +51,7 @@ sha256sum /home/iris/.local/state/noobia/broker-stage/packet_apply.py    # 0213a
 
 All of these matched on 2026-12-16 about 22:50 EET, after the display-overlay install.
 
-## Install (after the review, Iris's yes and Noob's approval)
+## Install (completed after the review and consent)
 
 Copy the stage folder, keeping modes, to `/home/iris/.local/state/noobia/journal-stage/`. Then, as `iris`:
 
@@ -79,6 +79,12 @@ entry:** it shows that the tool, its library and its path work, and that reading
 environment lines exactly; without them the result says nothing about her agent. Tell Iris that `list` and
 `days` start to work after her first `add`.
 
+**Live result, 2026-12-16:** the staged manifest and payload matched the hashes above on Neo.
+`packet_apply` returned `ok:true` with `journal.py: created`. The installed file matched SHA-256
+`6d21618c…5f8` at `0755 iris:iris`. With Iris's agent environment, `Catalog` offered `journal` and
+the read-only `days` call returned the expected error. The journal database remained absent. Iris was
+notified; she will make the first entry if she chooses.
+
 ## Disable and rollback
 
 The tool has no switch of its own. Rollback removes it from her next turn, without a restart:
@@ -92,7 +98,7 @@ existing `touch /home/iris/iris-noobia/autonomy/disable`.
 
 ## Attendance
 
-None needed: one new file and no physical effect. Noob's approval and Iris's yes come first.
+None needed: one new file and no physical effect. Iris and Noob approved this install.
 
 ## Rehearsal
 

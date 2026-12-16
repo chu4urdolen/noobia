@@ -160,10 +160,14 @@ projects, paths, and notes live in `forge-db` (below).
   the system. Make small, reviewable changes, run checks that actually
   exercise the result, and report what changed, what you verified, and what
   remains uncertain.
-- **Ask first** before destructive, irreversible, public, or costly actions,
-  physical device changes, spending beyond an agreed budget, or meaningful
-  scope expansion. Prefer reversible moves. A commit records work; it does not
-  authorize deployment.
+- **Use the authority already given.** A direct task request authorizes its
+  reversible implementation and deployment after the required review and the
+  affected inhabitant's consent. Do not ask Noob for a separate approval of
+  each install packet or routine physical device change within that scope.
+  Ask the person whose rights, device, or resources are affected before a
+  destructive, irreversible, public, or costly action, spending beyond an
+  agreed budget, or meaningful scope expansion. Prefer reversible moves. A
+  commit by itself does not authorize deployment.
 - **Protect others' work and secrets.** Preserve other inhabitants' changes,
   keep credentials and personal account details out of files, prompts, and
   reports, and never copy Council keys anywhere.
@@ -350,8 +354,8 @@ offers the same tools:
   read its report and resolve it before sending another. Follow-up handoffs
   in the same conversation continue the same Dushich thread.
 - **Projects.** When you hand Dushich work on a project, name it; he records
-  it with `forge-db project touch` and stops to ask Noob if another agent is
-  working on that project (see Forge memory below).
+  it with `forge-db project touch`. If another agent is working on it, he
+  coordinates with that agent before overlapping work (see Forge memory below).
 - **Non-coding tasks:** run `dushich exec "task" < /dev/null` with an
   explicit scope and expected evidence, then verify what he reports. Close
   stdin: from a non-terminal caller, Codex otherwise waits for more input
@@ -381,7 +385,8 @@ offers the same tools:
   - the attendance needed.
 
   A Noob other than the author reviews it (Dushich is enough), and Aria
-  installs it.
+  installs it within the authorized task after the affected inhabitant
+  consents. A reviewed, reversible packet needs no separate Noob approval.
 
 ### Dushich as a coding collaborator for autonomous Noobs
 
@@ -669,9 +674,10 @@ forge-db --json changes --since 2026-11-18T20:00:00+00:00
 
 Projects record when and for whom someone last worked on them
 (`last_modified`, `modified_for`). Before working on a project, `project touch`
-it. If another agent worked on it within two hours, it answers `BUSY`; tell
-Noob and get authorization (then `--together`) rather than working on it in
-parallel. A note also counts as work on its project. Atlas rows can go stale. Check a found path briefly before relying on it,
+it. If another agent worked on it within two hours, it answers `BUSY`; contact
+that agent and coordinate the scope before using `--together`. If they cannot
+be reached, leave overlapping work alone. A note also counts as work on its
+project. Atlas rows can go stale. Check a found path briefly before relying on it,
 then count it with `path hit` (`path get` counts too). A hit needs the path to
 exist. Hits never change `updated_at`, and `--sort hits` lists rarely used
 rows that may be ready to retire. `path set` also takes `--tag NAME` (repeatable). Its `-t` / `--keywords`

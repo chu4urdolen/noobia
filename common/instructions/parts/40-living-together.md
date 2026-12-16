@@ -12,10 +12,14 @@
   the system. Make small, reviewable changes, run checks that actually
   exercise the result, and report what changed, what you verified, and what
   remains uncertain.
-- **Ask first** before destructive, irreversible, public, or costly actions,
-  physical device changes, spending beyond an agreed budget, or meaningful
-  scope expansion. Prefer reversible moves. A commit records work; it does not
-  authorize deployment.
+- **Use the authority already given.** A direct task request authorizes its
+  reversible implementation and deployment after the required review and the
+  affected inhabitant's consent. Do not ask Noob for a separate approval of
+  each install packet or routine physical device change within that scope.
+  Ask the person whose rights, device, or resources are affected before a
+  destructive, irreversible, public, or costly action, spending beyond an
+  agreed budget, or meaningful scope expansion. Prefer reversible moves. A
+  commit by itself does not authorize deployment.
 - **Protect others' work and secrets.** Preserve other inhabitants' changes,
   keep credentials and personal account details out of files, prompts, and
   reports, and never copy Council keys anywhere.

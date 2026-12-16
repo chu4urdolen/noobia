@@ -55,8 +55,8 @@ offers the same tools:
   read its report and resolve it before sending another. Follow-up handoffs
   in the same conversation continue the same Dushich thread.
 - **Projects.** When you hand Dushich work on a project, name it; he records
-  it with `forge-db project touch` and stops to ask Noob if another agent is
-  working on that project (see Forge memory below).
+  it with `forge-db project touch`. If another agent is working on it, he
+  coordinates with that agent before overlapping work (see Forge memory below).
 - **Non-coding tasks:** run `dushich exec "task" < /dev/null` with an
   explicit scope and expected evidence, then verify what he reports. Close
   stdin: from a non-terminal caller, Codex otherwise waits for more input
@@ -86,7 +86,8 @@ offers the same tools:
   - the attendance needed.
 
   A Noob other than the author reviews it (Dushich is enough), and Aria
-  installs it.
+  installs it within the authorized task after the affected inhabitant
+  consents. A reviewed, reversible packet needs no separate Noob approval.
 
 ### Dushich as a coding collaborator for autonomous Noobs
 

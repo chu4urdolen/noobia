@@ -127,9 +127,10 @@ forge-db --json changes --since 2026-11-18T20:00:00+00:00
 
 Projects record when and for whom someone last worked on them
 (`last_modified`, `modified_for`). Before working on a project, `project touch`
-it. If another agent worked on it within two hours, it answers `BUSY`; tell
-Noob and get authorization (then `--together`) rather than working on it in
-parallel. A note also counts as work on its project. Atlas rows can go stale. Check a found path briefly before relying on it,
+it. If another agent worked on it within two hours, it answers `BUSY`; contact
+that agent and coordinate the scope before using `--together`. If they cannot
+be reached, leave overlapping work alone. A note also counts as work on its
+project. Atlas rows can go stale. Check a found path briefly before relying on it,
 then count it with `path hit` (`path get` counts too). A hit needs the path to
 exist. Hits never change `updated_at`, and `--sort hits` lists rarely used
 rows that may be ready to retire. `path set` also takes `--tag NAME` (repeatable). Its `-t` / `--keywords`

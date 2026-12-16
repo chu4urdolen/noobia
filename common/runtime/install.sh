@@ -4,6 +4,7 @@
 #
 #   common/runtime/install.sh            # everything
 #   common/runtime/install.sh codex      # Dushich's and Aigel's Codex CLI
+#   common/runtime/install.sh codex-sync # ... brought to the version of the global Codex (Aria's)
 #   common/runtime/install.sh forge      # forge-db meaning search (fastembed)
 #   common/runtime/install.sh web        # Playwright and its Chromium
 #   common/runtime/install.sh batch      # noobia-batch: HyperQueue (MIT), numpy, CuPy
@@ -20,6 +21,31 @@ codex() {
     step "Codex CLI (pinned in codex/package-lock.json)"
     npm ci --prefix "$R/codex" --no-audit --no-fund --loglevel=error
     "$R/codex/node_modules/.bin/codex" --version
+}
+
+codex_sync() {  # follow the global Codex without a second download; used at boot by update_agents.sh
+    local want have src stage
+    src="$(dirname "$(dirname "$(readlink -f "${NOOBIA_GLOBAL_CODEX:-/usr/local/bin/codex}")")")"
+    want="$(node -p 'require(process.argv[1]).version' "$src/package.json")"
+    have="$(node -p 'require(process.argv[1]).version' "$R/codex/node_modules/@openai/codex/package.json" 2>/dev/null || echo none)"
+    if [[ "$want" == "$have" ]]; then echo "Dushich's Codex is up to date ($have)"; return 0; fi
+    stage="$(mktemp -d "$R/codex/.sync.XXXXXX")"
+    # shellcheck disable=SC2064
+    trap "rm -rf -- '$stage'" EXIT
+    cp "$R/codex/package.json" "$R/codex/package-lock.json" "$stage/"
+    npm install --prefix "$stage" --package-lock-only --ignore-scripts --no-audit --no-fund --loglevel=error "@openai/codex@^$want"
+    sed -i '0,/"name": "[^"]*"/s//"name": "codex"/' "$stage/package-lock.json"   # not the temporary folder's name
+    mkdir -p "$stage/node_modules/@openai/codex" "$stage/node_modules/.bin"
+    tar -C "$src" --exclude=./node_modules -cf - . | tar -C "$stage/node_modules/@openai/codex" -xf -
+    cp -a "$src"/node_modules/@openai/codex-* "$stage/node_modules/@openai/"
+    ln -s ../@openai/codex/bin/codex.js "$stage/node_modules/.bin/codex"
+    [[ "$("$stage/node_modules/.bin/codex" --version)" == *" $want" ]] || { echo "staged Codex does not report $want; kept $have" >&2; return 1; }
+    # The old copy stays as node_modules.previous (rollback: move it back, git checkout the two JSON files).
+    rm -rf -- "$R/codex/node_modules.previous"
+    [[ ! -d "$R/codex/node_modules" ]] || mv "$R/codex/node_modules" "$R/codex/node_modules.previous"
+    mv "$stage/node_modules" "$R/codex/node_modules"
+    cp "$stage/package.json" "$stage/package-lock.json" "$R/codex/"
+    echo "Dushich's Codex: $have -> $want (commit common/runtime/codex/package*.json)"
 }
 
 venv() {  # venv NAME: build NAME-venv from NAME-requirements.txt
@@ -119,6 +145,7 @@ piper_voice_argus() {
 
 case "${1:-all}" in
     codex) codex ;;
+    codex-sync) codex_sync ;;
     forge) forge ;;
     detect) detect ;;
     web) web ;;
@@ -127,6 +154,6 @@ case "${1:-all}" in
     auris) auris ;;
     piper-voice-argus) piper_voice_argus ;;
     all) codex; forge; detect; web; vision; batch; auris; piper_voice_argus ;;
-    *) echo "usage: install.sh [all|codex|forge|detect|web|vision|batch|auris|piper-voice-argus]" >&2; exit 2 ;;
+    *) echo "usage: install.sh [all|codex|codex-sync|forge|detect|web|vision|batch|auris|piper-voice-argus]" >&2; exit 2 ;;
 esac
 step done

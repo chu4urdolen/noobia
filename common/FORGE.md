@@ -118,11 +118,17 @@ Git.
    - **Codex:** compares the installed version with npm and runs
      `sudo -n npm install -g @openai/codex@VERSION` if they differ. It also
      pre-dismisses Codex's update prompt so startup never blocks on it.
+   - **Dushich's Codex** (solo, helper, task runner, Aigel): its own copy in
+     `common/runtime/codex`, brought to the same version with
+     `common/runtime/install.sh codex-sync`, without a second download. The old
+     copy stays in `node_modules.previous`; commit the changed `package*.json`.
    - **Claude Code:** runs `claude update` on the `latest` channel and points
      `~/.local/bin/claude` at the newest installed version.
 
    Every step has a timeout, and a failure is logged and skipped. The forge
-   still starts with the old version. Log:
+   still starts with the old version. An Antigravity or Claude download that runs
+   out of time on a slow link is finished in the background (up to 45 minutes)
+   and used at that agent's next start. Log:
    `~/.local/state/noobia/agent_updates.log`.
 3. **Window.** [`common/nexus_forge/nexus_forge.py`](nexus_forge/nexus_forge.py)
    opens the 2×2 window. For each quadrant it attaches to the agent's running

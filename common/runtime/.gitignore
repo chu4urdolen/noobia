@@ -1,5 +1,7 @@
 # Built from the pinned recipes by install.sh; never committed.
 /codex/node_modules/
+/codex/node_modules.previous/
+/codex/.sync.*/
 /forge-venv/
 /web-venv/
 /models/

@@ -12,6 +12,26 @@ log() {
     echo "$msg" >> "$LOG_FILE" 2>/dev/null || true
 }
 
+# A download the boot-time limit cut off is finished here, in the background,
+# with a long limit. The new version is used at the agent's next start.
+if [[ "${1:-}" == --finish ]]; then
+    shift
+    exec 9>"$LOG_FILE.finish.lock"
+    flock -n 9 || { log "background finish already running"; exit 0; }
+    for agent in "$@"; do
+        log "Background: finishing $agent update (limit 45 min)..."
+        cmd=("$agent" update)
+        [[ "$agent" == dushich-codex ]] && cmd=("$NOOBIA/common/runtime/install.sh" codex-sync)
+        if out="$(timeout 2700 "${cmd[@]}" 2>&1 9>&-)"; then
+            log "Background: $agent update done: $out"
+        else
+            log "warn: background $agent update exited with code $?: $out"
+        fi
+    done
+    exit 0
+fi
+finish=()
+
 log "=== Starting agent pre-flight update check ==="
 
 # -----------------------------------------------------------------------------
@@ -24,7 +44,9 @@ if command -v agy >/dev/null 2>&1; then
     if out="$(timeout 30 agy update 2>&1)"; then
         log "AGY update output: $out"
     else
-        log "warn: agy update exited with code $?: $out"
+        rc=$?
+        log "warn: agy update exited with code $rc: $out"
+        [[ $rc -eq 124 ]] && finish+=(agy)
     fi
 else
     log "warn: agy executable not found on PATH"
@@ -53,6 +75,15 @@ if command -v npm >/dev/null 2>&1; then
     # Ensure ~/.local/bin/codex points cleanly to the working global binary
     if [[ -x "/usr/local/bin/codex" ]]; then
         ln -sf /usr/local/bin/codex $HOME/.local/bin/codex
+    fi
+
+    # Dushich (helper, solo, task runner) and Aigel run their own copy: keep it at the same version
+    if out="$(timeout 60 "$NOOBIA/common/runtime/install.sh" codex-sync 2>&1)"; then
+        log "$out"
+    else
+        rc=$?
+        log "warn: Dushich's Codex sync exited with code $rc, old version kept: $out"
+        [[ $rc -eq 124 ]] && finish+=(dushich-codex)
     fi
 
     # Pre-dismiss update notification in version.json so interactive prompt never blocks startup
@@ -100,7 +131,9 @@ if command -v claude >/dev/null 2>&1; then
     if out="$(timeout 60 claude update 2>&1)"; then
         log "Claude update output: $out"
     else
-        log "warn: claude update exited with code $?: $out"
+        rc=$?
+        log "warn: claude update exited with code $rc: $out"
+        [[ $rc -eq 124 ]] && finish+=(claude)
     fi
 
     # Ensure symlink points to newest version if a newer binary was installed
@@ -113,6 +146,11 @@ if command -v claude >/dev/null 2>&1; then
     fi
 else
     log "warn: claude executable not found on PATH"
+fi
+
+if (( ${#finish[@]} )); then
+    log "Slow download: finishing in the background: ${finish[*]}"
+    setsid -f "$NOOBIA/common/tools/update_agents.sh" --finish "${finish[@]}" </dev/null >/dev/null 2>&1
 fi
 
 log "=== Agent update check finished ==="

@@ -7,7 +7,7 @@ a Python virtual environment only works at the path where it was built.
 
 | Folder (built, ignored) | Recipe (in Git) | Used by |
 | --- | --- | --- |
-| `codex/node_modules/` | [`codex/package.json`](codex/package.json), [`package-lock.json`](codex/package-lock.json) (Codex CLI 0.169.0) | Dushich (helper, solo, task runner) and Aigel, both on local Ollama |
+| `codex/node_modules/` | [`codex/package.json`](codex/package.json), [`package-lock.json`](codex/package-lock.json) (Codex CLI, same version as Aria's) | Dushich (helper, solo, task runner) and Aigel, both on local Ollama |
 | `forge-venv/` | [`forge-requirements.txt`](forge-requirements.txt) (fastembed, numpy, onnxruntime) | `forge-db` meaning search and `nexus_detect` CPU object detection |
 | `models/` | downloaded on first use / pinned in `install.sh` | `forge-db`: `bge-small-en-v1.5` (65 MB); `nexus_detect`: `yolov8n.onnx` (12 MB, Ultralytics YOLOv8n, AGPL-3.0); Argus's Ryan Piper voice in `models/piper/` (run `install.sh piper-voice-argus`) |
 | `vision-venv/` | [`vision-requirements.txt`](vision-requirements.txt) (CPU PyTorch, Ultralytics, Transformers) | `nexus_vision` (:5051): YOLO11x + Florence-2-large in parallel for `nexus_detect`; weights in `models/` (`yolo11x.pt` AGPL-3.0, Florence-2 MIT) |
@@ -24,7 +24,10 @@ common/runtime/install.sh              # all
 common/runtime/install.sh codex        # or forge, detect, web, vision
 ```
 
-To upgrade Dushich's Codex, change the version in `codex/package.json`, run
+Dushich's Codex follows the global one at each boot (`install.sh codex-sync`,
+run by `common/tools/update_agents.sh`). To roll back, move
+`codex/node_modules.previous` back to `codex/node_modules` and
+`git checkout` the two JSON files. To upgrade it by hand, change the version in `codex/package.json`, run
 `npm install --prefix common/runtime/codex` to refresh the lock file, test
 Dushich, and commit both files.
 

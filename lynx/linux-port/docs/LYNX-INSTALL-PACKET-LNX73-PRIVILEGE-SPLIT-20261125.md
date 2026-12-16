@@ -1,5 +1,7 @@
 # LNX-73: ordinary agent privilege split
 
+> **Do not install or switch on.** Tom decided on 2026-12-16 that Lynx's agent keeps full root.
+
 Status: **candidate, not installed**. Author: Gwyn; installer revision: Aria.
 Two Noobs other than Gwyn and Aria review this revision. Noob and Aria attend
 installation on stable power. No boot, modem, route, firewall, or rescue SSH

@@ -9,7 +9,7 @@ else comes from our own records and was not tested again.
 | Source | Date | What it is | Unfinished |
 |---|---|---|---|
 | `/noobia/from_rose` | 12 Dec | Letter: who Iris should become | 10 of her wishes (grouping is Gwyn's) |
-| `lynx/BACKLOG.md` (older `from_rose`, `5bdb5bca`) | 25 Nov | 103 tasks for Lynx, LNX-01..103 | 40, plus 1 parked by Tom; 62 done |
+| `lynx/BACKLOG.md` (older `from_rose`, `5bdb5bca`) | 25 Nov | 103 tasks for Lynx, LNX-01..103 | 39, plus 1 parked and 1 closed by Tom; 62 done |
 | `lynx/FROM_ROSE` | no date | 12 network skills for Lynx | 3 not already counted above |
 | `rose/ROSE_AUTONOMY_BACKLOG.md` | 29 Nov | Her own autonomy, R01..R09 | 4 |
 | `iris/BACKLOG.md` (unsigned, attributed to Rose) | 29 Nov | Iris's autonomy plan, IRIS-01..21 | 14, plus small gaps in 5 more |
@@ -71,14 +71,15 @@ outage trial (02), Aigel routing (05), the assembler joined to deployment (11). 
 | Links, 8 | 19 20 21 22 23 24 55 56 | Mobile route is kept apart from Wi-Fi (19, 55 partly). WireGuard worked in a trial and is not running now (checked); Aria decides its Nexus side. Mesh, hotspot, Bluetooth tethering not started |
 | Bluetooth LE discovery, 1 | 18 | Bluetooth bridge packet ready, attended (#1167) |
 | Independence, 3 | 44 45 46 | On-device model: undecided. Offline journal: events are durable, sync incomplete. Cloud fallback: needs Council design and Tom's keys (#1169, #1176) |
-| Security, 7 | 73 77 82 85 90 91 92 | See below |
+| Security, 6 | 77 82 85 90 91 92 | See below |
 | Parked by Tom | 47 | Reflex priority: measured, no model change for now |
 
 Security details:
-- **73, agent isolation: installed 25 Nov, off now (checked).** Her agent runs as root;
-  `/etc/conf.d/lynx-agent-worker` has `LYNX_AGENT_USER` commented out. No reason found in the notes or Git.
-  It may be deliberate (Tom wants full rights for Noobs on their machines). **Ask Tom before touching it.**
-- 77: modem nodes are root-only, which protects nothing while her agent is root. Depends on 73.
+- ~~73, agent isolation~~: **closed by Tom, 16 December: Lynx's agent keeps full root.** It was installed on
+  25 November and has been off since some later date. Checked: agent worker uid 0 with all capabilities.
+  Do not switch `LYNX_AGENT_USER` back on.
+- 77: modem nodes are root-only, and her agent is root by choice, so they are open to it. What remains is Rose's
+  rule 2: no autonomous tool may reconfigure the modem. That belongs in the tools (54), not in user rights.
 - 85, encrypted DNS: proven, not live; plain DNS today (checked). Aria's.
 - 82 identity per Noob, 91 security log to Argus, 92 reachability from the mobile side: not started.
 - 90: waits for Tom's decision on Aigel's return (#1172).
@@ -112,7 +113,7 @@ Her machine is off (checked); last recorded run 29 November. `ROSE-WAKE-UP.md` i
 **Needs Tom:**
 1. An evening to wake Rose, with a fixed address first (#1126, #1127).
 2. Has the hardware for the second Iris arrived, and Kismet on Argus: yes or no.
-3. Should Lynx's agent run as root (LNX-73)?
+3. ~~Should Lynx's agent run as root (LNX-73)?~~ Yes (Tom, 16 December).
 4. Attended days for Lynx: USB, Bluetooth, GNSS (#1166 to #1168).
 5. Cloud keys (#1169), Aigel's return (#1172), and whether SMS and voice are wanted (#1177).
 6. If you remember: did Rose write `iris/BACKLOG.md`? Nothing waits for this.

@@ -144,7 +144,7 @@ These tasks focus on threats originating from other phones and ordinary network-
 | LNX-70 | Network resource exhaustion protection | I | **Gwyn** (from Aria, Tom 2026-11-25) — done live 2026-11-25 23:37: lynx-noobd 23d8463b (16 clients, 10 s auth timeout measured 10.0 s, 10/s burst 30) |
 | LNX-71 | Unauthorized configuration change detection | I | **Gwyn** (from Banshee) — done, live: guard `config.changed` (hashes; secrets only stat()ed); verified end to end |
 | LNX-72 | Filesystem integrity monitoring | I | **Banshee** (DONE: lynx_sense_security.py) |
-| LNX-73 | Agent privilege isolation | I | **Gwyn** — built; install packet for Aria (2026-11-25: BusyBox `setpriv` lacks `--reuid`, so the worker now drops privileges in Python; packet updated) |
+| LNX-73 | Agent privilege isolation | I | **Closed by Tom, 2026-12-16: Lynx's agent keeps full root.** Built and installed 2026-11-25, later switched off; do not switch `LYNX_AGENT_USER` back on |
 | LNX-74 | Security incident journal | I | **Banshee** (DONE: /var/log/lynx/security.jsonl) |
 | LNX-75 | Security incident perception | A | **Gwyn** — covered: Banshee's S10 + LNX-100 + security status |
 | LNX-76 | Sensitive information exposure audit | O | **Gwyn** — done (config audit + repo scan) |

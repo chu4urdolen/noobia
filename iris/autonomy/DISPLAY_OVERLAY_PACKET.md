@@ -1,6 +1,7 @@
 # Iris OLED status correction: Neo packet
 
-Status: staged on Nexus; not installed. This changes only Neo's
+Status: installed on Neo at 2026-12-16 22:42 EET, with Iris's attended
+stop cue and Noob's approval. This changes only Neo's
 `/usr/local/bin/thread_display`. It checks `irisctl-usb status` to determine
 whether the ESP link is present, so a failed DHT reading does not falsely show
 "ESP link unavailable". The display's explicit stop/start behavior stays the
@@ -76,3 +77,18 @@ and rollback.
 Offline rehearsal with the actual `packet_apply.py` in a throwaway root
 returned `ok:true/replaced` on install and `ok:true/restored` on rollback;
 the restored file matched the installed old version byte for byte.
+
+## Live result (2026-12-16)
+
+Preflight matched the old installed hash, staged manifest and new file hashes,
+and a running OLED thread. Iris read the staged file and Dushich's ACCEPT
+review (forge note #1611), then explicitly gave her stop cue. An initial
+guarded stop attempt held because a job appeared. The next attempt verified
+an empty job queue under its lock, then `NEO_DISPLAY_STOP` succeeded at
+22:42:38 EET. `NEO_DISPLAY_STATUS` reported `channel_busy=0` before install.
+Packet apply returned `ok:true/replaced`; installed SHA-256 matched the new
+hash and the dedicated receipt listed the packet as installed. One explicit
+`NEO_DISPLAY_START` resumed `Iris_formatted.gif` at 5000 ms. Status then
+reported `running=1 channel_busy=1 type=thread`; VM `police_all` was RUN,
+Wi-Fi connected, and the newest overlay showed IP, climate, BLE, and VM.
+The offline test covers a missed climate sample; none was forced live.

@@ -12,8 +12,37 @@ log() {
     echo "$msg" >> "$LOG_FILE" 2>/dev/null || true
 }
 
+# `claude update` gives up after 10 minutes and starts again from zero, which a
+# slow link never finishes. This resumes the official release download and
+# installs it only if its size and SHA-256 match Anthropic's manifest.
+claude_resumable() {
+    local base=https://downloads.claude.ai/claude-code-releases ver sum size part dir
+    dir="$HOME/.local/share/claude/versions"
+    ver="$(curl -fsS -m 30 "$base/latest")" || return 1
+    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected version: $ver"; return 1; }
+    if [[ ! -x "$dir/$ver" ]]; then
+        read -r sum size < <(curl -fsS -m 30 "$base/$ver/manifest.json" |
+            python3 -c 'import json,sys; p=json.load(sys.stdin)["platforms"]["linux-x64"]; print(p["checksum"], p["size"])')
+        [[ "$sum" =~ ^[0-9a-f]{64}$ && "$size" =~ ^[0-9]+$ ]] || { echo "no checksum for $ver"; return 1; }
+        mkdir -p "$HOME/.cache/noobia" "$dir"
+        part="$HOME/.cache/noobia/claude-$ver.part"
+        for _ in {1..30}; do
+            [[ "$(stat -c %s "$part" 2>/dev/null || echo 0)" -ge "$size" ]] && break
+            curl -fsS -C - --connect-timeout 15 --speed-limit 1000 --speed-time 60 -o "$part" "$base/$ver/linux-x64/claude" || sleep 5
+        done
+        if ! echo "$sum  $part" | sha256sum --check --status; then
+            [[ "$(stat -c %s "$part" 2>/dev/null || echo 0)" -ge "$size" ]] && rm -f -- "$part"   # complete but wrong: start over next time
+            echo "download of $ver incomplete or checksum mismatch; not installed"; return 1
+        fi
+        chmod 755 "$part" && mv -f "$part" "$dir/$ver" || return 1
+    fi
+    ln -sfn "$dir/$ver" "$HOME/.local/bin/claude"
+    echo "Claude Code $ver installed (checksum verified)"
+}
+
 # A download the boot-time limit cut off is finished here, in the background,
 # with a long limit. The new version is used at the agent's next start.
+if [[ "${1:-}" == --claude-resumable ]]; then claude_resumable; exit; fi
 if [[ "${1:-}" == --finish ]]; then
     shift
     exec 9>"$LOG_FILE.finish.lock"
@@ -21,6 +50,7 @@ if [[ "${1:-}" == --finish ]]; then
     for agent in "$@"; do
         log "Background: finishing $agent update (limit 45 min)..."
         cmd=("$agent" update)
+        [[ "$agent" == claude ]] && cmd=("$NOOBIA/common/tools/update_agents.sh" --claude-resumable)
         [[ "$agent" == dushich-codex ]] && cmd=("$NOOBIA/common/runtime/install.sh" codex-sync)
         if out="$(timeout 2700 "${cmd[@]}" 2>&1 9>&-)"; then
             log "Background: $agent update done: $out"

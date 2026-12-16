@@ -127,7 +127,8 @@ Git.
 
    Every step has a timeout, and a failure is logged and skipped. The forge
    still starts with the old version. An Antigravity or Claude download that runs
-   out of time on a slow link is finished in the background (up to 45 minutes)
+   out of time on a slow link is finished in the background (up to 45 minutes;
+   Claude resumes its partial download and checks the published SHA-256)
    and used at that agent's next start. Log:
    `~/.local/state/noobia/agent_updates.log`.
 3. **Window.** [`common/nexus_forge/nexus_forge.py`](nexus_forge/nexus_forge.py)

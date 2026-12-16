@@ -1,7 +1,7 @@
 # Iris's journal tool: install packet `iris-journal-v1`
 
-Date: 2026-12-16 · Author: Gwyn (asked by Aria) · Reviewer: Aria's Helper Dushich, **pending** ·
-Consent: **not asked yet** (Aria asks Iris and Noob after the review) · Installer: Aria
+Date: 2026-12-16 · Author: Gwyn (asked by Aria) · Reviewer: Aria's Helper Dushich,
+**ACCEPT** (Forge #1620) · Iris: **approved** · Noob: **pending** · Installer: Aria
 
 **Status: staged on Nexus only. Nothing on Neo has changed.**
 

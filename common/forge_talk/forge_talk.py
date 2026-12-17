@@ -320,6 +320,7 @@ def detect_argus() -> dict:
     if snap is None:
         err = (run.stderr.strip()[-160:] if run is not None else "") or "no answer"
         return {**base, "route": None, "online": False, "conversation_id": None, "detail": f"Argus unreachable over SSH: {err}"}
+    base["boot_id"] = snap.get("boot_id")
     if snap["panes"]:
         found = interpret(Noob("argus", "Argus", "argus"), snap)
         found.update(base, route="argus-tmux", detail="interactive Codex in tmux on Argus")

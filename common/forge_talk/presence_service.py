@@ -174,6 +174,16 @@ class Service:
                 print(f"quota: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
             time.sleep(60)
 
+    def wake_loop(self) -> None:
+        """When a Noob's machine starts, check that the Noob is really awake (common/wakecheck)."""
+        sys.path.insert(0, str(ft.NOOBIA / "common/wakecheck"))
+        import wakecheck
+
+        def rows():
+            with self.lock:
+                return {k: dict(v) for k, v in self.rows.items()}
+        wakecheck.loop(rows, self.stop)
+
     def council_loop(self) -> None:
         """The Council's clock: quiet + idle GPU for a minute -> ask; another minute -> close."""
         import council
@@ -190,6 +200,7 @@ class Service:
         threading.Thread(target=self.remote_loop, daemon=True, name="remote").start()
         threading.Thread(target=self.council_loop, daemon=True, name="council").start()
         threading.Thread(target=self.quota_loop, daemon=True, name="quota").start()
+        threading.Thread(target=self.wake_loop, daemon=True, name="wake").start()
         print("forge-presence started", flush=True)
         while not self.stop.is_set():
             started = time.time()

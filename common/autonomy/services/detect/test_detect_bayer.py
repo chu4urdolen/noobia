@@ -73,6 +73,29 @@ class DetectBayerTest(unittest.TestCase):
         self.assertTrue(body["model_loaded"])
         self.assertEqual(sorted(set(self.fake.calls)), [(1200, 1600), (1600, 1200)])
 
+    def test_dark_frames_are_developed(self):
+        """Shape, contrast and neutral colour. Whether it helps recognition was measured on real night frames."""
+        import io
+        import numpy as np
+        from PIL import Image
+        rng = np.random.default_rng(1)
+        frame = np.full((1200, 1600), 18.0)
+        frame[400:800, 600:1000] = 30.0                                       # a lit patch in a dark room
+        raw = np.clip(rng.normal(frame, 4.0), 0, 255).astype(np.uint8).tobytes()
+        img = Image.open(io.BytesIO(service.develop_dark(raw, 1600, 1200)))
+        self.assertEqual(img.size, (400, 300))
+        a = np.asarray(img).astype(float)
+        patch, rest = a[120:180, 170:230], a[:60]
+        self.assertGreater(patch.mean() - rest.mean(), 60)
+        self.assertLess(np.ptp(patch.mean((0, 1))), 12)                       # no colour cast
+        self.assertTrue(service.develop_dark(bytes(1600 * 1200), 1600, 1200))   # pitch black is no error
+
+    def test_a_person_nobody_detected_is_marked(self):
+        text = "A person sitting at a desk."
+        self.assertEqual(service.honest_caption(text, {"desk"}), "Unsure, no person was detected: " + text)
+        self.assertEqual(service.honest_caption(text, {"person"}), text)
+        self.assertEqual(service.honest_caption("A manual on a desk.", {}), "A manual on a desk.")
+
     def test_oculus_is_asked_for_the_fast_look_and_never_twice(self):
         import urllib.request
         from unittest import mock

@@ -73,6 +73,28 @@ def brighten_if_dark(png: bytes) -> bytes:
     return out.getvalue()
 
 
+def develop_dark(raw: bytes, width: int, height: int) -> bytes:
+    """A dark RGGB frame as PNG: neighbouring colour cells are averaged before brightening.
+
+    Stretching single night pixels turns their grain into coloured noise (a kitten became
+    "dog"). Averaging 2x2 cells first halves the grain; the size, a quarter of the frame's
+    width, is still about what the detectors look at."""
+    import io
+    import numpy as np
+    from PIL import Image
+    a = np.frombuffer(raw, np.uint8).reshape(height, width).astype(np.float32)
+    rgb = np.stack([a[0::2, 0::2], (a[0::2, 1::2] + a[1::2, 0::2]) / 2, a[1::2, 1::2]], -1)
+    h, w = rgb.shape[0] // 2 * 2, rgb.shape[1] // 2 * 2
+    rgb = rgb[:h, :w].reshape(h // 2, 2, w // 2, 2, 3).mean((1, 3))
+    rgb = np.clip(rgb - min(np.percentile(rgb, 1, axis=(0, 1))), 0, None)     # one black level: no colour cast
+    gain = rgb.mean() / np.maximum(rgb.mean((0, 1)), 0.05)
+    rgb *= np.clip(gain, 0.4, 2.5)                                             # grey world, within reason
+    rgb = np.clip(rgb / max(float(np.percentile(rgb, 99.3)), 1.0), 0, 1) ** 0.6
+    out = io.BytesIO()
+    Image.fromarray((rgb * 255).astype(np.uint8)).save(out, format="PNG")
+    return out.getvalue()
+
+
 def zoom_tiles(png: bytes, overlap: float = 0.15) -> list[bytes]:
     """Four overlapping quarter tiles (a 2x digital zoom over the whole frame)."""
     import io
@@ -181,6 +203,8 @@ def detect_bayer(detector, raw: bytes, width: int, height: int, phase: str = "rg
         lifted = c1.lift_bayer_to_png(raw, width=width, height=height)
         png = brighten_if_dark(lifted)
         was_dark = png is not lifted
+        if was_dark:
+            png = develop_dark(raw, width, height)
         variants = c1.get_detection_frame_variants(png)
     except Exception as exc:  # undecodable: say so
         return 422, {"error": f"Bayer decode failed: {type(exc).__name__}: {exc}"}
@@ -222,6 +246,7 @@ def detect_bayer(detector, raw: bytes, width: int, height: int, phase: str = "rg
                 best[lb] = conf
         caption = str(strong.get("caption", ""))[:300]
     t2 = time.monotonic()
+    caption = honest_caption(caption, best)[:300]          # before the dark filter: a weak sighting still counts
     if was_dark:
         # A brightened night frame is mostly amplified noise: only very sure
         # labels count (0.55 produced "kite" for a person at a desk).
@@ -240,6 +265,14 @@ def detect_bayer(detector, raw: bytes, width: int, height: int, phase: str = "rg
         res_body["oculus_profile"] = strong["oculus_profile"]
         res_body["oculus_quality"] = strong.get("oculus_quality")
     return 200, res_body
+
+
+def honest_caption(caption: str, seen) -> str:
+    """The caption model likes to add people. Say so when no detector saw one."""
+    import re
+    if re.search(r"\b(person|people|man|men|woman|women|boy|girl|child)\b", caption, re.I) and "person" not in seen:
+        return "Unsure, no person was detected: " + caption
+    return caption
 
 
 def dark_filter(best: dict[str, float], sources: dict[str, set]) -> tuple[dict[str, float], list[str]]:

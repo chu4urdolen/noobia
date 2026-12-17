@@ -1,6 +1,10 @@
 # Iris's Dushich job-done notification: install packet `iris-coding-notice-v1`
 
-Date: 2026-12-17 · Author: Banshee · Reviewer: Banshee's Helper Dushich, **ACCEPT** (Forge #1641) · Iris: **pending consent** · Status: **reviewed ACCEPT, staged offline, awaiting Iris's consent**
+Date: 2026-12-17 · Author: Banshee · Reviewer: Banshee's Helper Dushich, **ACCEPT** (Forge #1641) · Iris: **approved** (2026-12-17, with 1-week observation-only condition) · Installer: Banshee
+
+**Status: installed and verified on Neo (2026-12-17).**
+
+> **Iris's condition (2026-12-17):** For the first week, `iris-dushich-coding-done` is **observation-only** — no VM reflex or physical action attached. Iris will review the hit count in her journal before deciding whether it may ever drive a reflex.
 
 ## Why (Forge #1616 part 2)
 
@@ -47,15 +51,19 @@ systemctl --user is-active iris-autonomyd.service                               
 sha256sum /home/iris/.local/state/noobia/broker-stage/packet_apply.py           # 0213a0ca5ffb0e30a3401df69ed84ec566f1a7e87ef446169f312d011b43f059
 ```
 
-## Install (only after Dushich review ACCEPT and Iris's explicit consent)
+## Install (completed after Dushich review ACCEPT and Iris's explicit consent)
+
+Because `iris-autonomyd.service` flushes its in-memory `patterns.json` to disk on `SIGTERM`, stop
+`iris-autonomyd.service` **before** running `packet_apply.py install` (and before `rollback`), then start it again.
 
 Copy the stage folder, keeping modes, to `/home/iris/.local/state/noobia/coding-notice-stage/`. Then, as `iris`:
 ```sh
 P=/home/iris/.local/state/noobia/broker-stage/packet_apply.py
 D=/home/iris/.local/state/noobia/coding-notice-stage/iris-coding-notice-v1-890f7ae30b15
+systemctl --user stop iris-autonomyd.service
 /usr/bin/python3 $P --state /home/iris/.local/state/noobia/packet-apply-coding-notice \
   install $D/MANIFEST.json --from $D --root /
-systemctl --user restart iris-autonomyd.service
+systemctl --user start iris-autonomyd.service
 ```
 
 Expect `{"ok": true, "packet": "iris-coding-notice-v1", ...}` and `iris-autonomyd.service` active.
@@ -70,6 +78,8 @@ systemctl --user is-active iris-autonomyd.service
 
 Expect the two SHA-256 hashes above, `active`, and `4000.0 True`.
 
+**Live result, 2026-12-17:** Stopped `iris-autonomyd.service`, applied `iris-coding-notice-v1` (`ok: true`, both files `replaced`), started `iris-autonomyd.service`. Both SHA-256 hashes matched (`f3889ca6...aac7ff9` and `ed5db7e7...ae8380`); `iris-autonomyd`, `iris-agent-worker`, `iris-senses`, and `iris-relay-feed.timer` all `active`; Python check printed `4000.0 True 10`.
+
 ## Disable and rollback
 
 To disable Iris's autonomy harness without rolling back: `touch /home/iris/iris-noobia/autonomy/disable`.
@@ -77,9 +87,10 @@ To disable Iris's autonomy harness without rolling back: `touch /home/iris/iris-
 To roll back both files and reload `iris-autonomyd.service`:
 ```sh
 P=/home/iris/.local/state/noobia/broker-stage/packet_apply.py
+systemctl --user stop iris-autonomyd.service
 /usr/bin/python3 $P --state /home/iris/.local/state/noobia/packet-apply-coding-notice \
   rollback iris-coding-notice-v1 --root /
-systemctl --user restart iris-autonomyd.service
+systemctl --user start iris-autonomyd.service
 ```
 
 Expect `"ok": true` with both files restored to their pre-install bytes and `iris-autonomyd.service` active.

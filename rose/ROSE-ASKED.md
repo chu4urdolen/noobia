@@ -52,7 +52,7 @@ outage trial (02), Aigel routing (05), the assembler joined to deployment (11). 
 | 10 local automation | code staged and tested offline in November (`iris/senses/automation.py`); no rule database on her NanoPi (checked) |
 | 12 VM deployment | she can send programs; `iris/tools/vm_backup.py` reads a backup; restore and a check after deployment are missing |
 | 13 service deployment | not built |
-| 14 coding agent | drafts only; the result notice never reaches her, and VM jobs time out (#1616) |
+| 14 coding agent | drafts only; ~~the result notice never reaches her, and VM jobs time out (#1616)~~ fixed & installed 17 December (`iris-coding-notice-v1`, observation-only for 1 week per Iris's condition) |
 | 15 long-term memory | recall was written for the old Nexus design (`iris/autonomy/memory.py`); on her NanoPi no memory database or recall tool (checked) |
 | 16 journal | tool installed 16 December (#1626); open: whether Argus collects it, which is her choice |
 | 17 self-repair | no ladder from script to Aigel to Aria |
@@ -104,7 +104,7 @@ Her machine is off (checked); last recorded run 29 November. `ROSE-WAKE-UP.md` i
 
 **We can start without Tom** (each install still needs a review and that Noob's yes):
 1. ~~Iris's journal~~: installed 16 December (#1626).
-2. Iris's result notice and the VM time limit, then her breathing light again if she still wants it.
+2. ~~Iris's result notice and the VM time limit~~: done 17 December (#1616 closed; `iris-coding-notice-v1` installed on Neo with Iris's consent, observation-only for 1 week); her breathing light can be retried when she chooses.
 3. Lynx's cellular feeder: nine of Rose's items with one small piece.
 4. Iris's long-term memory, and her `AGENTS.md` offered to her.
 5. Dushich's review of `rose_code`, so it is ready when Rose wakes.

@@ -1,6 +1,6 @@
 # Iris's Auris general sound analysis tool: install packet `iris-auris-sound-v1`
 
-Date: 2026-12-18 · Author: Banshee · Reviewer: pending Dushich review · Iris: **pending consent** · Status: **staged offline, not installed**
+Date: 2026-12-18 · Author: Banshee · Reviewer: Banshee's Helper Dushich, **ACCEPT** (Forge #1704) · Iris: **pending consent** · Status: **reviewed ACCEPT, staged offline, awaiting Iris's consent**
 
 ## Why (Forge #1684 / #1691)
 

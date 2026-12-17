@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
+import fcntl
 import io
 import json
 import os
@@ -166,12 +168,45 @@ def play_wav_bytes(wav_bytes: bytes, player_cmd: Optional[List[str]] = None) -> 
         subprocess.run(cmd + [str(p)], check=True, timeout=120, env=env)
 
 
+def _playback_lock_path(lock_path: Optional[str | Path] = None) -> Path:
+    """Return the per-machine speech serialization lock path."""
+    if lock_path:
+        return Path(lock_path)
+    env_lock = os.environ.get("NOOBIA_SAY_LOCK", "").strip()
+    if env_lock:
+        return Path(env_lock)
+    xdg = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    if xdg and Path(xdg).is_dir():
+        return Path(xdg) / "noobia-say.lock"
+    runtime = Path(f"/run/user/{os.getuid()}")
+    if runtime.is_dir():
+        return runtime / "noobia-say.lock"
+    return Path(tempfile.gettempdir()) / f"noobia-say-{os.getuid()}.lock"
+
+
+@contextmanager
+def _playback_lock(lock_path: Optional[str | Path] = None) -> Iterator[None]:
+    """Hold an exclusive flock across an entire spoken utterance so callers never talk over each other."""
+    path = _playback_lock_path(lock_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
 def speak_pipelined(
     text: str,
     *,
     parallel: int = 3,
     out_path: Optional[str | Path] = None,
     player: Optional[Callable[[bytes], None]] = None,
+    lock_path: Optional[str | Path] = None,
     **kwargs: Any,
 ) -> int:
     """Synthesize sentences in parallel and play (or save) them in strict order."""
@@ -186,9 +221,10 @@ def speak_pipelined(
 
     play_fn = player or play_wav_bytes
     count = 0
-    for wav_bytes in stream_pipelined_wavs(text, parallel=parallel, **kwargs):
-        play_fn(wav_bytes)
-        count += 1
+    with _playback_lock(lock_path):
+        for wav_bytes in stream_pipelined_wavs(text, parallel=parallel, **kwargs):
+            play_fn(wav_bytes)
+            count += 1
     return count
 
 

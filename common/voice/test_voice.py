@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from common.autonomy.services.voice import service as voice_svc
-from common.voice.pipelined_tts import split_sentences, stream_pipelined_wavs
+from common.voice.pipelined_tts import speak_pipelined, split_sentences, stream_pipelined_wavs
 
 
 class TestUnifiedTTS(unittest.TestCase):
@@ -65,6 +68,48 @@ class TestUnifiedTTS(unittest.TestCase):
         with mock.patch("common.voice.pipelined_tts.synthesize_sentence", side_effect=lambda s, **kw: s.encode()):
             out = list(stream_pipelined_wavs("First. Second. Third.", parallel=3, noob="iris"))
         self.assertEqual(out, [b"First.", b"Second.", b"Third."])
+
+    def test_concurrent_speak_pipelined_serializes_utterances(self) -> None:
+        """Two concurrent speak_pipelined calls must never overlap their playback."""
+        events: list[tuple[str, str]] = []
+        ev_lock = threading.Lock()
+        first_started = threading.Event()
+
+        def fake_play(blob: bytes) -> None:
+            tag = blob.decode("utf-8")
+            with ev_lock:
+                events.append(("start", tag))
+            if tag == "A1.":
+                first_started.set()
+            time.sleep(0.08)
+            with ev_lock:
+                events.append(("end", tag))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_file = Path(tmp) / "noobia-say.lock"
+            with mock.patch("common.voice.pipelined_tts.synthesize_sentence", side_effect=lambda s, **kw: s.encode()):
+                t1 = threading.Thread(
+                    target=speak_pipelined,
+                    args=("A1. A2.",),
+                    kwargs={"player": fake_play, "lock_path": lock_file, "noob": "argus"},
+                )
+                t2 = threading.Thread(
+                    target=speak_pipelined,
+                    args=("B1. B2.",),
+                    kwargs={"player": fake_play, "lock_path": lock_file, "noob": "argus"},
+                )
+                t1.start()
+                self.assertTrue(first_started.wait(timeout=2.0))
+                t2.start()
+                t1.join(timeout=5.0)
+                t2.join(timeout=5.0)
+
+        self.assertEqual(events, [
+            ("start", "A1."), ("end", "A1."),
+            ("start", "A2."), ("end", "A2."),
+            ("start", "B1."), ("end", "B1."),
+            ("start", "B2."), ("end", "B2."),
+        ])
 
 
 if __name__ == "__main__":

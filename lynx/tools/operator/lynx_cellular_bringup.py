@@ -75,6 +75,9 @@ CCCI_BOOT_PATH = Path("/sys/kernel/ccci/boot")
 CCCI_DAEMONS = ("ccci_mdinit", "ccci_rpcd")
 DISABLE_SWITCH = Path("/etc/lynx/cellular.disable")
 CELLULAR_CONF = Path("/etc/lynx/cellular.conf")
+# AT+EPDN=1,"ifst",1 never got an answer (#909, #1638) and ttyC0 stayed silent after it, so no tool could
+# read the signal. It is now sent only if mobile data does not flow without it, or if this file exists.
+EPDN_ALWAYS_SWITCH = Path("/etc/lynx/cellular-epdn.always")
 PIN_FAILED_LATCH = Path("/var/lib/noobia/ccci/pin_failed")
 INSMOD_TIMEOUT_S = 15.0
 CEREG_WAIT_S = 120.0
@@ -112,6 +115,25 @@ def load_cellular_conf(conf_path: Path = CELLULAR_CONF) -> dict[str, str]:
         log(f"Warning: cannot read {conf_path}: {exc}")
         return {}
     return out
+
+
+def data_flows(iface: str, run=subprocess.run) -> bool:
+    """True if at least one of three pings through iface comes back (about 10 s at most)."""
+    try:
+        return run(["ping", "-c", "3", "-W", "3", "-I", iface, "1.1.1.1"], stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=15, check=False).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def notify_interface_up(send_fn, iface: str, switch: Path = EPDN_ALWAYS_SWITCH, flows=data_flows) -> bool:
+    """Send the old EPDN notification only when it is needed. Returns True if it was sent."""
+    if not switch.exists() and flows(iface):
+        log("Mobile data flows; EPDN not sent, so the AT channel stays free for signal readings.")
+        return False
+    log('Notifying modem interface state UP (AT+EPDN=1,"ifst",1)...')
+    log(f"EPDN ifst -> {send_fn('AT+EPDN=1,\"ifst\",1')}")
+    return True
 
 
 def _write_pin_failed_latch(latch_path: Path, reason: str) -> None:
@@ -689,10 +711,7 @@ def configure_cellular(
             subprocess.run(["ip", "rule", "del", "from", ip_addr, "table", "100"], check=False)
             subprocess.run(["ip", "rule", "add", "from", ip_addr, "table", "100"], check=False)
             subprocess.run(["ip", "route", "replace", "default", "dev", iface, "table", "100"], check=False)
-            # Notify MT6983 MD1 that host ccmni interface is UP for downlink RX (libmtk-ril.so)
-            log('Notifying modem interface state UP (AT+EPDN=1,"ifst",1)...')
-            ifst_res = send_at(fd, 'AT+EPDN=1,"ifst",1', timeout=5.0)
-            log(f"EPDN ifst -> {ifst_res}")
+            notify_interface_up(lambda cmd: send_at(fd, cmd, timeout=5.0), iface)
             log(f"Network interface {iface} successfully configured!")
             return True
         else:

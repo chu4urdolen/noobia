@@ -30,6 +30,10 @@ from pathlib import Path
 from typing import Any
 
 LOCK_DIR = Path("/run/lynx/locks")
+BOOT_FILE = Path("/sys/kernel/ccci/boot")
+CELL_FILE = Path("/run/lynx/cell.json")            # readings, written by lynx_cell_feeder.py
+FEEDER_FILE = Path("/run/lynx/cell-feeder.json")   # how the feeder's last try went
+CELL_FRESH_S = 180
 
 # OnePlus Nord 3 5G (MT6983) RF Capabilities
 NORD3_5G_BANDS = [
@@ -90,6 +94,49 @@ def run_cmd(args: list[str], timeout: float = 10) -> tuple[int, str, str]:
         return 1, "", str(exc)
 
 
+def _read(path: Path) -> str:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+def _fresh(path: Path, max_age: float) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text())
+        return data if 0 <= time.time() - float(data["t"]) <= max_age else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def measured() -> dict[str, Any]:
+    """What is really known now: modem power from the kernel, data address, last readings. Never a guess."""
+    boot = _read(BOOT_FILE)
+    m = re.search(r"md1:(\d)", boot)
+    state = {"0": "off", "4": "running"}.get(m.group(1), "starting") if m else "unknown"
+    code, out, _ = run_cmd(["ip", "-4", "-o", "addr", "show", "dev", "ccmni0"], timeout=3)
+    return {"modem": state, "boot_state": boot or "unreadable", "data_address": code == 0 and "inet " in out,
+            "cell": _fresh(CELL_FILE, CELL_FRESH_S), "feeder": _fresh(FEEDER_FILE, 3600)}
+
+
+def describe(m: dict[str, Any]) -> str:
+    text = {"running": "The modem is running", "off": "The modem is off", "starting": "The modem is starting",
+            "unknown": "I cannot read the modem's state"}[m["modem"]]
+    text += " and mobile data has an address." if m["data_address"] else "; mobile data has no address."
+    cell = m["cell"]
+    if cell:
+        serving = cell.get("serving") or {}
+        text += f" Network: {cell.get('registration', 'unknown')}"
+        text += f" on {cell['operator']}" if cell.get("operator") else ""
+        text += f", {cell['rat']}" if cell.get("rat") else ""
+        text += f", signal {serving['rsrp']} dBm RSRP" if serving.get("rsrp") is not None else ""
+        text += "."
+    else:
+        why = (m["feeder"] or {}).get("detail")
+        text += " There is no fresh reading of signal or operator" + (f" ({why})." if why else ".")
+    return text
+
+
 # ----------------------------------------------------------------------
 # 1. SIM Card & Tray Audit (sim-check)
 # ----------------------------------------------------------------------
@@ -103,24 +150,11 @@ def sim_check() -> dict[str, Any]:
     pin_sta_node = "/dev/ccci_pin_sta"
     pin_node_exists = os.path.exists(pin_sta_node)
 
-    # Check ModemManager if present
-    mm_sim = None
-    if os.path.exists("/usr/bin/mmcli"):
-        code, stdout, _ = run_cmd(["mmcli", "-i", "0"], timeout=3)
-        if code == 0 and "SIM" in stdout:
-            mm_sim = stdout.strip()
-
-    # Formulate conversational status
-    if mm_sim:
-        sentence = f"SIM card audit: Active SIM detected via ModemManager on slot 0."
-        card_present = True
-    else:
-        sentence = (
-            f"SIM card audit: Dual-SIM tray hardware detected; platform hotplug detection "
-            f"active ({len(hotplug_nodes)} nodes, oplus_sim_detect={'present' if oplus_sim else 'absent'}); "
-            f"modem baseband currently in quiescent standby."
-        )
-        card_present = False
+    now = measured()
+    registered = (now["cell"] or {}).get("registration") in ("registered", "roaming")
+    # A data address or a registration needs a working SIM; without either we do not know.
+    card_present = True if registered or now["data_address"] else None
+    sentence = ("My SIM works. " if card_present else "I cannot tell whether a SIM works right now. ") + describe(now)
 
     return {
         "ok": True,
@@ -238,44 +272,26 @@ def ccmni_stats() -> dict[str, Any]:
 # 5. Cellular Network Reconnaissance (cell-recon)
 # ----------------------------------------------------------------------
 def cell_recon() -> dict[str, Any]:
-    # Check ModemManager
-    if os.path.exists("/usr/bin/mmcli"):
-        code, stdout, _ = run_cmd(["mmcli", "-L"], timeout=4)
-        if code == 0 and "Modem" in stdout:
-            sentence = f"Cellular recon: Active modem detected in ModemManager ({stdout.strip()})."
-            return {"ok": True, "action": "cell-recon", "active": True, "output": stdout.strip(), "sentence": sentence}
-
-    sentence = (
-        "Cellular network recon: Baseband radio is in low-power standby (md1:0); "
-        "no cellular carrier registration is active."
-    )
-    return {
-        "ok": True,
-        "action": "cell-recon",
-        "active": False,
-        "sentence": sentence,
-    }
+    now = measured()
+    cell = now["cell"] or {}
+    return {"ok": True, "action": "cell-recon", "active": cell.get("registration") in ("registered", "roaming")
+            if cell else None, **now, "sentence": describe(now)}
 
 
 # ----------------------------------------------------------------------
-# 6. AT Port Probe (at-probe)
+# 6. AT channel (at-probe): reports the feeder's last try; sends nothing itself
 # ----------------------------------------------------------------------
 def at_probe() -> dict[str, Any]:
     tty_node = "/dev/ttyC0"
     if not os.path.exists(tty_node):
-        sentence = f"Modem AT probe: channel {tty_node} is absent."
-        return {"ok": False, "action": "at-probe", "error": "device absent", "sentence": sentence}
-
-    sentence = (
-        f"Modem AT probe: virtual serial channel {tty_node} is present in /dev; "
-        f"core is quiescent awaiting ccci_mdinit daemon."
-    )
-    return {
-        "ok": True,
-        "action": "at-probe",
-        "device": tty_node,
-        "sentence": sentence,
-    }
+        return {"ok": False, "action": "at-probe", "error": "device absent",
+                "sentence": f"The modem's command channel {tty_node} is absent."}
+    feeder = _fresh(FEEDER_FILE, 3600)
+    if feeder:
+        sentence = f"The modem's command channel, last try: {feeder.get('state')} ({feeder.get('detail', '')})."
+    else:
+        sentence = f"The modem's command channel {tty_node} exists; nobody has tried it in the last hour."
+    return {"ok": True, "action": "at-probe", "device": tty_node, "feeder": feeder, "sentence": sentence}
 
 
 # ----------------------------------------------------------------------

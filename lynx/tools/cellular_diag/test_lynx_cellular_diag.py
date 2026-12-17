@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from lynx.tools.cellular_diag import lynx_cellular_diag as cell
+
+cell_mod = cell
 
 
 class TestCellularDiag(unittest.TestCase):
@@ -19,19 +23,42 @@ class TestCellularDiag(unittest.TestCase):
         self.assertEqual(res["lte_bands_count"], 21)
         self.assertIn("5G radio capability audit", res["sentence"])
 
-    @patch("lynx.tools.cellular_diag.lynx_cellular_diag.glob.glob")
-    @patch("os.path.exists")
-    def test_sim_check(self, mock_exists, mock_glob):
-        mock_glob.return_value = [
-            "/sys/devices/platform/MD1_SIM1_HOT_PLUG_EINT",
-            "/sys/devices/platform/MD1_SIM2_HOT_PLUG_EINT",
-        ]
-        mock_exists.return_value = True
-        res = cell.sim_check()
-        self.assertTrue(res["ok"])
-        self.assertFalse(res["card_present"])
-        self.assertEqual(res["hotplug_nodes"], 2)
-        self.assertIn("Dual-SIM tray hardware detected", res["sentence"])
+    def _world(self, td, boot="md1:4 | md2:n/a", address=True, cell=None, feeder=None):
+        td = Path(td)
+        (td / "boot").write_text(boot)
+        for name, data in (("cell", cell), ("feeder", feeder)):
+            if data:
+                (td / name).write_text(json.dumps({"t": time.time(), **data}))
+        out = "14: ccmni0 inet 10.0.0.1/32 scope global" if address else ""
+        return patch.multiple(cell_mod, BOOT_FILE=td / "boot", CELL_FILE=td / "cell", FEEDER_FILE=td / "feeder",
+                              run_cmd=lambda *a, **k: (0, out, ""))
+
+    def test_running_modem_is_never_called_standby(self):
+        with tempfile.TemporaryDirectory() as td, self._world(td):
+            for res in (cell.cell_recon(), cell.sim_check()):
+                self.assertIn("modem is running", res["sentence"])
+                self.assertIn("no fresh reading", res["sentence"])
+                self.assertNotIn("standby", res["sentence"])
+            self.assertIsNone(cell.cell_recon()["active"])
+            self.assertTrue(cell.sim_check()["card_present"])
+
+    def test_real_readings_are_told(self):
+        data = {"registration": "registered", "operator": "Vivacom", "rat": "LTE", "serving": {"rsrp": -95}}
+        with tempfile.TemporaryDirectory() as td, self._world(td, cell=data):
+            res = cell.cell_recon()
+            self.assertTrue(res["active"])
+            self.assertIn("registered on Vivacom, LTE, signal -95 dBm", res["sentence"])
+
+    def test_modem_off_and_stale_reading(self):
+        with tempfile.TemporaryDirectory() as td, self._world(td, boot="md1:0", address=False, cell={"t": 1}):
+            res = cell.sim_check()
+            self.assertIn("modem is off", res["sentence"])
+            self.assertIsNone(res["card_present"])
+
+    def test_at_probe_reports_the_stuck_channel(self):
+        with tempfile.TemporaryDirectory() as td, self._world(td, feeder={"state": "stuck", "detail": "no reply"}), \
+                patch("os.path.exists", return_value=True):
+            self.assertIn("stuck (no reply)", cell.at_probe()["sentence"])
 
     @patch("lynx.tools.cellular_diag.lynx_cellular_diag.glob.glob")
     @patch("lynx.tools.cellular_diag.lynx_cellular_diag.run_cmd")

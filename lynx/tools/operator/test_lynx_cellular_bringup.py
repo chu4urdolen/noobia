@@ -132,6 +132,24 @@ class CellularBringupTest(unittest.TestCase):
         forbidden = re.compile(r"(?m)^\s*[\"']?(?:/sbin/)?(?:reboot|poweroff|openrc-shutdown|halt|shutdown)\b")
         self.assertIsNone(forbidden.search(src))
 
+    def test_epdn_only_when_data_does_not_flow_or_switch_is_set(self):
+        with tempfile.TemporaryDirectory() as td:
+            switch = Path(td) / "always"
+            sent = []
+            send = lambda cmd: sent.append(cmd) or ["OK"]
+            self.assertFalse(bringup.notify_interface_up(send, "ccmni0", switch, flows=lambda i: True))
+            self.assertEqual(sent, [])
+            self.assertTrue(bringup.notify_interface_up(send, "ccmni0", switch, flows=lambda i: False))
+            self.assertEqual(sent, ['AT+EPDN=1,"ifst",1'])
+            switch.touch()
+            self.assertTrue(bringup.notify_interface_up(send, "ccmni0", switch, flows=lambda i: True))
+            self.assertEqual(len(sent), 2)
+
+    def test_data_flows_survives_a_missing_or_hung_ping(self):
+        def hung(*a, **k):
+            raise subprocess.TimeoutExpired("ping", 15)
+        self.assertFalse(bringup.data_flows("ccmni0", run=hung))
+
     def test_conf_refuses_world_readable_and_reads_0600(self):
         with tempfile.TemporaryDirectory() as td:
             conf = Path(td) / "cellular.conf"

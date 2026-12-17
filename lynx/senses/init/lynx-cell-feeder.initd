@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# Asks the modem four read-only questions a minute and writes /run/lynx/cell.json.
+# Source of record: lynx/senses/init/lynx-cell-feeder.initd. Off switch: /etc/lynx/cell-feeder.disable
+
+name="lynx-cell-feeder"
+description="Cellular readings for the cell sense (changes no modem setting)"
+supervisor="supervise-daemon"
+command="/usr/bin/python3"
+command_args="-u /usr/local/lib/noobia/senses/cell/lynx_cell_feeder.py --loop"
+pidfile="/run/lynx/lynx-cell-feeder.pid"
+output_log="/var/log/lynx-cell-feeder.log"
+error_log="/var/log/lynx-cell-feeder.log"
+respawn_delay=10
+respawn_max=3
+respawn_period=600
+
+depend() {
+	after lynx-cellular
+}

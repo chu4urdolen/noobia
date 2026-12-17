@@ -73,6 +73,19 @@ class DetectBayerTest(unittest.TestCase):
         self.assertTrue(body["model_loaded"])
         self.assertEqual(sorted(set(self.fake.calls)), [(1200, 1600), (1600, 1200)])
 
+    def test_oculus_is_asked_for_the_fast_look_and_never_twice(self):
+        import urllib.request
+        from unittest import mock
+        asked = []
+
+        def slow(req, timeout=0):
+            asked.append(req.full_url)
+            raise TimeoutError
+        with mock.patch.object(urllib.request, "urlopen", slow):
+            self.assertEqual(service._strong(b"x"), (None, "unavailable: oculus timed out"))
+        self.assertEqual(len(asked), 1)             # no second look at a busy service
+        self.assertIn("profile=fast", asked[0])     # the frame was already brightened
+
     def test_strong_models_merge_and_caption(self):
         def fake_strong(image, timeout=90.0, yolo_only=False):
             if yolo_only:

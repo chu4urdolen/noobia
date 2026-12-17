@@ -119,9 +119,11 @@ def _strong(image: bytes, timeout: float = 35.0, yolo_only: bool = False) -> tup
     """(result, note) from Oculus (:5056, preferred) or nexus_vision (:5051); (None, why) if down."""
     import urllib.request
     if not yolo_only:
+        # "fast" on purpose: a dark frame was already brightened here, and Oculus's own night pass on
+        # top took 88 s, longer than Lynx waits (60 s), so in a dark room she saw nothing at all.
         try:
             req = urllib.request.Request(
-                f"{OCULUS_URL}?profile=auto&source=lynx",
+                f"{OCULUS_URL}?profile=fast&source=lynx",
                 data=image,
                 headers={"Content-Type": "image/jpeg"},
                 method="POST",
@@ -144,6 +146,8 @@ def _strong(image: bytes, timeout: float = 35.0, yolo_only: bool = False) -> tup
                 "oculus_agreement": oc.get("agreement"),
             }
             return body, f"oculus({oc.get('profile', 'auto')})"
+        except TimeoutError:         # busy: asking the same models again would only lengthen the queue
+            return None, "unavailable: oculus timed out"
         except Exception:  # noqa: BLE001 - fall back to direct nexus_vision
             pass
     try:

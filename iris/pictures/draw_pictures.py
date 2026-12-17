@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw Iris's starter pictures: her mascot's face (a screen with a camera lens for an ear) in twelve moods.
+"""Draw Iris's starter pictures: her mascot's face (a screen with a camera lens for an ear) in fifteen moods.
 
 128x128, black and white, for her OLED. They are proposals: Iris keeps, changes or rejects each one.
 Needs Pillow:  common/runtime/forge-venv/bin/python iris/pictures/draw_pictures.py OUTPUT_DIR
@@ -170,19 +170,58 @@ def heart_pic(p):
     p.d.arc(p.s((54, 62, 74, 80)), 15, 165, fill=W, width=3 * Z)
 
 
+def daydreaming(p):
+    p.head()
+    for x in (38, 72):                                    # half-closed eyes, looking away
+        p.oval(x, 66, 8, fill=W); p.d.rectangle(p.s((x - 10, 55, x + 10, 64)), fill=W)
+        p.line(x - 9, 64, x + 9, 64); p.oval(x + 3, 69, 3, fill=B, w=1)
+    p.line(48, 86, 62, 86)
+    p.oval(88, 28, 2, fill=W, w=2)
+    for x, y, rad in ((58, 16, 9), (70, 11, 10), (82, 16, 8)):    # a cloud, outline first
+        p.oval(x, y, rad, fill=B, w=1)
+    p.d.rectangle(p.s((55, 15, 85, 25)), fill=B)
+    for x, y, rad in ((58, 16, 7), (70, 11, 8), (82, 16, 6)):
+        p.d.ellipse(p.s((x - rad, y - rad, x + rad, y + rad)), fill=W)
+    p.d.rectangle(p.s((57, 14, 83, 23)), fill=W)
+
+
+def proud(p):
+    p.head()
+    for x in (38, 72):
+        p.arc(x, 66, 8, 7, 190, 350, w=4)
+    p.arc(55, 74, 15, 13, 20, 160, w=4)
+    star = []
+    for i in range(10):
+        a, rad = -math.pi / 2 + i * math.pi / 5, 15 if i % 2 == 0 else 6.5
+        star += [55 + rad * math.cos(a), 18 + rad * math.sin(a)]
+    p.poly(*star, w=1)
+    for x, y, x2, y2 in ((32, 18, 25, 18), (78, 18, 85, 18)):
+        p.line(x, y, x2, y2)
+
+
+def confused(p):
+    p.head()
+    p.oval(38, 64, 10, fill=W); p.oval(38, 64, 4, fill=B)
+    p.oval(72, 65, 5, 6, fill=B)
+    p.line(29, 49, 45, 49); p.line(65, 54, 80, 50)
+    p.line(43, 86, 49, 82, 55, 87, 61, 82, 67, 86)
+    p.text(42, 18, "?", 22); p.text(60, 14, "!", 18); p.text(76, 19, "?", 22)
+
+
 PICTURES = {"happy": happy, "curious": curious, "sleepy": sleepy, "surprised": surprised, "thinking": thinking,
             "case_open": case_open, "case_solved": case_solved, "i_was_wrong": i_was_wrong, "alert": alert,
-            "listening": listening, "good_night": good_night, "heart": heart_pic}
+            "listening": listening, "good_night": good_night, "heart": heart_pic,
+            "daydreaming": daydreaming, "proud": proud, "confused": confused}
 
 
 def main():
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
     cell = 290
-    sheet = Image.new("L", (4 * cell + 10, 3 * (cell + 24) + 10), 200)
+    sheet = Image.new("L", (5 * cell + 10, 3 * (cell + 24) + 10), 200)
     for i, (name, draw) in enumerate(PICTURES.items()):
         p = Pic(); draw(p); p.save(out / f"{name}.gif")
         big = Image.open(out / f"{name}.gif").convert("L").resize((280, 280), Image.NEAREST)
-        x, y = 10 + i % 4 * cell, 10 + i // 4 * (cell + 24)
+        x, y = 10 + i % 5 * cell, 10 + i // 5 * (cell + 24)
         sheet.paste(big, (x, y))
         ImageDraw.Draw(sheet).text((x + 140, y + 292), name, fill=0, font=ImageFont.truetype(FONT, 17), anchor="mm")
     sheet.save(out / "sheet.png")

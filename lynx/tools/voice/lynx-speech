@@ -173,6 +173,18 @@ def take_voice(wait: bool):
             time.sleep(0.3)
 
 
+def reading_long() -> bool:
+    """True while a long text holds the voice. Its mark counts only as long as the lock is really held."""
+    free = take_voice(wait=False)
+    if free:
+        free.close()
+        return False
+    try:
+        return LOCK_FILE.read_text() == "long"
+    except OSError:
+        return False
+
+
 def stop_asked(since: float) -> bool:
     try:
         return STOP_FILE.stat().st_mtime >= since
@@ -196,13 +208,21 @@ def speak_on(text: str, asked: float):
         os.closerange(3, 1024)          # the caller must see the end of its pipes
         lock = take_voice(wait=True)
         if lock and not stop_asked(asked):
-            speak(text, asked)
+            if len(text) > SPEAK_NOW:
+                lock.truncate(0)
+                lock.write("long")
+                lock.flush()
+            try:
+                speak(text, asked)
+            finally:
+                lock.truncate(0)
     finally:
         os._exit(0)
 
 
 def say(text: str) -> dict:
-    """Short words: spoken before this returns. Long ones, or while she is already speaking: queued."""
+    """Short words: spoken before this returns. Long ones, or after other short words: queued.
+    Short words during a long text are refused, so nothing is added to a letter."""
     asked = time.time()
     clean = sanitize_text(text)
     if len(clean) > SPEAK_MAX:
@@ -215,6 +235,8 @@ def say(text: str) -> dict:
             return speak(text, asked)
         finally:
             lock.close()
+    if len(clean) <= SPEAK_NOW and reading_long():      # it would be heard as the letter's last line
+        return {"ok": False, "error": "not said: you are still reading a long text aloud. Say it again when it has ended"}
     ready()                             # refuse now, not silently later
     speak_on(text, asked)
     return {"ok": True, "spoken": clean[:200], "characters": len(clean), "sentences": len(split_sentences(clean)),

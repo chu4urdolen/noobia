@@ -73,12 +73,22 @@ class Speech(unittest.TestCase):
         self.assertLess(took, 2.5)
         self.assertEqual(self.wait(60), words)
 
-    def test_two_texts_never_overlap(self):
-        self.call(" ".join(f"Long one, sentence number {i}, carries on." for i in range(10)), pause=0.05)
+    def test_nothing_is_added_to_a_letter(self):
+        self.call(" ".join(f"Long one, sentence number {i}, carries on." for i in range(10)), pause=0.1)
         self.wait(1)
         answer, _ = self.call("Short.")
-        self.assertIn("speaking", answer)
-        self.assertEqual(self.wait(11)[-1], "Short.")
+        self.assertFalse(answer["ok"])
+        self.assertIn("still reading", answer["error"])
+        self.assertEqual(len(self.wait(10)), 10)
+        time.sleep(0.5)
+        self.assertTrue(self.call("Short.")[0]["ok"])              # afterwards it is said as usual
+        self.assertEqual(self.heard()[-1], "Short.")
+
+    def test_two_long_texts_follow_each_other(self):
+        for name in ("First", "Second"):
+            self.call(" ".join(f"{name} letter, sentence number {i}, carries on." for i in range(8)), pause=0.05)
+            self.wait(1)
+        self.assertEqual([x.split()[0] for x in self.wait(16)], ["First"] * 8 + ["Second"] * 8)
 
     def test_stop_and_heat_end_a_long_text(self):
         for how in ("stop", "hot"):

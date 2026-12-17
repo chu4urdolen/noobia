@@ -619,6 +619,12 @@ class IrisRouteAndConsent(unittest.TestCase):
             self.assertEqual(ft.keep_iris_link(), "started")
             self.assertFalse(ft.IRIS_LINK.exists())
 
+    def test_probes_do_not_see_themselves_as_the_agent(self):
+        # ssh runs the probe as `sh -c PROBE`, so its own command line holds the pattern
+        for probe in (ft.IRIS_PROBE, ft.LYNX_PROBE):
+            run = subprocess.run(["sh", "-c", probe + "; :"], capture_output=True, text=True, timeout=10)
+            self.assertRegex(run.stdout, r"^(IRIS|LYNX) \S+ 0 [01]$")
+
     def test_detect_iris_states(self):
         fake = lambda rc, out="", err="": subprocess.CompletedProcess([], rc, out, err)
         with mock.patch.object(ft, "_run", return_value=fake(255, "", "No route to host")):

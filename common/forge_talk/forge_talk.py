@@ -192,7 +192,7 @@ def lynx_ssh(command: str) -> list[str]:
 
 
 ARGUS_SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", "argus"]
-LYNX_PROBE = ("b=$(cat /proc/sys/kernel/random/boot_id); w=0; pgrep -f lynx-agent-worker >/dev/null && w=1; "
+LYNX_PROBE = ("b=$(cat /proc/sys/kernel/random/boot_id); w=0; pgrep -f 'lynx-agent-worke[r]' >/dev/null && w=1; "
               "q=0; [ -d /var/lib/lynx-agent/jobs ] && q=1; echo \"LYNX $b $w $q\"")
 
 
@@ -240,7 +240,8 @@ def iris_ssh(command: str) -> list[str]:
 
 IRIS_PROBE = (
     "b=$(cat /proc/sys/kernel/random/boot_id); "
-    "w=0; pgrep -f 'iris-agent-worker|autonomy/agent/worker.py' >/dev/null && w=1; "
+    # [r]: without the brackets pgrep matched this probe's own shell, so she always seemed awake (2026-12-17)
+    "w=0; pgrep -f 'iris-agent-worke[r]|autonomy/agent/worke[r][.]py' >/dev/null && w=1; "
     "j=\"${IRIS_JOBS_DIR:-}\"; "
     "if [ -z \"$j\" ]; then "
     "  for d in /home/iris/iris-noobia/jobs /var/lib/noobia/jobs /var/lib/iris-agent/jobs; do "

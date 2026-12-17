@@ -97,7 +97,7 @@ Her machine is off (checked); last recorded run 29 November. `ROSE-WAKE-UP.md` i
 |---|---|
 | R04 senses | hearing and camera |
 | R07 memory | search by meaning, journal for Argus, condensing a long life story |
-| R08 coding | `rose_code` is ready; needs Dushich's review (#1202), then install |
+| R08 coding | `rose_code` is ready and ~~needs Dushich's review (#1202)~~ reviewed **ACCEPT** by Dushich 17 December (#1658, #1202 closed); ready to install when Rose wakes (with her consent) |
 | R09 release | repeat live tests, reboot test with Tom, 24-hour run |
 
 ## 5. Suggested order
@@ -107,7 +107,7 @@ Her machine is off (checked); last recorded run 29 November. `ROSE-WAKE-UP.md` i
 2. ~~Iris's result notice and the VM time limit~~: done 17 December (#1616 closed; `iris-coding-notice-v1` installed on Neo with Iris's consent, observation-only for 1 week); her breathing light can be retried when she chooses.
 3. Lynx's cellular feeder: nine of Rose's items with one small piece.
 4. Iris's long-term memory, and her `AGENTS.md` offered to her.
-5. Dushich's review of `rose_code`, so it is ready when Rose wakes.
+5. ~~Dushich's review of `rose_code`~~: **ACCEPT** 17 December (#1658, #1202 closed); ready to install when Rose wakes.
 6. Lynx's security log to Argus.
 
 **Needs Tom:**

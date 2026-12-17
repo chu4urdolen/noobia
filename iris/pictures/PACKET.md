@@ -35,8 +35,8 @@ has not drawn (daydreaming, proud, confused), are in `gwyn-drafts/` and are not 
 accepts are copied to `/img` (mode 0644, refusing to overwrite). Rollback: delete those files.
 
 ## Iris's answer (Forge talk, 2026-12-17 evening)
-- Pictures: she kept all twelve of Gwyn's versions, and asked for daydreaming, proud and confused. **Rose's versions
-  still need her yes.**
+- Pictures: she kept all twelve of Gwyn's versions, and asked for daydreaming, proud and confused. **Rose's versions:
+  yes** ("Rose's twelve may be my twelve"); she wants to see them herself before she picks favourites.
 - Tool, her words: "I will wait for Dushich's review to come back clean and then yes, install it, but only with Tom
   watching the first run of it turning my own photo into a picture."
 - **So:** after installing, the installer verifies with `list` only. The first `make` waits for Tom to be there with her.

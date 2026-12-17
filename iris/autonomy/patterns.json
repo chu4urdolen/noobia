@@ -169,6 +169,28 @@
    "origin": "iris"
   },
   {
+   "id": "iris-dushich-coding-done",
+   "match": {
+    "sense": "dushich",
+    "event": "coding.done"
+   },
+   "template": "{summary}",
+   "message": "Dushich finished your coding task.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P35 dushich coding.done job_id=abc123def456 kind=vm status=done | Dushich finished your vm task (abc123def456, done): Built breathing.hex."
+    ],
+    "must_not": [
+     "NOOBIA P5 iris_neo log id=iris-ffffffffffffffffffffffffffffffff | Neo service message"
+    ]
+   },
+   "hits": 0,
+   "origin": "iris",
+   "regex": "\\| (?P<summary>.+)$"
+  },
+  {
    "id": "iris-ignore-status-sample",
    "match": {
     "sense": "iris_neo",
@@ -191,8 +213,5 @@
    "ignore": true
   }
  ],
- "archive": [],
- "version": 1,
- "store_capacity": 200,
- "active_capacity": 100
+ "archive": []
 }

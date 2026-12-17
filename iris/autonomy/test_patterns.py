@@ -30,6 +30,18 @@ class IrisPatternsTest(unittest.TestCase):
         line = parse_line(f"NOOBIA P0 iris_neo status_sample id=iris-{'b' * 32} | ok")
         self.assertTrue(ranker.is_ignored(line))
 
+    def test_dushich_coding_done_forwards_summary(self):
+        ranker = Ranker(rules())
+        line = parse_line(
+            "NOOBIA P35 dushich coding.done job_id=2d47f3ee110e kind=vm status=done | "
+            "Dushich finished your vm task (2d47f3ee110e, done): Built breathing.hex."
+        )
+        result = ranker.process([line], 1.0)
+        self.assertEqual(
+            result["messages"],
+            ["Dushich finished your vm task (2d47f3ee110e, done): Built breathing.hex."],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

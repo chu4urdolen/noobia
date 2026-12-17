@@ -11,7 +11,13 @@ import threading
 import time
 import unittest
 
-from common.autonomy.services.dushich_helper.service import DushichJobStore, make_server
+from common.autonomy import dushich_client
+from common.autonomy.services.dushich_helper.service import (
+    DushichJobStore,
+    JOB_TIMEOUT_S,
+    VM_JOB_TIMEOUT_S,
+    make_server,
+)
 from common.autonomy.tool_registry import ToolRegistry
 
 
@@ -99,6 +105,29 @@ class TestDushichClientDropin(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 store.close()
+
+    def test_watch_timeout_exceeds_vm_job_timeout(self):
+        self.assertGreater(dushich_client.WATCH_TIMEOUT_S, JOB_TIMEOUT_S)
+        self.assertGreater(dushich_client.WATCH_TIMEOUT_S, VM_JOB_TIMEOUT_S)
+
+    def test_emit_coding_done_appends_to_file_senses_view(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            view = Path(tmp) / "autonomy" / "senses.log"
+            dushich_client.emit_coding_done(
+                "2d47f3ee110e",
+                "done",
+                "Built breathing.hex",
+                ["breathing.hex", "LOAD_PLAN.md"],
+                kind="vm",
+                timing={"run_s": 42.5},
+                view_path=view,
+            )
+            text = view.read_text(encoding="utf-8")
+            self.assertTrue(text.startswith("noobia-sense: NOOBIA P35 dushich coding.done "))
+            self.assertIn("job_id=2d47f3ee110e", text)
+            self.assertIn("kind=vm", text)
+            self.assertIn("status=done", text)
+            self.assertIn("Built breathing.hex", text)
 
 
 if __name__ == "__main__":

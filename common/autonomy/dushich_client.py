@@ -35,6 +35,8 @@ for _p in (str(HERE), "/usr/local/lib/noobia/autonomy"):
         sys.path.insert(0, _p)
 
 DROPIN_DIR = Path(os.environ.get("NOOBIA_TOOLS_DIR", "/var/lib/noobia/tools"))
+WATCH_TIMEOUT_S = float(os.environ.get("NOOBIA_DUSHICH_WATCH_TIMEOUT_S", "4000"))
+_SYSLOG_VIEWS = frozenset({"/var/log/messages", "/var/log/syslog"})
 TOOL_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 TOOL_HEADER_RE = re.compile(r"^#\s*NOOBIA_TOOL:\s*(\{.*\})\s*$")
 FORBIDDEN_SNIPPETS = (
@@ -110,18 +112,44 @@ def _http_json(url: str, *, method: str = "GET", payload: dict[str, Any] | None 
         return {"ok": False, "error": f"Dushich helper unreachable: {exc}"}
 
 
+def _resolve_senses_view() -> tuple[Path | None, bool]:
+    """Return (file_view_path, explicit) if this Noob uses a file-backed senses view."""
+    env_view = os.environ.get("NOOBIA_SENSES_VIEW", "").strip()
+    if env_view:
+        return Path(env_view), True
+    try:
+        from noob import Noob  # type: ignore
+        view = str((Noob.load().config.get("logs") or {}).get("view") or "").strip()
+        if view and view not in _SYSLOG_VIEWS:
+            return Path(view), False
+    except Exception:
+        pass
+    return None, False
+
+
 def emit_coding_done(job_id: str, status: str, summary: str, files: list[str],
-                     kind: str = "script", timing: dict[str, Any] | None = None) -> None:
+                     kind: str = "script", timing: dict[str, Any] | None = None,
+                     view_path: Path | None = None) -> None:
     clean_sum = " ".join((summary or "").split())[:380]
     files_s = f" Files: {', '.join(files[:5])}." if files else ""
     t_str = f" ({timing.get('run_s')}s)" if isinstance(timing, dict) and timing.get("run_s") is not None else ""
     text = f"Dushich finished your {kind} task ({job_id}, {status}{t_str}): {clean_sum}{files_s}".strip()
     line = f"NOOBIA P35 dushich coding.done job_id={job_id} kind={kind} status={status} | {text}"
+    sink_mode = "syslog"
     try:
         import viewlog
+        sink_mode = viewlog.sink()
         viewlog.write("noobia-sense", line)
     except Exception:
         pass
+    target, explicit = (Path(view_path), True) if view_path is not None else _resolve_senses_view()
+    if target is not None and (explicit or sink_mode != "null"):
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("a", encoding="utf-8") as fh:
+                fh.write("noobia-sense: " + line + "\n")
+        except OSError:
+            pass
 
 
 def submit_code_task(task: str, context: str = "", *, kind: str = "script",
@@ -245,7 +273,7 @@ def _spawn_watcher(job_id: str) -> None:
         pass
 
 
-def _watch_loop(job_id: str, max_wait_s: float = 280.0, poll_s: float = 5.0) -> int:
+def _watch_loop(job_id: str, max_wait_s: float = WATCH_TIMEOUT_S, poll_s: float = 5.0) -> int:
     deadline = time.monotonic() + max_wait_s
     while time.monotonic() < deadline:
         time.sleep(poll_s)

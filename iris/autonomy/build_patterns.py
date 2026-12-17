@@ -34,6 +34,19 @@ def rules() -> list[dict]:
         output.append(make_pattern("iris-" + pid, sense, event, message,
                                    message, [example], [other],
                                    cooldown=cooldown, origin="iris"))
+    output.append(make_pattern(
+        "iris-dushich-coding-done",
+        "dushich",
+        "coding.done",
+        "{summary}",
+        "Dushich finished your coding task.",
+        ["NOOBIA P35 dushich coding.done job_id=abc123def456 kind=vm status=done | "
+         "Dushich finished your vm task (abc123def456, done): Built breathing.hex."],
+        [other],
+        cooldown=0,
+        origin="iris",
+        regex=r"\| (?P<summary>.+)$",
+    ))
     ignore = make_pattern("iris-ignore-status-sample", "iris_neo", "status_sample",
                           "Routine status sample", "Routine status sample",
                           [f"NOOBIA P0 iris_neo status_sample id=iris-{'b' * 32} | ok"],

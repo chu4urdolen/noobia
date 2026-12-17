@@ -31,13 +31,16 @@ def validate(schema: dict, args: object) -> dict:
         if kind == "boolean" and not isinstance(value, bool):
             raise ValueError(f"{name} must be a boolean")
         if "enum" in rule and value not in rule["enum"]:
-            raise ValueError(f"{name} is outside its allowed choices")
+            raise ValueError(f"{name} must be one of: " + ", ".join(map(str, rule["enum"])))
         if kind == "integer":
             if value < rule.get("minimum", value) or value > rule.get("maximum", value):
-                raise ValueError(f"{name} is outside its allowed range")
+                low, high = rule.get("minimum"), rule.get("maximum")
+                allowed = (f"from {low} to {high}" if None not in (low, high) else
+                           f"at least {low}" if high is None else f"at most {high}")
+                raise ValueError(f"{name} must be {allowed}; you gave {value}")
         if kind == "string":
             if len(value) > rule.get("maxLength", 4000):
-                raise ValueError(f"{name} is too long")
+                raise ValueError(f"{name} is {len(value)} characters; the limit is {rule.get('maxLength', 4000)}")
             if "pattern" in rule and re.fullmatch(rule["pattern"], value) is None:
                 raise ValueError(f"{name} does not match its format")
     return args

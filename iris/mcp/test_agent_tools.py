@@ -68,6 +68,60 @@ class AgentToolsTest(unittest.TestCase):
         self.assertRaises(ValueError, validate, {"properties": {}, "additionalProperties": False},
                           {"unexpected": 1})
 
+    def test_refusals_say_what_is_allowed(self):
+        rule = {"properties": {"seconds": {"type": "integer", "minimum": 1, "maximum": 10}}}
+        with self.assertRaisesRegex(ValueError, "seconds must be from 1 to 10; you gave 30"):
+            validate(rule, {"seconds": 30})
+        with self.assertRaisesRegex(ValueError, "must be one of: 1, 2"):
+            validate({"properties": {"where": {"type": "integer", "enum": [1, 2]}}}, {"where": 5})
+
+    def test_resting_sensor_is_asked_again_and_a_busy_screen_is_explained(self):
+        from unittest import mock
+        import iris_tools
+        handlers = {spec["name"]: handler for spec, handler in iris_tools.load()}
+        rest = "ERR NATIVE_ERROR DHT11 cooldown_ms=2000"
+        with mock.patch.object(iris_tools, "transport", return_value="broker"), \
+                mock.patch.object(iris_tools.time, "sleep") as sleep:
+            with mock.patch.object(iris_tools, "_broker_call", side_effect=[rest, "OK temperature_c=20.5"]):
+                self.assertTrue(json.loads(handlers["iris_climate"]({}))["ok"])
+            sleep.assert_called_once()
+            with mock.patch.object(iris_tools, "_broker_call", return_value=rest) as call:
+                self.assertFalse(json.loads(handlers["iris_climate"]({}))["ok"])
+                self.assertEqual(call.call_count, 2)
+            busy = "ERR NATIVE_ERROR agent=queued oled=Neo: BUSY display channel occupied"
+            with mock.patch.object(iris_tools, "_broker_call", return_value=busy) as call:
+                said = json.loads(handlers["iris_phrase_say"]({"slot": 1}))
+                self.assertEqual(call.call_count, 1)
+            self.assertFalse(said["ok"])
+            self.assertIn("did reach your agent", said["why"])
+            self.assertIn("iris_display_stop", said["next"])
+
+    def test_pictures_lists_makes_and_never_overwrites(self):
+        from unittest import mock
+        import iris_tools
+        with tempfile.TemporaryDirectory() as tmp:
+            img, look = Path(tmp) / "img", Path(tmp) / "look"
+            img.mkdir(); look.mkdir()
+            gif = b"GIF89a" + bytes([128, 0, 128, 0]) + b"rest"
+            (img / "Iris_formatted.gif").write_bytes(gif)
+            maker = Path(tmp) / "maker"
+            maker.write_text("#!/bin/sh\ncp '%s' \"$2\"\n" % (img / "Iris_formatted.gif")); maker.chmod(0o755)
+            with mock.patch.multiple(iris_tools, PICTURE_DIR=img, LOOK_DIR=look, PICTURE_MAKER=str(maker)):
+                def call(**a):
+                    return json.loads(iris_tools._pictures(a))
+                self.assertEqual(call()["pictures"], [{"image": "Iris_formatted.gif", "size": "128x128"}])
+                self.assertIn("iris_look", call(action="make", name="window")["error"])
+                (look / "look-1.jpg").write_bytes(b"x"); (look / "look-2.jpg").write_bytes(b"x")
+                made = call(action="make", name="window")
+                self.assertEqual((made["image"], made["from"]), ("window.gif", "look-2.jpg"))
+                self.assertIn("already have", call(action="make", name="window")["error"])
+                self.assertEqual(call(action="make", name="old", photo="look-1.jpg")["from"], "look-1.jpg")
+                self.assertIn("no such photo", call(action="make", name="x", photo="/etc/passwd")["error"])
+                self.assertFalse(call(action="make", name="../x")["ok"])
+                maker.write_text("#!/bin/sh\necho broken >&2; exit 1\n")
+                self.assertIn("broken", call(action="make", name="fails")["error"])
+                self.assertEqual(sorted(p.name for p in img.iterdir()), ["Iris_formatted.gif", "old.gif", "window.gif"])
+
     def test_explicit_oled_display_tools_bounds_and_offline_flow(self):
         from unittest import mock
         import iris_tools

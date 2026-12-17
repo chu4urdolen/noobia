@@ -727,6 +727,47 @@
       "timeout": 65
     },
     {
+      "name": "iris_pictures",
+      "status": "local",
+      "timeout": 60,
+      "description": "Iris: the pictures for her own screen. action list: the ones she has. action make: turn one of her photos into a new 128x128 black and white picture (take the photo with iris_look first; the newest one is used unless photo names another). Nothing is overwritten, and nothing is shown until she calls iris_display_start with the picture's name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "make"
+            ],
+            "default": "list"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "[a-z0-9][a-z0-9_-]{0,39}",
+            "description": "For make: the new picture's name, for example window_at_night"
+          },
+          "photo": {
+            "type": "string",
+            "maxLength": 200,
+            "default": "latest",
+            "description": "For make: a kept photo's file name, or latest"
+          },
+          "fit": {
+            "type": "string",
+            "enum": [
+              "cover",
+              "contain"
+            ],
+            "default": "cover",
+            "description": "For make: cover fills the square and cuts the sides; contain keeps the whole photo"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "iris_say",
       "status": "local",
       "timeout": 65,

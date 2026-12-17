@@ -162,6 +162,9 @@ def _display_fields(fn: str, answer: str, ok: bool, schema: Dict[str, Any], args
     return {}
 
 
+READS_WITH_COOLDOWN = ("ENV_SNAPSHOT",)   # only reads: asking twice changes nothing
+
+
 def _nrp_handler(tool: Dict[str, Any], planned: Dict[str, Any]) -> Callable[[Dict[str, Any]], str]:
     spec, schema = tool["nrp"], tool["inputSchema"]
     broker_timeout = max(1.0, min(float(tool.get("timeout", 15.0)), 60.0))
@@ -174,13 +177,24 @@ def _nrp_handler(tool: Dict[str, Any], planned: Dict[str, Any]) -> Callable[[Dic
                                "detail": f"{spec['function']} (function {fid}) is defined but not in Iris's firmware yet; "
                                          "it arrives with the next reviewed flash."})
         if transport() == "broker":
-            answer = _broker_call(nrp_command(spec, schema, args), timeout=broker_timeout)
+            command = nrp_command(spec, schema, args)
+            answer = _broker_call(command, timeout=broker_timeout)
+            resting = re.search(r"cooldown_ms=(\d+)", answer)
+            if resting and not answer.startswith("OK ") and spec["function"] in READS_WITH_COOLDOWN:
+                # The sensor was read a moment ago (her screen reads it too): wait, then ask once more.
+                time.sleep(min(int(resting.group(1)), 3000) / 1000 + 0.2)
+                answer = _broker_call(command, timeout=broker_timeout)
             ok = answer.startswith("OK ")
         else:
             answer = _irisctl(nrp_argv(spec, schema, args), timeout=ble_timeout)
             ok = " OK" in answer
         out: Dict[str, Any] = {"ok": ok, "function": spec["function"], "via": transport(), "answer": answer}
         out.update(_display_fields(spec["function"], answer, ok, schema, args))
+        if not ok and "BUSY display channel" in answer:
+            out["why"] = "Your screen is showing a picture, so the text was not shown."
+            if "agent=queued" in answer:
+                out["why"] += " The phrase did reach your agent."
+            out["next"] = "iris_display_stop, then try again; iris_display_start brings the picture back."
         return json.dumps(out)
     return handle
 
@@ -576,7 +590,61 @@ def _voice(a):
     return json.dumps(out)
 
 
-NEXUS = {"iris_case_open": _case_open, "iris_case_note": _case_note, "iris_case_close": _case_close,
+# ---- iris_pictures: the pictures for her screen -------------------------------------------
+PICTURE_DIR = Path(os.environ.get("IRIS_PICTURE_DIR", "/img"))
+PICTURE_MAKER = os.environ.get("IRIS_PICTURE_MAKER", "/usr/local/bin/iris-photo-gif")
+PICTURE_MAX = 500
+
+
+def _pictures(a):
+    """List her screen pictures, or make a new one from a photo. Nothing is overwritten or shown."""
+    action = str(a.get("action", "list"))
+    if action == "list":
+        found = []
+        for path in sorted(PICTURE_DIR.glob("*.gif")):
+            with path.open("rb") as f:
+                head = f.read(10)
+            if head[:4] == b"GIF8" and len(head) == 10:
+                found.append({"image": path.name, "size": "%dx%d" % (int.from_bytes(head[6:8], "little"),
+                                                                     int.from_bytes(head[8:10], "little"))})
+        return json.dumps({"ok": True, "pictures": found, "next": "iris_display_start with one of these as image"})
+    if action != "make":
+        return json.dumps({"ok": False, "error": "action must be list or make"})
+    name = str(a.get("name", ""))
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", name):
+        return json.dumps({"ok": False, "error": "give name: 1 to 40 of a-z, 0-9, _ and -, for example window_at_night"})
+    target = PICTURE_DIR / f"{name}.gif"
+    if target.exists():
+        return json.dumps({"ok": False, "error": f"you already have {target.name}; choose another name"})
+    if len(list(PICTURE_DIR.glob("*.gif"))) >= PICTURE_MAX:
+        return json.dumps({"ok": False, "error": f"you already have {PICTURE_MAX} pictures"})
+    photo = str(a.get("photo", "latest"))
+    looks = sorted(LOOK_DIR.glob("look-*.jpg"))
+    if photo == "latest":
+        if not looks:
+            return json.dumps({"ok": False, "error": "no photo yet: take one with iris_look first"})
+        source = looks[-1]
+    else:
+        source = next((p for p in looks if p.name == Path(photo).name), None)
+        if source is None:
+            return json.dumps({"ok": False, "error": "no such photo; these are kept", "photos": [p.name for p in looks[-10:]]})
+    part = PICTURE_DIR / f".{name}.{os.getpid()}.gif"
+    try:
+        run = subprocess.run([PICTURE_MAKER, str(source), str(part), "--size", "128", "--fit", str(a.get("fit", "cover"))],
+                             capture_output=True, text=True, timeout=40, stdin=subprocess.DEVNULL)
+        if run.returncode or not part.is_file():
+            return json.dumps({"ok": False, "error": "the picture could not be made: " + (run.stderr or run.stdout).strip()[-200:]})
+        part.chmod(0o644)
+        os.link(part, target)        # refuses to replace a picture that appeared meanwhile
+    except subprocess.TimeoutExpired:
+        return json.dumps({"ok": False, "error": "making the picture took more than 40 s"})
+    finally:
+        part.unlink(missing_ok=True)
+    return json.dumps({"ok": True, "image": target.name, "from": source.name,
+                       "next": "nothing is on your screen yet: iris_display_start shows it"})
+
+
+NEXUS = {"iris_pictures": _pictures, "iris_case_open": _case_open, "iris_case_note": _case_note, "iris_case_close": _case_close,
          "iris_cases": _cases, "iris_discovery_of_the_day": _discovery, "iris_look": _look, "iris_say": _say,
          "iris_voice": _voice}
 

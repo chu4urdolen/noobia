@@ -28,7 +28,13 @@
 ## Iris
 
 `letters_db.py` to `/home/iris/noobia/autonomy/`, `letters.py` to `/var/lib/noobia/tools/`, and `iris_tools.py`,
-`iris_tools.json` and `iris_say.json` with the limit at 20000 instead of 4000. Installed after her own yes, with backups.
+`iris_tools.json` and `iris_say.json` with the limit at 20000 instead of 4000. Installed 2026-12-17 23:08 after her recorded
+yes; backups in `/var/lib/noobia/packet-apply-letters-20261217/backups`.
+
+**Follow-up, found while verifying:** her tool runner read at most 16 KiB of JSON, so a long letter (or 2700 Cyrillic
+characters, escaped) was refused. `iris/mcp/agent_tool.py` now takes 256 KiB. Target
+`/var/lib/noobia/iris/tool-runtime/agent_tool.py`, live `4e6814bd1ca9...`, owner and mode kept, SHA-256
+`fcb12c30bf38bc94e447cf6c5de85c12b088d56f25f862d734e289d9a2e1d93e`. No restart. Rollback: the backup copy.
 
 ## Argus and the Noobs on Nexus
 

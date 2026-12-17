@@ -68,6 +68,16 @@ class AgentToolsTest(unittest.TestCase):
         self.assertRaises(ValueError, validate, {"properties": {}, "additionalProperties": False},
                           {"unexpected": 1})
 
+    def test_a_whole_letter_reaches_the_voice(self):
+        runner = Path(__file__).with_name("agent_tool.py")
+        env = {**os.environ, "IRIS_VOICE_URL": "http://127.0.0.1:9/say"}       # nobody answers there
+        def say(text):
+            return subprocess.run([sys.executable, str(runner), "iris_say"], input=json.dumps({"text": text}),
+                                  capture_output=True, text=True, env=env, timeout=20)
+        done = say("я" * 20000)                                                # 120 kB of escaped JSON
+        self.assertIn("voice service unreachable", done.stdout, done.stderr)
+        self.assertIn("the limit is 20000", say("я" * 20001).stderr)
+
     def test_refusals_say_what_is_allowed(self):
         rule = {"properties": {"seconds": {"type": "integer", "minimum": 1, "maximum": 10}}}
         with self.assertRaisesRegex(ValueError, "seconds must be from 1 to 10; you gave 30"):

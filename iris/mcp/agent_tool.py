@@ -13,6 +13,9 @@ import re
 import sys
 
 
+MAX_INPUT = 256 * 1024        # 20000 characters, each escaped as JSON, fit with room to spare
+
+
 def validate(schema: dict, args: object) -> dict:
     if not isinstance(args, dict):
         raise ValueError("arguments must be a JSON object")
@@ -58,9 +61,9 @@ def main(argv: list[str] | None = None) -> int:
     # A test or a reviewed migration may explicitly override this location.
     os.environ.setdefault("IRIS_CASEBOOK", "/var/lib/noobia/memory/casebook.sqlite3")
     try:
-        raw = sys.stdin.buffer.read(16385)
-        if len(raw) > 16384:
-            raise ValueError("tool arguments exceed 16 KiB")
+        raw = sys.stdin.buffer.read(MAX_INPUT + 1)
+        if len(raw) > MAX_INPUT:
+            raise ValueError(f"tool arguments exceed {MAX_INPUT // 1024} KiB")
         args = json.loads(raw or b"{}")
         import iris_tools
         for spec, handler in iris_tools.load():

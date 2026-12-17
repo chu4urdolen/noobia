@@ -671,7 +671,7 @@
     {
       "name": "iris_cases",
       "status": "local",
-      "description": "Iris: list her cases (open, or all), or read one case with all its entries.",
+      "description": "Iris: list her cases (open, or all), or read one case with all its entries and attached evidence.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -681,6 +681,88 @@
           "all": {
             "type": "boolean",
             "default": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_evidence_add",
+      "status": "local",
+      "description": "Iris: attach a piece of evidence (audio recording, photo, log, or sensor capture) to an investigation case with a status and description.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "media_type": {
+            "type": "string",
+            "enum": ["audio", "photo", "log", "sensor", "other"]
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "analysed", "verified", "inconclusive", "discarded"],
+            "default": "pending"
+          },
+          "findings": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": ""
+          }
+        },
+        "required": ["case_id", "path", "media_type", "description"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_evidence_update",
+      "status": "local",
+      "description": "Iris: update the status, description, or analysis findings (e.g. from auris_sound or iris_look) of a stored evidence item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "evidence_id": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "analysed", "verified", "inconclusive", "discarded"]
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "findings": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": ["evidence_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "iris_evidence_list",
+      "status": "local",
+      "description": "Iris: list recorded investigation evidence items, optionally filtered by case_id and/or status.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "case_id": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "analysed", "verified", "inconclusive", "discarded"]
           }
         },
         "additionalProperties": false

@@ -210,8 +210,23 @@ def _db() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS entries (id INTEGER PRIMARY KEY, case_id INTEGER NOT NULL REFERENCES cases(id),
             kind TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS discoveries (id INTEGER PRIMARY KEY, day TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS evidence (
+            id INTEGER PRIMARY KEY,
+            case_id INTEGER NOT NULL REFERENCES cases(id),
+            path TEXT NOT NULL,
+            media_type TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            description TEXT NOT NULL,
+            findings TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
     """)
     return db
+
+
+EVIDENCE_STATUSES = frozenset({"pending", "analysed", "verified", "inconclusive", "discarded"})
+EVIDENCE_MEDIA_TYPES = frozenset({"audio", "photo", "log", "sensor", "other"})
 
 
 def _now() -> str:
@@ -251,11 +266,94 @@ def _cases(a):
             if c is None:
                 raise ValueError(f"no case {a['case_id']}")
             entries = db.execute("SELECT kind, text, at FROM entries WHERE case_id = ? ORDER BY id", (a["case_id"],)).fetchall()
-            return json.dumps({"case": dict(zip(("id", "title", "duty", "opened_at", "closed_at", "outcome"), c)),
-                               "entries": [dict(zip(("kind", "text", "at"), e)) for e in entries]})
+            ev_rows = db.execute(
+                "SELECT id, path, media_type, status, description, findings, created_at, updated_at "
+                "FROM evidence WHERE case_id = ? ORDER BY id",
+                (a["case_id"],),
+            ).fetchall()
+            ev_cols = ("id", "path", "media_type", "status", "description", "findings", "created_at", "updated_at")
+            return json.dumps({
+                "case": dict(zip(("id", "title", "duty", "opened_at", "closed_at", "outcome"), c)),
+                "entries": [dict(zip(("kind", "text", "at"), e)) for e in entries],
+                "evidence": [dict(zip(ev_cols, r)) for r in ev_rows],
+            })
         where = "" if a.get("all") else "WHERE closed_at IS NULL"
         rows = db.execute(f"SELECT id, title, duty, opened_at, outcome FROM cases {where} ORDER BY id DESC LIMIT 50").fetchall()
         return json.dumps({"cases": [dict(zip(("id", "title", "duty", "opened_at", "outcome"), r)) for r in rows]})
+
+
+def _evidence_add(a):
+    status = str(a.get("status") or "pending").strip()
+    if status not in EVIDENCE_STATUSES:
+        raise ValueError(f"invalid status {status!r}; expected one of {sorted(EVIDENCE_STATUSES)}")
+    media_type = str(a.get("media_type") or "other").strip()
+    if media_type not in EVIDENCE_MEDIA_TYPES:
+        raise ValueError(f"invalid media_type {media_type!r}; expected one of {sorted(EVIDENCE_MEDIA_TYPES)}")
+    path = str(a.get("path") or "").strip()
+    desc = str(a.get("description") or "").strip()
+    findings = str(a.get("findings") or "").strip()
+    if not path or not desc:
+        raise ValueError("path and description are required")
+    now = _now()
+    with _db() as db:
+        row = db.execute("SELECT closed_at FROM cases WHERE id = ?", (a["case_id"],)).fetchone()
+        if row is None:
+            raise ValueError(f"no case {a['case_id']}")
+        cur = db.execute(
+            "INSERT INTO evidence (case_id, path, media_type, status, description, findings, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (a["case_id"], path[:512], media_type, status, desc[:1000], findings[:2000], now, now),
+        )
+        return json.dumps({"ok": True, "evidence_id": cur.lastrowid, "status": status})
+
+
+def _evidence_update(a):
+    sets = []
+    vals = []
+    if "status" in a and a["status"] is not None:
+        status = str(a["status"]).strip()
+        if status not in EVIDENCE_STATUSES:
+            raise ValueError(f"invalid status {status!r}; expected one of {sorted(EVIDENCE_STATUSES)}")
+        sets.append("status = ?")
+        vals.append(status)
+    if "description" in a and a["description"] is not None:
+        sets.append("description = ?")
+        vals.append(str(a["description"]).strip()[:1000])
+    if "findings" in a and a["findings"] is not None:
+        sets.append("findings = ?")
+        vals.append(str(a["findings"]).strip()[:2000])
+    if not sets:
+        raise ValueError("provide at least one of status, description, or findings")
+    sets.append("updated_at = ?")
+    vals.append(_now())
+    vals.append(a["evidence_id"])
+    with _db() as db:
+        n = db.execute(f"UPDATE evidence SET {', '.join(sets)} WHERE id = ?", vals).rowcount
+        if not n:
+            raise ValueError(f"no evidence {a['evidence_id']}")
+        return json.dumps({"ok": True, "evidence_id": a["evidence_id"]})
+
+
+def _evidence_list(a):
+    clauses = []
+    vals = []
+    if "case_id" in a and a["case_id"] is not None:
+        clauses.append("case_id = ?")
+        vals.append(a["case_id"])
+    if "status" in a and a["status"] is not None:
+        status = str(a["status"]).strip()
+        if status not in EVIDENCE_STATUSES:
+            raise ValueError(f"invalid status {status!r}")
+        clauses.append("status = ?")
+        vals.append(status)
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    cols = ("id", "case_id", "path", "media_type", "status", "description", "findings", "created_at", "updated_at")
+    with _db() as db:
+        rows = db.execute(
+            f"SELECT {', '.join(cols)} FROM evidence {where} ORDER BY id DESC LIMIT 100",
+            vals,
+        ).fetchall()
+    return json.dumps({"evidence": [dict(zip(cols, r)) for r in rows]})
 
 
 def _discovery(a):
@@ -645,7 +743,8 @@ def _pictures(a):
 
 
 NEXUS = {"iris_pictures": _pictures, "iris_case_open": _case_open, "iris_case_note": _case_note, "iris_case_close": _case_close,
-         "iris_cases": _cases, "iris_discovery_of_the_day": _discovery, "iris_look": _look, "iris_say": _say,
+         "iris_cases": _cases, "iris_evidence_add": _evidence_add, "iris_evidence_update": _evidence_update,
+         "iris_evidence_list": _evidence_list, "iris_discovery_of_the_day": _discovery, "iris_look": _look, "iris_say": _say,
          "iris_voice": _voice}
 
 

@@ -63,6 +63,49 @@ class AgentToolsTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(json.loads(proc.stdout)["case_id"], 1)
             self.assertTrue(Path(env["IRIS_CASEBOOK"]).is_file())
+
+            # Evidence add -> update -> list -> visible inside iris_cases
+            add = subprocess.run(
+                [sys.executable, str(HERE / "agent_tool.py"), "iris_evidence_add"],
+                input=json.dumps({
+                    "case_id": 1,
+                    "path": "/home/iris/rec.wav",
+                    "media_type": "audio",
+                    "description": "Low hum near the desk",
+                }),
+                text=True, capture_output=True, timeout=5, env=env,
+            )
+            self.assertEqual(add.returncode, 0, add.stderr)
+            ev_id = json.loads(add.stdout)["evidence_id"]
+
+            upd = subprocess.run(
+                [sys.executable, str(HERE / "agent_tool.py"), "iris_evidence_update"],
+                input=json.dumps({
+                    "evidence_id": ev_id,
+                    "status": "analysed",
+                    "findings": "Auris found 50 Hz mains hum (+14 dB).",
+                }),
+                text=True, capture_output=True, timeout=5, env=env,
+            )
+            self.assertEqual(upd.returncode, 0, upd.stderr)
+
+            lst = subprocess.run(
+                [sys.executable, str(HERE / "agent_tool.py"), "iris_evidence_list"],
+                input=json.dumps({"case_id": 1, "status": "analysed"}),
+                text=True, capture_output=True, timeout=5, env=env,
+            )
+            self.assertEqual(lst.returncode, 0, lst.stderr)
+            ev_items = json.loads(lst.stdout)["evidence"]
+            self.assertEqual(len(ev_items), 1)
+            self.assertEqual(ev_items[0]["findings"], "Auris found 50 Hz mains hum (+14 dB).")
+
+            case_view = subprocess.run(
+                [sys.executable, str(HERE / "agent_tool.py"), "iris_cases"],
+                input=json.dumps({"case_id": 1}),
+                text=True, capture_output=True, timeout=5, env=env,
+            )
+            self.assertEqual(case_view.returncode, 0, case_view.stderr)
+            self.assertEqual(len(json.loads(case_view.stdout)["evidence"]), 1)
         self.assertRaises(ValueError, validate, {"properties": {"n": {"type": "integer", "minimum": 1}},
                                                 "additionalProperties": False}, {"n": 0})
         self.assertRaises(ValueError, validate, {"properties": {}, "additionalProperties": False},

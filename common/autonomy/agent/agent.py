@@ -312,7 +312,26 @@ class Catalog:
         return (' Sounds (kind "sound"): ' + ', '.join(sounds) + '.' if sounds else '') + \
                (' Images (kind "image"): ' + ', '.join(images) + '.' if images else '')
 
+    def _similar(self, name, exclude=frozenset()):
+        """Tools the Noob may have meant by a name that does not exist ("lyx_media_play", "say")."""
+        import difflib
+        names = sorted(set(self.entries()) - set(exclude))
+        wanted = str(name).lower()
+        near = difflib.get_close_matches(wanted, names, n=3, cutoff=0.75)
+        near += [n for n in names if wanted in n.split('_')]
+        if wanted in ('say', 'talk', 'speech'):
+            near = [n for n in names if n == 'speak'] + near
+        return list(dict.fromkeys(near))[:4]
+
     def _dispatch_unchecked(self, name, arguments, exclude=frozenset()):
+        result = self._dispatch(name, arguments, exclude)
+        if str(result.get('error', '')).lower() in ('unknown tool', 'invalid tool name'):
+            near = self._similar(name, exclude)
+            result = {**result, 'error': f'There is no tool called {str(name)[:60]!r}; nothing was done.'
+                      + (' Did you mean ' + ' or '.join(near) + '?' if near else '')}
+        return result
+
+    def _dispatch(self, name, arguments, exclude=frozenset()):
         if name in exclude:
             return {'ok': False, 'error': 'Tool not available for this kind of job'}
         reg = self._dropin_registry()

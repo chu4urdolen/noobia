@@ -54,6 +54,22 @@ class AgentTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         la.use(lynx_settings(conversation_file=Path(self.tmp.name) / "conversation.json"))
 
+    def test_a_wrong_tool_name_gets_a_hint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('speak', 'lynx_media_play', 'forge_say', 'lynx_codex'):
+                (root / f'{name}.json').write_text(json.dumps({'description': name, 'inputSchema': {'type': 'object'}}))
+                (root / f'{name}.sh').write_text('echo ran')
+            catalog = Catalog(root)
+            self.assertIn('Did you mean lynx_media_play?', catalog.run('lyx_media_play', {})['error'])
+            self.assertIn('Did you mean speak or forge_say?', catalog.run('say', {})['error'])
+            self.assertNotIn('Did you mean', catalog.run('teleport', {})['error'])
+            self.assertNotIn('lynx_codex', catalog.run('lynx_codx', {}, exclude={'lynx_codex'})['error'])
+            self.assertTrue(catalog.run('speak', {})['ok'])
+            with mock.patch.object(la.os, 'geteuid', lambda: 1000), \
+                    mock.patch.object(la, 'broker_call', return_value={'ok': False, 'error': 'unknown tool'}):
+                self.assertIn('Did you mean speak', catalog.run('say', {})['error'])
+
     def test_catalog_and_function_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

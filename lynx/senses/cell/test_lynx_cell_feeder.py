@@ -8,6 +8,7 @@ import threading
 import tty
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lynx_cell_feeder as feeder
@@ -25,6 +26,20 @@ class FeederTest(unittest.TestCase):
         self.boot, self.out, self.status = d / "boot", d / "cell.json", d / "status.json"
         self.boot.write_text("md1:4 | md2:n/a")
         self.seen = []
+
+    def test_operator_is_read_in_every_shape(self):
+        for reply, operator, rat in (('+COPS: 0,2,"28403",7', "Vivacom", "LTE"), ("+COPS: 0,28403,7", "Vivacom", "LTE"),
+                                     ('+COPS: 2,"Vivacom",7', "Vivacom", "LTE"), ("+COPS: 0,2,28401,13", "A1", "NR-NSA"),
+                                     ('+COPS: 0,0,"A1 BG"', "A1 BG", None), ("+COPS: 0", None, None), ("+COPS: 0,2", None, None)):
+            cell = feeder.parse({"AT+COPS?": [reply]}, 0)
+            self.assertEqual((cell.get("operator"), cell.get("rat")), (operator, rat), reply)
+
+    def test_once_respects_the_switch(self):
+        switch = Path(self.dir.name) / "off"
+        switch.touch()
+        with mock.patch.object(feeder, "DISABLE", switch), mock.patch.object(feeder, "once") as asked:
+            self.assertEqual(feeder.main(["--once"]), 0)
+            asked.assert_not_called()
 
     def modem(self, answers=True):
         master, slave = os.openpty()

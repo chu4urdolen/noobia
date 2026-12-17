@@ -34,6 +34,13 @@ mascot; `rose-sheet-original.png`, cut by `cut_sheet.py`; see `sheet.png`. Gwyn'
 has not drawn (daydreaming, proud, confused), are in `gwyn-drafts/` and are not installed. Only pictures **Iris**
 accepts are copied to `/img` (mode 0644, refusing to overwrite). Rollback: delete those files.
 
+## Part C: Oculus for Iris (Tom's request, 2026-12-17)
+So she can look at her pictures and kept photos herself: `common/autonomy/tools/oculus_vision.py` -> `/var/lib/noobia/tools/oculus_vision.py`, mode 0755,
+SHA-256 `68074627cd8ef6fc2f8382f5279f40ce2a7636eb50aa2edae7559aab464dbae4`. New file; nothing is replaced.
+Tested from her NanoPi without installing: Nexus :5056 answers; one picture in the `deep` profile takes 25 to 50 s
+(her limit is 65 s) and about 3 KB. **Verify:** `{"action":"health"}`, then one picture. **Rollback:** delete the file.
+Her consent for this part: to be asked.
+
 ## Iris's answer (Forge talk, 2026-12-17 evening)
 - Pictures: she kept all twelve of Gwyn's versions, and asked for daydreaming, proud and confused. **Rose's versions:
   yes** ("Rose's twelve may be my twelve"); she wants to see them herself before she picks favourites.

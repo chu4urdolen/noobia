@@ -85,11 +85,13 @@ def parse(replies: dict[str, list[str]], now: float) -> dict:
     if reg and len(reg) >= 2 and reg[1] in REGISTRATION:
         cell["registration"] = REGISTRATION[reg[1]]
     for line in replies.get("AT+COPS?", []):
-        m = re.match(r'\+COPS:\s*\d+,\d+,"([^"]*)"(?:,(\d+))?', line)
+        # 27.007: mode,format,"operator",AcT. Some modems leave out the format or the quotes; "+COPS: 0" is no operator.
+        m = re.match(r'\+COPS:\s*\d+(?:,[0-2])?,(?:"([^"]+)"|(\d{5,6}))(?:,(\d+))?\s*$', line)
         if m:
-            cell["operator"] = OPERATORS.get(m.group(1), m.group(1))
-            if m.group(2) and int(m.group(2)) in RAT:
-                cell["rat"] = RAT[int(m.group(2))]
+            name = m.group(1) or m.group(2)
+            cell["operator"] = OPERATORS.get(name, name)
+            if m.group(3) and int(m.group(3)) in RAT:
+                cell["rat"] = RAT[int(m.group(3))]
     csq = _numbers(replies.get("AT+CSQ", []), "CSQ")
     if csq and 0 <= csq[0] <= 31:
         serving["rssi"] = -113 + 2 * csq[0]
@@ -149,6 +151,9 @@ def main(argv=None) -> int:
     mode.add_argument("--loop", action="store_true")
     args = ap.parse_args(argv)
     if args.once:
+        if DISABLE.exists():
+            print(json.dumps({"state": "disabled"}))
+            return 0
         result = once()
         print(json.dumps(result))
         return 0 if result["state"] == "ok" else 1

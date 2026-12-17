@@ -27,7 +27,7 @@ need AT+CEREG=2, a setting, and are not in this packet.
 | --- | --- | --- | --- |
 | `lynx/tools/operator/lynx_cellular_bringup.py` | `/var/lib/noobia/ccci/bringup.py` | 0700 | `a4fc5206fd2088fe33e7b746636ea79b6c603b37c545044cc5763853dbfdc349` |
 | `lynx/tools/cellular_diag/lynx_cellular_diag.py` | `/usr/local/bin/lynx-cellular-diag` | 0755 | `d3a8c366dfc7a20f0ee5812911abe0f17bfeeb03d431be61ad1b070fcda7e0d0` |
-| `lynx/senses/cell/lynx_cell_feeder.py` | `/usr/local/lib/noobia/senses/cell/lynx_cell_feeder.py` | 0755 | `d83f4a8f9ca9ef5ddff094a351f932b3018b37f86e82128ee2b0a888d9ad59f9` |
+| `lynx/senses/cell/lynx_cell_feeder.py` | `/usr/local/lib/noobia/senses/cell/lynx_cell_feeder.py` | 0755 | `d23867928361cb37e62cc27350dd19e586e885304aaa95e07ad188d5d3f1e22b` |
 | `lynx/senses/init/lynx-cell-feeder.initd` | `/etc/init.d/lynx-cell-feeder` | 0755 | `2d9e158089b6d6cac68fbfcf377ce4d7dbd4cbf694ca84f1c516f73a099ed9f2` |
 
 ## Preflight
@@ -55,3 +55,11 @@ The live files must be the ones this was built on: bringup.py `22fc76cafc04...`,
 
 - Feeder off: `touch /etc/lynx/cell-feeder.disable`. Old EPDN back: `touch /etc/lynx/cellular-epdn.always`.
 - Rollback: stop the service, `rc-update del lynx-cell-feeder`, remove its two files, `cp -p` both backups back.
+
+## After Dushich's review (#1659, REVISE)
+- The operator is now read with or without the format field and the quotes; `+COPS: 0` still means no operator. Seven
+  shapes are tested. A real reply could not be captured yet: the channel answers nothing this boot (#1638). **After the
+  boot without EPDN, compare the first real `AT+COPS?` reply with the parser** before calling this finished.
+- `--once` respects `/etc/lynx/cell-feeder.disable`.
+- RAT labels were checked again: in 27.007, 11 and 12 are NR on the 5G core, 13 is E-UTRA-NR dual connectivity (NSA).
+  Unchanged.

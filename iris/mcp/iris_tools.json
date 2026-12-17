@@ -777,8 +777,8 @@
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 4000,
-            "description": "What to say, up to 4000 characters"
+            "maxLength": 20000,
+            "description": "What to say, up to 20000 characters"
           },
           "voice": {
             "type": "string",

@@ -6,7 +6,7 @@
     "properties": {
       "text": {
         "type": "string",
-        "description": "The text to speak aloud in your voice (at most 250 characters)."
+        "description": "The text to speak aloud in your voice (up to 20000 characters; a long text starts at once and plays on by itself)."
       }
     },
     "required": [

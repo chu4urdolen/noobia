@@ -1,12 +1,12 @@
 {
   "name": "lynx_speech",
-  "description": "Entity: Lynx. Speak aloud using your physical speaker: synthesize and say words in your own voice, also showing your thought on screen. Keep speech short (1-2 sentences).",
+  "description": "Entity: Lynx. Speak aloud using your physical speaker: synthesize and say words in your own voice, also showing your thought on screen. Usually 1-2 sentences; longer when you want to, such as a story. To speak a kept letter, use letters (aloud).",
   "inputSchema": {
     "type": "object",
     "properties": {
       "text": {
         "type": "string",
-        "description": "The text to speak aloud in your voice (at most 250 characters)."
+        "description": "The text to speak aloud in your voice (up to 20000 characters; a long text starts at once and plays on by itself)."
       }
     },
     "required": ["text"],

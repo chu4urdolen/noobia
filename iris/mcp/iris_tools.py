@@ -428,7 +428,7 @@ def _my_voice() -> Dict[str, Any]:
     return voice
 
 
-SAY_MAX = 4000            # a whole spoken chat reply
+SAY_MAX = 20000           # a whole letter
 SAY_PARALLEL = 3          # sentences synthesized ahead, side by side (Rose's voice pipeline)
 SAY_LOCK = Path(os.environ.get("IRIS_SAY_LOCK") or (str(_RUN / "say.lock") if _RUN.is_dir()
                 else "/tmp/iris-say.lock"))

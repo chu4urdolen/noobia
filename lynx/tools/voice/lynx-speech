@@ -5,6 +5,7 @@ Pipelined multi-sentence synthesis via Nexus Piper (en_US-kristin-medium)
 with safe digital attenuation (volume=0.08) and local Flite slt fallback.
 """
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,11 @@ THOUGHT_FILE = Path("/var/lib/noobia/lynx_thought.txt")
 NEXUS_VOICE_URL = "http://192.168.100.106:115/api/v1/tts"
 KEY_FILE = Path("/etc/lynx/nexus-voice.key")
 SPEAKING_FILE = Path("/run/lynx/speaking.active")
+LOCK_FILE = Path(os.environ.get("LYNX_SPEECH_LOCK", "/run/lynx/speech.lock"))   # one voice at a time
+STOP_FILE = Path(os.environ.get("LYNX_SPEECH_STOP", "/run/lynx/speech.stop"))   # touched by --stop
+SPEAK_MAX = 20000           # characters: a whole letter
+SPEAK_NOW = 250             # up to this she waits for her own last word; longer texts play on by themselves
+LOCK_WAIT_S = 1800
 POWER_MODE_FILE = Path(os.environ.get("LYNX_POWER_MODE_FILE", "/var/lib/noobia/power-mode"))
 
 
@@ -139,7 +145,80 @@ def split_sentences(text: str) -> list:
         p = p.strip()
         if p:
             parts.append(p)
-    return parts or [cleaned]
+    out = []
+    for p in parts or [cleaned]:
+        while len(p) > 320:             # one endless sentence would outlast the voice service's time limit
+            cut = p.rfind(" ", 0, 320)
+            cut = cut if cut >= 40 else 320
+            out.append(p[:cut].strip())
+            p = p[cut:].strip()
+        if p:
+            out.append(p)
+    return out
+
+
+def take_voice(wait: bool):
+    """The open lock file, or None if someone else is speaking (or kept speaking for LOCK_WAIT_S)."""
+    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    handle = LOCK_FILE.open("a")
+    deadline = time.monotonic() + (LOCK_WAIT_S if wait else 0)
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handle
+        except OSError:
+            if time.monotonic() >= deadline:
+                handle.close()
+                return None
+            time.sleep(0.3)
+
+
+def stop_asked(since: float) -> bool:
+    try:
+        return STOP_FILE.stat().st_mtime >= since
+    except OSError:
+        return False
+
+
+def speak_on(text: str, asked: float):
+    """Speak in a detached process, so a letter is not cut off by the tool's time limit."""
+    pid = os.fork()
+    if pid:
+        os.waitpid(pid, 0)
+        return
+    try:
+        os.setsid()
+        if os.fork():
+            os._exit(0)
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(null, fd)
+        os.closerange(3, 1024)          # the caller must see the end of its pipes
+        lock = take_voice(wait=True)
+        if lock and not stop_asked(asked):
+            speak(text, asked)
+    finally:
+        os._exit(0)
+
+
+def say(text: str) -> dict:
+    """Short words: spoken before this returns. Long ones, or while she is already speaking: queued."""
+    asked = time.time()
+    clean = sanitize_text(text)
+    if len(clean) > SPEAK_MAX:
+        return {"ok": False, "error": f"this is {len(clean)} characters; at most {SPEAK_MAX} at once. Nothing was said"}
+    if not clean or is_power_saving():
+        return speak(text, asked)       # its own clear refusal
+    lock = take_voice(wait=False) if len(clean) <= SPEAK_NOW else None
+    if lock:
+        try:
+            return speak(text, asked)
+        finally:
+            lock.close()
+    ready()                             # refuse now, not silently later
+    speak_on(text, asked)
+    return {"ok": True, "spoken": clean[:200], "characters": len(clean), "sentences": len(split_sentences(clean)),
+            "speaking": "started: the whole text plays by itself, sentence by sentence"}
 
 
 def sanitize_text(text: str) -> str:
@@ -152,7 +231,7 @@ def sanitize_text(text: str) -> str:
     return text
 
 
-def speak(text: str) -> dict:
+def speak(text: str, asked: float = 0.0) -> dict:
     if is_power_saving():
         return {"ok": False, "error": "power saving quiescence active", "quiescent": True}
     clean_text = sanitize_text(text)
@@ -178,8 +257,19 @@ def speak(text: str) -> dict:
     engines_used = []
     fallback_errors = []
 
+    halted = []
+
     def producer():
-        for sent in sentences:
+        for number, sent in enumerate(sentences):
+            if number:
+                if asked and stop_asked(asked):
+                    halted.append("stopped")
+                    break
+                try:                    # battery, heat and power saving outrank the rest of a long text
+                    ready()
+                except Exception as exc:
+                    halted.append(str(exc) or type(exc).__name__)
+                    break
             wav_bytes = None
             last_err = None
             if token:
@@ -224,6 +314,10 @@ def speak(text: str) -> dict:
             wav_path = wav_queue.get()
             if wav_path is None:
                 break
+            if played_count and asked and stop_asked(asked):
+                wav_path.unlink(missing_ok=True)
+                halted.append("stopped")
+                continue                # drain what was already made, unspoken
             try:
                 if use_mixer and mixer_sock.exists():
                     import socket as _sock
@@ -265,6 +359,8 @@ def speak(text: str) -> dict:
     result = {"ok": True, "spoken": clean_text, "sentences": len(sentences),
               "played": played_count, "boot_id": boot_id,
               "engines": engines_used}
+    if halted:
+        result["halted"] = halted[0]
     if fallback_errors:
         result["fallback_errors"] = fallback_errors
     return result
@@ -272,7 +368,12 @@ def speak(text: str) -> dict:
 
 def main():
     try:
-        raw = sys.stdin.read(4096).strip()
+        if sys.argv[1:] == ["--stop"]:
+            STOP_FILE.parent.mkdir(parents=True, exist_ok=True)
+            STOP_FILE.touch()
+            print(json.dumps({"ok": True, "stopping": "after the sentence being spoken"}))
+            return 0
+        raw = sys.stdin.read(200_000).strip()
         if raw.startswith("{"):
             data = json.loads(raw)
             text = data.get("text", "")
@@ -283,7 +384,7 @@ def main():
             print(json.dumps({"ok": False, "error": "no text provided"}))
             return 1
 
-        res = speak(text)
+        res = say(text)
         print(json.dumps(res))
         return 0 if res.get("ok") else 1
     except Exception as exc:

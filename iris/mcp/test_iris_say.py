@@ -116,7 +116,7 @@ class IrisSayTest(unittest.TestCase):
         self.assertIn("unreachable", r["error"])
 
     def test_too_long_text_is_refused(self):
-        self.assertFalse(json.loads(it._say({"text": "x" * 4001}))["ok"])
+        self.assertFalse(json.loads(it._say({"text": "x" * 20001}))["ok"])
 
 
 if __name__ == "__main__":

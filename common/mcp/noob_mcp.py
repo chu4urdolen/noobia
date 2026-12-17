@@ -335,7 +335,7 @@ def handle_iris_camera_capture(args: Dict[str, Any]) -> str:
 
 
 def handle_iris_storage_status(args: Dict[str, Any]) -> str:
-    ans = iris_nrp_command("call STORAGE_STATUS")
+    ans = iris_nrp_command(f"ble mcp{os.getpid()} CALL STORAGE_STATUS", timeout=35.0)
     return json.dumps(_parse_nrp_payload(ans))
 
 

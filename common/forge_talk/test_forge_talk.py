@@ -593,6 +593,32 @@ class IrisRouteAndConsent(unittest.TestCase):
         # Council quorum comes from CONTACT-BOOK.md Finished column, not ft.NOOBS.
         self.assertNotIn("Iris", council.finished_members())
 
+    def test_keep_iris_link_opens_one_shared_connection(self):
+        started = []
+
+        class FakeMaster:
+            def __init__(self, argv, **kwargs):
+                started.append(argv)
+                self.rc = None
+
+            def poll(self):
+                return self.rc
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(ft, "IRIS_LINK", Path(td) / "link"), \
+                mock.patch.object(ft, "_iris_master", None), mock.patch.object(ft.subprocess, "Popen", FakeMaster):
+            self.assertEqual(ft.keep_iris_link(), "started")
+            self.assertEqual(ft.keep_iris_link(), "connecting")
+            ft.IRIS_LINK.touch()
+            self.assertEqual(ft.keep_iris_link(), "up")
+            self.assertEqual(len(started), 1)
+            self.assertIn("ControlMaster=yes", started[0])
+            self.assertIn("-N", started[0])
+            self.assertEqual(started[0][-1].split("@")[0], "iris")
+            self.assertIn("ControlMaster=no", ft.iris_ssh("true"))
+            ft._iris_master.rc = 255                       # the link died: clear its socket and reopen
+            self.assertEqual(ft.keep_iris_link(), "started")
+            self.assertFalse(ft.IRIS_LINK.exists())
+
     def test_detect_iris_states(self):
         fake = lambda rc, out="", err="": subprocess.CompletedProcess([], rc, out, err)
         with mock.patch.object(ft, "_run", return_value=fake(255, "", "No route to host")):

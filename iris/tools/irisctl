@@ -689,6 +689,7 @@ case ${1:-} in
       if [[ $response == *"NRP/1 $request_id "* &&
             $current_size == $previous_size ]]; then
         response="NRP/1 $request_id ${response#*"NRP/1 $request_id "}"
+        response=${response%%"NRP/1 0 EVENT "*}  # a sensor event may follow in the same BLE chunk
         printf "%s\n" "$response"
         [[ $response != "NRP/1 $request_id ERR "* ]] || exit 1
         exit 0

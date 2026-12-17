@@ -131,6 +131,10 @@ class Service:
 
     def remote_loop(self) -> None:
         while not self.stop.is_set():
+            try:
+                ft.keep_iris_link()
+            except Exception as exc:
+                print(f"Iris link: {exc}", file=sys.stderr, flush=True)
             for noob in ft.NOOBS.values():
                 if noob.remote and not self.stop.is_set():
                     self.observe(noob)

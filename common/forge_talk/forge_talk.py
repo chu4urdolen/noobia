@@ -196,6 +196,28 @@ LYNX_PROBE = ("b=$(cat /proc/sys/kernel/random/boot_id); w=0; pgrep -f lynx-agen
               "q=0; [ -d /var/lib/lynx-agent/jobs ] && q=1; echo \"LYNX $b $w $q\"")
 
 
+# A new SSH login to Iris's NanoPi takes 12-35 s over her Wi-Fi tunnel, longer than our limits; a command on
+# an open connection takes 0.3-3 s (measured 2026-12-17). The presence service keeps one open for everybody.
+IRIS_LINK = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "noobia-iris-ssh"
+_iris_master: subprocess.Popen | None = None
+
+
+def keep_iris_link() -> str:
+    """Open the shared connection if it is down; returns 'up', 'connecting' or 'started'. Never waits for it.
+    Only the presence service calls this. Keepalives close a hung link after ~2 min, then it is reopened."""
+    global _iris_master
+    if _iris_master is not None and _iris_master.poll() is None:
+        return "up" if IRIS_LINK.exists() else "connecting"
+    argv = iris_ssh("")[:-1]
+    argv[argv.index("ControlMaster=no")] = "ControlMaster=yes"
+    argv[argv.index("ConnectTimeout=5")] = "ConnectTimeout=60"
+    IRIS_LINK.unlink(missing_ok=True)      # our master is gone, so a socket left here is dead
+    _iris_master = subprocess.Popen(argv[:1] + ["-N", "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=6"]
+                                    + argv[1:], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL)
+    return "started"
+
+
 def iris_ssh(command: str) -> list[str]:
     """Pinned SSH to Iris-1's NanoPi Neo host (production: reverse SSH tunnel 127.0.0.1:2222
     over Iris's ESP32 USB Wi-Fi NAT, pinned via HostKeyAlias=10.42.77.28; ETH 10.42.77.28:22
@@ -208,6 +230,7 @@ def iris_ssh(command: str) -> list[str]:
         "ssh", "-i", key, "-p", port,
         "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
         "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5",
+        "-o", "ControlMaster=no", "-o", f"ControlPath={IRIS_LINK}",   # shared if open, else a new login
     ]
     if alias:
         argv += ["-o", f"HostKeyAlias={alias}"]

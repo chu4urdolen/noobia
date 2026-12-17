@@ -1,6 +1,6 @@
 # Iris's Dushich job-done notification: install packet `iris-coding-notice-v1`
 
-Date: 2026-12-17 · Author: Banshee · Reviewer: pending Dushich review · Iris: **pending consent** · Status: **staged offline, not installed**
+Date: 2026-12-17 · Author: Banshee · Reviewer: Banshee's Helper Dushich, **ACCEPT** (Forge #1641) · Iris: **pending consent** · Status: **reviewed ACCEPT, staged offline, awaiting Iris's consent**
 
 ## Why (Forge #1616 part 2)
 

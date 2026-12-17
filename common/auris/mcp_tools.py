@@ -69,7 +69,7 @@ def load() -> List[Tuple[Dict[str, Any], Callable[[Dict[str, Any]], str]]]:
                     "type": "object",
                     "properties": {
                         **_audio_input_props(),
-                        "profile": {"type": "string", "enum": ["quick", "full"], "description": "quick (CPU acoustic/VAD/STT) or full (+neural accent/expression/embedding)."},
+                        "profile": {"type": "string", "enum": ["quick", "full", "sound"], "description": "quick (CPU acoustic/VAD/STT), full (+neural accent/expression/embedding), or sound (general sound analysis: loudness envelope, onsets, pitch/hum, spectrum, AudioSet events)."},
                         "adapters": {"type": "array", "items": {"type": "string"}, "description": "Optional explicit adapter list."},
                     },
                     "additionalProperties": False,
@@ -138,7 +138,7 @@ def load() -> List[Tuple[Dict[str, Any], Callable[[Dict[str, Any]], str]]]:
                         "audio_b_path": {"type": "string"},
                         "audio_b_b64": {"type": "string"},
                         "format_b": {"type": "string"},
-                        "profile": {"type": "string", "enum": ["quick", "full"]},
+                        "profile": {"type": "string", "enum": ["quick", "full", "sound"]},
                         "synthetic": {"type": "boolean"},
                     },
                     "additionalProperties": False,
@@ -157,12 +157,43 @@ def load() -> List[Tuple[Dict[str, Any], Callable[[Dict[str, Any]], str]]]:
                         "voices": {"type": "array", "items": {"type": "string"}, "description": "Voice names or aliases (scottish, english, lessac, hfc, ljspeech, or all)."},
                         "pitch_cents": {"type": "integer", "minimum": -1200, "maximum": 1200},
                         "rate": {"type": "number", "minimum": 0.5, "maximum": 2.0},
-                        "profile": {"type": "string", "enum": ["quick", "full"]},
+                        "profile": {"type": "string", "enum": ["quick", "full", "sound"]},
                     },
                     "required": ["text"],
                     "additionalProperties": False,
                 },
             },
             lambda args: _http_json("POST", "/audition", args or {}, timeout=240),
+        ),
+        (
+            {
+                "name": "auris_sound_analyse",
+                "description": "Auris: General sound analysis (non-voice & environmental): what's sounding (527 AudioSet events), loudness over time, onsets/rhythm, dominant pitch or 50/60 Hz mains hum, and spectrum bands.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": _audio_input_props(),
+                    "additionalProperties": False,
+                },
+            },
+            lambda args: _http_json("POST", "/sound/analyse", args or {}, timeout=120),
+        ),
+        (
+            {
+                "name": "auris_sound_compare",
+                "description": "Auris: Compare two general sound recordings (MFCC timbre similarity, loudness/spectrum/onset deltas, shared vs unique sound events, and hum comparison).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "audio_a_path": {"type": "string"},
+                        "audio_a_b64": {"type": "string"},
+                        "format_a": {"type": "string"},
+                        "audio_b_path": {"type": "string"},
+                        "audio_b_b64": {"type": "string"},
+                        "format_b": {"type": "string"},
+                    },
+                    "additionalProperties": False,
+                },
+            },
+            lambda args: _http_json("POST", "/sound/compare", args or {}, timeout=180),
         ),
     ]

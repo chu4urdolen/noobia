@@ -258,6 +258,27 @@ class AurisHandler(BaseHTTPRequestHandler):
                     finally:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
                 self._send_json(200, res)
+            elif path == "/sound/analyse":
+                if "application/json" in ctype:
+                    req = self._read_json()
+                    req.setdefault("profile", "sound")
+                    res = _execute_analyse(req)
+                else:
+                    raw = self._read_body()
+                    ext = (qs.get("format") or ["wav"])[0]
+                    tmp_dir, audio_path = write_temp_audio_bytes(raw, suffix=f".{ext.lstrip('.')}")
+                    try:
+                        with ANALYSIS_LOCK:
+                            res = analyse_audio(audio_path, profile="sound")
+                        res["text_report"] = format_text_report(res)
+                    finally:
+                        shutil.rmtree(tmp_dir, ignore_errors=True)
+                self._send_json(200, res)
+            elif path == "/sound/compare":
+                req = self._read_json()
+                req["profile"] = "sound"
+                res = _execute_compare(req)
+                self._send_json(200, res)
             elif path == "/compare":
                 res = _execute_compare(self._read_json())
                 self._send_json(200, res)

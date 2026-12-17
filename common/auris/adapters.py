@@ -458,6 +458,216 @@ def _run_librosa(audio: PreparedAudio) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# 6b. General sound analysis (loudness over time, onsets, pitch/hum, spectrum)
+# ---------------------------------------------------------------------------
+
+def _run_sound_analysis(audio: PreparedAudio) -> Dict[str, Any]:
+    import librosa
+    import numpy as np
+    from scipy.ndimage import median_filter
+    from scipy.signal import find_peaks, welch
+    import soundfile as sf
+
+    y, sr = sf.read(str(audio.native_wav), dtype="float32")
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    if y.size < 256:
+        raise ValueError("Waveform too short for general sound analysis")
+
+    dur_s = float(y.size) / float(sr)
+
+    # 1. Loudness over time (compact RMS dBFS envelope, up to 24 bins)
+    bin_s = max(0.25, round(dur_s / 24.0, 2)) if dur_s > 6.0 else 0.25
+    bin_n = max(1, int(round(bin_s * sr)))
+    points: List[Dict[str, float]] = []
+    rms_vals: List[float] = []
+    for start in range(0, y.size, bin_n):
+        seg = y[start:start + bin_n]
+        if seg.size == 0:
+            continue
+        rms = float(np.sqrt(np.mean(seg * seg)))
+        db = 20.0 * float(np.log10(max(rms, 1e-5)))
+        db_r = round(max(-96.0, db), 1)
+        rms_vals.append(db_r)
+        points.append({"t_s": round(start / float(sr), 2), "rms_dbfs": db_r})
+
+    min_db = round(min(rms_vals), 1) if rms_vals else -96.0
+    max_db = round(max(rms_vals), 1) if rms_vals else -96.0
+    mean_db = round(float(np.mean(rms_vals)), 1) if rms_vals else -96.0
+    dyn_range = round(max(0.0, max_db - min_db), 1)
+    peak_idx = int(np.argmax(rms_vals)) if rms_vals else 0
+    peak_t_s = points[peak_idx]["t_s"] if points else 0.0
+    active_thresh = max(mean_db - 15.0, -55.0)
+    active_frac = round(sum(1 for v in rms_vals if v > active_thresh) / max(1, len(rms_vals)), 3)
+
+    # 2. Onsets (transients / rhythm)
+    onset_times_raw = librosa.onset.onset_detect(y=y, sr=sr, units="time")
+    onset_times = [round(float(t), 2) for t in onset_times_raw[:50]]
+    onset_count = int(len(onset_times_raw))
+    onset_rate = _finite(onset_count / dur_s, 2) if dur_s > 0 else 0.0
+    median_ioi = None
+    regularity = "none"
+    if onset_count == 1:
+        regularity = "single"
+    elif onset_count >= 2:
+        iois = np.diff(onset_times_raw)
+        median_ioi = _finite(np.median(iois), 3)
+        mean_ioi = float(np.mean(iois))
+        cv = float(np.std(iois) / mean_ioi) if mean_ioi > 1e-6 else 1.0
+        if cv < 0.25:
+            regularity = "steady"
+        elif cv < 0.55:
+            regularity = "moderate"
+        else:
+            regularity = "irregular"
+
+    # 3. High-resolution Welch PSD for spectrum bands, dominant peaks, and mains hum
+    nperseg = min(int(y.size), 8192)
+    freqs, psd = welch(y, fs=sr, nperseg=nperseg)
+    psd_db = 10.0 * np.log10(np.maximum(psd, 1e-18))
+    floor_db = median_filter(psd_db, size=min(41, max(5, (psd_db.size // 8) | 1)))
+    prom_db = psd_db - floor_db
+
+    # Frequency bands
+    total_e = float(np.sum(psd[freqs >= 20.0])) or 1e-18
+    band_defs = [
+        ("sub_bass_20_80hz", 20.0, 80.0),
+        ("bass_80_250hz", 80.0, 250.0),
+        ("low_mid_250_1000hz", 250.0, 1000.0),
+        ("mid_1000_4000hz", 1000.0, 4000.0),
+        ("high_4000hz_plus", 4000.0, float(sr) / 2.0 + 1.0),
+    ]
+    bands_pct: Dict[str, float] = {}
+    for bname, lo, hi in band_defs:
+        mask = (freqs >= lo) & (freqs < hi)
+        be = float(np.sum(psd[mask])) if np.any(mask) else 0.0
+        bands_pct[bname] = round(100.0 * be / total_e, 1)
+
+    # Dominant tonal peaks (>= 25 Hz, >= 6 dB above local floor, >= 15 Hz apart)
+    df = float(freqs[1] - freqs[0]) if freqs.size > 1 else 1.0
+    min_dist = max(1, int(round(15.0 / max(df, 1e-6))))
+    pk_idx, _ = find_peaks(prom_db, height=6.0, distance=min_dist)
+    pk_list = [
+        (float(prom_db[i]), float(freqs[i]))
+        for i in pk_idx
+        if float(freqs[i]) >= 25.0
+    ]
+    pk_list.sort(key=lambda item: item[0], reverse=True)
+    dominant_peaks = [{"hz": round(hz, 1), "prominence_db": round(pr, 1)} for pr, hz in pk_list[:5]]
+
+    # Mains hum check (50 Hz vs 60 Hz + harmonics)
+    def _hum_score(base_hz: float) -> Tuple[float, float]:
+        harm_proms = []
+        for mult in (1, 2, 3, 4):
+            target = base_hz * mult
+            mask = (freqs >= target - 2.5) & (freqs <= target + 2.5)
+            harm_proms.append(float(np.max(prom_db[mask])) if np.any(mask) else 0.0)
+        fund_or_2nd = max(harm_proms[0], harm_proms[1])
+        total_prom = sum(max(0.0, p) for p in harm_proms)
+        return fund_or_2nd, total_prom
+
+    f50, s50 = _hum_score(50.0)
+    f60, s60 = _hum_score(60.0)
+    hum_detected = False
+    hum_hz: Optional[int] = None
+    hum_prom: Optional[float] = None
+    if f50 >= 8.0 and s50 >= 10.0 and s50 >= s60:
+        hum_detected, hum_hz, hum_prom = True, 50, round(f50, 1)
+    elif f60 >= 8.0 and s60 >= 10.0:
+        hum_detected, hum_hz, hum_prom = True, 60, round(f60, 1)
+
+    # General pitch estimate (YIN on non-silent audio, fallback to strongest tonal peak)
+    dominant_pitch_hz: Optional[float] = None
+    if max_db > -55.0 and y.size >= 1024:
+        try:
+            f0_seq = librosa.yin(y, fmin=40.0, fmax=min(4000.0, sr / 2.2), sr=sr)
+            frame_rms = librosa.feature.rms(y=y)[0]
+            n_min = min(f0_seq.size, frame_rms.size)
+            active_f0 = f0_seq[:n_min][frame_rms[:n_min] > max(1e-4, float(np.max(frame_rms)) * 0.15)]
+            active_f0 = active_f0[np.isfinite(active_f0)]
+            if active_f0.size >= 3 and (not dominant_peaks or dominant_peaks[0]["prominence_db"] >= 8.0):
+                dominant_pitch_hz = _finite(np.median(active_f0), 1)
+        except Exception:  # noqa: BLE001
+            pass
+    if dominant_pitch_hz is None and dominant_peaks and dominant_peaks[0]["prominence_db"] >= 10.0:
+        dominant_pitch_hz = dominant_peaks[0]["hz"]
+
+    # 4. Spectral shape + MFCCs (for general clip comparison)
+    centroid = librosa.feature.spectral_centroid(y=y, sr=sr)[0]
+    rolloff = librosa.feature.spectral_rolloff(y=y, sr=sr, roll_percent=0.85)[0]
+    bandwidth = librosa.feature.spectral_bandwidth(y=y, sr=sr)[0]
+    flatness = librosa.feature.spectral_flatness(y=y)[0]
+    zcr = librosa.feature.zero_crossing_rate(y=y)[0]
+    mfcc = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=13)
+    y_harm, y_perc = librosa.effects.hpss(y)
+    harm_e = float(np.mean(y_harm ** 2))
+    perc_e = float(np.mean(y_perc ** 2))
+    hpr = _finite((harm_e / perc_e) if perc_e > 1e-12 else None, 3)
+
+    flat_mean = _finite(np.mean(flatness), 5)
+    character: List[str] = []
+    if max_db < -48.0:
+        character.append("very-quiet")
+    elif mean_db < -35.0:
+        character.append("quiet")
+    if hum_detected and hum_hz:
+        character.append(f"{hum_hz}hz-hum")
+    if (flat_mean is not None and flat_mean < 0.03) or (dominant_peaks and dominant_peaks[0]["prominence_db"] >= 15.0):
+        character.append("tonal")
+    elif flat_mean is not None and flat_mean >= 0.25:
+        character.append("broadband-noise")
+    if (onset_rate is not None and onset_rate >= 1.5) or (hpr is not None and hpr < 0.5):
+        character.append("impulsive")
+    elif dyn_range < 8.0 and (onset_rate is None or onset_rate < 0.5):
+        character.append("steady")
+    elif dyn_range >= 15.0:
+        character.append("varying-loudness")
+
+    return {
+        "version": _pkg_version("librosa"),
+        "output": {
+            "duration_s": round(dur_s, 2),
+            "sample_rate_hz": sr,
+            "loudness_envelope": {
+                "bin_s": bin_s,
+                "points": points,
+                "min_dbfs": min_db,
+                "mean_dbfs": mean_db,
+                "max_dbfs": max_db,
+                "dynamic_range_db": dyn_range,
+                "peak_t_s": peak_t_s,
+                "active_fraction": active_frac,
+            },
+            "onsets": {
+                "count": onset_count,
+                "rate_per_sec": onset_rate,
+                "times_s": onset_times,
+                "median_ioi_s": median_ioi,
+                "regularity": regularity,
+            },
+            "tones_and_hum": {
+                "dominant_peaks_hz": dominant_peaks,
+                "dominant_pitch_hz": dominant_pitch_hz,
+                "hum_detected": hum_detected,
+                "hum_hz": hum_hz,
+                "hum_prominence_db": hum_prom,
+            },
+            "spectrum": {
+                "bands_pct": bands_pct,
+                "spectral_centroid_hz": {"mean": _finite(np.mean(centroid), 1), "median": _finite(np.median(centroid), 1)},
+                "spectral_rolloff85_hz": {"mean": _finite(np.mean(rolloff), 1), "median": _finite(np.median(rolloff), 1)},
+                "spectral_bandwidth_hz": {"mean": _finite(np.mean(bandwidth), 1)},
+                "spectral_flatness": {"mean": flat_mean},
+                "zero_crossing_rate": {"mean": _finite(np.mean(zcr), 5)},
+                "harmonic_to_percussive_ratio": hpr,
+                "mfcc_means": [_finite(v, 3) for v in np.mean(mfcc, axis=1)],
+            },
+            "character": character,
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
 # 7. Existing Noobia nexus_hear (:5052) -> Whisper STT + AST AudioSet events
 # ---------------------------------------------------------------------------
 
@@ -761,6 +971,17 @@ ADAPTERS: Dict[str, AdapterMeta] = {
         kind="measurement",
         description="Spectral centroid, rolloff, bandwidth, flatness, ZCR, HPR, onset rate, MFCCs",
         runner=_run_librosa,
+    ),
+    "sound_analysis": AdapterMeta(
+        name="sound_analysis",
+        category="sound",
+        profile="sound",
+        tool="librosa+scipy",
+        model="welch-onset-envelope-mfcc",
+        license="ISC + BSD-3",
+        kind="measurement",
+        description="General sound analysis: loudness envelope over time, onset timestamps/rhythm, dominant peaks & 50/60 Hz mains hum, spectrum bands, and MFCC timbre",
+        runner=_run_sound_analysis,
     ),
     "nexus_hear": AdapterMeta(
         name="nexus_hear",

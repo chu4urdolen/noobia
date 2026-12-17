@@ -42,14 +42,19 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+SOUND_PROFILE_ADAPTERS = ("ffmpeg_loudness", "sox_quality", "sound_analysis", "nexus_hear")
+
+
 def select_adapters(profile: str = "full", requested: Optional[Sequence[str]] = None) -> List[str]:
     if requested:
         return [a.strip() for a in requested if a.strip()]
     if profile == "quick":
         return [name for name, m in ADAPTERS.items() if m.profile == "quick"]
     if profile == "full":
-        return list(ADAPTERS.keys())
-    raise ValueError(f"Unknown profile '{profile}'; choose 'quick' or 'full'")
+        return [name for name, m in ADAPTERS.items() if m.profile in ("quick", "full")]
+    if profile == "sound":
+        return [name for name in SOUND_PROFILE_ADAPTERS if name in ADAPTERS]
+    raise ValueError(f"Unknown profile '{profile}'; choose 'quick', 'full', or 'sound'")
 
 
 def _build_description(report: Dict[str, Any]) -> Dict[str, Any]:
@@ -108,6 +113,44 @@ def _build_description(report: Dict[str, Any]) -> Dict[str, Any]:
         top_a = accents[0]["top_predictions"][0]
         parts.append(f"top accent signal: {top_a['label']} ({top_a['score']:.2f})")
 
+    sound = report.get("sound") or {}
+    if sound and (report.get("profile") == "sound" or med is None):
+        s_parts: List[str] = []
+        sounds = (report.get("events") or {}).get("all_sounds") or []
+        if sounds:
+            top_ev = ", ".join(f"{e['label']} ({e['score']:.2f})" for e in sounds[:3])
+            s_parts.append(f"likely sounds: {top_ev}")
+        chars = sound.get("character") or []
+        if chars:
+            s_parts.append(f"character: {', '.join(chars)}")
+        env = sound.get("loudness_envelope") or {}
+        if env.get("mean_dbfs") is not None:
+            s_parts.append(
+                f"loudness {env['mean_dbfs']:.1f} dBFS mean (range {env.get('min_dbfs')}..{env.get('max_dbfs')} dBFS, peak at {env.get('peak_t_s')}s)"
+            )
+        ons = sound.get("onsets") or {}
+        if ons.get("count") is not None:
+            s_parts.append(f"{ons['count']} onsets ({ons.get('rate_per_sec', 0)}/s, {ons.get('regularity', 'none')})")
+        th = sound.get("tones_and_hum") or {}
+        if th.get("hum_detected"):
+            s_parts.append(f"{th['hum_hz']} Hz mains hum (+{th.get('hum_prominence_db')} dB)")
+        elif th.get("dominant_pitch_hz") is not None:
+            s_parts.append(f"dominant pitch ~{th['dominant_pitch_hz']:.1f} Hz")
+        elif th.get("dominant_peaks_hz"):
+            pk0 = th["dominant_peaks_hz"][0]
+            s_parts.append(f"strongest spectral peak {pk0['hz']:.1f} Hz (+{pk0['prominence_db']:.1f} dB)")
+        bands = (sound.get("spectrum") or {}).get("bands_pct") or {}
+        if bands:
+            top_b = max(bands.items(), key=lambda kv: kv[1])
+            s_parts.append(f"most energy in {top_b[0]} ({top_b[1]:.1f}%)")
+        if s_parts:
+            return {
+                "kind": "generated_summary",
+                "method": "deterministic_sound_synthesis",
+                "text": "; ".join(s_parts),
+                "audio_llm_status": "not_loaded (RTX 5090 reserved for Qwen; optional local audio-LLM adapter can be enabled later)",
+            }
+
     summary = "; ".join(parts) if parts else "Insufficient speech features for acoustic summary."
     return {
         "kind": "generated_summary",
@@ -163,6 +206,7 @@ def analyse_audio(
     praat = _out("parselmouth_acoustics")
     smile = _out("opensmile_egemaps")
     lib = _out("librosa_spectral")
+    snd = _out("sound_analysis")
     hear = _out("nexus_hear")
     acc_e5 = _out("accent_english5")
     acc_yl = _out("accent_ylacombe")
@@ -226,6 +270,8 @@ def analyse_audio(
     }
 
     # Acoustics (direct measurements)
+    snd_spec = snd.get("spectrum") or {}
+    snd_ons = snd.get("onsets") or {}
     acoustics = {
         "kind": "measurement",
         "f0": praat.get("f0"),
@@ -233,12 +279,20 @@ def analyse_audio(
         "jitter_local_pct": praat.get("jitter_local_pct"),
         "shimmer_local_pct": praat.get("shimmer_local_pct"),
         "hnr_db": praat.get("hnr_db"),
-        "spectral_centroid_hz": lib.get("spectral_centroid_hz"),
-        "spectral_rolloff85_hz": lib.get("spectral_rolloff85_hz"),
-        "spectral_bandwidth_hz": lib.get("spectral_bandwidth_hz"),
-        "spectral_flatness": lib.get("spectral_flatness"),
-        "harmonic_to_percussive_ratio": lib.get("harmonic_to_percussive_ratio"),
-        "onset_rate_per_sec": lib.get("onset_rate_per_sec"),
+        "spectral_centroid_hz": lib.get("spectral_centroid_hz") or snd_spec.get("spectral_centroid_hz"),
+        "spectral_rolloff85_hz": lib.get("spectral_rolloff85_hz") or snd_spec.get("spectral_rolloff85_hz"),
+        "spectral_bandwidth_hz": lib.get("spectral_bandwidth_hz") or snd_spec.get("spectral_bandwidth_hz"),
+        "spectral_flatness": lib.get("spectral_flatness") or snd_spec.get("spectral_flatness"),
+        "harmonic_to_percussive_ratio": (
+            lib.get("harmonic_to_percussive_ratio")
+            if lib.get("harmonic_to_percussive_ratio") is not None
+            else snd_spec.get("harmonic_to_percussive_ratio")
+        ),
+        "onset_rate_per_sec": (
+            lib.get("onset_rate_per_sec")
+            if lib.get("onset_rate_per_sec") is not None
+            else snd_ons.get("rate_per_sec")
+        ),
         "egemaps_summary": smile.get("summary"),
     }
 
@@ -315,6 +369,7 @@ def analyse_audio(
         "phonetics": phonetics,
         "expression": expression,
         "events": events,
+        "sound": snd or None,
         "description": None,
         "adapter_results": adapter_results,
         "warnings": warnings,
@@ -343,6 +398,79 @@ def _delta(a: Optional[float], b: Optional[float], ndigits: int = 2) -> Optional
     return round(b - a, ndigits)
 
 
+def compare_sounds(
+    path_a: str | Path,
+    path_b: str | Path,
+) -> Dict[str, Any]:
+    """Compare two general sound recordings: MFCC similarity, loudness, spectrum, onsets, hum, and sound events."""
+    rep_a = analyse_audio(path_a, profile="sound")
+    rep_b = analyse_audio(path_b, profile="sound")
+
+    snd_a = rep_a.get("sound") or {}
+    snd_b = rep_b.get("sound") or {}
+    env_a = snd_a.get("loudness_envelope") or {}
+    env_b = snd_b.get("loudness_envelope") or {}
+    spec_a = snd_a.get("spectrum") or {}
+    spec_b = snd_b.get("spectrum") or {}
+    ons_a = snd_a.get("onsets") or {}
+    ons_b = snd_b.get("onsets") or {}
+    th_a = snd_a.get("tones_and_hum") or {}
+    th_b = snd_b.get("tones_and_hum") or {}
+
+    mfcc_a = [v for v in (spec_a.get("mfcc_means") or []) if v is not None]
+    mfcc_b = [v for v in (spec_b.get("mfcc_means") or []) if v is not None]
+    mfcc_sim = _cosine_similarity(mfcc_a, mfcc_b) if (len(mfcc_a) == len(mfcc_b) and mfcc_a) else None
+
+    bands_a = spec_a.get("bands_pct") or {}
+    bands_b = spec_b.get("bands_pct") or {}
+    band_deltas = {
+        k: _delta(bands_a.get(k), bands_b.get(k), 1)
+        for k in sorted(set(bands_a.keys()) | set(bands_b.keys()))
+    }
+
+    ev_a = [e["label"] for e in ((rep_a.get("events") or {}).get("all_sounds") or [])[:5] if e.get("label")]
+    ev_b = [e["label"] for e in ((rep_b.get("events") or {}).get("all_sounds") or [])[:5] if e.get("label")]
+    set_a, set_b = set(ev_a), set(ev_b)
+
+    deltas = {
+        "mean_rms_dbfs_delta": _delta(env_a.get("mean_dbfs"), env_b.get("mean_dbfs"), 1),
+        "max_rms_dbfs_delta": _delta(env_a.get("max_dbfs"), env_b.get("max_dbfs"), 1),
+        "loudness_lufs_delta": _delta(
+            (rep_a.get("quality") or {}).get("integrated_loudness_lufs"),
+            (rep_b.get("quality") or {}).get("integrated_loudness_lufs"),
+            1,
+        ),
+        "spectral_centroid_hz_delta": _delta(
+            (spec_a.get("spectral_centroid_hz") or {}).get("median"),
+            (spec_b.get("spectral_centroid_hz") or {}).get("median"),
+            1,
+        ),
+        "onset_rate_per_sec_delta": _delta(ons_a.get("rate_per_sec"), ons_b.get("rate_per_sec"), 2),
+        "dominant_pitch_hz_delta": _delta(th_a.get("dominant_pitch_hz"), th_b.get("dominant_pitch_hz"), 1),
+        "band_pct_deltas_b_minus_a": band_deltas,
+    }
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "analysed_at": _now_iso(),
+        "profile": "sound",
+        "mfcc_cosine_similarity": mfcc_sim,
+        "similarity_note": "13-MFCC cosine similarity (-1 to 1; higher means closer overall acoustic timbre).",
+        "sound_deltas_b_minus_a": deltas,
+        "events_comparison": {
+            "shared": [x for x in ev_a if x in set_b],
+            "only_in_a": [x for x in ev_a if x not in set_b],
+            "only_in_b": [x for x in ev_b if x not in set_a],
+        },
+        "hum_comparison": {
+            "a": {"detected": th_a.get("hum_detected"), "hz": th_a.get("hum_hz")},
+            "b": {"detected": th_b.get("hum_detected"), "hz": th_b.get("hum_hz")},
+        },
+        "sound_a": rep_a,
+        "sound_b": rep_b,
+    }
+
+
 def compare_voices(
     path_a: str | Path,
     path_b: str | Path,
@@ -351,6 +479,8 @@ def compare_voices(
     synthetic_hint: bool = False,
 ) -> Dict[str, Any]:
     """Analyse two audio samples and compute acoustic deltas + voice embedding similarity."""
+    if profile == "sound":
+        return compare_sounds(path_a, path_b)
     rep_a = analyse_audio(path_a, profile=profile, synthetic_hint=synthetic_hint, include_embedding_vector=True)
     rep_b = analyse_audio(path_b, profile=profile, synthetic_hint=synthetic_hint, include_embedding_vector=True)
 
@@ -535,7 +665,8 @@ def format_text_report(report: Dict[str, Any]) -> str:
     f0 = ac.get("f0") or {}
     form = ac.get("formants") or {}
 
-    lines = ["AURIS / Voice report"]
+    is_sound = report.get("profile") == "sound" and bool(report.get("sound"))
+    lines = ["AURIS / Sound report" if is_sound else "AURIS / Voice report"]
     dur = meta.get("duration_s")
     dur_str = f"{dur:.2f} s" if dur is not None else "unknown"
     sr = meta.get("sample_rate_hz")
@@ -601,6 +732,43 @@ def format_text_report(report: Dict[str, Any]) -> str:
     if tr.get("text"):
         lines.append(f"Transcript: \"{tr['text']}\"")
 
+    if report.get("sound"):
+        snd = report["sound"]
+        env = snd.get("loudness_envelope") or {}
+        ons = snd.get("onsets") or {}
+        th = snd.get("tones_and_hum") or {}
+        spec = snd.get("spectrum") or {}
+        all_ev = (report.get("events") or {}).get("all_sounds") or []
+        if all_ev:
+            ev_str = ", ".join(f"{e['label']} ({e['score']:.2f})" for e in all_ev[:5])
+            lines.append(f"Sound events: {ev_str}")
+        if snd.get("character"):
+            lines.append(f"Character: {', '.join(snd['character'])}")
+        if env.get("mean_dbfs") is not None:
+            lines.append(
+                f"Loudness over time ({env.get('bin_s')}s bins): mean {env['mean_dbfs']} dBFS, "
+                f"min {env.get('min_dbfs')} / max {env.get('max_dbfs')} dBFS (dynamic range {env.get('dynamic_range_db')} dB, "
+                f"peak at {env.get('peak_t_s')}s, active {round((env.get('active_fraction') or 0)*100)}%)"
+            )
+        if ons.get("count") is not None:
+            t_preview = ", ".join(f"{t}s" for t in (ons.get("times_s") or [])[:10])
+            t_txt = f" [{t_preview}]" if t_preview else ""
+            lines.append(
+                f"Onsets: {ons['count']} ({ons.get('rate_per_sec')}/s, regularity={ons.get('regularity')}, "
+                f"median IOI={ons.get('median_ioi_s')}s){t_txt}"
+            )
+        if th.get("hum_detected"):
+            lines.append(f"Mains hum: detected at {th['hum_hz']} Hz (+{th.get('hum_prominence_db')} dB)")
+        if th.get("dominant_pitch_hz") is not None:
+            lines.append(f"Dominant pitch: {th['dominant_pitch_hz']} Hz")
+        if th.get("dominant_peaks_hz"):
+            pk_str = ", ".join(f"{p['hz']} Hz (+{p['prominence_db']} dB)" for p in th["dominant_peaks_hz"][:5])
+            lines.append(f"Spectral peaks: {pk_str}")
+        bands = spec.get("bands_pct") or {}
+        if bands:
+            b_str = ", ".join(f"{k}={v}%" for k, v in bands.items())
+            lines.append(f"Spectrum bands: {b_str}")
+
     desc = (report.get("description") or {}).get("text")
     if desc:
         lines.append(f"Audio description: {desc}")
@@ -621,7 +789,31 @@ def format_text_report(report: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def format_sound_compare_report(comp: Dict[str, Any]) -> str:
+    a = comp["sound_a"]
+    b = comp["sound_b"]
+    d = comp["sound_deltas_b_minus_a"]
+    ev = comp.get("events_comparison") or {}
+    lines = [
+        "AURIS / Sound comparison",
+        f"Clip A: {(a.get('audio_metadata') or {}).get('filename')}  vs  Clip B: {(b.get('audio_metadata') or {}).get('filename')}",
+        f"Timbre (MFCC) cosine similarity: {comp.get('mfcc_cosine_similarity') if comp.get('mfcc_cosine_similarity') is not None else 'n/a'}",
+        "Sound deltas (B - A):",
+        f"  Mean RMS: {d.get('mean_rms_dbfs_delta')} dB | Max RMS: {d.get('max_rms_dbfs_delta')} dB | LUFS: {d.get('loudness_lufs_delta')} | Centroid: {d.get('spectral_centroid_hz_delta')} Hz | Onset rate: {d.get('onset_rate_per_sec_delta')}/s",
+        f"  Shared events: {', '.join(ev.get('shared') or []) or 'none'} | Only A: {', '.join(ev.get('only_in_a') or []) or 'none'} | Only B: {', '.join(ev.get('only_in_b') or []) or 'none'}",
+        "",
+        "--- Clip A ---",
+        format_text_report(a),
+        "",
+        "--- Clip B ---",
+        format_text_report(b),
+    ]
+    return "\n".join(lines)
+
+
 def format_compare_report(comp: Dict[str, Any]) -> str:
+    if comp.get("profile") == "sound":
+        return format_sound_compare_report(comp)
     a = comp["voice_a"]
     b = comp["voice_b"]
     d = comp["acoustic_deltas_b_minus_a"]

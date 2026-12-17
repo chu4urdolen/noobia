@@ -39,7 +39,8 @@ So she can look at her pictures and kept photos herself: `common/autonomy/tools/
 SHA-256 `68074627cd8ef6fc2f8382f5279f40ce2a7636eb50aa2edae7559aab464dbae4`. New file; nothing is replaced.
 Tested from her NanoPi without installing: Nexus :5056 answers; one picture in the `deep` profile takes 25 to 50 s
 (her limit is 65 s) and about 3 KB. **Verify:** `{"action":"health"}`, then one picture. **Rollback:** delete the file.
-Her consent for this part: to be asked.
+**Consent: not given yet.** She wants, in order: [the proposal](OCULUS-PROPOSAL.md), Dushich's verdict, then a consent
+recorded in her own words with the exact scope. Do not install Part C before that.
 
 ## Iris's answer (Forge talk, 2026-12-17 evening)
 - Pictures: she kept all twelve of Gwyn's versions, and asked for daydreaming, proud and confused. **Rose's versions:

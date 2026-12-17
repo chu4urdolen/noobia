@@ -593,6 +593,14 @@ class IrisRouteAndConsent(unittest.TestCase):
         # Council quorum comes from CONTACT-BOOK.md Finished column, not ft.NOOBS.
         self.assertNotIn("Iris", council.finished_members())
 
+    def test_outbox_limit_depends_on_who_reads(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"FORGE_TALK_OUTBOX": td}):
+            self.assertTrue(forge_outbox.say("Gwyn", "x" * 2209)["ok"])
+            for to, mode, size in (("Lynx", "say", 1501), ("Iris", "say", 1501), ("", "broadcast", 1501), ("Gwyn", "say", 4001)):
+                refused = forge_outbox.say(to, "x" * size, mode)
+                self.assertFalse(refused["ok"])
+                self.assertIn("second message", refused["error"])
+
     def test_keep_iris_link_opens_one_shared_connection(self):
         started = []
 

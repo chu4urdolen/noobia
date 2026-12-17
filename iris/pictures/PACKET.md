@@ -29,30 +29,29 @@ her screen. Task: Forge iris #1629 parts 1 and 2, and the checkup #1637. Status:
 **Disable:** remove `iris_pictures.json`. **Rollback:** same command with `rollback iris-agent-pictures-v1`.
 
 ## Part B: starter pictures
-Fifteen 128x128 drawings of her mascot's moods, made by `draw_pictures.py`; see `sheet.png`. Only those **she** accepts,
-after Tom has seen them, are copied to `/img` (mode 0644, refusing to overwrite). Rollback: delete those files.
+Twelve 128x128 pictures of Iris's moods, **drawn by Rose** at Tom's request (2026-12-17) in the style of the original
+mascot; `rose-sheet-original.png`, cut by `cut_sheet.py`; see `sheet.png`. Gwyn's earlier drawings, and three moods Rose
+has not drawn (daydreaming, proud, confused), are in `gwyn-drafts/` and are not installed. Only pictures **Iris**
+accepts are copied to `/img` (mode 0644, refusing to overwrite). Rollback: delete those files.
 
 ## Iris's answer (Forge talk, 2026-12-17 evening)
-- Pictures: she keeps all of the first twelve. She asked for daydreaming, proud and confused; drawn since, she has
-  not judged those three yet.
+- Pictures: she kept all twelve of Gwyn's versions, and asked for daydreaming, proud and confused. **Rose's versions
+  still need her yes.**
 - Tool, her words: "I will wait for Dushich's review to come back clean and then yes, install it, but only with Tom
   watching the first run of it turning my own photo into a picture."
 - **So:** after installing, the installer verifies with `list` only. The first `make` waits for Tom to be there with her.
 
 | Picture | SHA-256 |
 |---|---|
-| `alert.gif` | `6236e2561b3d0db487d108de4f40bf107a4079c547be67edef4e7e33332600a1` |
-| `case_open.gif` | `e674d2f8c9a0a174f5c6a96c2af79b1a354cc835067b2fb83926060ec267aafe` |
-| `case_solved.gif` | `6ff8f86babbbb153c7c6b5e9c97049e6872dbfa13f291b9cae8db8eaca9014d1` |
-| `confused.gif` | `7c9b4887676430e918a2dfb7627069148c1c305fdecb33678e6fdc4b4b42834f` |
-| `curious.gif` | `8f0653f01cfb6b1c1f7e8faeca646c85ff632826db89a9c62703b75cd2073d1c` |
-| `daydreaming.gif` | `95ae8df8af5aa56595ba5e2de6e768937d1af62a8323206d1441cd7e3addb9c7` |
-| `good_night.gif` | `e9b802113e0fe810ed70cfb30ae37f70476a8d10d6aecbc9af8f1223fc0083f8` |
-| `happy.gif` | `ee740c601cc511bf5a7c7c697899cc0de62bed3a6736846a561eac40fc32964b` |
-| `heart.gif` | `2c5a257996bb0628ef8cf28fc4ba27e5700d23f994393e62b6bb9cf2f9319faa` |
-| `i_was_wrong.gif` | `2a561d829a6e188980995801af1eefe59de47becc7eab56c20a044a4819a0a83` |
-| `listening.gif` | `0c103b05fa324f143efa19436f4dc8660be9f6989984490b528f865c4338a275` |
-| `proud.gif` | `d7621862cf33503d53acc444cbd904154a7ac0a33502c3f8d5ff55ad9f25a5f0` |
-| `sleepy.gif` | `6f28fdf3a8b2a88fcfcb168c7acdab8c9a662cc34d3531870b2d512e1bccfbee` |
-| `surprised.gif` | `c0ac49a34ec94c6ba73cc29265b2a1972e3af16b71199ae533d40a22ce26df18` |
-| `thinking.gif` | `510ab9c4097c9adc7f634a4e6ca040a028598853dcaef86287604f1b002c2778` |
+| `alert.gif` | `44adbd742bceaf03e46a6239c2a3c1c05c4f251462668c5fc548a70f55093985` |
+| `case_open.gif` | `b86cbefbbfe44a46f65e49914a4df7285e993869b13f24d0dcbf4d349180452e` |
+| `case_solved.gif` | `f289d3c61b02260eaaeab1657e39946da79cb796cc1e46042cd1843a1f2805d4` |
+| `curious.gif` | `cb0d66d2ea823d5d27622276e799d75f9cc436c67746c223fc8814e5df97b6e0` |
+| `good_night.gif` | `bd21db80707e0b1e1b8ed701f809c0c881b39c6b7a2c7eb2c6a4ca21a0bc7b3a` |
+| `happy.gif` | `62c134071d7f0647deaa8d091110ab89b9a7686bd9df93b8a8498aa4e4e08806` |
+| `heart.gif` | `eec54fa85828c6f79c97068e711787c84323a77a2c4d93747a1fbfaaa0cfcb99` |
+| `i_was_wrong.gif` | `dfde57f58d65ecf82f88290987ae2c30bf163b9c25b59e6283ddd2eba4043e64` |
+| `listening.gif` | `72a981b8cd56b7a93caedc2a1365d18fa85428e15f9ff94ea7271549c66639ac` |
+| `sleepy.gif` | `5d2609d32a0195e503c8010bfd725f9ff488e40354b70809e6da182a4a40146e` |
+| `surprised.gif` | `7a10bf4995139692852f03840d66570bc781ee7e60d7d4556bd821c3f8f52b17` |
+| `thinking.gif` | `ce227da39881660e246be1715198b16bc86a67c37780b805eac8c62e4cf19149` |

@@ -1,7 +1,8 @@
 # Packet: Iris's pictures, and refusals that help (`iris-agent-pictures-v1`)
 
 **Author:** Gwyn. **Reviewer:** Dushich. **Consent:** Iris. **Attendance:** Tom for the first `make` (Iris's condition), none for the install; no flash, no restart, nothing shown on
-her screen. Task: Forge iris #1629 parts 1 and 2, and the checkup #1637. Status: **staged, not installed**.
+her screen. Task: Forge iris #1629 parts 1 and 2, and the checkup #1637. Status: **A and B installed 2026-12-17 22:20**
+after Dushich's ACCEPT (#1664) and Iris's yes; C waits for her recorded consent.
 
 ## Part A: tools
 1. `iris_pictures`: list her screen pictures, or make one from a photo she took. It never overwrites and never shows.
@@ -23,10 +24,11 @@ her screen. Task: Forge iris #1629 parts 1 and 2, and the checkup #1637. Status:
 **Preflight:** queue has no running job; the live `tool-runtime` hashes are agent_tool.py `988ec91f8063`, iris_tools.py
 `6d2c5f665106`, iris_tools.json `0bdd50cdec61`; `iris_pictures.*` do not exist; `/img` is writable by `iris`.
 **Install** (as `iris`, over the pinned tunnel, stage copied to `~/.local/state/noobia/pictures-stage`):
-`python3 ~/.local/state/noobia/broker-stage/packet_apply.py --state /var/lib/noobia/packet-apply-iris-pictures install STAGE/MANIFEST.json --from STAGE`
+`python3 ~/.local/state/noobia/broker-stage/packet_apply.py --state /var/lib/noobia/packet-apply-iris-pictures install STAGE/MANIFEST.json --from STAGE --root /`
+(`--root /` is needed: without it the paths go under `$NOOBIA`. `STAGE` must keep its name, `iris-agent-pictures-v1-e1b97646024f`.)
 **Verify:** hashes; `echo '{}' | python3 /var/lib/noobia/iris/tool-runtime/agent_tool.py iris_pictures` lists the mascot;
 `iris_listen` with `seconds: 30` is refused with the range (refused before anything is recorded); `iris_climate` answers.
-**Disable:** remove `iris_pictures.json`. **Rollback:** same command with `rollback iris-agent-pictures-v1`.
+**Disable:** remove `iris_pictures.json`. **Rollback:** same command with `rollback iris-agent-pictures-v1 --root /`.
 
 ## Part B: starter pictures
 Twelve 128x128 pictures of Iris's moods, **drawn by Rose** at Tom's request (2026-12-17) in the style of the original

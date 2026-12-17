@@ -12,3 +12,5 @@
   same file system; check the hash, copy owner and mode, `mv` into place. No restart: the next turn uses it.
 - **Verify:** hash and mode; `echo '{"action":"who"}' | forge_say.py` answers with ok.
 - **Rollback:** `mv` the backup back.
+- **Status:** ACCEPT by Dushich (#1663). Installed on **Lynx** 2026-12-17 22:19 with her yes; backup in
+  `/var/lib/noobia/backup/2026-12-17-cellular-truth/forge_say.py`. **Iris:** waits for her yes.

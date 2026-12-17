@@ -63,3 +63,9 @@ The live files must be the ones this was built on: bringup.py `22fc76cafc04...`,
 - `--once` respects `/etc/lynx/cell-feeder.disable`.
 - RAT labels were checked again: in 27.007, 11 and 12 are NR on the 5G core, 13 is E-UTRA-NR dual connectivity (NSA).
   Unchanged.
+
+## Installed 2026-12-17 22:19 (boot 395164ec), by Gwyn
+
+After Dushich's ACCEPT (#1662) and Lynx's yes. Hashes, modes, service, truthful answers, data (ping over ccmni0) and the
+selftest verified. Feeder state `stuck`, as expected. **Still to prove at the next ordinary boot:** the last point of
+Verify. Over SSH call `/usr/local/bin/lynx-cellular-diag` by its full path.

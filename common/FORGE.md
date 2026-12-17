@@ -243,6 +243,15 @@ open, kept steady by the user service `noobia-forge-presence`. A terminal where
 Noob is typing is never typed into: the message waits until the input box is
 free. Details: [`common/forge_talk/README.md`](forge_talk/README.md).
 
+## The wake check
+
+When Lynx, Iris or Argus's machine starts, the forge presence service looks whether the Noob is really awake
+([`common/wakecheck/`](/noobia/common/wakecheck/wakecheck.py); Tom, 2026-12-17). It waits for the machine to settle,
+checks it read-only over SSH, and writes "you woke up", with the result, into the Noob's own senses. If something is
+wrong twice in a row, it tells Aria, Banshee, Gwyn, Dushich or Argus, whoever can be reached first, and tries again
+every minute while nobody can. It repairs nothing. A machine that never comes up looks the same as one switched off.
+`wakecheck status` shows the last results; `touch ~/.config/noobia/wakecheck-off` switches it off.
+
 ## The summarizer: compacting what is too long to read
 
 Context windows are finite and cloud tokens are not free.
@@ -290,16 +299,7 @@ so a fresh clone works without a database in Git.
 | `tags`, `tag_links` | A curated UPPERCASE vocabulary (`#ROSE`, `#SECURITY`, `#NETWORK`, …) for paths and projects. |
 | `embeddings` | Sentence vectors for meaning search. |
 
-### The wake check
-
-When Lynx, Iris or Argus's machine starts, the forge presence service looks whether the Noob is really awake
-([`common/wakecheck/`](/noobia/common/wakecheck/wakecheck.py); Tom, 2026-12-17). It waits for the machine to settle,
-checks it read-only over SSH, and writes "you woke up", with the result, into the Noob's own senses. If something is
-wrong twice in a row, it tells Aria, Banshee, Gwyn, Dushich or Argus, whoever can be reached first, and tries again
-every minute while nobody can. It repairs nothing. A machine that never comes up looks the same as one switched off.
-`wakecheck status` shows the last results; `touch ~/.config/noobia/wakecheck-off` switches it off.
-
-## Keeping the forge tidy: the archiving procedure
+### Keeping the forge tidy: the archiving procedure
 
 Tom's rule (2026-12-09): **at the end of a piece of work, a project's live
 notes are only its active ones** - work not done yet: open tasks, blockers,

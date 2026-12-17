@@ -1,6 +1,8 @@
 # Iris's Auris general sound analysis tool: install packet `iris-auris-sound-v1`
 
-Date: 2026-12-18 · Author: Banshee · Reviewer: Banshee's Helper Dushich, **ACCEPT** (Forge #1704) · Iris: **pending consent** · Status: **reviewed ACCEPT, staged offline, awaiting Iris's consent**
+Date: 2026-12-18 · Author: Banshee · Reviewer: Banshee's Helper Dushich, **ACCEPT** (Forge #1704) · Iris: **approved** (2026-12-18) · Installer: Banshee
+
+**Status: installed and verified on Neo (2026-12-18).**
 
 ## Why (Forge #1684 / #1691)
 
@@ -67,6 +69,8 @@ cd /home/iris/iris-noobia && export NOOB_CONFIG=$PWD/noob.json NOOBIA_CONTACT_BO
 ```
 
 Expect `cf6a6fb05b4a6e1ead480c5aefc4d78652a036efaabef908062e557a982d4e6f`, `755 iris:iris`, `True`, and `{"ok": true, ... "status": "ok"}`.
+
+**Live result, 2026-12-18:** Installed via `packet_apply` (`ok: true`, `auris_sound.py: created`), zero restarts. Verified SHA-256 `cf6a6fb05b4a6e1ead480c5aefc4d78652a036efaabef908062e557a982d4e6f`, `755 iris:iris`, `agent.Catalog()` discovered `auris_sound` (`True`), and live `auris_sound(action="health")` returned `{"ok": true, "result": {"status": "ok", "adapters": 12, ...}}`.
 
 ## Disable and rollback
 

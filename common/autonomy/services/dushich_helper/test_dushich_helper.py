@@ -108,6 +108,7 @@ class TestVMAuthoringKind(unittest.TestCase):
             (workdir / "gentle_pulse.asm.txt").write_text("; annotated listing\n", encoding="utf-8")
             (workdir / "LOAD_PLAN.md").write_text("# LOAD_PLAN (DRAFT ONLY)\n", encoding="utf-8")
             seen["kind"] = kwargs.get("kind")
+            seen["timeout_s"] = timeout_s
             return {"ok": True, "summary": f"DRAFT-ONLY vm draft for {noob}", "files": []}
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -139,6 +140,8 @@ class TestVMAuthoringKind(unittest.TestCase):
                 self.assertEqual(final["status"], "done")
                 self.assertEqual(final["kind"], "vm")
                 self.assertEqual(seen.get("kind"), "vm")
+                self.assertGreater(seen.get("timeout_s", 0), store.timeout_s)
+                self.assertEqual(seen.get("timeout_s"), store.vm_timeout_s)
             finally:
                 server.shutdown()
                 server.server_close()
@@ -151,6 +154,9 @@ class TestVMAuthoringKind(unittest.TestCase):
         self.assertIn("load_plan.md", joined)
         self.assertIn(".hex", joined)
         self.assertIn("asm.txt", joined)
+        self.assertIn("noob_vm_asm.py", joined)
+        self.assertIn("vm.md", joined)
+        self.assertIn("first draft early", joined)
         self.assertIn("never load, flash, reboot", joined)
 
     def test_unknown_kind_still_rejected(self):

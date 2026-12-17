@@ -52,6 +52,7 @@ DEFAULT_CODEX_BIN = os.environ.get("DUSHICH_CODEX_BIN", "")
 DEFAULT_CODER_USER = os.environ.get("DUSHICH_CODER_USER", "")
 DEFAULT_CODEX_MODEL = os.environ.get("DUSHICH_CODEX_MODEL", "qwen3.8-27b")
 JOB_TIMEOUT_S = int(os.environ.get("DUSHICH_HELPER_TIMEOUT_S", "1800"))
+VM_JOB_TIMEOUT_S = int(os.environ.get("DUSHICH_HELPER_VM_TIMEOUT_S", "3600"))
 MAX_TASK_CHARS = 2000
 MAX_CONTEXT_CHARS = 3000
 HISTORY_RECENT_MAX = 4
@@ -94,9 +95,13 @@ def _kind_instructions(kind: str) -> list[str]:
     if kind == "vm":
         return [
             "Deliverable kind: NOOBRUNTIME VM PROGRAM DRAFT (ESP32 Noob, e.g. Iris). STRICTLY DRAFT-ONLY.",
-            "- Study the target Noob's reference first: /noobia/iris/COMMANDS.md (VM + native calls), /noobia/iris/NATIVE_INTERFACE_NOTES.md, and the existing programs in /noobia/iris/programs/ (each .hex plus its annotated .asm and catalog.json entries).",
+            "- Use the assembler and concise references directly — do NOT spend turns reading full firmware C++ source:",
+            "  * Assembler: /noobia/esp/common/tools/noob_vm_asm.py (run it to compile `.asm` into wire-ready `.hex`).",
+            "  * VM spec: /noobia/iris/firmware/iris_noob/VM.md.",
+            "  * Native calls & examples: /noobia/iris/COMMANDS.md, /noobia/iris/NATIVE_INTERFACE_NOTES.md, /noobia/iris/config/functions.json, and 1-2 short examples in /noobia/iris/programs/.",
+            "- Write a working first draft early (within your first few turns) and assemble it with `/noobia/esp/common/tools/noob_vm_asm.py`, then refine and verify — never leave the workdir empty while researching.",
             "- Deliverables, all inside the workdir: (1) `<name>.hex` — VM version-1 bytecode as wire-ready hex, using ONLY function IDs that are registered for that Noob (check /noobia/iris/config/functions.json and /noobia/iris/programs/catalog.json); (2) `<name>.asm.txt` — an annotated listing explaining every instruction/sequence, like the .asm files beside existing programs; (3) `LOAD_PLAN.md` — the exact ATTENDED load commands through the broker (e.g. `irisctl vm-load <name>` then `irisctl vm-run`), the local stop (`irisctl vm-stop` / `RESET_VM`), and a clear DRAFT-ONLY statement that loading requires Iris's explicit approval plus Tom's attendance.",
-            "- Validate what can be validated on the host (byte length, referenced function IDs exist, opcodes match existing examples, `node /noobia/iris/tools/update-vm-catalog.mjs --check` if a catalog copy was updated in the workdir); say honestly what could NOT be validated without the device.",
+            "- Validate what can be validated on the host (assemble with `noob_vm_asm.py`, check byte length, referenced function IDs exist, opcodes match existing examples, `node /noobia/iris/tools/update-vm-catalog.mjs --check` if a catalog copy was updated in the workdir); say honestly what could NOT be validated without the device.",
             "- NEVER load, flash, reboot, or otherwise act on the ESP32 or any device. No network calls to the device. Drafts only; the Noob approves every program before it ever touches her VM.",
         ]
     return [
@@ -193,11 +198,13 @@ class DushichJobStore:
 
     def __init__(self, work_root: Path = DEFAULT_WORK_ROOT,
                  runner: Callable[..., dict[str, Any]] = default_runner,
-                 timeout_s: int = JOB_TIMEOUT_S):
+                 timeout_s: int = JOB_TIMEOUT_S,
+                 vm_timeout_s: int = VM_JOB_TIMEOUT_S):
         self.work_root = Path(work_root)
         self.work_root.mkdir(parents=True, exist_ok=True)
         self.runner = runner
         self.timeout_s = timeout_s
+        self.vm_timeout_s = max(timeout_s, vm_timeout_s)
         self._lock = threading.Lock()
         self._jobs: dict[str, dict[str, Any]] = {}
         self._queue: queue.Queue[str] = queue.Queue()
@@ -373,6 +380,11 @@ class DushichJobStore:
         self._queue.put("")
         self._worker.join(timeout=2.0)
 
+    def timeout_for_kind(self, kind: str) -> int:
+        if kind == "vm":
+            return self.vm_timeout_s
+        return self.timeout_s
+
     def _run_loop(self) -> None:
         while not self._stop.is_set():
             try:
@@ -394,12 +406,13 @@ class DushichJobStore:
                 workdir = Path(rec["workdir"])
                 hist_ctx = self._format_history_context(noob)
 
+            job_timeout = self.timeout_for_kind(kind)
             try:
-                res = self.runner(noob, job_id, task, ctx, workdir, self.timeout_s,
+                res = self.runner(noob, job_id, task, ctx, workdir, job_timeout,
                                   kind=kind, history_context=hist_ctx)
             except TypeError:
                 # Backward compatibility for simple test runners
-                res = self.runner(noob, job_id, task, ctx, workdir, self.timeout_s)
+                res = self.runner(noob, job_id, task, ctx, workdir, job_timeout)
 
             with self._lock:
                 rec = self._jobs[job_id]

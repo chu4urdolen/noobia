@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -12,6 +15,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from common.oculus import SCHEMA_VERSION
 from common.oculus.orchestrator import _compute_agreement, format_text_report
@@ -107,6 +111,35 @@ class TestOculusCore(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_gif_is_read_and_sent_on_as_png(self) -> None:
+        path = Path(self.tmp.name) / "screen.gif"
+        im = Image.new("1", (128, 128), 1)
+        im.paste(0, (0, 0, 64, 128))
+        im.save(path)
+        img, raw = load_image_bgr(path)
+        self.assertEqual(img.shape, (128, 128, 3))
+        self.assertEqual((int(img[5, 5, 0]), int(img[5, 120, 0])), (0, 255))
+        self.assertTrue(raw.startswith(b"\x89PNG"))
+        path.write_bytes(b"GIF89a broken")
+        with self.assertRaises(ImageInputError):
+            load_image_bgr(path)
+
+    def test_dropin_tool_passes_on_the_reason(self) -> None:
+        bad = Path(self.tmp.name) / "bad.gif"
+        bad.write_bytes(b"not a picture")
+        server = ThreadingHTTPServer(("127.0.0.1", 0), OculusHandler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            tool = Path(__file__).resolve().parents[1] / "autonomy/tools/oculus_vision.py"
+            run = subprocess.run([sys.executable, str(tool)], text=True, capture_output=True, timeout=20,
+                                 input=json.dumps({"action": "quality", "image_path": str(bad)}),
+                                 env={**os.environ, "OCULUS_SERVICE_URL": f"http://127.0.0.1:{server.server_port}"})
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("Unsupported or corrupt", json.loads(run.stdout)["error"])
 
     def test_missing_image_raises(self) -> None:
         with self.assertRaises(ImageInputError):

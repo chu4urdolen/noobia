@@ -1,16 +1,32 @@
 """OpenCV image quality assessment, low-light enhancement variants, and scene diff."""
 from __future__ import annotations
 
+import io
 import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
+from PIL import Image
 
 
 class ImageInputError(ValueError):
     """Raised when an input image or video is missing, unreadable, or unsupported."""
+
+
+def _first_frame(raw: bytes) -> Tuple[Optional[np.ndarray], bytes]:
+    """What OpenCV cannot read, Pillow may: GIFs, such as the pictures on Iris's screen. Returned as PNG bytes."""
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            rgba = im.convert("RGBA")                      # the first frame; transparent parts become white
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None, raw
+    flat = Image.new("RGB", rgba.size, "white")
+    flat.paste(rgba, mask=rgba.getchannel("A"))
+    out = io.BytesIO()
+    flat.save(out, "PNG")
+    return cv2.cvtColor(np.asarray(flat), cv2.COLOR_RGB2BGR), out.getvalue()
 
 
 def load_image_bgr(path: str | Path) -> Tuple[np.ndarray, bytes]:
@@ -22,6 +38,8 @@ def load_image_bgr(path: str | Path) -> Tuple[np.ndarray, bytes]:
         raise ImageInputError(f"Image file is empty: {p}")
     arr = np.frombuffer(raw, dtype=np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if img is None or img.size == 0:
+        img, raw = _first_frame(raw)
     if img is None or img.size == 0:
         raise ImageInputError(f"Unsupported or corrupt image file: {p}")
     return img, raw

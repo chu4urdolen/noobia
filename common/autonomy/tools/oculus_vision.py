@@ -58,6 +58,13 @@ def main() -> int:
             raise ValueError(f"Unknown action: {action}")
         print(json.dumps({"ok": True, "result": out}, ensure_ascii=False))
         return 0
+    except urllib.error.HTTPError as exc:          # the service says why; pass that on
+        try:
+            why = json.loads(exc.read(4096).decode("utf-8"))["error"]
+        except (ValueError, KeyError, TypeError, OSError):
+            why = str(exc)
+        print(json.dumps({"ok": False, "error": why}, ensure_ascii=False))
+        return 1
     except (urllib.error.URLError, ValueError, OSError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         return 1

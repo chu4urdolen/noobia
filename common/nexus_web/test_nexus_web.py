@@ -34,6 +34,15 @@ class ParserTest(unittest.TestCase):
         call.assert_called_once()
         submit.assert_called_once_with(argus_bridge._speak_reply, "I keep the record.")
 
+    def test_a_book_not_yet_on_his_pi_says_so(self):
+        for error in ("argus_web_records.py: error: unrecognized arguments: --book", "can't open file: [Errno 2] No such file or directory"):
+            with patch.object(argus_bridge, "call", side_effect=argus_bridge.ArgusUnavailable(error)):
+                self.assertIn("not on Argus's Pi yet", argus_bridge.book()["waiting"])
+                self.assertIn("not on Argus's Pi yet", argus_bridge.poems()["waiting"])
+        with patch.object(argus_bridge, "call", side_effect=argus_bridge.ArgusUnavailable("timed out")):
+            self.assertRaises(argus_bridge.ArgusUnavailable, argus_bridge.book)
+        self.assertRaises(ValueError, argus_bridge.poems, "1; ls")
+
     def test_argus_chat_silent_when_voice_disabled(self):
         with patch.object(argus_bridge, "argus_voice_enabled", return_value=False), \
              patch.object(argus_bridge, "call", return_value={"reply": "I keep the record."}), \
@@ -308,6 +317,15 @@ class ServerTest(unittest.TestCase):
             with urllib.request.urlopen(request, timeout=5) as reply:
                 self.assertTrue(json.load(reply)["closed"])
             new.assert_called_once_with()
+        with patch.object(nexus_web.argus_bridge, "heartbeat", return_value={"open": True}), \
+                patch.object(nexus_web.argus_bridge, "poems", return_value={"poems": []}):
+            import http.client                      # one reused connection, as a browser does it
+            line = http.client.HTTPConnection(self.base.removeprefix("http://"), timeout=5)
+            for method, path, body in (("POST", "heartbeat", "{}"), ("GET", "poems", None)):
+                line.request(method, "/api/v1/argus/" + path, body=body, headers={"Content-Type": "application/json"})
+                reply = line.getresponse()
+                self.assertEqual((reply.status, reply.read()[:1]), (200, b"{"))
+            line.close()
         with patch.object(nexus_web.argus_bridge, "memories", return_value={"items": []}) as memories:
             with urllib.request.urlopen(self.base + "/api/v1/argus/memories?q=Lynx%20rest", timeout=5) as reply:
                 self.assertEqual(json.load(reply)["items"], [])

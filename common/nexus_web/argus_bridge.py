@@ -43,7 +43,7 @@ def _speak_reply(reply: str) -> None:
 
 
 def call(name, *args, payload=None, timeout=20):
-    if name not in ("argus_web_records.py", "argus_web_chat.py"):
+    if name not in ("argus_web_records.py", "argus_web_chat.py", "argus_poems.py"):
         raise ValueError("invalid Argus page command")
     remote = " ".join(shlex.quote(str(part)) for part in
                       ("python3", str(TOOLS / name), *args))
@@ -74,8 +74,23 @@ def memories(query=""):
     return call("argus_web_records.py", "--memories", "--query", query)
 
 
+def shelf(name, *args):
+    """One of his books. Before its tool is on his Pi the page says so in plain words, not with a script's error."""
+    try:
+        return call(name, *args)
+    except ArgusUnavailable as exc:
+        if "unrecognized arguments" in str(exc) or "No such file" in str(exc):
+            return {"waiting": "This book is not on Argus's Pi yet. It opens here after his next update."}
+        raise
+
+
 def book():
-    return call("argus_web_records.py", "--book")
+    return shelf("argus_web_records.py", "--book")
+
+
+def poems(number=None):
+    """The titles in his book of poems, or one whole poem."""
+    return shelf("argus_poems.py", *(["list"] if number is None else ["show", int(number)]))
 
 
 def new_conversation():

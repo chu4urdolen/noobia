@@ -195,6 +195,17 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 except argus_bridge.ArgusUnavailable as exc:
                     self._json(502, {"error": str(exc)})
                 return
+            if path == "/api/v1/argus/poems":
+                if not self._argus_auth():
+                    return
+                from urllib.parse import parse_qs, urlsplit
+                try:
+                    self._json(200, argus_bridge.poems(parse_qs(urlsplit(self.path).query).get("id", [None])[0]))
+                except ValueError:
+                    self._json(400, {"error": "id must be a number"})
+                except argus_bridge.ArgusUnavailable as exc:
+                    self._json(502, {"error": str(exc)})
+                return
             if path in ("/api/v1/argus/ledgers", "/api/v1/argus/book"):
                 if not self._argus_auth():
                     return
@@ -339,6 +350,8 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
         def do_POST(self):  # noqa: N802
             p = self.path.split("?")[0]
             if p in ("/api/v1/argus/heartbeat", "/api/v1/argus/new"):
+                # read the empty "{}" too: left unread, it spoiled the next request on the same connection
+                self.rfile.read(max(0, int(self.headers.get("Content-Length") or 0)))
                 if not self._argus_auth(write=True):
                     return
                 try:

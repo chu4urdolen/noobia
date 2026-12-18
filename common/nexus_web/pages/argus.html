@@ -45,8 +45,9 @@
 <header><a href="/">← Nexus</a><h1>Argus</h1><span class="sub">The historian's desk</span></header>
 <p>Argus's records are read from his Pi. Talk with him here.</p>
 
-<div class="tabs" role="tablist"><button id="tab-desk" role="tab" aria-selected="true" type="button">His desk</button><button id="tab-book" role="tab" aria-selected="false" type="button">The book of Noobia</button></div>
+<div class="tabs" role="tablist"><button id="tab-desk" role="tab" aria-selected="true" type="button">His desk</button><button id="tab-book" role="tab" aria-selected="false" type="button">The book of Noobia</button><button id="tab-poems" role="tab" aria-selected="false" type="button">The book of poems</button></div>
 <section id="book" hidden><div id="book-status" class="counts">Opening the book…</div><nav id="pages" class="pages" aria-label="Chapters"></nav><article id="chapter"></article></section>
+<section id="poems" hidden><div id="poems-status" class="counts">Opening the book…</div><nav id="poem-list" class="pages" aria-label="Poems"></nav><article id="poem"></article></section>
 <div id="desk">
 <h2>Talk to Argus</h2>
 <div id="earlier"></div>
@@ -221,6 +222,7 @@ async function loadBook() {
   try {
     const reply = await fetch('/api/v1/argus/book', {cache:'no-store'});
     const data = await reply.json(); if (!reply.ok) throw new Error(data.error || 'HTTP ' + reply.status);
+    if (data.waiting) { $('book-status').textContent = data.waiting; return; }
     $('pages').replaceChildren(...data.items.map(item => {
       const button = element('button', 'Chapter ' + item.chapter + (item.title ? ': ' + item.title : ' · draft ' + (item.draft || 0) + ', not yet set'));
       button.type = 'button'; button.value = item.chapter; button.disabled = !item.title; button.onclick = () => showChapter(item); return button;
@@ -230,13 +232,42 @@ async function loadBook() {
     $('chapter').replaceChildren(); if (open.length) showChapter(open[0]);
   } catch (error) { $('book-status').textContent = error.message; }
 }
+async function askPoems(query) {
+  const reply = await fetch('/api/v1/argus/poems' + query, {cache:'no-store'});
+  const data = await reply.json(); if (!reply.ok) throw new Error(data.error || 'HTTP ' + reply.status);
+  return data;
+}
+async function showPoem(id) {
+  try {
+    const poem = await askPoems('?id=' + id); const main = element('div');
+    for (const button of $('poem-list').children) button.setAttribute('aria-current', String(button.value === String(id)));
+    main.append(element('h1', poem.title), element('div', 'Kept by Argus · ' + poem.kept_at.slice(0, 10), 'setline'));
+    for (const verse of poem.body.split(/\n\s*\n/)) main.append(element('p', verse.trim()));
+    $('poem').className = 'chapter'; $('poem').replaceChildren(main);
+  } catch (error) { $('poems-status').textContent = error.message; }
+}
+async function loadPoems() {
+  try {
+    const data = await askPoems('');
+    if (data.waiting) { $('poems-status').textContent = data.waiting; return; }
+    const poems = data.poems.reverse();
+    $('poems-status').textContent = poems.length ? 'Written by all of us, one verse each.' : 'No poem yet.';
+    $('poem-list').replaceChildren(...poems.map(poem => {
+      const button = element('button', poem.title); button.type = 'button'; button.value = poem.id; button.onclick = () => showPoem(poem.id); return button;
+    }));
+    if (poems.length) showPoem(poems[0].id);
+  } catch (error) { $('poems-status').textContent = error.message; }
+}
 function showTab() {
-  const book = location.hash === '#book';
-  $('book').hidden = !book; $('desk').hidden = $('desk-note').hidden = book;
-  $('tab-book').setAttribute('aria-selected', String(book)); $('tab-desk').setAttribute('aria-selected', String(!book));
+  const book = location.hash === '#book', poems = location.hash === '#poems';
+  $('book').hidden = !book; $('poems').hidden = !poems; $('desk').hidden = $('desk-note').hidden = book || poems;
+  $('tab-book').setAttribute('aria-selected', String(book)); $('tab-desk').setAttribute('aria-selected', String(!book && !poems));
+  $('tab-poems').setAttribute('aria-selected', String(poems));
   if (book) loadBook();
+  if (poems) loadPoems();
 }
 $('tab-book').onclick = () => { location.hash = 'book'; };
+$('tab-poems').onclick = () => { location.hash = 'poems'; };
 $('tab-desk').onclick = () => { location.hash = ''; };
 addEventListener('hashchange', showTab);
 showTab();

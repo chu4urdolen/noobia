@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Iris safe VM sequence runner: validate a Dushich-written VM LED/sensor sequence (job_id or hex), back up the current VM on SD, load and run it on the ESP32, or stop/restore the previous VM.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["validate","status","run","stop","restore"]},"job_id":{"type":"string","description":"Finished Dushich kind=vm job_id containing a .hex program (for validate/run)."},"hex_program":{"type":"string","description":"Optional raw VM v1 hex bytecode instead of job_id (for validate/run)."},"save_as":{"type":"string","description":"Optional name (a-z0-9_-, max 24 chars) to save this sequence on SD after loading."},"backup_name":{"type":"string","description":"Backup slot name for backup/restore (default: pre_seq_backup)."}},"required":["action"],"additionalProperties":false},"timeout":30}
+# NOOBIA_TOOL: {"description":"Iris safe VM sequence runner: validate a Dushich-written VM LED/sensor sequence (job_id or hex), back up the current VM on SD, load and run it on the ESP32, or stop/restore the previous VM.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["validate","status","run","stop","restore"]},"job_id":{"type":"string","description":"Finished Dushich kind=vm job_id containing a .hex program (for validate/run)."},"hex_program":{"type":"string","description":"Optional raw VM v1 hex bytecode instead of job_id (for validate/run)."},"save_as":{"type":"string","description":"Optional name (a-zA-Z0-9_-, max 24 chars) to save this sequence on SD after loading."},"backup_name":{"type":"string","description":"Backup slot name for backup/restore (default: pre_seq_backup)."}},"required":["action"],"additionalProperties":false},"timeout":30}
 """Drop-in tool for Iris: validate, back up, run, stop, and restore Dushich-built VM sequences."""
 
 from __future__ import annotations
@@ -232,6 +232,8 @@ def handle(req: dict[str, Any], call_fn=broker_call) -> dict[str, Any]:
             if not NAME_RE.match(save_as):
                 raise SequenceError(f"Invalid save_as {save_as!r}")
         backup_reply = call_fn(f"CALL_TEXT VM_SAVE {backup_name}")
+        if not backup_reply.startswith("OK"):
+            raise RuntimeError(f"VM backup failed for '{backup_name}': {backup_reply}")
         stop_reply = call_fn("STOP")
         load_reply = call_fn(f"LOAD {program.hex()}")
         if not load_reply.startswith("OK"):

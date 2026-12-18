@@ -81,6 +81,23 @@ class IrisVmSequenceTest(unittest.TestCase):
         self.assertTrue(rest_res["ok"])
         self.assertEqual(sent, ["STOP", "CALL_TEXT VM_LOAD_SAVED pre_seq_backup", "RUN", "STATUS"])
 
+    def test_run_aborts_before_stop_or_load_when_backup_fails(self):
+        prog = self._assemble_led_sequence()
+        sent: list[str] = []
+
+        def failing_backup_broker(cmd: str) -> str:
+            sent.append(cmd)
+            if cmd.startswith("CALL_TEXT VM_SAVE "):
+                return "ERR SD_FULL"
+            return "OK"
+
+        with self.assertRaisesRegex(RuntimeError, "VM backup failed for 'pre_seq_backup': ERR SD_FULL"):
+            iris_vm_sequence.handle(
+                {"action": "run", "hex_program": prog.hex()},
+                call_fn=failing_backup_broker,
+            )
+        self.assertEqual(sent, ["CALL_TEXT VM_SAVE pre_seq_backup"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,10 @@
+{
+ "packet": "book-check-20261218",
+ "files": [
+  {
+   "path": "argus/tools/argus_book.py",
+   "sha256": "c810dd8bc5eac90a979812255a0979810650d59bb6ea8640ce0b36aade7961b6",
+   "mode": "0755"
+  }
+ ]
+}

@@ -33,6 +33,8 @@ only collects; he writes the next day, from what the record holds, and a chapter
 chapters, drafts (each change is a new version), sources (used, considered, passed over with the reason), permissions
 (read, retell and quote are separate, each with where it was given), quotations, objections and errata. `check` lists what
 still stands between the newest draft and its readers: a quotation without its author's yes, an open objection, no source.
+It also lists an author named in a used source's ref whose newest word on retelling is not a yes, so name the author there.
+It cannot see what the prose tells from a source that is only considered: Argus's own hold is the real guard.
 `look_at` is only a reminder: it finds words in quotation marks that nobody recorded, not every quotation. `share` refuses
 while `check` finds something; it marks a draft, it sends nothing. `status` gives numbers only, for the wall.
 

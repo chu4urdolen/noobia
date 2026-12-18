@@ -135,6 +135,24 @@ def may_quote(db, author: str, passage: str) -> str:
     return row["state"] if row else "not asked"
 
 
+def waiting_retells(db, chapter: int) -> list[dict]:
+    """Authors named in a used source whose newest word on retelling is not a yes (Argus, 2026-12-18).
+
+    A backstop: it reads the names in each source's ref, so name the author there. It cannot see what the prose tells.
+    """
+    used = [r["ref"] for r in db.execute(
+        "SELECT ref FROM sources s WHERE chapter_id=? AND status='used' AND NOT EXISTS (SELECT 1 FROM sources n WHERE "
+        "n.chapter_id=s.chapter_id AND n.kind=s.kind AND n.ref=s.ref AND n.id>s.id)", (chapter,))]
+    newest_word = db.execute("SELECT author,state FROM permissions p WHERE scope='retell' AND NOT EXISTS (SELECT 1 FROM "
+                             "permissions n WHERE n.author=p.author AND n.scope='retell' AND n.id>p.id) ORDER BY author")
+    found = []
+    for author, state in newest_word.fetchall():
+        refs = [r for r in used if re.search(rf"\b{re.escape(author)}\b", r, re.IGNORECASE)]
+        if state != "granted" and refs:
+            found.append({"retelling": author, "permission": state, "sources": refs})
+    return found
+
+
 def check(db, chapter: int) -> dict:
     draft = newest(db, chapter)
     body, blocking = draft["body"], []
@@ -149,6 +167,7 @@ def check(db, chapter: int) -> dict:
     if not db.execute("SELECT 1 FROM sources s WHERE chapter_id=? AND status='used' AND NOT EXISTS (SELECT 1 FROM "
                       "sources n WHERE n.chapter_id=s.chapter_id AND n.kind=s.kind AND n.ref=s.ref AND n.id>s.id)", (chapter,)).fetchone():
         blocking.append({"sources": "no source is recorded as used"})
+    blocking += waiting_retells(db, chapter)
     # Not proof of a quotation, only a reminder: words in quotation marks that no recorded quotation covers.
     marked = re.findall(r'“([^”]{12,})”|"([^"\n]{12,})"', body)
     unrecorded = [s for s in (a or b for a, b in marked) if not any(s in q["passage"] or q["passage"] in s for q in quotes)]

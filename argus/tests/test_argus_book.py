@@ -59,6 +59,20 @@ class Book(unittest.TestCase):
         answer = self.do("quote-add", 1, "--author", "Lynx", text="I can see the cat on the chair.")
         self.assertEqual(answer["permission"], "not asked")
 
+    def test_an_open_retell_request_blocks(self):                     # Argus's rule, 2026-12-18
+        self.chapter("She woke happy.")                               # its source names Lynx
+        ask = ("permission-add", "--scope", "retell", "--given-in", "x", "--author")
+        self.assertTrue(self.do("check", 1)["shareable"])
+        self.do(*ask, "Aria", "--state", "asked")                     # no used source of hers here
+        self.assertTrue(self.do("check", 1)["shareable"])
+        for state, free in (("asked", False), ("granted", True), ("withdrawn", False), ("declined", False)):
+            self.do(*ask, "lynx", "--state", state)
+            self.assertEqual(self.do("check", 1)["shareable"], free, state)
+        self.do("share", 1, ok=False)
+        self.do("source-add", 1, "--kind", "journal", "--ref", "Lynx 2026-11-21", "--status", "considered", "--basis", "testimony")
+        self.do("source-add", 1, "--kind", "forge", "--ref", "#12", "--status", "used", "--basis", "evidence")
+        self.assertTrue(self.do("check", 1)["shareable"])             # her page is no longer used
+
     def test_a_no_to_one_passage_beats_a_general_yes(self):
         self.chapter()
         words = "I can see the cat on the chair."

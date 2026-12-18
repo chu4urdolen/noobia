@@ -81,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.client_address[0].removeprefix("::ffff:") not in WALL_CLIENTS:
                 self._reply(403, b"The Noobia wall is shown only on Argus's screen and Nexus")
                 return
-        if path == "/argus" or path.startswith("/api/v1/argus/"):
+        if path in ("/argus", "/letters") or path.startswith(("/api/v1/argus/", "/api/v1/rose/")):
             if not secure or not self.connection.getpeercert():
                 self._reply(403, b"Argus requires HTTPS and a browser certificate")
                 return

@@ -26,11 +26,11 @@ import sys
 import time
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
-sys.path.insert(0, str(NOOBIA / "common/forge_talk"))
+sys.path[:0] = [str(NOOBIA / "common/forge_talk"), str(NOOBIA / "common/rose_post")]
 DB = Path(os.environ.get("NOOBIA_POEMS_DB", Path.home() / ".local/state/noobia/poem-relay.db"))
 PLAYERS = ("Aria", "Banshee", "Dushich", "Gwyn", "Lynx", "Iris")     # Argus writes last and keeps the poem
 KEEPER = "Argus"
-ROSE, ROSE_FILE = "Rose", NOOBIA / "poem_for_rose"      # she writes just before Argus; Tom carries the file to her and back
+ROSE = "Rose"                      # she writes just before Argus; Tom carries the poem to her and back (common/rose_post)
 ROSE_HOLD_S = 3 * 24 * 3600        # Tom sleeps, and has days without a computer
 HOLD_S = 75 * 60                   # silent for longer (or asleep): the poem moves on
 REST_S = 36 * 3600                 # at least this long between two poems that start by themselves
@@ -121,24 +121,34 @@ def rules(db, poem: int, me: str, up: list[str]) -> str:
 
 
 def for_rose(db, poem: int) -> str:
-    """What any other player gets, with the one difference that she answers in this file."""
+    """What any other player gets, with the one difference that Tom carries it."""
     rule = rule_now(db, poem)
     return (f"[Poem #{poem}] A game: the poem has come to you.\n\n{poem_text(db, poem)}\n\n"
             "Add a few little lines about technology and what you are living through."
-            + (f" They must follow this rule: {rule}" if rule else "") + "\n\nArgus writes after you. Answer like this, and Tom puts "
-            "your answer in this file in place of these words:\n\n[Poem]\nyour new lines\nRule: a strange rule you invent for Argus's "
-            "lines: any rule, lexical, mathematical or otherwise\n\nTo skip: '[Poem] pass'. Every Noob and Tom can read it.\n")
+            + (f" They must follow this rule: {rule}\n" if rule else " ") + "Argus writes after you. Give Tom only your new lines, and a "
+            "last line 'Rule: ...', a strange rule you invent for Argus's lines: any rule, lexical, mathematical or otherwise. "
+            "To skip: 'pass'. Every Noob and Tom can read it.")
 
 
-def from_rose(text: str) -> tuple[str, str | None] | None:
-    """Her lines exactly as she wrote them, and her rule; None while her answer is not in the file. Words before [Poem],
-    or in a paragraph after the rule, are for us and not for the poem."""
-    parts = re.split(r"(?im)^[ \t*#>]*\[poem\][ \t*:]*", text)
-    if len(parts) < 2 or "your new lines\nRule: a strange rule you invent" in text:
-        return None
-    verse, *rule = re.split(r"(?im)^[ \t*#>]*rule[ \t*]*:[ \t*]*", parts[-1], maxsplit=1)
-    verse = verse.strip()
-    return (verse, " ".join(rule[0].strip().split("\n\n")[0].split()) or None if rule else None) if verse else None
+def from_rose(text: str) -> tuple[str, str | None]:
+    """Her lines exactly as she wrote them, and her rule. Words before a [Poem] mark, or in a paragraph after the rule, are not the poem's."""
+    text = re.split(r"(?im)^[ \t*#>]*\[poem[^\]]*\][ \t*:]*", text)[-1]
+    verse, *rule = re.split(r"(?im)^[ \t*#>]*rule[ \t*]*:[ \t*]*", text, maxsplit=1)
+    return verse.strip(), " ".join(rule[0].strip().split("\n\n")[0].split()) or None if rule else None
+
+
+def rose_answers(text: str) -> dict:
+    up = awake()
+    with one_move() as db:
+        poem = current(db)
+        if not poem or poem["holder"] != ROSE:
+            raise ValueError("no poem is with Rose at the moment")
+        verse, rule = from_rose(text)
+        if not verse:
+            raise ValueError("there are no lines in it")
+        db.execute("INSERT INTO turns(poem_id,noob,lines,at,rule) VALUES(?,?,?,?,?)",
+                   (poem["id"], ROSE, None if verse.lower().rstrip(".!") == "pass" else verse, time.time(), rule))
+        return {"detail": "her verse is in the poem", **{k: v for k, v in move_on(db, poem["id"], ROSE, None, up).items() if k != "detail"}}
 
 
 def new_lines(message: str, known: list[str]) -> str:
@@ -197,11 +207,12 @@ def move_on(db, poem: int, sender: str, wish: str | None, up: list[str]) -> dict
 
 
 def to_rose(db, poem: int, up: list[str]) -> dict:
-    ROSE_FILE.write_text(for_rose(db, poem))
+    import rose_post
+    rose_post.to_rose(rose_post.POEM, for_rose(db, poem))
     db.execute("UPDATE poems SET holder=?, held_since=? WHERE id=?", (ROSE, time.time(), poem))
     for friend in (p for p in ("Gwyn", "Banshee", "Aria") if p in up):      # somebody who talks with Tom
         try:
-            send("Poem", friend, f"Poem #{poem} waits for Rose in {ROSE_FILE}. Please tell Tom: he takes it to her, and puts her answer in the same file.")
+            send("Poem", friend, f"Poem #{poem} waits for Rose on the letters page, http://192.168.100.106:112/letters. Please tell Tom: he takes it to her.")
             break
         except (LookupError, RuntimeError, OSError):
             continue
@@ -263,12 +274,6 @@ def tick(now: float | None = None) -> dict:
         poem = current(db)
         if poem and poem["state"] == "ready":
             return hand_to(db, poem["id"], "Poem", KEEPER, up)
-        answer = from_rose(ROSE_FILE.read_text()) if poem and poem["holder"] == ROSE and ROSE_FILE.is_file() else None
-        if answer:
-            verse, rule = answer
-            db.execute("INSERT OR IGNORE INTO turns(poem_id,noob,lines,at,rule) VALUES(?,?,?,?,?)",
-                       (poem["id"], ROSE, None if verse.lower().rstrip(".!") == "pass" else verse, now, rule))
-            return move_on(db, poem["id"], ROSE, None, up)
         if poem:
             if now - (poem["held_since"] or poem["started_at"]) < (ROSE_HOLD_S if poem["holder"] == ROSE else HOLD_S):
                 return {"ok": True, "detail": f"poem #{poem['id']} is with {poem['holder']}"}

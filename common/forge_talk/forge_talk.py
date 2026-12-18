@@ -806,6 +806,11 @@ def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bo
     """Send one message into `target`'s open conversation. Raises with a clear reason if it cannot.
 
     relayed: not a move in the poem relay. aloud: False for a copy whose words Argus has already been heard saying."""
+    to_rose = re.match(r"\[to rose\][ \t:]*", message or "", re.I)
+    if (to_rose or (target or "").strip().lower() == "rose") and not relayed:     # letters wait for Tom: common/rose_post
+        sys.path.insert(0, str(HERE.parent / "rose_post"))
+        import rose_post
+        return rose_post.to_rose(find(sender).name, message[to_rose.end():] if to_rose else message)
     noob = find(target)
     sender_noob = None
     try:

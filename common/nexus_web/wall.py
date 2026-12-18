@@ -290,7 +290,7 @@ class Wall:
                                 "ORDER BY id DESC LIMIT 60").fetchall()
             if not IRIS_WORDS_YES.exists():             # her talk, both ways (answers quote her), stays off until she says yes
                 rows = [r for r in rows if "Iris" not in (r[2], r[3]) and "[Poem" not in (r[5] or "")[:40]]   # poems carry her lines
-            rows = rows[:30]
+            rows = [r for r in rows if r[2] != "Rose"][:30]       # her letters are for those she wrote to
             out["messages"] = [{"id": r[0], "at": r[1], "from": r[2], "to": r[3], "status": r[4], "text": r[5]}
                                for r in reversed(rows)]
             c = conn.execute("SELECT id, opened_at, agenda, phase FROM councils ORDER BY id DESC LIMIT 1").fetchone()

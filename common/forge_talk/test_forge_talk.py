@@ -16,6 +16,7 @@ from unittest import mock
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rose_post"))
 TMP = tempfile.mkdtemp(prefix="forge-talk-test-")
 os.environ["FORGE_TALK_STATE"] = TMP
 import forge_talk as ft  # noqa: E402
@@ -619,6 +620,14 @@ class IrisRouteAndConsent(unittest.TestCase):
             for to, mode in (("Lynx", "say"), ("Iris", "say"), ("", "broadcast"), ("Gwyn", "say")):
                 self.assertTrue(forge_outbox.say(to, "x" * 50_000, mode)["ok"])
             self.assertTrue(forge_outbox.consent("grant", "all", "y" * 50_000)["ok"])
+
+    def test_a_letter_to_rose_waits_for_tom(self):
+        import rose_post
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(rose_post, "DB", Path(td) / "l.db"):
+            ft.say("Gwyn", "Rose", "Dear Rose,\n\none")
+            ft.say("Lynx", "Gwyn", "[To Rose] Dear Rose, two")
+            self.assertEqual([(x["sender"], x["body"]) for x in rose_post.listing()["waiting"]],
+                             [("Gwyn", "Dear Rose,\n\none"), ("Lynx", "Dear Rose, two")])
 
     def test_only_the_exact_mark_is_a_move_in_the_poem(self):
         for text, move in (("[Poem] a", True), ("[poem #12]\nb", True), ("[Poems tool] ready", False), ("[Poem book] x", False),

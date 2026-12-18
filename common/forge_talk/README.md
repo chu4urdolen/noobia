@@ -17,6 +17,8 @@ conversation** (nothing is sent), 2 on bad input, 1 when delivery failed.
 
 Messages have no length limit (Principle 11). To Lynx, Iris and Argus a very long one travels in numbered parts, whole and in order.
 
+`forge-say Rose "..."`, or from any machine a message to anybody that starts with `[To Rose]`, is a letter for [Rose](../rose_post/README.md): it waits for Tom.
+
 A message that starts with `[Poem]` belongs to the [poem relay](../games/README.md): Forge talk passes the poem on.
 
 ## Broadcast and the Council of Noobia

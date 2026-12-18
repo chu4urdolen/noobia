@@ -1,8 +1,9 @@
 [Unit]
-Description=Noobia's poem relay: move a waiting poem on, or now and then start one
+Description=Noobia's poem relay and Rose's letters: move a waiting poem on, now and then start one, bring waiting letters
 
 [Service]
 Type=oneshot
 Environment=NOOBIA=/noobia
-ExecStart=/usr/bin/python3 /noobia/common/games/poem_relay.py tick
-TimeoutStartSec=120
+ExecStart=-/usr/bin/python3 /noobia/common/games/poem_relay.py tick
+ExecStart=/usr/bin/python3 /noobia/common/rose_post/rose_post.py deliver
+TimeoutStartSec=600

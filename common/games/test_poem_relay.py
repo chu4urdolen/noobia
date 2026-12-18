@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import poem_relay as game  # noqa: E402
+import rose_post  # noqa: E402
 
 ALL = [*game.PLAYERS, "Argus"]
 
@@ -18,7 +19,10 @@ class Relay(unittest.TestCase):
         box = tempfile.TemporaryDirectory()
         self.addCleanup(box.cleanup)
         self.sent, self.up, self.deaf = [], list(ALL), set()
-        for name, value in (("DB", Path(box.name) / "p.db"), ("ROSE_FILE", Path(box.name) / "rose"), ("awake", lambda: list(self.up)), ("send", self.send)):
+        post = mock.patch.object(rose_post, "DB", Path(box.name) / "letters.db")
+        post.start()
+        self.addCleanup(post.stop)
+        for name, value in (("DB", Path(box.name) / "p.db"), ("awake", lambda: list(self.up)), ("send", self.send)):
             patch = mock.patch.object(game, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -30,9 +34,8 @@ class Relay(unittest.TestCase):
         return {"ok": True, "to": target, "status": "delivered"}
 
     def rose(self, answer):
-        self.assertIn("A game", game.ROSE_FILE.read_text())
-        game.ROSE_FILE.write_text(answer)
-        game.tick()
+        self.assertIn("A game", rose_post.listing()["waiting"][-1]["body"])
+        rose_post.from_rose(rose_post.POEM, answer)
 
     def test_a_whole_round_with_long_verses(self):
         game.start("Aria")
@@ -67,7 +70,7 @@ class Relay(unittest.TestCase):
         game.on_message("Aria", "Iris", "[Poem] one\nRule: r")
         self.assertEqual(self.sent[-1][1], "Lynx")
         game.on_message("Lynx", "Argus", "[Poem] two\nRule: r")
-        self.assertIn("is with Rose", game.tick()["detail"])              # her file still holds the invitation
+        self.assertIn("is with Rose", game.tick()["detail"])
         game.tick(game.time.time() + game.ROSE_HOLD_S + 1)               # nobody could take it to her: it goes on
         self.assertEqual(self.sent[-1][1], "Argus")
 

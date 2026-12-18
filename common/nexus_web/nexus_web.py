@@ -7,6 +7,7 @@ One port for Nexus's pages instead of one per page:
                          health, boots and resets, disks, open ports, services,
                          recent work
     /ollama              Ollama view: Ollama's line per agent, GPU, models, history
+    /letters             Letters to and from Rose, carried by Tom (common/rose_post)
     /argus               Argus chat and historian records
     /api/v1/argus/...    Key-authenticated SSH tunnel to Argus bridge
     /aigel               Aigel's page (hers, unchanged)
@@ -50,6 +51,7 @@ from pathlib import Path
 import re
 import urllib.parse as url_parse
 import sys
+import threading
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 HERE = Path(__file__).resolve().parent
@@ -63,8 +65,10 @@ import presence  # noqa: E402
 import projects  # noqa: E402
 import ups_stats  # noqa: E402
 import wall  # noqa: E402
+sys.path.insert(0, str(NOOBIA / "common/rose_post"))
+import rose_post  # noqa: E402
 
-PAGES = {"/": "hub.html", "/ollama": "ollama.html", "/argus": "argus.html", "/wall": "wall.html"}
+PAGES = {"/": "hub.html", "/ollama": "ollama.html", "/argus": "argus.html", "/letters": "letters.html", "/wall": "wall.html"}
 STATIC = {"/static/nexus.css": ("nexus.css", "text/css; charset=utf-8"),
           "/static/charts.js": ("charts.js", "text/javascript; charset=utf-8")}
 SENSES_API = re.compile(r"^/api/(noobs$|noob/)")
@@ -195,6 +199,10 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 except argus_bridge.ArgusUnavailable as exc:
                     self._json(502, {"error": str(exc)})
                 return
+            if path == "/api/v1/rose/letters":
+                if self._argus_auth():
+                    self._json(200, rose_post.listing())
+                return
             if path == "/api/v1/argus/poems":
                 if not self._argus_auth():
                     return
@@ -296,7 +304,7 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                     self._json(200, found)
                 return
             if path in PAGES:
-                if path == "/argus" and not self._argus_auth():
+                if path in ("/argus", "/letters") and not self._argus_auth():
                     return
                 self._reply(200, read_page(PAGES[path]), "text/html; charset=utf-8")
                 return
@@ -358,6 +366,21 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                     self._json(200, argus_bridge.heartbeat() if p.endswith("heartbeat") else argus_bridge.new_conversation())
                 except argus_bridge.ArgusUnavailable as exc:
                     self._json(502, {"error": str(exc)})
+                return
+            if p in ("/api/v1/rose/taken", "/api/v1/rose/letters"):
+                body = self.rfile.read(max(0, int(self.headers.get("Content-Length") or 0)))
+                if not self._argus_auth(write=True):
+                    return
+                try:
+                    data = json.loads(body)
+                    if p.endswith("taken"):
+                        rose_post.taken(int(data["id"]), bool(data.get("taken", True)))
+                        self._json(200, {"ok": True})
+                    else:
+                        self._json(200, rose_post.from_rose(str(data["to"]), str(data["text"])))
+                        threading.Thread(target=rose_post.deliver, daemon=True).start()
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._json(400, {"error": str(exc)})
                 return
             if p == "/api/v1/noob/iris/chat":
                 if not self._argus_auth(write=True):

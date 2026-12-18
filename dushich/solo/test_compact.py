@@ -72,6 +72,14 @@ class CompactTest(unittest.TestCase):
             self.assertEqual(compact.git_blockers({"iris/.BACKLOG.md.swp"}), ["common/x.py"])
             self.assertEqual(len(compact.git_blockers(set())), 2)
 
+    def test_lock_blockers_tolerates_empty_listing(self):
+        with mock.patch.object(compact, "command", return_value='"no locks held"'):
+            self.assertEqual(compact.lock_blockers(), [])
+        with mock.patch.object(compact, "command", return_value=json.dumps([
+                {"path": "/noobia/x", "holder": "dushich"},
+                {"path": "/noobia/y", "holder": "Aria"}])):
+            self.assertEqual(compact.lock_blockers(), ["/noobia/x"])
+
     def test_reprepare_supersedes_old_receipt(self):
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)

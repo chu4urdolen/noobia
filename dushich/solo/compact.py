@@ -87,7 +87,10 @@ def git_blockers(ignored: set[str]) -> list[str]:
 
 def lock_blockers() -> list[str]:
     rows = json.loads(command("forge-db", "--json", "lock", "list"))
-    return [row["path"] for row in rows if str(row.get("holder", "")).casefold() == "dushich"]
+    if not isinstance(rows, list):
+        return []  # forge-db prints the string "no locks held" when the table is empty
+    return [row["path"] for row in rows if isinstance(row, dict)
+            and str(row.get("holder", "")).casefold() == "dushich"]
 
 
 def transcript() -> Path:

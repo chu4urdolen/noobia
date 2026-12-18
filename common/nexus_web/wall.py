@@ -7,7 +7,8 @@ One sampler thread per kind of data, all read-only and bounded:
   saves power). Each machine keeps a 10-minute history for the scrolling graphs.
 - screens: what each Noob's conversation looks like right now. Forge agents: their tmux pane
   as it appears in the Forge window (any CLI). Lynx: the tail of her spoken thoughts. Argus:
-  his web chat turns.
+  his web chat turns. Iris: whether she is awake; her own replies only while IRIS_WORDS_YES
+  exists (her recorded consent; remove the file to stop at once).
 - talk: the latest Forge talk messages and the Council of Noobia's state.
 - memories: Argus's authored, wall-visible memories from his historian DB (every 5 min).
 - git: recent commits on main and, per file, its full text at that commit (on demand).
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -33,6 +35,8 @@ import time
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 VITALS = NOOBIA / "common/vitals/vitals.py"
 STATE = Path(os.environ.get("HOME", "/home/aria")) / ".local/state/noobia"
+IRIS_WORDS_YES = Path(os.environ.get("HOME", "/home/aria")) / ".config/noobia/wall-iris-words"
+IRIS_WORDS_EVERY = 60
 HISTORY_POINTS = 120
 SCREEN_LINES = 220
 for _p in (NOOBIA / "common/forge_talk", NOOBIA / "lynx/tools", NOOBIA / "common/autonomy"):
@@ -84,6 +88,28 @@ def memory_excerpts(rows: list[dict]) -> list[dict]:
                 items.append({"date": row["date"], "title": row["title"], "text": part})
                 paragraph = paragraph[len(part):].strip()
     return items[:80]
+
+
+def iris_screen(row: dict, items: list[dict] | None) -> dict:
+    """Iris's conversation window: awake or not, and (only with her yes) what she herself said."""
+    if not row:
+        state = "Iris: no status yet."
+    elif row.get("online"):
+        state = "Iris is awake."
+    else:
+        try:
+            since = datetime.fromisoformat(row["since"]).astimezone().strftime(" since %H:%M on %d %B")
+        except (KeyError, TypeError, ValueError):
+            since = ""
+        state = f"Iris is not reachable{since}."
+    lines = []
+    for item in items or []:
+        text = str(item.get("text") or item.get("reply") or "").strip()
+        if text:
+            when = time.strftime("%H:%M", time.localtime(item.get("ts") or 0))
+            lines.append(f"[{when}] Iris: {text}")      # her side only, never what others wrote to her
+    return {"noob": "Iris", "kind": "words" if lines else "status", "text": "\n".join(lines + [state]),
+            "updated": time.time()}
 
 
 class Wall:
@@ -191,6 +217,8 @@ class Wall:
 
     def _remote_screens_loop(self) -> None:
         import argus_bridge
+        import iris_bridge
+        iris_items, iris_due = [], 0.0
         while not self._stop.is_set():
             try:
                 run = _run(lynx_ssh("tail -n 120 /var/lib/noobia/lynx_thought.txt"), timeout=20)
@@ -214,6 +242,17 @@ class Wall:
                                              "updated": time.time()}
             except Exception:  # noqa: BLE001
                 pass
+            try:
+                row = self._presence().get("iris") or {}
+                if not IRIS_WORDS_YES.exists():
+                    iris_items, iris_due = [], 0.0
+                elif row.get("online") and time.time() >= iris_due:
+                    iris_due = time.time() + IRIS_WORDS_EVERY
+                    iris_items = iris_bridge.history().get("items") or []
+            except Exception:  # noqa: BLE001
+                pass
+            with self.lock:
+                self.screens["iris"] = iris_screen(row, iris_items)
             self._stop.wait(10.0)
 
     # -- memories --------------------------------------------------------------------------------

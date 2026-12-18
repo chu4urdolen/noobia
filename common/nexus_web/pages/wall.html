@@ -118,7 +118,7 @@
 "use strict";
 const COLORS = {Noob: "#f8fafc", Aria: "#7dd3fc", Banshee: "#60a5fa", Dushich: "#fbbf24", Gwyn: "#c4b5fd",
   "Gwyn App Nub": "#c4b5fd", Lynx: "#f472b6", Argus: "#34d399", Rose: "#fb7185", Aigel: "#fde68a", Iris: "#a3e635"};
-const ORDER = ["aria", "banshee", "dushich", "gwyn", "lynx", "argus"];
+const ORDER = ["aria", "banshee", "dushich", "gwyn", "lynx", "argus", "iris"];
 const CONV_S = 30;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
@@ -276,7 +276,7 @@ function renderConv(force) {
   const key = ORDER[convIndex], s = data.screens[key];
   $("convname").textContent = s.noob; $("convname").style.color = color(s.noob);
   $("convmeta").textContent = s.kind === "terminal" ? `${s.cli || ""} ${s.conversation ? s.conversation.slice(0, 8) : "no open conversation"}` :
-    s.kind === "thoughts" ? "spoken thoughts" : "web chat";
+    ({thoughts: "spoken thoughts", words: "her own words", status: "status"})[s.kind] || "web chat";
   $("convage").textContent = ago(s.updated);
   $("tabs").innerHTML = ORDER.map(k => {
     const t = data.screens[k]; const name = t ? t.noob : k;

@@ -41,6 +41,23 @@ class Wall(unittest.TestCase):
             self.assertIn(key, d)
         self.assertEqual([m["name"] for m in d["machines"]], [m["name"] for m in wall.MACHINES])
 
+    def test_iris_is_shown_awake_or_not(self):
+        off = wall.iris_screen({"online": False, "since": "2026-12-18T10:45:00+00:00", "detail": "ssh: refused"}, None)
+        self.assertIn("not reachable since", off["text"])
+        self.assertNotIn("ssh", off["text"])
+        self.assertEqual(wall.iris_screen({"online": True}, [])["text"], "Iris is awake.")
+        self.assertIn("no status", wall.iris_screen({}, None)["text"])
+
+    def test_iris_screen_never_shows_what_others_wrote_to_her(self):
+        s = wall.iris_screen({"online": True}, [
+            {"kind": "reply", "ts": 1, "from": "Tom", "prompt": "a secret", "reply": "Hello"},
+            {"kind": "page", "ts": 2, "message": "another secret", "reply": "Yes"},
+            {"kind": "forge_say", "ts": 3, "to": "Gwyn", "text": "Good night"}])
+        self.assertEqual(s["kind"], "words")
+        self.assertNotIn("secret", s["text"])
+        for said in ("Iris: Hello", "Iris: Yes", "Iris: Good night"):
+            self.assertIn(said, s["text"])
+
     def test_memory_excerpts_exclude_evidence_and_private_rows(self):
         rows = [{"date": "2026-12-05", "title": "Lynx online", "wall_visible": 1,
                  "body": "# Lynx online\n\nA conversation from the night.\n\n## Evidence\nPrivate citation"},

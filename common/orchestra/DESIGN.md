@@ -19,7 +19,7 @@ Every inhabitant who joins is a musician, never an instrument owned by someone e
    - Every participating device keeps a local mute/rest switch (local flag file, button/touch, or tool call) that immediately stops playback/actuation and drops incoming orchestra frames without asking Nexus or the conductor.
    - If Nexus goes silent or unreachable, outputs return cleanly to rest (no stuck LEDs, no stuck motors, no looping sound).
 3. **Privacy by construction and honest disclosure on inputs.**
-   - Orchestra inputs are **low-rate, non-identifying numeric/event streams** (e.g., normalized `0.0..1.0` light level, Auris loudness envelope / onset pulse, temperature drift, Lynx wireless beacon **count and signal strength only — never SSIDs, BSSIDs, or MAC addresses**, Argus's explicitly chosen historical motifs, Nexus GPU power wave, or a chosen saved sample file).
+   - Orchestra inputs are **low-rate, reduced-detail numeric/event streams** (e.g., normalized `0.0..1.0` light level, Auris loudness envelope / onset pulse, temperature drift, Lynx wireless beacon **count and signal strength only — never SSIDs, BSSIDs, or MAC addresses**, Argus's explicitly chosen historical motifs, Nexus GPU power wave, or a chosen saved sample file).
    - Never raw camera frames, raw speech audio, transcripts, network identifiers, or private journals.
    - **Honest disclosure:** even low-rate light and loudness streams can reveal whether someone is home or asleep. State this plainly to each inhabitant and to Noob (Tom) when asking consent, and **retain nothing after the session ends** (ephemeral in-memory buffers only).
 4. **Motor, haptic, and physical-effect safety gate (`#1697`).**
@@ -31,8 +31,8 @@ Every inhabitant who joins is a musician, never an instrument owned by someone e
    - **Attended trials first** for any physical motion or effect.
 5. **Graceful coexistence with voice and alerts (never block `noobia-say`).**
    - `noobia-orchestra` **never holds** `noobia-say`'s playback `flock`.
-   - Instead, Nexus audio synthesis streams in short buffers (<= 100 ms) and probes `noobia-say`'s lock file non-blockingly (`LOCK_EX | LOCK_NB`, released immediately if acquired).
-   - Whenever `noobia-say` holds the lock (`EWOULDBLOCK`), the orchestra immediately fades out (<= 50 ms) and pauses speaker output until the lock is free plus a 500 ms grace tail, so spoken utterances and alerts are never delayed.
+   - Instead, Nexus audio synthesis streams in short **20 ms blocks** and probes `noobia-say`'s lock file non-blockingly (`LOCK_EX | LOCK_NB`, released immediately if acquired) before each block.
+   - Whenever `noobia-say` holds the lock (`EWOULDBLOCK`), the orchestra ramps down over 40 ms (total yield latency <= 60 ms) and pauses speaker output until the lock is free plus a 500 ms grace tail, so spoken utterances and alerts are never delayed.
 
 ## 3. Architecture (Nexus-Hosted, Pull/Push Bounded)
 

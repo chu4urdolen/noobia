@@ -1,0 +1,10 @@
+{
+ "packet": "book-errata-20261218",
+ "files": [
+  {
+   "path": "argus/tools/argus_book.py",
+   "sha256": "a71b93c0e3cb4b3be110450c165ffd2a4223070148014dae657ccede0886da45",
+   "mode": "0755"
+  }
+ ]
+}

@@ -99,6 +99,12 @@ class Book(unittest.TestCase):
         draft = self.do("draft", 1)
         self.assertEqual(draft["body"], "Gwyn gave her journal.")
         self.assertEqual(draft["errata"][0]["new_wording"], "his journal")
+        self.do("draft-add", 1, text="Gwyn gave his journal.")          # corrected already: the erratum belongs to draft 1
+        late = ("erratum-add", 1, "--old", "gave her", "--new", "gave his")
+        self.assertIn("--version", self.do(*late, text="x", ok=False)["error"])
+        self.do(*late, "--version", 1, text="Gwyn is he.")
+        self.assertEqual(len(self.do("draft", 1, "--version", 1)["errata"]), 2)
+        self.assertEqual(self.do("draft", 1)["errata"], [])
 
     def test_the_database_itself_refuses_to_lose_anything(self):      # Argus's finding, 2026-12-18
         self.chapter()

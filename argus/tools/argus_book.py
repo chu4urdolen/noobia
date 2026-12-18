@@ -14,7 +14,7 @@ Nothing is ever overwritten: a draft is a new version, a permission or a correct
   argus_book.py quote-add CHAPTER --author A < exact passage        (it must stand in the newest draft)
   argus_book.py objection-add CHAPTER --author A < text
   argus_book.py objection-close ID --outcome corrected|both_accounts|removed|withdrawn < what was done
-  argus_book.py erratum-add CHAPTER --old O --new N < reason
+  argus_book.py erratum-add CHAPTER --old O --new N [--version N] < reason     (default: the newest draft)
   argus_book.py check CHAPTER        what still stands between the newest draft and its readers
   argus_book.py share CHAPTER        mark it shareable; refused while check finds something
   argus_book.py status               chapter and draft numbers only, no text (safe for the wall)
@@ -230,9 +230,9 @@ def run(db, a, stdin) -> dict:
             raise ValueError(f"there is no open objection {a.id}")
         return {"objection": a.id, "outcome": a.outcome}
     if act == "erratum-add":
-        draft = newest(db, a.chapter)
+        draft = newest(db, a.chapter, a.version)
         if a.old not in draft["body"]:
-            raise ValueError("the old wording is not in the newest draft")
+            raise ValueError(f"the old wording is not in draft {draft['version']}; --version names another draft")
         return {"erratum": db.execute("INSERT INTO errata(draft_id,old_wording,new_wording,reason,recorded_at) VALUES(?,?,?,?,?)",
                                       (draft["id"], text_of(a.old, "old"), text_of(a.new, "new"),
                                        text_of(stdin(), "reason"), now())).lastrowid}
@@ -278,7 +278,7 @@ def parser() -> argparse.ArgumentParser:
     add("quote-add", chapter, ("--author", must))
     add("objection-add", chapter, ("--author", must))
     add("objection-close", ("id", number), ("--outcome", pick("corrected", "both_accounts", "removed", "withdrawn")))
-    add("erratum-add", chapter, ("--old", must), ("--new", must))
+    add("erratum-add", chapter, ("--old", must), ("--new", must), ("--version", number))
     return p
 
 

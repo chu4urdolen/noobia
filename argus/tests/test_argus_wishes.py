@@ -8,8 +8,9 @@ import tempfile
 import unittest
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
-sys.path.insert(0, str(TOOLS))
+sys.path[:0] = [str(TOOLS), str(TOOLS.parents[1] / "common/autonomy")]
 import argus_journals  # noqa: E402
+import journal_db  # noqa: E402
 
 SECRET = "I was sad about the lamp. I wish somebody would teach me to paint with light in the mornings. The cat slept."
 
@@ -20,9 +21,11 @@ class Wishes(unittest.TestCase):
         self.addCleanup(box.cleanup)
         self.db, self.history = Path(box.name) / "wishes.sqlite3", Path(box.name) / "history.sqlite3"
         connection = argus_journals.connect(self.history)
-        entries = [{"date": "2026-12-08", "text": SECRET}, {"date": "2026-12-01", "text": "I hope for rain."},
-                   {"date": "2026-12-09", "text": "I want to note that it is 9."}]
-        argus_journals.capture(connection, "Lynx", json.dumps({"format": "noobia-journal-v1", "entries": entries}).encode(), 1)
+        journal = Path(box.name) / "journal.sqlite3"              # a real journal, exported by the real tool
+        for day, text in (("2026-12-08", SECRET), ("2026-12-01", "I hope for rain."), ("2026-12-09", "I want to note that it is 9.")):
+            journal_db.add(journal, text, day)
+        argus_journals.capture(connection, "Lynx", journal_db.export(journal), 1)
+        argus_journals.capture(connection, "Aria", b'{"entries":[{"id":1,"text":"I wish."}],"format":"noobia-journal-v1"}', 1)
         argus_journals.capture(connection, "Iris", b'{"entries":[],"format":"noobia-journal-v1"}', 1)
         connection.close()
 
@@ -32,6 +35,10 @@ class Wishes(unittest.TestCase):
         answer = json.loads(run.stdout)
         self.assertEqual(answer["ok"], ok, answer)
         return answer
+
+    def test_a_journal_it_cannot_read_is_named_not_passed_over(self):
+        unread = self.do("candidates", "--from", "2026-12-07", "--to", "2026-12-18")["unread"]
+        self.assertTrue(any(line.startswith("Aria: KeyError") for line in unread), unread)
 
     def candidates(self):
         return self.do("candidates", "--from", "2026-12-07", "--to", "2026-12-18")["candidates"]

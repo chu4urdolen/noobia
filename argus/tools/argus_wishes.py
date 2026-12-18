@@ -71,11 +71,11 @@ def sentences(history, author):
     """(key, date, sentence, whole entry, snapshot) for the newest copy of one journal."""
     found = argus_journals.latest_entries(history, author)
     for entry in found["entries"]:
-        text = str(entry.get("text") or "")
+        day, text = entry["day"], entry["text"]       # a missing field is an error, never an empty list
         for sentence in re.split(r"(?<=[.!?…])\s+|\n+", text):
             if sentence.strip():
-                digest = hashlib.sha256(f"{entry.get('date')}\n{sentence.strip()}".encode()).hexdigest()[:10]
-                yield f"{author}:{entry.get('date')}:{digest}", str(entry.get("date")), sentence.strip(), text, found["snapshot_id"]
+                digest = hashlib.sha256(f"{day}\n{sentence.strip()}".encode()).hexdigest()[:10]
+                yield f"{author}:{day}:{digest}", day, sentence.strip(), text, found["snapshot_id"]
 
 
 def find(history, key):
@@ -133,8 +133,8 @@ def run(db, history, a, stdin):
                 rows += [{"key": key, "author": author, "date": day, "snapshot": snapshot, "sentence": sentence}
                          for key, day, sentence, _, snapshot in sentences(history, author)
                          if first <= day <= last and key not in known and WISH.search(sentence)]
-            except ValueError as error:
-                unread.append(f"{author}: {error}")
+            except (KeyError, ValueError) as error:
+                unread.append(f"{author}: {type(error).__name__}: {error}")
         return {"candidates": rows, "unread": unread}
     if a.action == "pass":
         find(history, a.key)
@@ -195,7 +195,7 @@ def main(argv=None):
             result = run(db, history, a, sys.stdin.read)
         print(json.dumps({"ok": True, **result}, ensure_ascii=False))
         return 0
-    except (OSError, ValueError, sqlite3.Error) as error:
+    except (OSError, KeyError, ValueError, sqlite3.Error) as error:
         print(json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False))
         return 1
 

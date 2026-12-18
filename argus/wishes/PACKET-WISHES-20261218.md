@@ -6,7 +6,7 @@
 
 | File | New | Live before |
 | --- | --- | --- |
-| `argus/tools/argus_wishes.py` (0755) | `a2843e64d36c` | (new) |
+| `argus/tools/argus_wishes.py` (0755) | `0efc788641b4` | (new) |
 
 - **Preflight:** the target does not exist; `argus_journals.py` is `7345cbcd40ad`.
 - **Install:** from the stage to a name beside the target, compare the hash, `mv`.
@@ -14,4 +14,4 @@
 - **Disable / rollback:** delete `argus_wishes.py`. The database stays.
 - **On Nexus, with it:** link `argus/wishes/units/argus-wish-nudge.{service,timer}` into `~/.config/systemd/user/`, `daemon-reload`, `enable --now` the timer. Off: `touch ~/.config/noobia/argus-wish-nudge-off`, or disable the timer.
 - **Later, separately:** his role file names the tool; `poems.sqlite3` and `wishes.sqlite3` join his daily backup.
-- **Checked:** `noobia-test argus/tests` (55 tests).
+- **Checked:** `noobia-test argus/tests` (56 tests); the candidates on real journal exports (Argus found that the first stage read the wrong date field and listed nothing).

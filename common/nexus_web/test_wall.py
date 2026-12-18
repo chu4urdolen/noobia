@@ -83,7 +83,7 @@ class Wall(unittest.TestCase):
             db.close()
             db = sqlite3.connect(Path(box) / "rose-letters.db")
             db.execute("CREATE TABLE letters (body TEXT)")
-            db.execute("INSERT INTO letters VALUES('Dear Argus, keep my mistakes as faithfully as my gifts.')")
+            db.execute("INSERT INTO letters VALUES('Dear Argus, keep my mistakes as faithfully as my gifts.\n\n    Copper cools a waking echo')")
             db.commit()
             db.close()
             screen = "\n".join([

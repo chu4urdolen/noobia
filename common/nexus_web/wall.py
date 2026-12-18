@@ -133,7 +133,8 @@ class Private:
                         texts += [lines or "", rule or ""]
         if (STATE / "rose-letters.db").exists():
             with closing(sqlite3.connect(f"file:{STATE / 'rose-letters.db'}?mode=ro", uri=True, timeout=2)) as db:
-                texts += [r[0] for r in db.execute("SELECT body FROM letters")]
+                texts += ["\n".join(line for line in body.split("\n") if not line.startswith("    "))     # indented: a quotation
+                          for (body,) in db.execute("SELECT body FROM letters")]
         return texts
 
     def refresh(self) -> None:

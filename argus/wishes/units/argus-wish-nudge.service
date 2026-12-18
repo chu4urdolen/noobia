@@ -1,0 +1,10 @@
+[Unit]
+Description=Evening nudge for Argus: the wishes in the journals
+
+[Service]
+Type=oneshot
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/argus/tools/argus_wish_nudge.py
+# Argus's page-chat turn runs on in the background after the message is handed over
+KillMode=process
+TimeoutStartSec=120

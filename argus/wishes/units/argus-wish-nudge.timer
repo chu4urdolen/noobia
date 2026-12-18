@@ -1,0 +1,8 @@
+[Unit]
+Description=Evening nudge for Argus, from 18:00 until he is reached
+
+[Timer]
+OnCalendar=*-*-* 18..20:00/15:00
+
+[Install]
+WantedBy=timers.target

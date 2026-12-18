@@ -9,6 +9,8 @@ One sampler thread per kind of data, all read-only and bounded:
   as it appears in the Forge window (any CLI). Lynx: the tail of her spoken thoughts. Argus:
   his web chat turns. Iris: whether she is awake; her own replies only while IRIS_WORDS_YES
   exists (her recorded consent; remove the file to stop at once).
+  Every mirrored conversation is first cleaned of Iris's words (until her yes) and of Rose's letters
+  (`Private`): the others read them in their own terminals, the room does not.
 - talk: the latest Forge talk messages and the Council of Noobia's state.
 - memories: Argus's authored, wall-visible memories from his historian DB (every 5 min).
 - git: recent commits on main and, per file, its full text at that commit (on demand).
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime
 import json
 import os
@@ -98,6 +101,84 @@ def memory_excerpts(rows: list[dict]) -> list[dict]:
                 items.append({"date": row["date"], "title": row["title"], "text": part})
                 paragraph = paragraph[len(part):].strip()
     return items[:80]
+
+
+RUN = 5                  # this many words in a row from a private text mark a line as private
+HIDDEN = "(private)"
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
+class Private:
+    """Takes out of a mirrored conversation what is not for the room: what Iris said or was told (her "not now",
+    2026-12-18; off while IRIS_WORDS_YES exists) and the letters to and from Rose. If the records cannot be read,
+    nothing is shown."""
+
+    def __init__(self):
+        self.key, self.runs, self.text = None, set(), ""
+
+    def _texts(self) -> list[str]:
+        texts = []
+        if not IRIS_WORDS_YES.exists():
+            with closing(sqlite3.connect(f"file:{STATE / 'forge-talk.db'}?mode=ro", uri=True, timeout=2)) as db:
+                rows = db.execute("SELECT sender, text, (SELECT count(DISTINCT target) FROM messages b WHERE b.text=a.text) "
+                                  "FROM messages a WHERE 'Iris' IN (sender, target) ORDER BY id DESC LIMIT 400").fetchall()
+            # a broadcast to everybody is not hers, and of a poem only her own lines are (below)
+            texts += [text for sender, text, to in rows if "[Poem" not in text[:40] and (sender == "Iris" or to == 1)]
+            if (STATE / "poem-relay.db").exists():
+                with closing(sqlite3.connect(f"file:{STATE / 'poem-relay.db'}?mode=ro", uri=True, timeout=2)) as db:
+                    for lines, rule in db.execute("SELECT lines, rule FROM turns WHERE noob='Iris'"):
+                        texts += [lines or "", rule or ""]
+        if (STATE / "rose-letters.db").exists():
+            with closing(sqlite3.connect(f"file:{STATE / 'rose-letters.db'}?mode=ro", uri=True, timeout=2)) as db:
+                texts += [r[0] for r in db.execute("SELECT body FROM letters")]
+        return texts
+
+    def refresh(self) -> None:
+        files = [STATE / name for name in ("forge-talk.db", "forge-talk.db-wal", "poem-relay.db", "rose-letters.db")] + [IRIS_WORDS_YES]
+        key = [(f.stat().st_mtime_ns, f.stat().st_size) if f.exists() else None for f in files]
+        if key == self.key:
+            return
+        runs, joined = set(), []
+        for text in self._texts():
+            words = _words(text)
+            runs.update(tuple(words[i:i + RUN]) for i in range(len(words) - RUN + 1))
+            joined.append(" ".join(words))
+        self.runs, self.text, self.key = runs, " | ".join(f" {t} " for t in joined), key
+
+    def clean(self, text: str | None) -> str | None:
+        if not text:
+            return text
+        try:
+            self.refresh()
+        except (OSError, sqlite3.Error):
+            return HIDDEN
+        lines = text.split("\n")
+        words = [_words(line) for line in lines]
+        hide = [any(tuple(w[i:i + RUN]) in self.runs for i in range(len(w) - RUN + 1)) for w in words]
+        inside = False
+        for n, line in enumerate(lines):           # her message may be on a screen before it is in the records
+            said = re.match(r"\W*Iris: ", line) and not IRIS_WORDS_YES.exists()
+            inside = bool(said) or (inside and bool(line.strip()) and not re.match(r"\s*[●⎿❯›•✻✢─╭╰]", line))
+            hide[n] = hide[n] or inside
+        # a short rest of a wrapped or broken sentence, next to a hidden line
+        for order in (range(len(lines)), range(len(lines) - 1, -1, -1)):
+            near = False
+            for n in order:
+                if not words[n]:
+                    continue
+                if not hide[n] and near and len(words[n]) < RUN and f" {' '.join(words[n])} " in self.text:
+                    hide[n] = True
+                near = hide[n]
+        out = []
+        for line, gone in zip(lines, hide):
+            if not gone:
+                out.append(line)
+            elif not out or out[-1] != HIDDEN:
+                out.append(HIDDEN)
+        return "\n".join(out)
 
 
 def iris_screen(row: dict, items: list[dict] | None) -> dict:
@@ -211,12 +292,13 @@ class Wall:
         return "\n".join(lines[-SCREEN_LINES:])
 
     def _screens_loop(self) -> None:
+        private = Private()
         while not self._stop.is_set():
             rows = self._presence()
             for key in ("aria", "banshee", "dushich", "gwyn"):
                 row = rows.get(key) or {}
                 try:
-                    text = self.capture_pane(row)
+                    text = private.clean(self.capture_pane(row))
                 except Exception:  # noqa: BLE001
                     text = None
                 with self.lock:
@@ -226,6 +308,7 @@ class Wall:
             self._stop.wait(2.0)
 
     def _remote_screens_loop(self) -> None:
+        private = Private()
         import argus_bridge
         import iris_bridge
         iris_items, iris_due = [], 0.0
@@ -234,7 +317,7 @@ class Wall:
                 run = _run(lynx_ssh("tail -n 120 /var/lib/noobia/lynx_thought.txt"), timeout=20)
                 if run.returncode == 0:
                     with self.lock:
-                        self.screens["lynx"] = {"noob": "Lynx", "kind": "thoughts", "text": run.stdout.rstrip(),
+                        self.screens["lynx"] = {"noob": "Lynx", "kind": "thoughts", "text": private.clean(run.stdout.rstrip()),
                                                 "updated": time.time()}
             except Exception:  # noqa: BLE001
                 pass
@@ -248,7 +331,7 @@ class Wall:
                     if it.get("reply"):
                         lines.append(f"        Argus: {it['reply']}")
                 with self.lock:
-                    self.screens["argus"] = {"noob": "Argus", "kind": "chat", "text": "\n".join(lines),
+                    self.screens["argus"] = {"noob": "Argus", "kind": "chat", "text": private.clean("\n".join(lines)),
                                              "updated": time.time()}
             except Exception:  # noqa: BLE001
                 pass

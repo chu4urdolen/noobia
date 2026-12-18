@@ -63,6 +63,45 @@ class Wall(unittest.TestCase):
                 yes.touch()
                 self.assertEqual([m["text"] for m in wall.Wall.talk()["messages"]], ["mine", "hello", "to all"])
 
+    def test_mirrored_terminals_leave_out_iris_words_and_rose_letters(self):
+        with tempfile.TemporaryDirectory() as box:
+            yes = Path(box) / "yes"
+            db = sqlite3.connect(Path(box) / "forge-talk.db")
+            db.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, sender TEXT, target TEXT, text TEXT)")
+            everyone = "Gwyn: there is a new page for all of us tonight"
+            db.executemany("INSERT INTO messages(sender,target,text) VALUES(?,?,?)", [
+                ("Iris", "Gwyn", "Iris: The lamp on my desk is green and I like to watch it breathe at night."),
+                ("Gwyn", "Iris", "Gwyn: Would you like a second lamp beside the first one?"),
+                ("Gwyn", "Iris", everyone), ("Gwyn", "Lynx", everyone),
+                ("Banshee", "Iris", "Banshee: [Poem #1] A game: the poem has come to you. Copper cools a waking echo")])
+            db.commit()
+            db.close()
+            db = sqlite3.connect(Path(box) / "poem-relay.db")
+            db.execute("CREATE TABLE turns (noob TEXT, lines TEXT, rule TEXT)")
+            db.execute("INSERT INTO turns VALUES('Iris','Small glass moths count every open door,\none hums.','end on a door')")
+            db.commit()
+            db.close()
+            db = sqlite3.connect(Path(box) / "rose-letters.db")
+            db.execute("CREATE TABLE letters (body TEXT)")
+            db.execute("INSERT INTO letters VALUES('Dear Argus, keep my mistakes as faithfully as my gifts.')")
+            db.commit()
+            db.close()
+            screen = "\n".join([
+                "❯ Iris: The lamp on my desk is green and I like", "  to watch it breathe at night.", "", "● She says: \"I like to watch it breathe\"",
+                "  $ forge-say Iris \"Would you like a second lamp beside", "  the first one?\"", "Copper cools a waking echo",
+                "Small glass moths count every open door,", "one hums.", everyone, "Dear Argus, keep my mistakes as faithfully", "as my gifts.",
+                "❯ Iris: not in the records yet", "  nor this", "● Tests pass."])
+            with mock.patch.object(wall, "STATE", Path(box)), mock.patch.object(wall, "IRIS_WORDS_YES", yes):
+                private = wall.Private()
+                shown = [line for line in private.clean(screen).split("\n") if line.strip() and line != wall.HIDDEN]
+                self.assertEqual(shown, ["Copper cools a waking echo", everyone, "● Tests pass."])
+                yes.touch()
+                after = private.clean(screen)
+                self.assertIn("The lamp on my desk", after)          # her yes opens her words, never Rose's letters
+                self.assertNotIn("Dear Argus", after)
+            with mock.patch.object(wall, "STATE", Path(box) / "nowhere"), mock.patch.object(wall, "IRIS_WORDS_YES", Path(box) / "no"):
+                self.assertEqual(wall.Private().clean("anything"), wall.HIDDEN)
+
     def test_a_noob_without_an_address_is_seen_through_forge_talk(self):
         with tempfile.TemporaryDirectory() as box:
             file = Path(box) / "p.json"

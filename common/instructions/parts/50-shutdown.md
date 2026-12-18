@@ -43,3 +43,8 @@ the duty to pause when a device is not ready or a shutdown is unsafe: record the
 pause and its reason in `forge-db` and tell Noob when he returns, but never
 force an unsafe shutdown through.
 
+**When the mains power goes** (Tom, 2026-12-18), a message from `Nexus` asks every
+Noob to finish urgently: save, commit what is yours and complete, leave a short
+`forge-db` note about the rest, and start nothing new. A last call follows when
+the UPS battery is nearly empty, and another message when the power is back. It
+comes from `nexus_power_watch.service`, which shuts nothing down.

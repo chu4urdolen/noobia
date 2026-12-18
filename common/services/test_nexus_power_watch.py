@@ -3,8 +3,10 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parents[1] / "forge_talk"))
 import nexus_power_watch as power  # noqa: E402
 
 
@@ -42,6 +44,30 @@ class PowerWatch(unittest.TestCase):
         missing = self.path.with_name("none.db")
         self.assertEqual(power.summary(path=missing)["times"], 0)
         self.assertFalse(missing.exists())
+
+    def outage(self, readings):
+        told = []
+        watcher = power.Outage(told.append)
+        for now, st, bat in readings:
+            watcher.reading(now, {"st": st, "bat": bat} if st else {})
+        return told
+
+    def test_a_power_cut_is_told_once_then_the_last_call_then_the_end(self):
+        told = self.outage([(0, "OL", 100), (2, "OB", 95), (8, "OB", 90), (12, "OB", 88), (14, None, None), (60, "OB DISCHRG", 60),
+                            (90, "OB LB", 35), (94, "OB", 33), (100, "OL CHRG", 20), (130, "OB", 25), (140, "OL", 30), (190, "OL", 40), (201, "OL", 40),
+                            (400, "OL", 60), (500, "OB", 60), (511, "OB", 59)])
+        self.assertEqual(told, [power.OUT, power.LOW, power.BACK, power.OUT])
+
+    def test_a_flicker_is_not_told_and_a_low_percentage_counts_as_low(self):
+        self.assertEqual(self.outage([(0, "OL", 100), (2, "OB", 95), (9, "OL", 100), (30, "OB", 95), (38, "OL", 99), (200, "OL", 100)]), [])
+        self.assertEqual(self.outage([(0, "OB", 30), (10, "OB", 30), (12, "OB", 20)]), [power.LOW])
+
+    def test_everyone_is_told_by_name(self):
+        import forge_talk
+        self.assertEqual(set(power.NOOBS), {n.name for n in forge_talk.NOOBS.values()})
+        with mock.patch.object(power.subprocess, "Popen") as started:
+            power.tell_everyone("words")
+        self.assertEqual([c.args[0][2:] for c in started.call_args_list], [["--from", "Nexus", n, "words"] for n in power.NOOBS])
 
 
 if __name__ == "__main__":

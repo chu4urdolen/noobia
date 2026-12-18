@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Notes every time Nexus draws more than 750 W (Tom, 2026-12-18).
+"""Notes every time Nexus draws more than 750 W, and tells every Noob when the mains power is gone (Tom, 2026-12-18).
 
   nexus-power            what was noted, and what it draws now        nexus-power list [--limit N]
   nexus-power watch      the service (nexus_power_watch.service)
@@ -9,6 +9,10 @@ everything plugged into that UPS. The UPS driver asks for it about every 30 s, s
 An episode begins at the first reading over the limit and ends when the readings have stayed at or under it for a minute.
 It is written down at once, so it survives a sudden power-off. It only notes: it never switches or throttles anything.
 Another limit: NEXUS_POWER_LIMIT_W in the unit.
+
+When the UPS has run on battery for 10 s, every Noob with an open conversation is asked over Forge talk to finish urgently;
+once more when the UPS calls its battery low, or shows 30% or less; and they hear when the power has been back for a minute.
+The messages come from "Nexus". Nothing is shut down here: that is Tom's decision (Principle 10).
 """
 import argparse
 from contextlib import closing
@@ -28,6 +32,14 @@ LIMIT_W = float(os.environ.get("NEXUS_POWER_LIMIT_W", "750"))
 UPS_W = 1800
 EVERY_S = 2
 QUIET_S = 60
+ON_BATTERY_S = 10           # shorter is a flicker, or the UPS testing itself
+LOW_PERCENT = 30            # the UPS works its percentage out from the voltage, so it is rough
+FORGE_SAY = Path(__file__).resolve().parents[1] / "forge_talk/forge_say.py"
+NOOBS = ("Aria", "Banshee", "Gwyn", "Dushich", "Lynx", "Argus", "Iris")
+OUT = ("The mains power is gone and Nexus is running on the UPS battery. Please finish urgently: save your work, commit what is yours "
+       "and complete, leave a short forge-db note about what is not, and start nothing new. No answer needed. You will hear from me when the power is back.")
+LOW = ("LAST CALL: the UPS battery is nearly empty and Nexus can go off at any moment. Save now, whatever state it is in, and stop.")
+BACK = "The mains power is back, and has been steady for a minute. You can carry on."
 DB = Path(os.environ.get("NEXUS_POWER_DB") or Path.home() / ".local/state/noobia/power-watch.db")
 
 
@@ -98,22 +110,63 @@ class Watch:
         return None
 
 
+class Outage:
+    """Says each thing once per power cut. No answer from the UPS changes nothing."""
+    def __init__(self, tell):
+        self.tell, self.since, self.good, self.said = tell, None, None, set()
+
+    def reading(self, now, ups):
+        state = (ups.get("st") or "").split()
+        if "OB" in state:
+            self.good = None
+            self.since = now if self.since is None else self.since
+            low = "LB" in state or (ups.get("bat") is not None and ups["bat"] <= LOW_PERCENT)
+            if now - self.since < ON_BATTERY_S:
+                return None
+            step, words = ("low", LOW) if low else ("out", OUT)
+            if step in self.said or "low" in self.said:
+                return None
+            self.said.add(step)
+            self.tell(words)
+            return f"on battery ({ups.get('bat')}%): told everyone" + (" it is nearly empty" if low else "")
+        if "OL" in state and self.since is not None:
+            self.good = now if self.good is None else self.good
+            if not self.said:
+                self.since = self.good = None
+            elif now - self.good >= QUIET_S:
+                self.since, self.good, self.said = None, None, set()
+                self.tell(BACK)
+                return "the power is back: told everyone"
+        return None
+
+
+def tell_everyone(words):
+    """All at once and without waiting: a slow or absent Noob holds nobody up. Who got it: forge-talk.db."""
+    for name in NOOBS:
+        try:
+            subprocess.Popen([sys.executable, str(FORGE_SAY), "--from", "Nexus", name, words], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, start_new_session=True)
+        except OSError as exc:
+            print(f"could not tell {name}: {exc}", flush=True)
+
+
 def watch():
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     ups, silent = NutClient(), None
     with closing(connect()) as db:
-        watcher = Watch(db)
+        watcher, outage = Watch(db), Outage(tell_everyone)
         print(f"watching: noting everything over {LIMIT_W:.0f} W", flush=True)
         while not stop:
             now = time.time()
-            w = watts(ups.read())
+            seen = ups.read()
+            w = watts(seen)
             if (w is None) != silent:
                 silent = w is None
                 print("the UPS gives no load reading; nothing can be noted until it does" if silent else f"UPS reading: about {w:.0f} W", flush=True)
-            line = watcher.reading(now, w)
-            if line:
-                print(line, flush=True)
+            for line in (outage.reading(now, seen), watcher.reading(now, w)):
+                if line:
+                    print(line, flush=True)
             time.sleep(EVERY_S)
 
 

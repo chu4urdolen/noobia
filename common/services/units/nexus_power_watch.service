@@ -1,5 +1,5 @@
 [Unit]
-Description=Nexus power watch: notes every time the UPS reads more than 750 W (only notes, switches nothing)
+Description=Nexus power watch: notes every time the UPS reads more than 750 W and tells every Noob when the mains power is gone (switches nothing)
 After=nut-server.service
 
 [Service]

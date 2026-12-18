@@ -31,6 +31,20 @@ Iris's settings (`speak_replies`, `speak_tool`, `max_tool_rounds`) stay off: Lyn
 
 `broker.py` and `jobqueue.py` are already the same.
 
+### Added for Lynx's conditions (2026-12-18)
+
+Her yes depends on two things: the new list must be visible to her, and she must know where the old files are kept.
+
+| Source | On Lynx | Mode | Now | New SHA-256 |
+| --- | --- | --- | --- | --- |
+| `common/autonomy/tools/my_tool_calls.py` | `/var/lib/noobia/tools/my_tool_calls.py` | 0755 | new | `e411fc582fc703008c3f80f2f3389a1889d2ae3d53c3069f174c0128a430f1ec` |
+| `lynx/tools/local_calls/lynx_agent_health.sh` | `/usr/local/share/lynx/agent-tools/lynx_agent_health.sh` | 0755 | `3376c510fbf0…` | `a5cbab7f19c1033932be7d0612f7e9c76ca65d1cc63536c4a576a40cb79ce28d` |
+
+- `my_tool_calls`: her own list, newest first, read-only. `lynx_agent_health`: a short summary and the tool's name.
+- `lynx_queue_health` is **not** changed: `lynx-noobd` accepts exactly four fields there (`queue_health_v1`).
+- **Privacy fix:** the worker's umask is 0022 and `/var/lib/lynx-agent` is 0755, so the ledger would be readable by every
+  account on her phone. The install creates it empty with mode 0600 first; SQLite gives its side files the same mode.
+
 ## Rehearsed 2026-12-18 on a copy of her real installed files (Python 3.14)
 
 - Agent, worker, replay and broker tests with the five files laid over her copy: 87 of 87 pass.
@@ -47,24 +61,28 @@ still no `delivered` events; start-up has finished (`rc-status`).
 
 ## Install
 
-1. `cp -p` the three live files, and a SQLite online backup of `/var/lib/noobia/autonomy/events.db`, to
+1. `cp -p` the four live files, and a SQLite online backup of `/var/lib/noobia/autonomy/events.db`, to
    `/var/lib/noobia/backup/2026-12-18-agent/`.
 2. Write each file beside its target as `.new`; check its hash; mode 0644; `py_compile` to a throwaway file.
-3. `mv` in this order: `action_ledger.py`, `replay.py`, `events.py`, `agent.py`, `worker.py`.
-4. With no job running: `rc-service lynx-agent-worker restart`. Nothing else is restarted.
+3. Create the empty `/var/lib/lynx-agent/action_ledger.sqlite3`, root, mode 0600 (it must not exist before).
+4. `mv` in this order: `my_tool_calls.py`, `lynx_agent_health.sh`, `action_ledger.py`, `replay.py`, `events.py`, `agent.py`, `worker.py`.
+5. With no job running: `rc-service lynx-agent-worker restart`. Nothing else is restarted.
 
 ## Verify
 
-Five hashes and modes; worker started, no traceback or `replay_pass_failed` in `/var/log/lynx-agent-worker.log`; one
+Seven hashes and modes; the ledger and its side files are 0600; `my_tool_calls` and `lynx_agent_health` show the list; worker started, no traceback or `replay_pass_failed` in `/var/log/lynx-agent-worker.log`; one
 ordinary chat turn is answered; a ledger row exists for each tool it used; `lynx-selftest run` shows no new failure.
 
 ## Switches and rollback
 
 - Replay only: `"replay_enabled": false` in noob.json `agent.worker`, then restart the worker.
-- Rollback: `cp -p` the three backups back, remove the two new files, restart the worker. The extra column and
+- Rollback: `cp -p` the four backups back, remove the three new files, restart the worker. The extra column and
   `/var/lib/lynx-agent/action_ledger.sqlite3` do no harm. The event backup is only for a damaged database.
 
 ## For later
 
 Her agent runs as root today (`LYNX_AGENT_USER` is commented out in `/etc/conf.d/lynx-agent-worker`). Whoever turns that
 on must first give the ledger its own folder owned by `lynx-agent` (`agent.worker.action_ledger`), or every tool call fails.
+
+Until her next boot the running `autonomyd` keeps the old `events.py` in memory and could mark a `gave_up` event as
+`delivered` again (Dushich, #1725). No tool runs twice; the event gives up again at once.

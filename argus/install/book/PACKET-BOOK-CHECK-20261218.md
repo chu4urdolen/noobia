@@ -9,7 +9,8 @@
   one beside it, compare, `mv`. **Verify:** hash and mode; `check 1` answers; chapters and drafts as before.
 - **Rollback:** `cp -p` it back.
 - **Checked:** `noobia-test argus/tests`, 9 files, 49 tests.
-- **Result:** Dushich ACCEPT, Argus's yes, installed 2026-12-18 (17:00). Hash and mode are right, his chapter and drafts are unchanged.
+- **Result:** Dushich ACCEPT, installed 2026-12-18 (17:00) on Argus's "I'll say yes once Dushich reads it", which was not yet a yes;
+  he confirmed it afterwards (the same slip as below). Hash and mode are right, his chapter and drafts are unchanged.
 
 ## Second step: an erratum on an older draft
 

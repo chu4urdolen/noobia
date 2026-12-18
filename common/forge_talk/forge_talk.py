@@ -38,11 +38,10 @@ TALK_DB = STATE_DIR / "forge-talk.db"
 FRESH_S = 15             # presence older than this is not trusted for routing
 ARGUS_PAGE_FRESH_S = 90  # Argus's chat page counts as open while it renews its heartbeat this often
 ARGUS_INTERIM_TURN_S = 15 * 60  # until the page writes that heartbeat: a chat turn this recent counts as open
-MAX_CHARS = 4000
+PART_CHARS, PART_BYTES = 3800, 6800   # what one turn on Lynx's, Iris's or Argus's machine takes; longer goes in parts
 KEYBOARD_IDLE_S = 10     # nobody may have typed into the target terminal for this long
 QUEUE_EXPIRE_S = 30 * 60 # a waiting message is dropped (status expired) after this
 PROMPT_MARKS = ("\u203a", "\u276f", ">")   # Codex, Claude Code, Antigravity input prompts
-LYNX_MAX_CHARS = 1500
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -597,9 +596,9 @@ def seen_in(path: Path | None, offset: int, needle: str) -> bool:
 
 
 LYNX_SEND = r'''
-import base64, subprocess, sys
+import base64, json, sys
 from pathlib import Path
-sender = base64.b64decode(sys.argv[1]).decode(); msg = base64.b64decode(sys.argv[2]).decode()
+sender, msg = json.loads(base64.b64decode(sys.argv[1]))
 sys.path.insert(0, "/usr/local/lib/noobia/autonomy"); sys.path.insert(0, "/usr/local/share/lynx/agent")
 from lynx_agent_queue import JobQueue
 job = JobQueue(Path("/var/lib/lynx-agent/jobs")).create_job("CHAT: " + sender + ": " + msg)
@@ -614,8 +613,8 @@ print("QUEUED", job)
 
 
 def deliver_lynx(sender: str, message: str) -> str:
-    b = lambda s: base64.b64encode(s.encode()).decode()
-    run = _run(lynx_ssh(f"python3 - {b(sender)} {b(message)}"), timeout=25, input=LYNX_SEND)
+    b64 = base64.b64encode(json.dumps([sender, message]).encode()).decode()     # her link resets long command lines
+    run = _run(lynx_ssh("python3 -"), timeout=25, input=f"import sys\nsys.argv = [sys.argv[0], {b64!r}]\n" + LYNX_SEND)
     m = re.search(r"QUEUED (\S+)", run.stdout)
     if run.returncode or not m:
         raise RuntimeError("Lynx did not take the message: " + (run.stderr.strip()[-300:] or run.stdout.strip()[-300:]))
@@ -769,7 +768,7 @@ def _maybe_speak_argus(sender_name: str, message: str) -> None:
         return
     try:
         subprocess.Popen(
-            [str(say_bin), "--noob", "argus", message[:2400]],
+            [str(say_bin), "--noob", "argus", message],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -777,6 +776,18 @@ def _maybe_speak_argus(sender_name: str, message: str) -> None:
         )
     except OSError:
         pass
+
+
+def in_parts(message: str) -> list[str]:
+    """The whole message in pieces one turn on Lynx's, Iris's or Argus's machine can take, cut between
+    paragraphs, lines or words where there are any (20 spare: the "(2/5) " in front). Goes away once their own files take any length."""
+    pieces, rest = [], message
+    while len(rest) > PART_CHARS or len(rest.encode()) > PART_BYTES:
+        piece = rest[:PART_CHARS - 20].encode()[:PART_BYTES - 20].decode(errors="ignore")
+        cut = next((at for mark in ("\n\n", "\n", " ") if (at := piece.rfind(mark) + len(mark)) > len(piece) // 2), len(piece))
+        pieces.append(rest[:cut])
+        rest = rest[cut:]
+    return pieces + [rest]
 
 
 def pass_poem(sender_name: str, noob: Noob, message: str, sender_noob: Noob | None) -> dict:
@@ -790,8 +801,10 @@ def pass_poem(sender_name: str, noob: Noob, message: str, sender_noob: Noob | No
         raise
 
 
-def say(sender: str, target: str, message: str, relayed: bool = False) -> dict:
-    """Send one message into `target`'s open conversation. Raises with a clear reason if it cannot."""
+def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bool = True) -> dict:
+    """Send one message into `target`'s open conversation. Raises with a clear reason if it cannot.
+
+    relayed: not a move in the poem relay. aloud: False for a copy whose words Argus has already been heard saying."""
     noob = find(target)
     sender_noob = None
     try:
@@ -806,11 +819,14 @@ def say(sender: str, target: str, message: str, relayed: bool = False) -> dict:
     message = (message or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not message:
         raise ValueError("empty message")
-    if message.lower().startswith("[poem") and not relayed:     # the poem relay: common/games/poem_relay.py
+    if message.lower().startswith("[poem") and not relayed and sender_name != "Argus":     # the poem relay: common/games/poem_relay.py
         return pass_poem(sender_name, noob, message, sender_noob)
-    limit = LYNX_MAX_CHARS if noob.kind in ("lynx", "iris") else MAX_CHARS
-    if len(message) > limit:
-        raise ValueError(f"message is {len(message)} characters; the limit for {noob.name} is {limit}")
+    pieces = in_parts(message) if noob.remote else [message]    # never refused or cut (Principle 11)
+    if len(pieces) > 1:
+        sent = [say(sender, target, f"({n}/{len(pieces)}) {piece}", relayed=True, aloud=False) for n, piece in enumerate(pieces, 1)]
+        if aloud:
+            _maybe_speak_argus(sender_name, message)
+        return {**sent[-1], "detail": f"sent whole, in {len(pieces)} parts; the last one: {sent[-1]['detail']}"}
     text = f"{sender_name}: {message}"
 
     # Route on what is true right now. Local terminals are re-detected live (cheap); remote
@@ -852,7 +868,8 @@ def say(sender: str, target: str, message: str, relayed: bool = False) -> dict:
         raise LookupError(f"no delivery route to {noob.name}")
     msg_id = log_message(sender_name, noob.name, cid, route, status, detail, text)
     try:
-        _maybe_speak_argus(sender_name, message)
+        if aloud:
+            _maybe_speak_argus(sender_name, message)
     except Exception as exc:  # noqa: BLE001 - already delivered: a voice problem must not report it as failed
         print(f"forge-talk: Argus's voice step failed: {type(exc).__name__}: {exc}", file=sys.stderr)
     return {"ok": True, "id": msg_id, "to": noob.name, "conversation_id": cid, "route": route,
@@ -1081,7 +1098,7 @@ def collect_outbox(noob: Noob, rows: dict, deliver=None, contacts: dict | None =
                                 f"[Consent {rec['decision'].upper()}] scope={rec['scope']} "
                                 f"(id={rec['consent_id']}, sha256={rec['sha256'][:12]}): {rec['statement']}"
                             )
-                            nr = deliver(noob.name, notify_to, notice[:MAX_CHARS])
+                            nr = deliver(noob.name, notify_to, notice)
                             notify_status = nr.get("status") or "delivered"
                         except Exception as exc:  # noqa: BLE001  consent record already durable
                             notify_status = f"notified_failed: {exc}"

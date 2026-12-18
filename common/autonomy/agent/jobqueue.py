@@ -145,8 +145,8 @@ class JobQueue:
 
     def create_job(self, prompt: str, event_ids: Optional[List[str]] = None,
                    job_id: Optional[str] = None) -> str:
-        if not isinstance(prompt, str) or not 1 <= len(prompt.encode("utf-8")) <= 8000:
-            raise QueueError("prompt must be 1..8000 UTF-8 bytes")
+        if not isinstance(prompt, str) or not prompt:
+            raise QueueError("the prompt is empty")
         with self._locked():
             deterministic = job_id is not None
             job_id = self._id(job_id) if deterministic else uuid.uuid4().hex
@@ -363,7 +363,7 @@ class JobQueue:
         return count
 
     def finish(self, job_id: str, ok: bool, text: str, reply_pending: bool = False) -> None:
-        if (not isinstance(ok, bool) or not isinstance(text, str) or len(text) > 8000
+        if (not isinstance(ok, bool) or not isinstance(text, str)
                 or not isinstance(reply_pending, bool)):
             raise QueueError("invalid job result")
         with self._locked():

@@ -24,8 +24,8 @@ class IrisBridgeTest(unittest.TestCase):
         d.assert_called_once_with(ib.SENDER, "hello")
         self.assertTrue(ib.SENDER.startswith("Tom"))
 
-    def test_send_refuses_empty_and_long(self):
-        for bad in ("   ", "x" * 1501):
+    def test_send_refuses_empty(self):
+        for bad in ("", "   "):
             with self.assertRaises(ValueError):
                 ib.send(bad)
 

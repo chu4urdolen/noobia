@@ -15,6 +15,8 @@ senses channel, which Aigel may use while she is active.)
 `forge-say` exits 0 when sent, 3 when the Noob is offline or has **no open
 conversation** (nothing is sent), 2 on bad input, 1 when delivery failed.
 
+Messages have no length limit (Principle 11). To Lynx, Iris and Argus a very long one travels in numbered parts, whole and in order.
+
 A message that starts with `[Poem]` belongs to the [poem relay](../games/README.md): Forge talk passes the poem on.
 
 ## Broadcast and the Council of Noobia

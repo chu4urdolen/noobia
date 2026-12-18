@@ -42,7 +42,6 @@ SOCKET = Path(os.environ.get("NOOBIA_TOOL_BROKER", "/run/noobia-agent/tool-broke
 LOG = Path(os.environ.get("NOOBIA_TOOL_BROKER_LOG", "/var/log/noobia-tool-broker.jsonl"))
 GROUP = "noobia-agent"
 NAME = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
-MAX_REQUEST = 16384
 TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool,
          "object": dict, "array": list}
 
@@ -106,8 +105,6 @@ def check_args(args, schema: dict) -> str | None:
             return f"argument {key} must be {spec.get('type')}"
         if "enum" in spec and value not in spec["enum"]:
             return f"argument {key} must be one of {spec['enum']}"
-        if isinstance(value, str) and len(value) > 4000:
-            return f"argument {key} is too long"
     return None
 
 
@@ -156,15 +153,13 @@ def handle(conn: socket.socket, allowed_uids: set[int], tools: Path | None = Non
         conn.settimeout(10)
         uid = uid_of(conn)
         data = b""
-        while not data.endswith(b"\n") and len(data) <= MAX_REQUEST:
+        while not data.endswith(b"\n") and uid in allowed_uids:      # strangers are not read at all; a Noob may say as much as they like
             chunk = conn.recv(4096)
             if not chunk:
                 break
             data += chunk
         if uid not in allowed_uids:
             answer, name = {"ok": False, "error": "caller not allowed"}, None
-        elif len(data) > MAX_REQUEST:
-            answer, name = {"ok": False, "error": "request too large"}, None
         else:
             try:
                 request = json.loads(data.decode("utf-8"))

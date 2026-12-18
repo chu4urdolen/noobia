@@ -54,7 +54,8 @@ class QueueTest(unittest.TestCase):
             with self.assertRaises(QueueError):
                 queue.status("../../etc/passwd")
             with self.assertRaises(QueueError):
-                queue.create_job("a" * 8001)
+                queue.create_job("")
+            self.assertTrue(queue.create_job("a" * 80_000))       # no message is too long (Principle 11)
 
     def test_cancel_pending_sense_older_than_20s(self):
         with tempfile.TemporaryDirectory() as tmp:

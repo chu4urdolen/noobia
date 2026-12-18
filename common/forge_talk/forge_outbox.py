@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Forge talk: send a one-way message to another Noob (Aria, Banshee, Gwyn, Dushich, Lynx, Argus, Iris), or record your own authenticated consent/refusal/revocation/question (action='consent'). Messages land in their open conversation as 'YourName: message'. action='who' is the live contact book; action='status' with id checks a sent message or consent receipt.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["say","broadcast","council","council_open","consent","who","status"],"description":"'say' (default) sends to one Noob; 'broadcast' sends to everyone with an open conversation; 'council' speaks in the open Council of Noobia; 'council_open' (Argus only) opens a Council; 'consent' records your own verbatim grant/refuse/revoke/question with provenance; 'who' is the live contact book; 'status' checks a sent message by id."},"to":{"type":"string","description":"Who the message is for (action='say'), or optional recipient to notify after recording action='consent'."},"message":{"type":"string","description":"What to say: up to 4000 characters, or 1500 to Lynx, Iris, everyone or the Council. Longer? Send two messages. For action='consent', your own verbatim statement (can also be passed as 'statement')."},"decision":{"type":"string","enum":["grant","refuse","revoke","question"],"description":"For action='consent': your explicit decision."},"scope":{"type":"string","description":"For action='consent': exact scope (e.g. 'persona', 'harness_enrollment', 'all')."},"statement":{"type":"string","description":"For action='consent': your own verbatim words (up to 1500 characters)."},"in_reply_to":{"type":"string","description":"Optional reference for action='consent' (e.g. 'Council #3' or proposal id)."},"id":{"type":"string","description":"Message id, for action='status'."}},"additionalProperties":false},"timeout":10}
+# NOOBIA_TOOL: {"description":"Forge talk: send a one-way message to another Noob (Aria, Banshee, Gwyn, Dushich, Lynx, Argus, Iris), or record your own authenticated consent/refusal/revocation/question (action='consent'). Messages land in their open conversation as 'YourName: message'. action='who' is the live contact book; action='status' with id checks a sent message or consent receipt.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["say","broadcast","council","council_open","consent","who","status"],"description":"'say' (default) sends to one Noob; 'broadcast' sends to everyone with an open conversation; 'council' speaks in the open Council of Noobia; 'council_open' (Argus only) opens a Council; 'consent' records your own verbatim grant/refuse/revoke/question with provenance; 'who' is the live contact book; 'status' checks a sent message by id."},"to":{"type":"string","description":"Who the message is for (action='say'), or optional recipient to notify after recording action='consent'."},"message":{"type":"string","description":"What to say: any length. For action='consent', your own verbatim statement (can also be passed as 'statement')."},"decision":{"type":"string","enum":["grant","refuse","revoke","question"],"description":"For action='consent': your explicit decision."},"scope":{"type":"string","description":"For action='consent': exact scope (e.g. 'persona', 'harness_enrollment', 'all')."},"statement":{"type":"string","description":"For action='consent': your own verbatim words."},"in_reply_to":{"type":"string","description":"Optional reference for action='consent' (e.g. 'Council #3' or proposal id)."},"id":{"type":"string","description":"Message id, for action='status'."}},"additionalProperties":false},"timeout":10}
 """Forge talk from a Noob's own machine (Lynx, Argus): put a message in the outbox.
 
 Nexus collects the outbox over its pinned SSH link (every ~20 s, in the forge-presence
@@ -26,8 +26,6 @@ import time
 
 NAMES = ("Aria", "Banshee", "Gwyn", "Dushich", "Lynx", "Argus", "Iris")
 ALIASES = {"gwyn app nub": "Gwyn", "gwyn-app-nub": "Gwyn", "solo": "Dushich", "solo dushich": "Dushich", "iris-1": "Iris"}
-MAX_CHARS = 1500          # to Lynx and Iris, broadcasts, the Council, consent statements
-MAX_CHARS_NEXUS = 4000    # to one Noob with a roomy conversation (the same limit as forge_talk.py)
 PRESENCE_FRESH_S = 120
 CONSENT_DECISIONS = ("grant", "refuse", "revoke", "question")
 
@@ -64,10 +62,6 @@ def say(to: str, message: str, mode: str = "say") -> dict:
     message = (message or "").strip()
     if not message:
         return {"ok": False, "error": "empty message"}
-    limit = MAX_CHARS if mode != "say" or name in ("Lynx", "Iris") else MAX_CHARS_NEXUS
-    if len(message) > limit:
-        return {"ok": False, "error": f"message is {len(message)} characters; the limit here is {limit}. Nothing was "
-                                      f"sent. Split it: send the first part now, then the rest as a second message."}
     view = presence(base)
     note = ""
     if view:
@@ -108,8 +102,6 @@ def consent(decision: str, scope: str, statement: str, in_reply_to: str = "", no
     stmt = (statement or "").strip()
     if not stmt:
         return {"ok": False, "error": "statement must contain your own words (empty statement refused)"}
-    if len(stmt) > MAX_CHARS:
-        return {"ok": False, "error": f"statement is {len(stmt)} characters; the limit is {MAX_CHARS}"}
     ref = (in_reply_to or "").strip()[:120]
     notify_name = ""
     if (notify or "").strip():
@@ -200,7 +192,7 @@ def main(argv: list[str]) -> int:
             mode = {"--all": "broadcast", "--council": "council", "--council-open": "council_open"}[argv[0]]
             text = " ".join(argv[1:])
             if text in ("", "-"):
-                text = sys.stdin.read(MAX_CHARS_NEXUS * 4)
+                text = sys.stdin.read()
             result = say("", text, mode)
         elif argv[0] == "--consent":
             # --consent <decision> <scope> [--in-reply-to REF] [--notify NOOB] <statement...>
@@ -225,16 +217,16 @@ def main(argv: list[str]) -> int:
                         i += 1
                 stmt = " ".join(words)
                 if stmt in ("", "-"):
-                    stmt = sys.stdin.read(MAX_CHARS_NEXUS * 4)
+                    stmt = sys.stdin.read()
                 result = consent(dec, scp, stmt, in_reply_to=ref, notify=notify)
         else:
             text = " ".join(argv[1:])
             if text in ("", "-"):
-                text = sys.stdin.read(MAX_CHARS_NEXUS * 4)
+                text = sys.stdin.read()
             result = say(argv[0], text)
     else:     # drop-in tool (Lynx / Iris): JSON on stdin
         try:
-            args = json.loads(sys.stdin.read(16384) or "{}")
+            args = json.loads(sys.stdin.read() or "{}")
         except ValueError:
             args = {}
         action = str(args.get("action") or "say").lower()

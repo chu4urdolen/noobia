@@ -43,8 +43,8 @@ def _ssh(command: str, timeout: int = 20, input: str | None = None) -> str:
 
 def send(message: str) -> dict:
     message = message.strip()
-    if not 1 <= len(message) <= 1500:
-        raise ValueError("message must contain 1..1500 characters")
+    if not message:
+        raise ValueError("the message is empty")
     try:
         detail = forge_talk.deliver_iris(SENDER, message)
     except Exception as exc:

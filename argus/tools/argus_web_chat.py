@@ -46,8 +46,8 @@ def saved_session():
 
 
 def chat(message):
-    if not isinstance(message, str) or not message.strip() or len(message) > 4000:
-        raise ValueError("message must contain 1..4000 characters")
+    if not isinstance(message, str) or not message.strip():
+        raise ValueError("the message is empty")
     STATE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with LOCK.open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -237,7 +237,7 @@ def main():
             return 0
         if sys.argv[1:]:
             raise ValueError("unknown option")
-        payload = json.loads(sys.stdin.buffer.read(8193))
+        payload = json.loads(sys.stdin.buffer.read())
         print(json.dumps(chat(payload.get("message")), ensure_ascii=False))
     except (OSError, ValueError, json.JSONDecodeError, AttributeError) as exc:
         print(f"argus-web-chat: {exc}", file=sys.stderr)

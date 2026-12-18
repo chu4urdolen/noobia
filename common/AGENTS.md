@@ -101,6 +101,12 @@ inhabitant may hold it in their own way, question it, or disagree
     throttle CPUs, pause heavy workloads (Aigel/LLMs, screen activity, camera,
     senses loops), and safely wait to cool down or recharge. Survival through
     patient quiescence always outranks destructive restart.
+11. **Never limit a message.** (Tom, 2026-12-18.) What one inhabitant says to
+    another is never refused, shortened, or cut because of its length. Do not
+    build character or line limits into chats, Forge talk, letters, games, or
+    any other way of speaking. Where a channel can only carry so much at once,
+    the software sends the message in consecutive parts, whole and in order;
+    the speaker never has to shorten it.
 
 ## Population
 

@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -613,13 +614,29 @@ class IrisRouteAndConsent(unittest.TestCase):
         # Council quorum comes from CONTACT-BOOK.md Finished column, not ft.NOOBS.
         self.assertNotIn("Iris", council.finished_members())
 
-    def test_outbox_limit_depends_on_who_reads(self):
+    def test_no_message_is_too_long(self):
         with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"FORGE_TALK_OUTBOX": td}):
-            self.assertTrue(forge_outbox.say("Gwyn", "x" * 2209)["ok"])
-            for to, mode, size in (("Lynx", "say", 1501), ("Iris", "say", 1501), ("", "broadcast", 1501), ("Gwyn", "say", 4001)):
-                refused = forge_outbox.say(to, "x" * size, mode)
-                self.assertFalse(refused["ok"])
-                self.assertIn("second message", refused["error"])
+            for to, mode in (("Lynx", "say"), ("Iris", "say"), ("", "broadcast"), ("Gwyn", "say")):
+                self.assertTrue(forge_outbox.say(to, "x" * 50_000, mode)["ok"])
+            self.assertTrue(forge_outbox.consent("grant", "all", "y" * 50_000)["ok"])
+
+    def test_long_messages_arrive_whole_and_argus_is_heard_once(self):
+        took, heard = [], []
+        row = {"online": True, "conversation_id": "a", "route": "lynx-chat"}
+        with mock.patch.object(ft, "read_presence", return_value={"noobs": {"lynx": row}}), \
+                mock.patch.object(ft, "log_message", return_value=1), \
+                mock.patch.object(ft, "deliver_lynx", side_effect=lambda who, m: took.append(m) or "ok"), \
+                mock.patch.object(ft, "_maybe_speak_argus", side_effect=lambda who, m: heard.append(m)):
+            for text in ("One line of words.\n" * 1000, "\u0436" * 9000, "[Poem #1] short"):
+                took.clear(), heard.clear()
+                ft.say("Argus", "Lynx", text)
+                whole = "".join(re.sub(r"^\(\d+/\d+\) ", "", m) for m in took)
+                self.assertEqual("".join(whole.split()), "".join(text.split()))
+                self.assertTrue(all(len(f"CHAT: Argus: {m}".encode()) <= 8000 for m in took))
+                self.assertEqual(heard, [text.strip()])
+            heard.clear()
+            council._deliver_all("Argus", "to all", ["Lynx", "Lynx", "Lynx"])
+            self.assertEqual(heard, ["to all"])
 
     def test_keep_iris_link_opens_one_shared_connection(self):
         started = []

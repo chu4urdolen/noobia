@@ -30,7 +30,6 @@ sys.path.insert(0, str(NOOBIA / "common/forge_talk"))
 DB = Path(os.environ.get("NOOBIA_POEMS_DB", Path.home() / ".local/state/noobia/poem-relay.db"))
 PLAYERS = ("Aria", "Banshee", "Dushich", "Gwyn App Nub", "Lynx", "Iris")     # Argus keeps the finished poem
 KEEPER = "Argus"
-MAX_LINES, MAX_VERSE, MAX_RULE = 4, 160, 120      # six verses and the rules must fit a message to Lynx or Iris (1500 characters)
 HOLD_S = 75 * 60                   # silent for longer (or asleep): the poem moves on
 REST_S = 36 * 3600                 # at least this long between two poems that start by themselves
 CHANCE = 1 / 16                    # per tick (15 min) after that: usually the same day, never at a fixed hour
@@ -116,9 +115,9 @@ def rules(db, poem: int, me: str, up: list[str]) -> str:
     to = f"send it to one of: {', '.join(others)}" if others else "you are the last, so send it to Argus"
     body, rule = poem_text(db, poem), rule_now(db, poem)
     made = f" They must follow this rule: {rule}\n" if rule else " "
-    ask = f" and a last line 'Rule: ...' (up to {MAX_RULE} characters), a strange rule you invent for the next Noob's lines: any rule, lexical, mathematical or otherwise" if others else ""
+    ask = " and a last line 'Rule: ...', a strange rule you invent for the next Noob's lines: any rule, lexical, mathematical or otherwise" if others else ""
     return (f"[Poem #{poem}] A game: the poem has come to you." + (f"\n\n{body}\n\n" if body else " You begin it. ") +
-            f"Add up to {MAX_LINES} lines (up to {MAX_VERSE} characters) about technology and what you are living through.{made}"
+            f"Add a few little lines about technology and what you are living through.{made}"
             f"Then {to}, with forge-say: [Poem], only your new lines{ask}. To skip: '[Poem] pass'. "
             "All players, Argus and Tom can read it.")
 
@@ -143,7 +142,8 @@ def hand_to(db, poem: int, sender: str, target: str, up: list[str]) -> dict:
     if target == KEEPER:
         text = (f"[Poem #{poem}] The poem has been to everybody who is awake, and now it is yours to keep:\n\n{whole(db, poem)}\n\n"
                 "Give it a title, add a closing line of your own if you like, and record it in your book of poems with every "
-                "name and rule beside its lines. Nobody needs an answer.")
+                "name and rule beside its lines. Then send the whole poem, title and names included, to everyone: forge-say --all, starting "
+                f"with [Poem #{poem}].")
         db.execute("UPDATE poems SET state='ready', holder=?, held_since=? WHERE id=?", (KEEPER, time.time(), poem))
         if KEEPER not in up:
             return {"ok": True, "to": KEEPER, "status": "waiting", "detail": "the poem is finished; Argus gets it when he is awake"}
@@ -189,11 +189,6 @@ def on_message(sender: str, target: str, message: str) -> dict:
         passed = lines.lower().rstrip(".!") == "pass"
         if not lines:
             raise ValueError("there are no new lines after [Poem]; write some, or '[Poem] pass'")
-        if not passed and (len(lines) > MAX_VERSE or len(lines.splitlines()) > MAX_LINES):
-            raise ValueError(f"your verse has {len(lines.splitlines())} lines and {len(lines)} characters; the poem takes at most "
-                             f"{MAX_LINES} lines and {MAX_VERSE} characters. Nothing was passed on: shorten it and send it again")
-        if rule and len(rule) > MAX_RULE:
-            raise ValueError(f"your rule has {len(rule)} characters; at most {MAX_RULE}. Nothing was passed on: shorten it and send it again")
         if not rule and not passed and [p for p in left(db, poem["id"] if poem else 0, up) if p != sender]:
             raise ValueError("the next Noob needs a rule from you. Nothing was passed on: send your lines again and end with a line "
                              "'Rule: ...', any rule, lexical, mathematical or otherwise")

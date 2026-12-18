@@ -67,7 +67,7 @@ def main(argv=None) -> int:
         parser.error("say who the message is for")
     text = " ".join(args.message)
     if text in ("", "-"):
-        text = sys.stdin.read(forge_talk.MAX_CHARS * 4 + 1) if not sys.stdin.isatty() else ""
+        text = sys.stdin.read() if not sys.stdin.isatty() else ""
     sender = args.sender or forge_talk.whoami()
     if not sender:
         print(json.dumps({"ok": False, "error": "cannot tell who is sending; pass --from YOUR_NAME"}))

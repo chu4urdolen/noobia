@@ -459,7 +459,7 @@ def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key
         after = _mark(settings().thought_file)
         written_by_tool = after[0] > before[0] or after[1] > before[1]
         ok = current.returncode == 0 and not stopping
-        text = (output if ok else errors or output).decode(errors="replace")[-8000:]
+        text = (output if ok else errors or output).decode(errors="replace")
         eids = queue.get_event_ids(job_id)
         queue.finish(job_id, ok, text or ("Agent stopped" if stopping else "No response"),
                      reply_pending=bool(ok and text and settings().reply_url))

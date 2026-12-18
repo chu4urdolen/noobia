@@ -113,13 +113,14 @@ def _presence_rows() -> dict:
 
 
 def _deliver_all(sender: str, text: str, targets: list[str], say=None) -> dict:
-    say = say or ft.say
-    results = {}
+    say, heard, results = say or ft.say, [], {}
     for name in targets:
         if name == sender:
             continue
         try:
-            r = say(sender, name, text)
+            # everyone gets a copy, but Argus is heard saying it once
+            r = say(sender, name, text, **({"aloud": False} if heard and say is ft.say else {}))
+            heard.append(name)
             results[name] = r.get("status", "sent")
         except (LookupError, ValueError) as exc:
             results[name] = f"not delivered: {exc}"

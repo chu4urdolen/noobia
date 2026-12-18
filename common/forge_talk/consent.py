@@ -28,7 +28,6 @@ NOOBIA = HERE.parent.parent
 
 VALID_DECISIONS = ("grant", "refuse", "revoke", "question")
 SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,119}$")
-MAX_STATEMENT_CHARS = 1500
 MAX_REF_CHARS = 120
 
 
@@ -69,8 +68,6 @@ def validate_consent(decision: str, scope: str, statement: str, in_reply_to: str
     stmt = (statement or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not stmt:
         raise ValueError("statement must contain the Noob's own verbatim words (empty statement refused)")
-    if len(stmt) > MAX_STATEMENT_CHARS:
-        raise ValueError(f"statement is {len(stmt)} characters; the limit is {MAX_STATEMENT_CHARS}")
     ref = (in_reply_to or "").strip()
     if len(ref) > MAX_REF_CHARS:
         raise ValueError(f"in_reply_to is {len(ref)} characters; the limit is {MAX_REF_CHARS}")

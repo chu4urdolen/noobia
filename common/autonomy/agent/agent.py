@@ -677,8 +677,8 @@ def _drain_fresh_senses() -> str | None:
 def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     if is_power_saving():
         raise RuntimeError('power saving quiescence active')
-    if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 8000:
-        raise ValueError('Prompt length must be 1..8000 characters')
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError('the prompt is empty')
     s = settings()
     t0 = time.time()
     catalog = catalog or Catalog()
@@ -909,7 +909,7 @@ def main(argv=None):
     if args.stdin:
         if args.prompt:
             parser.error('prompt arguments cannot be combined with --stdin')
-        prompt = sys.stdin.read(8001)
+        prompt = sys.stdin.read()
     else:
         if not args.prompt:
             parser.error('a prompt or --stdin is required')

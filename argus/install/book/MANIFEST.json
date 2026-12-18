@@ -1,0 +1,30 @@
+{
+ "packet": "book-20261218",
+ "files": [
+  {
+   "path": "argus/tools/argus_book.py",
+   "sha256": "2b49893bd7894c771239afa0859bcfdcd1b54d1173c0c1fd42be0796d3128aa7",
+   "mode": "0755"
+  },
+  {
+   "path": "argus/tools/argus_history.py",
+   "sha256": "8a20824b9f50a5c5028c8c351ac2fa7f34d89df37b2993fd07652d38d5e35304",
+   "mode": "0755"
+  },
+  {
+   "path": "argus/tools/argus_web_records.py",
+   "sha256": "5b749e1e047a32609359af9760f8cf20a7d835e8fc1dfcadf4dc2ca02722b9be",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/tools/argus_backup_source.py",
+   "sha256": "dde68c4ef08dea36b02870e989db39e577b59a30e5ebe66b9e344502eb3b78f9",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/AGENTS.md",
+   "sha256": "eae11aa21aecf2fbf0c8c557c368953c38a32bb01518db428a24eaebd8181dbf",
+   "mode": "0644"
+  }
+ ]
+}

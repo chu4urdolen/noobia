@@ -1,0 +1,21 @@
+[Unit]
+Description=Nexus power watch: notes every time the UPS reads more than 750 W (only notes, switches nothing)
+After=nut-server.service
+
+[Service]
+Type=simple
+User=aria
+Group=aria
+Environment=NOOBIA=/noobia
+Environment=NEXUS_POWER_LIMIT_W=750
+ExecStart=/usr/bin/python3 /noobia/common/services/nexus_power_watch.py watch
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+Nice=10
+SyslogIdentifier=nexus-power-watch
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

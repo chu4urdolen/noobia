@@ -50,6 +50,7 @@ import os
 from pathlib import Path
 import re
 import urllib.parse as url_parse
+import sqlite3
 import sys
 import threading
 
@@ -64,6 +65,8 @@ import ollama_stats  # noqa: E402
 import presence  # noqa: E402
 import projects  # noqa: E402
 import ups_stats  # noqa: E402
+sys.path.insert(0, str(NOOBIA / "common/services"))
+import nexus_power_watch  # noqa: E402
 import wall  # noqa: E402
 sys.path.insert(0, str(NOOBIA / "common/rose_post"))
 import rose_post  # noqa: E402
@@ -339,7 +342,12 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 self._json(200, host.current() if host else {"ready": False})
                 return
             if path == "/api/v1/ups":
-                self._json(200, ups.current() if ups else {"ready": False, "available": False})
+                now = ups.current() if ups else {"ready": False, "available": False}
+                try:
+                    now = {**now, "over": nexus_power_watch.summary(1)}       # nexus_power_watch.service
+                except (OSError, sqlite3.Error):
+                    pass
+                self._json(200, now)
                 return
             if path == "/api/v1/nexus":
                 self._json(200, {"service": "nexus-web", "aigel": has_aigel, "senses": senses is not None,

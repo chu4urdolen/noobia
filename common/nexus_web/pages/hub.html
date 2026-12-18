@@ -361,6 +361,8 @@ async function refreshUps() {
     tile("Mains input", fmt(u.input_v, 1) + " V", `${fmt(u.input_freq, 1)} Hz`),
     tile("UPS output", fmt(u.output_v, 1) + " V", "regulated double-conversion"),
     tile("Load", fmt(u.load_pct, 0) + "%", u.est_watts != null ? `~${u.est_watts} W of ${u.realpower_nominal_w || 1800} W` : "—", u.load_pct),
+    ...(d.over ? [tile(`Over ${fmt(d.over.limit_w, 0)} W`, d.over.times ? `${d.over.times}×` : "never",
+      d.over.episodes[0] ? `last ${since(d.over.episodes[0].began)}, ~${fmt(d.over.episodes[0].peak_w, 0)} W` : "since 18 Dec 2026")] : []),
     tile("Battery", fmt(u.bat_pct, 0) + "%", u.bat_v != null ? `${fmt(u.bat_v, 2)} V/cell` : "—", u.bat_pct),
     tile("UPS temp", fmt(u.temp_c, 1) + " °C", `${u.power_nominal_va || 2000} VA / ${u.realpower_nominal_w || 1800} W`),
   );

@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Notes every time Nexus draws more than 750 W (Tom, 2026-12-18).
+
+  nexus-power            what was noted, and what it draws now        nexus-power list [--limit N]
+  nexus-power watch      the service (nexus_power_watch.service)
+
+What it measures: the load of the UPS Nexus hangs on, as NUT reports it: whole percents of 1800 W, so in steps of 18 W, for
+everything plugged into that UPS. The UPS driver asks for it about every 30 s, so a shorter peak can be missed.
+An episode begins at the first reading over the limit and ends when the readings have stayed at or under it for a minute.
+It is written down at once, so it survives a sudden power-off. It only notes: it never switches or throttles anything.
+Another limit: NEXUS_POWER_LIMIT_W in the unit.
+"""
+import argparse
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nexus_flight_recorder import NutClient  # noqa: E402
+
+LIMIT_W = float(os.environ.get("NEXUS_POWER_LIMIT_W", "750"))
+UPS_W = 1800
+EVERY_S = 2
+QUIET_S = 60
+DB = Path(os.environ.get("NEXUS_POWER_DB") or Path.home() / ".local/state/noobia/power-watch.db")
+
+
+def connect(path=None):
+    path = path or DB
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA synchronous=FULL")
+    db.execute("CREATE TABLE IF NOT EXISTS over (id INTEGER PRIMARY KEY, limit_w REAL NOT NULL, began REAL NOT NULL, last_over REAL NOT NULL, "
+               "ended REAL, peak_w REAL NOT NULL, gpu_w REAL, busiest TEXT)")
+    db.commit()
+    return db
+
+
+def watts(ups):
+    return None if ups.get("load") is None else ups["load"] * UPS_W / 100
+
+
+def gpu_watts():
+    try:
+        run = subprocess.run(["nvidia-smi", "--query-gpu=power.draw", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5)
+        return float(run.stdout.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+        return None
+
+
+def busiest():
+    """The three programs using the most processor time, by name only."""
+    try:
+        run = subprocess.run(["ps", "-eo", "pcpu,comm", "--sort=-pcpu", "--no-headers"], capture_output=True, text=True, timeout=5)
+        return ", ".join(f"{name} {cpu}%" for cpu, name in (line.split(None, 1) for line in run.stdout.splitlines()[:3]))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+class Watch:
+    def __init__(self, db, limit=LIMIT_W, gpu=gpu_watts, programs=busiest):
+        self.db, self.limit, self.gpu, self.programs = db, limit, gpu, programs
+        # left open by a power-off or a restart: it ended, as far as anyone knows, at its last reading
+        with db:
+            db.execute("UPDATE over SET ended=last_over WHERE ended IS NULL")
+        self.open = None            # (id, peak, time of the last reading over the limit)
+
+    def reading(self, now, w):
+        """One reading; returns a line for the journal when something is worth one. None: the UPS gave no answer."""
+        if w is not None and w > self.limit:
+            if self.open is None:
+                with self.db:
+                    number = self.db.execute("INSERT INTO over(limit_w,began,last_over,peak_w,gpu_w,busiest) VALUES(?,?,?,?,?,?)",
+                                             (self.limit, now, now, w, self.gpu(), self.programs())).lastrowid
+                self.open = (number, w, now)
+                return f"over {self.limit:.0f} W: about {w:.0f} W"
+            number, peak, _ = self.open
+            with self.db:
+                if w > peak:
+                    self.db.execute("UPDATE over SET last_over=?, peak_w=?, gpu_w=?, busiest=? WHERE id=?",
+                                    (now, w, self.gpu(), self.programs(), number))
+                else:
+                    self.db.execute("UPDATE over SET last_over=? WHERE id=?", (now, number))
+            self.open = (number, max(w, peak), now)
+        elif self.open and now - self.open[2] >= QUIET_S:
+            number, peak, last = self.open
+            with self.db:
+                self.db.execute("UPDATE over SET ended=? WHERE id=?", (last, number))
+            self.open = None
+            return f"back at or under {self.limit:.0f} W; the peak was about {peak:.0f} W"
+        return None
+
+
+def watch():
+    stop = []
+    signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
+    ups, silent = NutClient(), None
+    with closing(connect()) as db:
+        watcher = Watch(db)
+        print(f"watching: noting everything over {LIMIT_W:.0f} W", flush=True)
+        while not stop:
+            now = time.time()
+            w = watts(ups.read())
+            if (w is None) != silent:
+                silent = w is None
+                print("the UPS gives no load reading; nothing can be noted until it does" if silent else f"UPS reading: about {w:.0f} W", flush=True)
+            line = watcher.reading(now, w)
+            if line:
+                print(line, flush=True)
+            time.sleep(EVERY_S)
+
+
+def summary(limit=10, path=None):
+    """For the command and the Nexus page. Reading never creates the database."""
+    path = path or DB
+    out = {"limit_w": LIMIT_W, "times": 0, "episodes": []}
+    if path.exists():
+        with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)) as db:
+            db.row_factory = sqlite3.Row
+            out["times"] = db.execute("SELECT count(*) FROM over").fetchone()[0]
+            out["episodes"] = [dict(r) for r in db.execute("SELECT * FROM over ORDER BY id DESC LIMIT ?", (limit,))]
+    return out
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="action")
+    sub.add_parser("watch")
+    sub.add_parser("list").add_argument("--limit", type=int, default=10)
+    a = p.parse_args(argv)
+    if a.action == "watch":
+        watch()
+        return 0
+    w = watts(NutClient().read())
+    print(json.dumps({"ok": True, "now_w": w, **summary(getattr(a, "limit", 10))}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

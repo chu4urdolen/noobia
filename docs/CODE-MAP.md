@@ -5,6 +5,9 @@ change without a repository edit, so confirm a live device before acting on
 hardware. Private keys, firmware archives, logs, and backups stay in their
 existing local directories; this map points to code and operating notes.
 
+For capabilities across inhabitants and a small experiment card, see the
+[capability map](CAPABILITY-MAP.md).
+
 ## Inhabitants and machines
 
 | Inhabitant or machine | Start here | Main code and controls |

@@ -1,10 +1,14 @@
 """Offline tests for the wall's data source (no SSH, no tmux)."""
 
 import sys
+import sqlite3
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import presence  # noqa: E402
 import wall  # noqa: E402
 
 
@@ -40,6 +44,33 @@ class Wall(unittest.TestCase):
         for key in ("machines", "screens", "memories", "people", "gpu", "messages", "council"):
             self.assertIn(key, d)
         self.assertEqual([m["name"] for m in d["machines"]], [m["name"] for m in wall.MACHINES])
+
+    def test_the_screen_notices_a_new_page_and_shows_every_noob_machine(self):
+        self.assertIsInstance(self.w.current()["page"], int)
+        self.assertEqual([m["name"] for m in wall.MACHINES], ["Nexus", "Argus Pi", "Lynx", "Iris"])
+
+    def test_the_talk_panel_leaves_out_what_iris_wrote(self):          # her "not now", 2026-12-18
+        with tempfile.TemporaryDirectory() as box:
+            db = sqlite3.connect(Path(box) / "forge-talk.db")
+            db.execute("CREATE TABLE messages(id INTEGER, at TEXT, sender TEXT, target TEXT, status TEXT, text TEXT)")
+            db.executemany("INSERT INTO messages VALUES(?,'t',?,?,'delivered',?)",
+                           [(1, "Iris", "Gwyn", "mine"), (2, "Gwyn", "Iris", "hello")])
+            db.commit()
+            db.close()
+            yes = Path(box) / "yes"
+            with mock.patch.object(wall, "STATE", Path(box)), mock.patch.object(wall, "IRIS_WORDS_YES", yes):
+                self.assertEqual([m["text"] for m in wall.Wall.talk()["messages"]], ["hello"])
+                yes.touch()
+                self.assertEqual([m["text"] for m in wall.Wall.talk()["messages"]], ["mine", "hello"])
+
+    def test_a_noob_without_an_address_is_seen_through_forge_talk(self):
+        with tempfile.TemporaryDirectory() as box:
+            file = Path(box) / "p.json"
+            self.assertIsNone(presence.forge_state("Iris", file))
+            file.write_text('{"noobs": {"iris": {"online": true}, "bee": {"online": false}}}')
+            self.assertEqual(presence.forge_state("Iris", file)["state"], "online")
+            self.assertEqual(presence.forge_state("Bee", file)["state"], "offline")
+            self.assertIsNone(presence.forge_state("Lolth", file))
 
     def test_iris_is_shown_awake_or_not(self):
         off = wall.iris_screen({"online": False, "since": "2026-12-18T10:45:00+00:00", "detail": "ssh: refused"}, None)

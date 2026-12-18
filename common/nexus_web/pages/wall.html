@@ -123,7 +123,7 @@ const CONV_S = 30;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
 const color = name => COLORS[name] || "#cbd5e1";
-let data = null, convIndex = -1, convStarted = 0;
+let pageVersion = null, data = null, convIndex = -1, convStarted = 0;
 
 function ago(t) {
   if (!t) return "";
@@ -247,7 +247,7 @@ function renderMachines() {
       {values: h.cpu, color: "#22d3ee", max: 100}, ...(h.bat && h.bat.some(x => x != null) ? [{values: h.bat, color: "#34d399", max: 100}] : [])]);
   });
   const gpu = (data.gpu || {}).history || {}, g = (data.gpu || {}).gpu || {};
-  const others = (data.people.noobs || []).filter(n => n.name !== "Noob" && n.where !== "Nexus" && !["Lynx", "Argus"].includes(n.name));
+  const others = (data.people.noobs || []).filter(n => n.name !== "Noob" && n.where !== "Nexus" && !["Lynx", "Argus", "Iris"].includes(n.name));
   setHTML($("gpumodels"), "Ollama · " + esc(((data.gpu || {}).loaded || []).join(", ")));
   setHTML($("gpunow"), `<span class="dim">${Math.round(g.util_pct ?? 0)}% · ${Math.round(g.power_w ?? 0)}W · ${Math.round((g.mem_used_mib ?? 0) / 1024)}/${Math.round((g.mem_total_mib ?? 0) / 1024)}G · ${Math.round(g.temp_c ?? 0)}°</span>`);
   setHTML($("others"), others.map(n => `<span class="chip"><span class="dot ${n.state === "online" ? "on" : ""}"></span>${esc(n.name)} <span class="dim">${esc(n.where || "")}</span></span>`).join(" &nbsp;"));
@@ -422,6 +422,8 @@ async function poll() {
     const r = await fetch("/api/v1/wall", {cache: "no-store"});
     if (!r.ok) throw new Error(r.status === 403 ? "this screen is only for Argus's Pi and Nexus" : `HTTP ${r.status}`);
     data = await r.json();
+    if (pageVersion === null) pageVersion = data.page;
+    if (data.page !== pageVersion) { location.reload(); return; }       // the page changed on Nexus: show the new one now
     renderTop(); renderMachines(); renderConv(false); renderUps(); renderGpu(); renderTalk();
     if (!$("memoriestitle").textContent) nextMemory();
   } catch (e) {

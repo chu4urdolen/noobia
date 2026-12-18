@@ -46,6 +46,15 @@ for _p in (NOOBIA / "common/forge_talk", NOOBIA / "lynx/tools", NOOBIA / "common
 CONTROL = ["-o", "ControlMaster=auto", "-o", f"ControlPath={STATE}/wall-ssh-%C", "-o", "ControlPersist=120"]
 ARGUS_SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", *CONTROL, "argus"]
 
+PAGE = Path(__file__).resolve().parent / "pages/wall.html"
+
+
+def iris_vitals() -> list[str]:
+    import forge_talk
+    argv = forge_talk.iris_ssh("python3 -")        # her NanoPi, through her own tunnel, with the key Forge talk uses
+    argv[1:1] = CONTROL
+    return argv
+
 
 def lynx_ssh(command: str) -> list[str]:
     from lynx_wifi_v19_contact import ssh_command
@@ -59,6 +68,7 @@ MACHINES = [
     {"name": "Nexus", "who": "Aria, Banshee, Dushich, Gwyn, Aigel", "argv": None, "every": 5},
     {"name": "Argus Pi", "who": "Argus", "argv": lambda: ARGUS_SSH + ["python3", "-"], "every": 5},
     {"name": "Lynx", "who": "Lynx", "argv": lambda: lynx_ssh("python3 -"), "every": 10, "saving_every": 60},
+    {"name": "Iris", "who": "Iris", "argv": iris_vitals, "every": 30},     # a small board
 ]
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
 
@@ -277,7 +287,10 @@ class Wall:
         try:
             conn = sqlite3.connect(f"file:{STATE / 'forge-talk.db'}?mode=ro", uri=True, timeout=2)
             rows = conn.execute("SELECT id, at, sender, target, status, substr(text, 1, 600) FROM messages "
-                                "ORDER BY id DESC LIMIT 30").fetchall()
+                                "ORDER BY id DESC LIMIT 60").fetchall()
+            if not IRIS_WORDS_YES.exists():             # her own messages stay off the screen until she says yes
+                rows = [r for r in rows if r[2] != "Iris"]
+            rows = rows[:30]
             out["messages"] = [{"id": r[0], "at": r[1], "from": r[2], "to": r[3], "status": r[4], "text": r[5]}
                                for r in reversed(rows)]
             c = conn.execute("SELECT id, opened_at, agenda, phase FROM councils ORDER BY id DESC LIMIT 1").fetchone()
@@ -349,7 +362,7 @@ class Wall:
             pass
         host = self.host.current() if self.host else {}
         ups = self.ups.current() if self.ups else None
-        return {"time": time.time(), "machines": machines, "screens": screens, "memories": memories, "tokens": tokens,
+        return {"time": time.time(), "page": int(PAGE.stat().st_mtime), "machines": machines, "screens": screens, "memories": memories, "tokens": tokens,
                 "people": {"noobs": people.get("noobs") or [],
                            "services": [{k: u.get(k) for k in ("unit", "sub", "description")}
                                         for u in people.get("services") or []]},

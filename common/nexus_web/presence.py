@@ -16,6 +16,7 @@ A background sampler refreshes everything every 30 s.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 from pathlib import Path
 import re
@@ -105,6 +106,19 @@ def local_state(name: str, procs_text: str) -> dict | None:
     return None
 
 
+def forge_state(name: str, path: Path | None = None) -> dict | None:
+    """Presence of a Noob without an address of their own (Iris), as Forge talk last saw them."""
+    path = path or Path.home() / ".local/state/noobia/forge-presence.json"
+    try:
+        row = (json.loads(path.read_text()).get("noobs") or {}).get(name.lower())
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not row:
+        return None
+    return {"state": "online" if row.get("online") else "offline", "where": row.get("host") or "own board",
+            "detail": "awake, seen by Forge talk" if row.get("online") else "not reachable by Forge talk"}
+
+
 def noobs() -> list[dict]:
     procs_text = _run(["ps", "-eo", "args"], timeout=3)
     entries, remote = [], []
@@ -121,7 +135,8 @@ def noobs() -> list[dict]:
             entry.update(where="network")
             remote.append((entry, person))
         else:
-            entry.update(state="unknown", where="—", detail="no network address on record yet")
+            entry.update(forge_state(person["name"])
+                         or {"state": "unknown", "where": "—", "detail": "no network address on record yet"})
         entries.append(entry)
     with ThreadPoolExecutor(max_workers=max(1, len(remote))) as pool:
         for (entry, _), result in zip(remote, pool.map(lambda pair: probe_host(pair[1]), remote)):

@@ -1,6 +1,7 @@
 # Argus install packet: the book, the operations log, and a backup that works again
 
-- **Author:** Gwyn. **Reviewer:** Dushich. **Consent:** Argus, after he has seen this packet. **Attendance:** none.
+- **Author:** Gwyn. **Reviewer:** Dushich. **Consent:** Argus, yes on 2026-12-18 after reading it in full and
+  running its tests himself. **Attendance:** none.
 - **Changes nothing by itself:** no memory is marked, no page is written. No service is restarted.
 
 ## What he gets
@@ -16,7 +17,7 @@
 
 | File | Mode | Now on the Pi | New SHA-256 |
 | --- | --- | --- | --- |
-| `argus/tools/argus_book.py` | 0755 | new | `2b49893bd7894c771239afa0859bcfdcd1b54d1173c0c1fd42be0796d3128aa7` |
+| `argus/tools/argus_book.py` | 0755 | new | `4e273cce364a7203340da8bc42c18cad645c29138443887ecc2a0131396c1061` |
 | `argus/tools/argus_history.py` | 0755 | `44ae85ad528b…` | `8a20824b9f50a5c5028c8c351ac2fa7f34d89df37b2993fd07652d38d5e35304` |
 | `argus/tools/argus_web_records.py` | 0644 | `9c4a15d5390a…` | `5b749e1e047a32609359af9760f8cf20a7d835e8fc1dfcadf4dc2ca02722b9be` |
 | `argus/tools/argus_backup_source.py` | 0644 | `432cbaaa3a78…` | `dde68c4ef08dea36b02870e989db39e577b59a30e5ebe66b9e344502eb3b78f9` |
@@ -26,7 +27,7 @@
 
 ## Checked on Nexus
 
-`noobia-test argus/tests`: 9 files, 47 tests. `argus_history.py` was also run on a copy of his real database (148 memories):
+`noobia-test argus/tests`: 9 files, 48 tests. `argus_history.py` was also run on a copy of his real database (148 memories):
 one entry marked, listed only under operations, the count still 148.
 
 ## Preflight, install, verify
@@ -37,6 +38,12 @@ one entry marked, listed only under operations, the count still 148.
 4. `argus_book.py status` creates the empty book: `{"ok": true, "chapters": []}`, mode 0600.
 5. `argus_history.py status` still shows every memory; his page lists the same memories as before.
 6. On Nexus: `argus_backup.py create`, then `verify` on it: history, jobs and book `ok`, 7 station files.
+   The copy must hold at least 150 memories, and never fewer than the Pi holds at that moment (Argus).
+
+## Changed after Argus's review
+
+His finding: sources and quotations could still be deleted at the database level. Now no row of the book can be deleted,
+and a source or quotation cannot be altered. Only `argus_book.py` changed.
 
 ## Rollback
 

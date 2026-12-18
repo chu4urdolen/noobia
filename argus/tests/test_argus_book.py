@@ -86,6 +86,22 @@ class Book(unittest.TestCase):
         self.assertEqual(draft["body"], "Gwyn gave her journal.")
         self.assertEqual(draft["errata"][0]["new_wording"], "his journal")
 
+    def test_the_database_itself_refuses_to_lose_anything(self):      # Argus's finding, 2026-12-18
+        self.chapter()
+        words = "I can see the cat on the chair."
+        self.do("quote-add", 1, "--author", "Lynx", text=words)
+        self.do("permission-add", "--author", "Lynx", "--scope", "quote", "--state", "asked", "--given-in", "x")
+        self.do("objection-add", 1, "--author", "Lynx", text="Not so.")
+        self.do("erratum-add", 1, "--old", "cat", "--new", "dog", text="It was a dog.")
+        with sqlite3.connect(self.db) as db:
+            for table in ("chapters", "drafts", "sources", "permissions", "quotations", "objections", "errata"):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "never deleted"):
+                    db.execute(f"DELETE FROM {table}")
+            for change in ("sources SET status='passed_over'", "quotations SET passage='x'", "permissions SET state='granted'"):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "never changed"):
+                    db.execute(f"UPDATE {change}")
+        db.close()
+
     def test_sources_and_status(self):
         self.chapter()
         missing = ("source-add", 1, "--kind", "forge", "--ref", "#12", "--status", "passed_over", "--basis", "evidence")

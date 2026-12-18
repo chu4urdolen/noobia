@@ -70,6 +70,18 @@ CREATE TRIGGER IF NOT EXISTS errata_keep BEFORE UPDATE ON errata
     BEGIN SELECT RAISE(ABORT, 'an erratum is never changed: record a new one'); END;
 CREATE TRIGGER IF NOT EXISTS errata_stay BEFORE DELETE ON errata
     BEGIN SELECT RAISE(ABORT, 'an erratum is never deleted'); END;
+CREATE TRIGGER IF NOT EXISTS sources_keep BEFORE UPDATE ON sources
+    BEGIN SELECT RAISE(ABORT, 'a source is never changed: record a new one'); END;
+CREATE TRIGGER IF NOT EXISTS sources_stay BEFORE DELETE ON sources
+    BEGIN SELECT RAISE(ABORT, 'a source is never deleted'); END;
+CREATE TRIGGER IF NOT EXISTS quotations_keep BEFORE UPDATE ON quotations
+    BEGIN SELECT RAISE(ABORT, 'a quotation is never changed: record a new one'); END;
+CREATE TRIGGER IF NOT EXISTS quotations_stay BEFORE DELETE ON quotations
+    BEGIN SELECT RAISE(ABORT, 'a quotation is never deleted'); END;
+CREATE TRIGGER IF NOT EXISTS objections_stay BEFORE DELETE ON objections
+    BEGIN SELECT RAISE(ABORT, 'an objection is never deleted'); END;
+CREATE TRIGGER IF NOT EXISTS chapters_stay BEFORE DELETE ON chapters
+    BEGIN SELECT RAISE(ABORT, 'a chapter is never deleted'); END;
 """
 
 

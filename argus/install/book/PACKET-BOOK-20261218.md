@@ -17,7 +17,7 @@
 
 | File | Mode | Now on the Pi | New SHA-256 |
 | --- | --- | --- | --- |
-| `argus/tools/argus_book.py` | 0755 | new | `4e273cce364a7203340da8bc42c18cad645c29138443887ecc2a0131396c1061` |
+| `argus/tools/argus_book.py` | 0755 | new | `f143c9476cbf8c3b4624bf3aa4de90c3d02cd35f59090b5341757d8a2d3b56d5` |
 | `argus/tools/argus_history.py` | 0755 | `44ae85ad528b…` | `8a20824b9f50a5c5028c8c351ac2fa7f34d89df37b2993fd07652d38d5e35304` |
 | `argus/tools/argus_web_records.py` | 0644 | `9c4a15d5390a…` | `5b749e1e047a32609359af9760f8cf20a7d835e8fc1dfcadf4dc2ca02722b9be` |
 | `argus/tools/argus_backup_source.py` | 0644 | `432cbaaa3a78…` | `dde68c4ef08dea36b02870e989db39e577b59a30e5ebe66b9e344502eb3b78f9` |
@@ -43,7 +43,7 @@ one entry marked, listed only under operations, the count still 148.
 ## Changed after Argus's review
 
 His finding: sources and quotations could still be deleted at the database level. Now no row of the book can be deleted,
-and a source or quotation cannot be altered. Only `argus_book.py` changed.
+and a source or quotation cannot be altered: a new row is added, and `check` goes by the newest row for a source. Only `argus_book.py` changed.
 
 ## Rollback
 

@@ -108,6 +108,10 @@ class Book(unittest.TestCase):
         self.do(*missing, ok=False)
         self.do(*missing, "--reason", "about another day")
         self.assertEqual(len(self.do("sources", 1)["sources"]), 2)
+        self.assertTrue(self.do("check", 1)["shareable"])
+        self.do("source-add", 1, "--kind", "journal", "--ref", "Lynx 2026-11-21", "--status", "passed_over",
+                "--basis", "testimony", "--reason", "she asked")            # the newest word on a source counts
+        self.assertFalse(self.do("check", 1)["shareable"])
         self.assertEqual(self.do("status")["chapters"], [{"chapter": 1, "draft": 1}])   # no title, no text
         self.do("draft", 9, ok=False)
 

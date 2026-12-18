@@ -146,7 +146,8 @@ def check(db, chapter: int) -> dict:
     for o in db.execute("SELECT o.* FROM objections o JOIN drafts d ON d.id=o.draft_id WHERE d.chapter_id=? AND o.outcome IS NULL",
                         (chapter,)):
         blocking.append({"objection": o["id"], "author": o["author"], "text": o["body"][:160]})
-    if not db.execute("SELECT 1 FROM sources WHERE chapter_id=? AND status='used'", (chapter,)).fetchone():
+    if not db.execute("SELECT 1 FROM sources s WHERE chapter_id=? AND status='used' AND NOT EXISTS (SELECT 1 FROM "
+                      "sources n WHERE n.chapter_id=s.chapter_id AND n.kind=s.kind AND n.ref=s.ref AND n.id>s.id)", (chapter,)).fetchone():
         blocking.append({"sources": "no source is recorded as used"})
     # Not proof of a quotation, only a reminder: words in quotation marks that no recorded quotation covers.
     marked = re.findall(r'“([^”]{12,})”|"([^"\n]{12,})"', body)

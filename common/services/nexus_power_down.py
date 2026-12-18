@@ -5,7 +5,8 @@
   nexus-power shutdown --by NAME --check     says what would happen now and switches nothing
 
 A Noob decides and does it, never a service (Principle 10). Both commands work only while the UPS itself says "battery", and
-that is asked again before every step: if the mains is back, it stops there. A turn Lynx or Iris is in gets up to 45 s to end.
+that is asked again before every step: if the mains is back, it stops there. Lynx and Iris get up to 90 s to end
+the thought they are in and the one waiting behind it, usually the message about the power cut itself (Iris asked for that).
 """
 import json
 import os
@@ -18,9 +19,9 @@ import nexus_power_watch as power
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "forge_talk"))
 ON_NEXUS = ("Aria", "Banshee", "Gwyn", "Dushich")       # who works on Nexus and has to be ready before it goes off
-BUSY_S, GONE_S = 45, 40
+BUSY_S, GONE_S = 90, 40
 CLAIM_S = 300               # a shutdown that died half-way blocks the next one no longer than this
-WAIT = "i=0; while ls {jobs} | grep -q '[.]running$' && [ $i -lt %d ]; do i=$((i+1)); sleep 1; done; sync; " % BUSY_S
+WAIT = "i=0; while ls {jobs} | grep -qE '[.](running|pending)$' && [ $i -lt %d ]; do i=$((i+1)); sleep 1; done; sync; " % BUSY_S
 MACHINES = (("Lynx", "lynx_ssh", WAIT.format(jobs="/var/lib/lynx-agent/jobs") + "/sbin/openrc-shutdown -p now"),
             ("Iris", "iris_ssh", WAIT.format(jobs="/home/iris/iris-noobia/jobs") + "sudo -n systemctl poweroff"))
 

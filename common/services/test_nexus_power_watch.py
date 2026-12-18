@@ -93,6 +93,14 @@ class PowerWatch(unittest.TestCase):
             teller.step(now)
         self.assertEqual({tries.count((n, w)) for n in power.NOOBS for w in ("out", "low")}, {1})
 
+    def test_lynx_and_iris_hear_that_this_is_their_moment_to_finish(self):
+        teller, tries, _ = self.teller(lambda *_: 0)
+        for words in (power.OUT, power.BACK):
+            teller.tell(words)
+            teller.step(0)
+        self.assertEqual({n for n, w in tries if w == power.OUT + power.FINISH}, {"Lynx", "Iris"})
+        self.assertEqual(sum(w == power.BACK for _, w in tries), len(power.NOOBS))
+
     def test_the_real_command(self):
         import forge_talk
         self.assertEqual(set(power.NOOBS), {n.name for n in forge_talk.NOOBS.values()})

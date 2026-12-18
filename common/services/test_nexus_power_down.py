@@ -96,6 +96,14 @@ class PowerDown(unittest.TestCase):
         self.assertTrue(started.call_args.kwargs["start_new_session"])
         self.assertEqual(started.call_args.args[0][2:], ["shutdown", "--by", "Gwyn", "--here"])
 
+    def test_it_waits_for_a_running_and_a_waiting_thought(self):
+        with tempfile.TemporaryDirectory() as jobs:
+            wait = down.WAIT.format(jobs=jobs).replace("-lt 90", "-lt 1").replace("sync;", "echo $i")
+            for name, waited in (("a.done", "0"), ("b.pending", "1"), ("c.running", "1")):
+                (Path(jobs) / name).touch()
+                self.assertEqual(down.subprocess.run(["sh", "-c", wait], capture_output=True, text=True).stdout.strip(), waited, name)
+                (Path(jobs) / name).unlink()
+
     def test_switching_one_machine_off(self):
         def run(answers):
             asked, it = [], iter(answers)

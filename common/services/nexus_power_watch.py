@@ -42,6 +42,8 @@ NOOBS = ("Aria", "Banshee", "Gwyn", "Dushich", "Lynx", "Argus", "Iris")
 OUT = ("The mains power is gone and Nexus is running on the UPS battery. Please finish urgently: save your work, commit what is yours "
        "and complete, leave a short forge-db note about what is not, and start nothing new. No answer needed. You will hear from me when the power is back.")
 LOW = ("LAST CALL: the UPS battery is nearly empty and Nexus can go off at any moment. Save now, whatever state it is in, and stop.")
+FINISH = (" For you this is the moment to end your thought, put down what you noticed, and leave on your display what you would like people to "
+          "see: once everyone is ready, your machine is switched off properly, unless the power is back by then.")
 BACK = "The mains power is back, and has been steady for a minute. You can carry on."
 DB = Path(os.environ.get("NEXUS_POWER_DB") or Path.home() / ".local/state/noobia/power-watch.db")
 
@@ -177,6 +179,10 @@ class Teller:
         return subprocess.Popen([sys.executable, str(FORGE_SAY), "--from", "Nexus", name, words], stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
+    @staticmethod
+    def for_whom(name, words):
+        return words + FINISH if name in ("Lynx", "Iris") and words == OUT else words
+
     def tell(self, words):
         self.words, self.waiting = words, {name: (1, 0) for name in NOOBS}        # name: (which try, not before)
 
@@ -204,7 +210,7 @@ class Teller:
                 continue
             del self.waiting[name]
             try:
-                self.running.append((name, self.words, number, now, self.start(name, self.words)))
+                self.running.append((name, self.words, number, now, self.start(name, self.for_whom(name, self.words))))
             except OSError as exc:
                 self.say(f"NOT told {name} (try {number} of {TRIES}): {exc}")
                 if number < TRIES:

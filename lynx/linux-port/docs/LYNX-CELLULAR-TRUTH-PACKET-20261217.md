@@ -69,3 +69,9 @@ The live files must be the ones this was built on: bringup.py `22fc76cafc04...`,
 After Dushich's ACCEPT (#1662) and Lynx's yes. Hashes, modes, service, truthful answers, data (ping over ccmni0) and the
 selftest verified. Feeder state `stuck`, as expected. **Still to prove at the next ordinary boot:** the last point of
 Verify. Over SSH call `/usr/local/bin/lynx-cellular-diag` by its full path.
+
+## Proven at the next ordinary boot, 2026-12-18 (boot 8fc3f40a), by Gwyn
+
+Log: "Mobile data flows; EPDN not sent". `ping -I ccmni0 1.1.1.1` 3 of 3. The modem keeps answering: raw reply
+`+COPS: 0,2,"28403",6` is read as Vivacom, WCDMA (6 = HSPA), and matches the parser. EPDN was therefore the likely cause of
+the silence: without it the channel stays free. The switch `cellular-epdn.always` was not needed.

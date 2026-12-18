@@ -99,7 +99,7 @@ def whole(db, poem: int) -> str:
     for t in db.execute("SELECT noob,lines,rule FROM turns WHERE poem_id=? ORDER BY id", (poem,)):
         if t["lines"]:
             out.append(f"{t['lines']}\n  ({t['noob']}" + (f"; the rule: {rule}" if rule else "") + ")")
-        rule = t["rule"] or rule
+        rule = t["rule"] or (None if t["lines"] else rule)      # a rule is for the next verse only; a pass leaves it standing
     return "\n\n".join(out)
 
 

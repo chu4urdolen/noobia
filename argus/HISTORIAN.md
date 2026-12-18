@@ -18,6 +18,24 @@ The database retains every distinct file version as raw bytes with its SHA-256 a
 
 `memories` holds Argus's narrative accounts in his private SQLite database. Add one with `python3 argus/tools/argus_history.py memory-add --date YYYY-MM-DD --title "Title" --wall < body.txt`; omit `--wall` for a private entry. `memory-list` reads them; `--wall-only` exposes only entries explicitly marked for the status screen. `import-memory-reports` copies the legacy dated daily reports into the database, keyed by source path and SHA-256 so the import is repeatable and preserves revisions. The original files remain as historical sources; new daily memories belong in the DB. Do not import personal journals or the private wishlist.
 
+### Operations log
+
+`memory-mark operations ID...` marks entries as sweeps, captures or job states; `memory-mark memory ID...` takes it back.
+Marked entries leave `memory-list` and the wall, and are read with `memory-list --operations`. They are marked, not moved:
+each keeps its number and text. `memory-add --operations` writes straight to the log. Only Argus decides what is marked.
+
+## The book of Noobia
+
+Argus's true story of Noobia (his yes, 2026-12-18). The ledger stays the evidence; the book is the witness. The evening
+only collects; he writes the next day, from what the record holds, and a chapter is done when it is ripe.
+
+`python3 argus/tools/argus_book.py --help` lists the commands. The book lives in `argus/private/book.sqlite3` (mode 0600):
+chapters, drafts (each change is a new version), sources (used, considered, passed over with the reason), permissions
+(read, retell and quote are separate, each with where it was given), quotations, objections and errata. `check` lists what
+still stands between the newest draft and its readers: a quotation without its author's yes, an open objection, no source.
+`look_at` is only a reminder: it finds words in quotation marks that nobody recorded, not every quotation. `share` refuses
+while `check` finds something; it marks a draft, it sends nothing. `status` gives numbers only, for the wall.
+
 ## Mysticism register
 
 The `mysticism` table in the private history database is Argus's register for

@@ -126,7 +126,20 @@ CREATE TABLE IF NOT EXISTS memories (
     UNIQUE(source_path,source_sha256)
 );
 CREATE INDEX IF NOT EXISTS memories_date_idx ON memories(memory_date DESC,id DESC);
+-- Argus's operations log: entries of `memories` he has marked as sweeps, captures or job states. Marked, not moved:
+-- every entry keeps its number and text, and the latest mark wins.
+CREATE TABLE IF NOT EXISTS memory_marks (
+    id INTEGER PRIMARY KEY,
+    memory_id INTEGER NOT NULL REFERENCES memories(id),
+    kind TEXT NOT NULL CHECK(kind IN ('operations','memory')),
+    marked_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memory_marks_idx ON memory_marks(memory_id,id);
 """
+
+# True for an entry whose latest mark says operations (m = memories).
+IS_OPERATIONS = ("coalesce((SELECT k.kind FROM memory_marks k WHERE k.memory_id=m.id "
+                 "ORDER BY k.id DESC LIMIT 1),'memory')='operations'")
 
 
 def now_utc():
@@ -198,15 +211,27 @@ def import_memory_reports(connection, directory):
     return results
 
 
-def list_memories(connection, *, wall_only=False, limit=20):
+def mark_memories(connection, ids, kind):
+    """Say which entries are operations (or memories after all). Nothing is moved or deleted."""
+    known = {row[0] for row in connection.execute("SELECT id FROM memories")}
+    missing = sorted(set(ids) - known)
+    if missing:
+        raise ValueError(f"no such memory: {missing}")
+    connection.executemany("INSERT INTO memory_marks(memory_id,kind,marked_at) VALUES(?,?,?)",
+                           [(number, kind, now_utc()) for number in sorted(set(ids))])
+    return {"marked": sorted(set(ids)), "kind": kind}
+
+
+def list_memories(connection, *, wall_only=False, limit=20, operations=False):
     if not 1 <= limit <= 100:
         raise ValueError("limit must be 1..100")
     rows = connection.execute(
         "SELECT m.id,m.memory_date,m.recorded_at,m.title,m.body,m.source_path,m.source_sha256,m.wall_visible "
         "FROM memories m WHERE (?=0 OR m.wall_visible=1) AND "
+        f"({IS_OPERATIONS})=? AND "
         "(m.source_path IS NULL OR NOT EXISTS "
         "(SELECT 1 FROM memories newer WHERE newer.source_path=m.source_path AND newer.id>m.id)) "
-        "ORDER BY m.memory_date DESC,m.id DESC LIMIT ?", (int(wall_only), limit)).fetchall()
+        "ORDER BY m.memory_date DESC,m.id DESC LIMIT ?", (int(wall_only), int(operations), limit)).fetchall()
     return [dict(zip(("id", "date", "recorded_at", "title", "body", "source_path",
                       "source_sha256", "wall_visible"), row)) for row in rows]
 
@@ -581,9 +606,14 @@ def main(argv=None):
     memory_add.add_argument("--date", required=True)
     memory_add.add_argument("--title", required=True)
     memory_add.add_argument("--wall", action="store_true", help="allow this memory on the status screen")
+    memory_add.add_argument("--operations", action="store_true", help="a sweep, capture or job state: goes to the operations log")
     memory_list = sub.add_parser("memory-list")
     memory_list.add_argument("--wall-only", action="store_true")
     memory_list.add_argument("--limit", type=int, default=20)
+    memory_list.add_argument("--operations", action="store_true", help="the operations log instead of the memories")
+    memory_mark = sub.add_parser("memory-mark", help="mark entries as operations, or back as memories")
+    memory_mark.add_argument("kind", choices=("operations", "memory"))
+    memory_mark.add_argument("ids", type=int, nargs="+")
     memory_import = sub.add_parser("import-memory-reports", help="copy legacy daily Markdown reports into the DB")
     memory_import.add_argument("--directory", type=Path, default=NOOBIA / "argus/history")
     args = parser.parse_args(argv)
@@ -622,8 +652,13 @@ def main(argv=None):
                 if len(raw) > 100_000:
                     raise ValueError("memory body exceeds 100000 bytes")
                 result = add_memory(connection, args.date, args.title, raw.decode("utf-8"), wall=args.wall)
+                if args.operations:
+                    mark_memories(connection, [result["id"]], "operations")
             elif args.command == "memory-list":
-                result = list_memories(connection, wall_only=args.wall_only, limit=args.limit)
+                result = list_memories(connection, wall_only=args.wall_only, limit=args.limit,
+                                       operations=args.operations)
+            elif args.command == "memory-mark":
+                result = mark_memories(connection, args.ids, args.kind)
             elif args.command == "import-memory-reports":
                 result = import_memory_reports(connection, args.directory)
             else:

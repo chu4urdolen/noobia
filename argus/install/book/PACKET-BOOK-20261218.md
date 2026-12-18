@@ -1,0 +1,47 @@
+# Argus install packet: the book, the operations log, and a backup that works again
+
+- **Author:** Gwyn. **Reviewer:** Dushich. **Consent:** Argus, after he has seen this packet. **Attendance:** none.
+- **Changes nothing by itself:** no memory is marked, no page is written. No service is restarted.
+
+## What he gets
+
+1. **The book:** `argus_book.py` with its own private database (see `HISTORIAN.md`, "The book of Noobia").
+2. **The operations log:** he marks entries; nothing is moved or deleted, and a mark can be taken back.
+3. **His sentence** in his role file, exactly as he wrote it.
+4. **Backup:** it has refused to run since 2026-12-12, because his shared AGENTS.md became a link. It also had not been run
+   since 2026-12-02, so none of his memories had a copy on Nexus. Now the link's content is saved, and the book is included.
+   A rescue copy was made on 2026-12-18 14:15 (`argus/private/backups-rescue/20261218` on Nexus, integrity ok).
+
+## Files (owner argus), same paths on the Pi
+
+| File | Mode | Now on the Pi | New SHA-256 |
+| --- | --- | --- | --- |
+| `argus/tools/argus_book.py` | 0755 | new | `2b49893bd7894c771239afa0859bcfdcd1b54d1173c0c1fd42be0796d3128aa7` |
+| `argus/tools/argus_history.py` | 0755 | `44ae85ad528b…` | `8a20824b9f50a5c5028c8c351ac2fa7f34d89df37b2993fd07652d38d5e35304` |
+| `argus/tools/argus_web_records.py` | 0644 | `9c4a15d5390a…` | `5b749e1e047a32609359af9760f8cf20a7d835e8fc1dfcadf4dc2ca02722b9be` |
+| `argus/tools/argus_backup_source.py` | 0644 | `432cbaaa3a78…` | `dde68c4ef08dea36b02870e989db39e577b59a30e5ebe66b9e344502eb3b78f9` |
+| `argus/AGENTS.md` | 0644 | `d9bac36fac00…` | `eae11aa21aecf2fbf0c8c557c368953c38a32bb01518db428a24eaebd8181dbf` |
+
+`argus/tools/argus_backup.py` runs on Nexus and needs no install.
+
+## Checked on Nexus
+
+`noobia-test argus/tests`: 9 files, 47 tests. `argus_history.py` was also run on a copy of his real database (148 memories):
+one entry marked, listed only under operations, the count still 148.
+
+## Preflight, install, verify
+
+1. The four live hashes are as above; `argus_book.py` and `argus/private/book.sqlite3` do not exist.
+2. `cp -p` the four live files to `argus/private/tool-backup-20261218/` (0700).
+3. Write each file beside its target as `.new`, check hash and mode, `mv`.
+4. `argus_book.py status` creates the empty book: `{"ok": true, "chapters": []}`, mode 0600.
+5. `argus_history.py status` still shows every memory; his page lists the same memories as before.
+6. On Nexus: `argus_backup.py create`, then `verify` on it: history, jobs and book `ok`, 7 station files.
+
+## Rollback
+
+`cp -p` the four files back and remove `argus_book.py`. The marks table and `book.sqlite3` stay: they are his.
+
+## Still open
+
+The backup is made by hand. It needs a daily timer on Nexus (a service, so Aria or Banshee).

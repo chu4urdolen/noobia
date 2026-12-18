@@ -12,7 +12,8 @@ import tempfile
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 SOURCES = {"history": NOOBIA / "argus/data/history.sqlite3",
-           "jobs": NOOBIA / "argus/data/jobs.sqlite3"}
+           "jobs": NOOBIA / "argus/data/jobs.sqlite3",
+           "book": NOOBIA / "argus/private/book.sqlite3"}
 STATION_FILES = {
     "station/AGENTS-root.md": NOOBIA / "AGENTS.md",
     "station/AGENTS-argus.md": NOOBIA / "argus/AGENTS.md",
@@ -26,6 +27,8 @@ STATION_FILES = {
 
 def stream_database(name):
     source = SOURCES[name]
+    if not source.is_file() or source.is_symlink():
+        raise ValueError(f"database unavailable: {source}")
     with tempfile.NamedTemporaryFile(prefix=".argus-backup-", suffix=".sqlite3",
                                      dir=source.parent, delete=False) as file:
         temporary = Path(file.name)
@@ -52,14 +55,15 @@ def stream_archive():
 def stream_station():
     with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as tar:
         for name, source in STATION_FILES.items():
-            if not source.is_file() or source.is_symlink():
+            source = source.resolve()       # his shared AGENTS.md is a link to the pushed copy (since 2026-12-12)
+            if not source.is_file():
                 raise ValueError(f"station file unavailable: {source}")
             tar.add(source, arcname=name, recursive=False)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", choices=("history", "jobs", "archive", "station"))
+    parser.add_argument("source", choices=("history", "jobs", "book", "archive", "station"))
     args = parser.parse_args()
     try:
         if args.source == "archive":

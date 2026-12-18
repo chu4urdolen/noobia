@@ -1,5 +1,6 @@
 """Argus record pages include each historian evidence class and stay bounded."""
 
+import sqlite3
 import sys
 from pathlib import Path
 import tempfile
@@ -54,6 +55,14 @@ class RecordPageTest(unittest.TestCase):
             self.assertEqual(titles("2026-12-07"), ["The network"])
             self.assertEqual(titles("100%"), ["Lynx chose to rest"])
             self.assertEqual(titles("1%0"), [])
+            with argus_history.connect(db) as connection:
+                argus_history.mark_memories(connection, [2], "operations")
+            connection.close()
+            self.assertEqual(titles(), ["Lynx chose to rest"])
+            with sqlite3.connect(db) as old:                    # a database from before the marks
+                old.execute("DROP TABLE memory_marks")
+            old.close()
+            self.assertEqual(titles(), ["The network", "Lynx chose to rest"])
 
 
 if __name__ == "__main__":

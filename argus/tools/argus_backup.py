@@ -19,7 +19,8 @@ DESTINATION = NOOBIA / "argus/private/backups"
 REMOTE = NOOBIA / "argus/tools/argus_backup_source.py"
 REQUIRED_FILES = {"history": "history.sqlite3", "jobs": "jobs.sqlite3",
                   "archive": "archive.tar"}
-FILES = {**REQUIRED_FILES, "station": "station.tar"}
+WITH_STATION = {**REQUIRED_FILES, "station": "station.tar"}
+FILES = {**WITH_STATION, "book": "book.sqlite3"}     # the book of Noobia, since 2026-12-18; older backups stay valid
 STATION_MEMBERS = {"station/AGENTS-root.md", "station/AGENTS-argus.md",
                    "station/AGENTS-common.md", "station/launch",
                    "station/desktop-items-HDMI-A-1.conf", "station/Argus.png",
@@ -37,14 +38,14 @@ def digest(path):
 def check_snapshot(folder):
     manifest = json.loads((folder / "manifest.json").read_text())
     file_set = set(manifest["files"])
-    if file_set not in (set(REQUIRED_FILES.values()), set(FILES.values())):
+    if file_set not in (set(REQUIRED_FILES.values()), set(WITH_STATION.values()), set(FILES.values())):
         raise ValueError("backup manifest file set is incomplete")
     for name, expected in manifest["files"].items():
         path = folder / name
         if not path.is_file() or path.is_symlink() or digest(path) != expected["sha256"]:
             raise ValueError(f"backup hash mismatch: {name}")
     integrity = {}
-    for name in ("history", "jobs"):
+    for name in ("history", "jobs") + (("book",) if FILES["book"] in file_set else ()):
         path = folder / FILES[name]
         with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
             result = db.execute("PRAGMA integrity_check").fetchone()[0]

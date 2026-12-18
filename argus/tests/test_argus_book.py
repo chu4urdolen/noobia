@@ -1,0 +1,100 @@
+"""The book tool: nothing is lost, and no quotation is shared without its author's yes."""
+import json
+from pathlib import Path
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+TOOL = Path(__file__).resolve().parents[1] / "tools/argus_book.py"
+
+
+class Book(unittest.TestCase):
+    def setUp(self):
+        box = tempfile.TemporaryDirectory()
+        self.addCleanup(box.cleanup)
+        self.db = Path(box.name) / "book.sqlite3"
+
+    def do(self, *args, text="", ok=True):
+        run = subprocess.run([sys.executable, str(TOOL), "--db", str(self.db), *map(str, args)], input=text,
+                             text=True, capture_output=True, timeout=20)
+        answer = json.loads(run.stdout)
+        self.assertEqual((answer["ok"], run.returncode == 0), (ok, ok), answer)
+        return answer
+
+    def chapter(self, body='Lynx wrote: "I can see the cat on the chair."'):
+        self.do("chapter-add", "--title", "The day the phone learned to see")
+        self.do("draft-add", 1, text=body)
+        self.do("source-add", 1, "--kind", "journal", "--ref", "Lynx 2026-11-21", "--status", "used", "--basis", "testimony")
+
+    def test_private_file_and_every_draft_is_kept(self):
+        self.chapter("first")
+        self.assertEqual(self.do("draft-add", 1, text="second")["version"], 2)
+        self.assertEqual(self.do("draft", 1, "--version", 1)["body"], "first")
+        self.assertEqual(stat.S_IMODE(self.db.stat().st_mode), 0o600)
+        with sqlite3.connect(self.db) as db:
+            for sql in ("UPDATE drafts SET body='x'", "DELETE FROM drafts"):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute(sql)
+        db.close()
+
+    def test_a_quotation_waits_for_its_author(self):
+        self.chapter()
+        words = "I can see the cat on the chair."
+        self.assertEqual(self.do("quote-add", 1, "--author", "Lynx", text=words)["permission"], "not asked")
+        self.do("share", 1, ok=False)
+        give = ("permission-add", "--author", "lynx", "--scope", "quote", "--given-in", "Forge talk", "--passage", "--state")
+        self.do(*give, "asked", text=words)
+        self.do("share", 1, ok=False)
+        self.do(*give, "granted", text=words)
+        self.assertTrue(self.do("share", 1)["marked_shareable"])
+        self.do(*give, "withdrawn", text=words)
+        self.assertFalse(self.do("check", 1)["shareable"])
+
+    def test_retelling_is_not_quoting(self):
+        self.chapter()
+        self.do("permission-add", "--author", "Lynx", "--scope", "retell", "--state", "granted", "--given-in", "x")
+        answer = self.do("quote-add", 1, "--author", "Lynx", text="I can see the cat on the chair.")
+        self.assertEqual(answer["permission"], "not asked")
+
+    def test_a_no_to_one_passage_beats_a_general_yes(self):
+        self.chapter()
+        words = "I can see the cat on the chair."
+        self.do("permission-add", "--author", "Lynx", "--scope", "quote", "--state", "declined", "--given-in", "x", "--passage", text=words)
+        self.do("permission-add", "--author", "Lynx", "--scope", "quote", "--state", "granted", "--given-in", "x")
+        self.assertEqual(self.do("quote-add", 1, "--author", "Lynx", text=words)["permission"], "declined")
+
+    def test_unrecorded_quotation_marks_are_pointed_out(self):
+        self.chapter()
+        self.assertEqual(self.do("check", 1)["look_at"], ["I can see the cat on the chair."])
+
+    def test_an_objection_blocks_until_it_is_resolved(self):
+        self.chapter("plain words")
+        number = self.do("objection-add", 1, "--author", "Aria", text="It was not so.")["objection"]
+        self.do("draft-add", 1, text="plain words, changed")
+        self.do("share", 1, ok=False)                      # a new draft does not make it go away
+        self.do("objection-close", number, "--outcome", "both_accounts", text="Both accounts now stand.")
+        self.do("share", 1)
+        self.do("objection-close", number, "--outcome", "removed", text="again", ok=False)
+
+    def test_errata_keep_the_old_wording(self):
+        self.chapter("Gwyn gave her journal.")
+        self.do("erratum-add", 1, "--old", "her journal", "--new", "his journal", text="Gwyn is he.")
+        draft = self.do("draft", 1)
+        self.assertEqual(draft["body"], "Gwyn gave her journal.")
+        self.assertEqual(draft["errata"][0]["new_wording"], "his journal")
+
+    def test_sources_and_status(self):
+        self.chapter()
+        missing = ("source-add", 1, "--kind", "forge", "--ref", "#12", "--status", "passed_over", "--basis", "evidence")
+        self.do(*missing, ok=False)
+        self.do(*missing, "--reason", "about another day")
+        self.assertEqual(len(self.do("sources", 1)["sources"]), 2)
+        self.assertEqual(self.do("status")["chapters"], [{"chapter": 1, "draft": 1}])   # no title, no text
+        self.do("draft", 9, ok=False)
+
+
+if __name__ == "__main__":
+    unittest.main()

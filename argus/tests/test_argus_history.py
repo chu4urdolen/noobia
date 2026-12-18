@@ -9,7 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from argus_history import (build_ledger, capture_forge, connect, events_on,
                            find_events, forge_notes_on, import_archive, ledger_on,
-                           compact_line, source_record, status, add_memory, list_memories, import_memory_reports)
+                           compact_line, source_record, status, add_memory, list_memories, mark_memories, import_memory_reports)
 from argus_mysticism import add as add_mysticism, list_entries as list_mysticism
 
 
@@ -46,6 +46,19 @@ class HistoryTest(unittest.TestCase):
             self.assertTrue(import_memory_reports(connection, reports)[0]["added"])
             self.assertEqual(len(list_memories(connection, wall_only=True)), 1)
             self.assertEqual(status(connection)["memories"], 3)
+
+    def test_operations_are_marked_never_moved(self):
+        with connect(self.db) as connection:
+            first = add_memory(connection, "2026-12-16", "Nightly sweep", "READY", wall=True)["id"]
+            second = add_memory(connection, "2026-12-16", "What Lynx said", "A soft hum", wall=True)["id"]
+            mark_memories(connection, [first], "operations")
+            self.assertEqual([m["id"] for m in list_memories(connection, wall_only=True)], [second])
+            self.assertEqual([m["body"] for m in list_memories(connection, operations=True)], ["READY"])
+            self.assertEqual(status(connection)["memories"], 2)
+            mark_memories(connection, [first], "memory")
+            self.assertEqual(len(list_memories(connection)), 2)
+            with self.assertRaises(ValueError):
+                mark_memories(connection, [999], "operations")
 
     def test_mysticism_migrates_existing_db_and_keeps_source_label(self):
         import sqlite3

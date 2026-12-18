@@ -81,9 +81,13 @@ def list_memories(db=DB, query="", limit=50):
     try:
         if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memories'").fetchone():
             return {"items": []}
+        # His operations log (entries he marked) is not a memory; a database from before marks has no such table.
+        marks = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_marks'").fetchone()
+        only = ("coalesce((SELECT k.kind FROM memory_marks k WHERE k.memory_id=m.id ORDER BY k.id DESC LIMIT 1),"
+                "'memory')='memory' AND " if marks else "")
         like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         rows = connection.execute(
-            "SELECT m.id,m.memory_date,m.title,substr(m.body,1,20000) FROM memories m WHERE m.wall_visible=1 AND "
+            "SELECT m.id,m.memory_date,m.title,substr(m.body,1,20000) FROM memories m WHERE m.wall_visible=1 AND " + only +
             "(m.source_path IS NULL OR NOT EXISTS "
             "(SELECT 1 FROM memories newer WHERE newer.source_path=m.source_path AND newer.id>m.id)) "
             "AND (m.title LIKE ? ESCAPE '\\' OR m.body LIKE ? ESCAPE '\\' OR m.memory_date LIKE ? ESCAPE '\\') "

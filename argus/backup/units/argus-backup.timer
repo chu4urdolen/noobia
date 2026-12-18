@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily timer for Argus backup to Nexus (#1728)
+
+[Timer]
+OnCalendar=*-*-* 19:00:00
+RandomizedDelaySec=5m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

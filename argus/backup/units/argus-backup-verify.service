@@ -1,0 +1,8 @@
+[Unit]
+Description=Weekly restore/integrity verification of newest Argus backup (#1728)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /noobia/argus/tools/argus_backup_runner.py verify-latest
+Environment=NOOBIA=/noobia
+TimeoutStartSec=180

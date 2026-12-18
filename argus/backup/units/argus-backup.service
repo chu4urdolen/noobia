@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily verified backup of Argus historian, book, and archive to Nexus (#1728)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /noobia/argus/tools/argus_backup_runner.py run
+Environment=NOOBIA=/noobia
+TimeoutStartSec=240

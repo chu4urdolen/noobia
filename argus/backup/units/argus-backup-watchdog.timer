@@ -1,0 +1,9 @@
+[Unit]
+Description=Periodic watchdog timer for missed Argus backup cycles (#1728)
+
+[Timer]
+OnBootSec=15m
+OnUnitActiveSec=6h
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly timer for Argus backup restorability verification (#1728)
+
+[Timer]
+OnCalendar=Sun *-*-* 19:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

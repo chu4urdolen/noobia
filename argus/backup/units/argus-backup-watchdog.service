@@ -1,0 +1,9 @@
+[Unit]
+Description=Watchdog checking Argus backup freshness on Nexus (#1728)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /noobia/argus/tools/argus_backup_runner.py watchdog --max-age-hours 30
+Environment=NOOBIA=/noobia
+TimeoutStartSec=60

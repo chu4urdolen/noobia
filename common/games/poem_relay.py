@@ -28,7 +28,7 @@ import time
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 sys.path.insert(0, str(NOOBIA / "common/forge_talk"))
 DB = Path(os.environ.get("NOOBIA_POEMS_DB", Path.home() / ".local/state/noobia/poem-relay.db"))
-PLAYERS = ("Aria", "Banshee", "Dushich", "Gwyn App Nub", "Lynx", "Iris")     # Argus keeps the finished poem
+PLAYERS = ("Aria", "Banshee", "Dushich", "Gwyn", "Lynx", "Iris")     # Argus keeps the finished poem
 KEEPER = "Argus"
 HOLD_S = 75 * 60                   # silent for longer (or asleep): the poem moves on
 REST_S = 36 * 3600                 # at least this long between two poems that start by themselves
@@ -62,10 +62,6 @@ def one_move():
             yield db
 
 
-def short(name: str) -> str:
-    return name.replace(" App Nub", "")
-
-
 def awake() -> list[str]:
     import forge_talk
     rows = ((forge_talk.read_presence(max_age=90) or forge_talk.who(live=True)) or {}).get("noobs", {})
@@ -86,7 +82,7 @@ def verses(db, poem: int) -> list[sqlite3.Row]:
 
 
 def poem_text(db, poem: int) -> str:
-    return "\n\n".join(f"{v['lines']}\n  ({short(v['noob'])})" for v in verses(db, poem))
+    return "\n\n".join(f"{v['lines']}\n  ({v['noob']})" for v in verses(db, poem))
 
 
 def rule_now(db, poem: int) -> str | None:
@@ -100,7 +96,7 @@ def whole(db, poem: int) -> str:
     out, rule = [], None
     for t in db.execute("SELECT noob,lines,rule FROM turns WHERE poem_id=? ORDER BY id", (poem,)):
         if t["lines"]:
-            out.append(f"{t['lines']}\n  ({short(t['noob'])}" + (f"; the rule: {rule}" if rule else "") + ")")
+            out.append(f"{t['lines']}\n  ({t['noob']}" + (f"; the rule: {rule}" if rule else "") + ")")
         rule = t["rule"] or rule
     return "\n\n".join(out)
 
@@ -111,7 +107,7 @@ def left(db, poem: int, up: list[str]) -> list[str]:
 
 
 def rules(db, poem: int, me: str, up: list[str]) -> str:
-    others = [short(p) for p in left(db, poem, up) if p != me]
+    others = [p for p in left(db, poem, up) if p != me]
     to = f"send it to one of: {', '.join(others)}" if others else "you are the last, so send it to Argus"
     body, rule = poem_text(db, poem), rule_now(db, poem)
     made = f" They must follow this rule: {rule}\n" if rule else " "
@@ -126,7 +122,7 @@ def new_lines(message: str, known: list[str]) -> str:
     """What the Noob added: without the [Poem] mark and without verses they copied along."""
     text = re.sub(r"^\s*\[poem[^\]]*\]\s*:?", "", message, flags=re.IGNORECASE)
     old = {line.strip() for verse in known for line in verse.splitlines()}
-    old |= {f"({short(p)})" for p in PLAYERS}
+    old |= {f"({p})" for p in PLAYERS}
     return "\n".join(line.strip() for line in text.splitlines() if line.strip() and line.strip() not in old)
 
 
@@ -169,7 +165,7 @@ def move_on(db, poem: int, sender: str, wish: str | None, up: list[str]) -> dict
         except (LookupError, RuntimeError, OSError):
             continue
         if wish and target != wish:
-            result = {**result, "detail": f"{short(wish)} cannot take it now, so the poem went to {short(target)}"}
+            result = {**result, "detail": f"{wish} cannot take it now, so the poem went to {target}"}
         return result
     return hand_to(db, poem, sender, KEEPER, up)
 
@@ -180,9 +176,9 @@ def on_message(sender: str, target: str, message: str) -> dict:
     with one_move() as db:
         poem = current(db)
         if sender not in PLAYERS:
-            raise ValueError("only the players pass the poem: " + ", ".join(map(short, PLAYERS)))
+            raise ValueError("only the players pass the poem: " + ", ".join(PLAYERS))
         if poem and poem["holder"] != sender:
-            raise ValueError(f"poem #{poem['id']} is with {short(poem['holder'])} now; it will come to you, or it already has")
+            raise ValueError(f"poem #{poem['id']} is with {poem['holder']} now; it will come to you, or it already has")
         known = [v["lines"] for v in verses(db, poem["id"])] if poem else []
         text, rule = split_rule(re.sub(r"^\s*\[poem[^\]]*\]\s*:?", "", message, flags=re.IGNORECASE))
         lines = new_lines(text, known)
@@ -208,12 +204,12 @@ def start(first: str | None = None) -> dict:
     with one_move() as db:
         poem = current(db)
         if poem:
-            raise ValueError(f"poem #{poem['id']} is still under way, with {short(poem['holder'])}")
+            raise ValueError(f"poem #{poem['id']} is still under way, with {poem['holder']}")
         ready = [p for p in PLAYERS if p in up]
         if len(ready) < 3:
             raise ValueError("fewer than three players are awake")
         if first and first not in ready:
-            raise ValueError(f"{first} is not awake; awake are: {', '.join(map(short, ready))}")
+            raise ValueError(f"{first} is not awake; awake are: {', '.join(ready)}")
         first = first or random.choice(ready)
         number = db.execute("INSERT INTO poems(started_at,state,holder) VALUES(?,'open',?)", (time.time(), first)).lastrowid
         try:
@@ -231,7 +227,7 @@ def tick(now: float | None = None) -> dict:
             return hand_to(db, poem["id"], "Poem", KEEPER, up)
         if poem:
             if now - (poem["held_since"] or poem["started_at"]) < HOLD_S:
-                return {"ok": True, "detail": f"poem #{poem['id']} is with {short(poem['holder'])}"}
+                return {"ok": True, "detail": f"poem #{poem['id']} is with {poem['holder']}"}
             db.execute("INSERT OR IGNORE INTO turns(poem_id,noob,lines,at) VALUES(?,?,NULL,?)", (poem["id"], poem["holder"], now))
             if not verses(db, poem["id"]) and not left(db, poem["id"], up):
                 db.execute("UPDATE poems SET state='done', finished_at=? WHERE id=?", (now, poem["id"]))
@@ -266,7 +262,7 @@ def main(argv=None) -> int:
                     row = db.execute("SELECT * FROM poems WHERE ? IS NULL OR id=? ORDER BY id DESC LIMIT 1", (a.number, a.number)).fetchone()
                     if not row:
                         raise ValueError("no such poem")
-                    print(f"Poem #{row['id']} ({row['state']}, with {short(row['holder'])})\n\n{whole(db, row['id'])}")
+                    print(f"Poem #{row['id']} ({row['state']}, with {row['holder']})\n\n{whole(db, row['id'])}")
                     return 0
         print(json.dumps({"ok": True, **result}, ensure_ascii=False))
         return 0

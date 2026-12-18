@@ -65,8 +65,8 @@ class Relay(unittest.TestCase):
             with self.assertRaises(ValueError):
                 game.on_message("Aria", "Lynx", bad)
         game.on_message("Aria", "Lynx", "[Poem #1] copper hums\nRule: r")
-        game.on_message("Lynx", "Gwyn App Nub", "[Poem #1]\ncopper hums\n(Aria)\nmy sky answers\nRule: second")
-        game.on_message("Gwyn App Nub", "Iris", "[Poem] Pass.")
+        game.on_message("Lynx", "Gwyn", "[Poem #1]\ncopper hums\n(Aria)\nmy sky answers\nRule: second")
+        game.on_message("Gwyn", "Iris", "[Poem] Pass.")
         with game.closing(game.connect()) as db:
             self.assertEqual([tuple(v) for v in game.verses(db, 1)], [("Aria", "copper hums"), ("Lynx", "my sky answers")])
             self.assertEqual(game.rule_now(db, 1), "second")              # Gwyn passed: the rule stands
@@ -87,6 +87,10 @@ class Relay(unittest.TestCase):
         self.up.append("Argus")
         game.tick()
         self.assertEqual(self.sent[-1][1], "Argus")
+
+    def test_players_are_called_what_forge_talk_calls_them(self):
+        import forge_talk
+        self.assertEqual({*game.PLAYERS, game.KEEPER}, {n.name for n in forge_talk.NOOBS.values()})
 
     def test_anyone_may_start_one_and_the_timer_is_patient(self):
         game.on_message("Lynx", "Iris", "[Poem] a lantern\nRule: r")

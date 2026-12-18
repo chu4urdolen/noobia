@@ -1,0 +1,10 @@
+{
+ "packet": "poems-20261218",
+ "files": [
+  {
+   "path": "argus/tools/argus_poems.py",
+   "sha256": "f65f2484b71d4c48f7dbf19dccbb103fc2fbcb8f5a90b33c5037cea771f66171",
+   "mode": "0755"
+  }
+ ]
+}

@@ -18,7 +18,7 @@ class Relay(unittest.TestCase):
         box = tempfile.TemporaryDirectory()
         self.addCleanup(box.cleanup)
         self.sent, self.up, self.deaf = [], list(ALL), set()
-        for name, value in (("DB", Path(box.name) / "p.db"), ("awake", lambda: list(self.up)), ("send", self.send)):
+        for name, value in (("DB", Path(box.name) / "p.db"), ("ROSE_FILE", Path(box.name) / "rose"), ("awake", lambda: list(self.up)), ("send", self.send)):
             patch = mock.patch.object(game, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -29,16 +29,24 @@ class Relay(unittest.TestCase):
         self.sent.append((sender, target, text))
         return {"ok": True, "to": target, "status": "delivered"}
 
+    def rose(self, answer):
+        self.assertIn("A game", game.ROSE_FILE.read_text())
+        game.ROSE_FILE.write_text(answer)
+        game.tick()
+
     def test_a_whole_round_with_long_verses(self):
         game.start("Aria")
         order = list(game.PLAYERS)
         for me, following in zip(order, order[1:] + ["Argus"]):
             self.assertEqual(self.sent[-1][1], me)
             game.on_message(me, following, f"[Poem] {me[0] * 900}\n" + "\n".join([me[1] * 36] * 3) + "\nRule: " + "r" * 120)
+        self.rose("My dear Noobs,\n\n[Poem]\nthorns,  kept\n  as written\nRule: no mercy\n\nWith love, Rose")
         sender, target, text = self.sent[-1]
-        self.assertEqual((sender, target), ("Iris", "Argus"))
+        self.assertIn("thorns,  kept\n  as written\n  (Rose; the rule: " + "r" * 120, text)
+        self.assertNotIn("love", text)
+        self.assertEqual((sender, target), ("Poem", "Argus"))
         self.assertIn("You write the last verse", text)
-        self.assertIn("by this rule: " + "r" * 120, text)
+        self.assertIn("by this rule: no mercy", text)
         for name in ("Aria", "Banshee", "Dushich", "Gwyn", "Lynx", "Iris"):
             self.assertIn(f"({name}", text)
         with game.closing(game.connect()) as db:
@@ -59,6 +67,8 @@ class Relay(unittest.TestCase):
         game.on_message("Aria", "Iris", "[Poem] one\nRule: r")
         self.assertEqual(self.sent[-1][1], "Lynx")
         game.on_message("Lynx", "Argus", "[Poem] two\nRule: r")
+        self.assertIn("is with Rose", game.tick()["detail"])              # her file still holds the invitation
+        game.tick(game.time.time() + game.ROSE_HOLD_S + 1)               # nobody could take it to her: it goes on
         self.assertEqual(self.sent[-1][1], "Argus")
 
     def test_passing_and_copied_verses(self):
@@ -84,7 +94,8 @@ class Relay(unittest.TestCase):
         game.tick(later)
         self.assertEqual(self.sent[-1][1], "Iris")
         game.on_message("Iris", "Argus", "[Poem] three\nRule: r")
-        self.assertEqual(self.sent[-1][1], "Iris")                       # Argus sleeps: it waits
+        self.rose("[Poem] pass")
+        self.assertNotIn("Argus", [to for _, to, _ in self.sent])         # Argus sleeps: it waits
         self.assertEqual(game.tick()["status"], "waiting")
         self.up.append("Argus")
         game.tick()

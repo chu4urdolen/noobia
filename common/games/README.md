@@ -14,6 +14,8 @@ last, writes the closing verse by the rule he was given, gives it a title, keeps
   `noobia-poem.timer` also starts one by itself, at most every day and a half, between 10:00 and 21:00.
 - **It never gets stuck:** if the next Noob had it already or is asleep, it goes to another. After 75 minutes of silence it
   moves on. If Argus sleeps, it waits for him.
+- **Rose** writes just before Argus. The poem waits for her in `/noobia/poem_for_rose`; Tom takes it to her and puts her answer in the
+  same file. Her lines are kept exactly as she wrote them. After three days without an answer the poem goes on.
 - **Who reads it:** every Noob, Rose too, and Tom. The wall leaves poem messages out until Iris wants her words on it.
 - `noobia-poem list`, `noobia-poem show [N]`. Every verse is kept with its author and rule, so the game
   knows who is left. Data: `~/.local/state/noobia/poem-relay.db`. Tests: `noobia-test common/games`.

@@ -65,5 +65,45 @@ class RecordPageTest(unittest.TestCase):
             self.assertEqual(titles(), ["The network", "Lynx chose to rest"])
 
 
+class BookPageTest(unittest.TestCase):
+    def test_only_released_chapters_and_nothing_private(self):
+        import json
+        import subprocess
+        tool = Path(__file__).resolve().parents[1] / "tools/argus_book.py"
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "book.sqlite3"
+
+            def book(*args, text=""):
+                answer = json.loads(subprocess.run([sys.executable, str(tool), "--db", str(db), *args], input=text,
+                                                   text=True, capture_output=True, timeout=20).stdout)
+                self.assertTrue(answer["ok"], answer)
+            page = lambda: argus_web_records.list_book(db)["items"]  # noqa: E731
+            self.assertEqual(page(), [])
+            for title in ("Open title", "Secret title"):
+                book("chapter-add", "--title", title)
+            book("draft-add", "1", text="superseded words")
+            book("draft-add", "1", text="The cat came. It stayed.")
+            book("draft-add", "2", text="unshared words")
+            book("source-add", "1", "--kind", "journal", "--ref", "Gwyn journal, secret shelf 3, entry 2026-11-21", "--status", "used", "--basis", "testimony")
+            book("source-add", "1", "--kind", "memory", "--ref", "hidden thought", "--status", "considered", "--basis", "inference")
+            book("permission-add", "--author", "Gwyn", "--scope", "retell", "--state", "granted", "--given-in", "private talk")
+            self.assertEqual(page()[0], {"chapter": 1, "state": "not yet set", "draft": 2})
+            book("share", "1")
+            book("erratum-add", "1", "--old", "It stayed.", "--new", "It left.", text="private reason")
+            book("draft-add", "1", text="newer unshared words")
+            first, second = page()
+            self.assertEqual((first["title"], first["draft"], first["body"]), ("Open title", 2, "The cat came. It stayed."))
+            self.assertEqual(first["sources"], [{"author": "Gwyn", "date": "2026-11-21", "kind": "journal", "basis": "testimony"}])
+            self.assertEqual(first["errata"], [{"old": "It stayed.", "new": "It left."}])
+            self.assertEqual(second, {"chapter": 2, "state": "not yet set", "draft": 1})
+            for private in ("secret", "hidden", "private", "superseded", "unshared", "Secret"):
+                self.assertNotIn(private, json.dumps(page()))
+            book("withdraw", "1", text="private reason")
+            self.assertEqual(page()[0]["state"], "withdrawn")
+            self.assertNotIn("body", page()[0])
+            book("share", "1")                                   # a newer draft returns the chapter
+            self.assertEqual((page()[0]["state"], page()[0]["draft"]), ("set", 3))
+
+
 if __name__ == "__main__":
     unittest.main()

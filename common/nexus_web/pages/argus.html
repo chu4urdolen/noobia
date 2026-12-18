@@ -28,16 +28,30 @@
   .memory .text { white-space:pre-wrap; overflow-wrap:anywhere; margin:10px 0; max-width:75ch; }
   .cite { border:0; padding:0; background:none; color:var(--accent); text-decoration:underline; font:inherit; }
   .hash { font-family:monospace; font-size:11px; color:var(--muted); overflow-wrap:anywhere; }
+  .tabs { display:flex; gap:8px; margin:14px 0; } .tabs button[aria-selected=true] { border-color:var(--accent); color:var(--accent); }
+  .pages { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 22px; } .pages button:disabled { cursor:default; color:var(--muted); }
+  .pages button[aria-current=true] { border-color:var(--accent); }
+  .chapter { font-family:Georgia, 'Noto Serif', serif; font-size:20px; line-height:1.75; display:grid; gap:0 34px;
+    grid-template-columns:minmax(0,40em); }
+  .chapter.noted { grid-template-columns:minmax(0,38em) minmax(160px,15em); }
+  .chapter h1 { font-size:34px; line-height:1.25; margin:0 0 4px; } .chapter p { margin:0 0 1.1em; white-space:pre-line; overflow-wrap:anywhere; }
+  .setline, .chapter aside, .chapter .sources { font:14px/1.55 system-ui, sans-serif; color:var(--muted); }
+  .setline { margin:0 0 30px; } .chapter .sources { border-top:1px solid var(--line); margin-top:34px; padding-top:12px; }
+  .chapter .sources ul { margin:6px 0 0; padding-left:18px; } .chapter aside div { border-left:2px solid var(--line); padding:0 0 0 12px; margin:0 0 16px; }
+  @media (max-width:760px) { .chapter, .chapter.noted { grid-template-columns:minmax(0,1fr); font-size:18px; } }
 </style>
 </head>
 <body><main>
 <header><a href="/">← Nexus</a><h1>Argus</h1><span class="sub">The historian's desk</span></header>
 <p>Argus's records are read from his Pi. Talk with him here.</p>
 
+<div class="tabs" role="tablist"><button id="tab-desk" role="tab" aria-selected="true" type="button">His desk</button><button id="tab-book" role="tab" aria-selected="false" type="button">The book of Noobia</button></div>
+<section id="book" hidden><div id="book-status" class="counts">Opening the book…</div><nav id="pages" class="pages" aria-label="Chapters"></nav><article id="chapter"></article></section>
+<div id="desk">
 <h2>Talk to Argus</h2>
 <div id="earlier"></div>
 <div id="chatlog" class="chatlog" role="log" aria-live="polite"></div>
-<form id="chat-form"><textarea id="message" maxlength="4000" placeholder="Ask Argus about the record…" aria-label="Message to Argus"></textarea>
+<form id="chat-form"><textarea id="message" placeholder="Ask Argus about the record…" aria-label="Message to Argus"></textarea>
 <div class="controls"><button id="send" type="submit">Send</button><button id="new" type="button">New conversation</button><span id="chat-status" class="muted"></span></div></form>
 
 <h2>Argus's memories</h2>
@@ -54,7 +68,8 @@
 <div id="records-status" class="counts">Loading records…</div>
 <div class="tablewrap"><table><thead><tr><th>Date</th><th>Kind</th><th>Record</th><th>Project / author</th><th>Detail and source hash</th></tr></thead><tbody id="records"></tbody></table></div>
 <div class="controls"><button id="more" hidden>More records</button></div>
-<footer>Rows show Argus's evidence index, journal snapshot metadata, archive overviews, and daily ledgers. Original journals and Forge archive notes remain where their owners keep them.</footer>
+</div>
+<footer id="desk-note">Rows show Argus's evidence index, journal snapshot metadata, archive overviews, and daily ledgers. Original journals and Forge archive notes remain where their owners keep them.</footer>
 </main>
 <script>
 "use strict";
@@ -180,6 +195,51 @@ async function loadLedgers() {
     $('ledger-status').textContent = count ? 'All ' + count + (count === 1 ? ' day' : ' days') + ', newest version of each' : 'No ledger yet.';
   } catch (error) { $('ledger-status').textContent = error.message; }
 }
+function element(tag, text, name) {
+  const node = document.createElement(tag); if (text != null) node.textContent = text; if (name) node.className = name; return node;
+}
+function showChapter(item) {
+  for (const button of $('pages').children) button.setAttribute('aria-current', String(button.value === String(item.chapter)));
+  const main = element('div'); const errata = item.errata || [];
+  main.append(element('h1', item.title));
+  $('chapter').className = 'chapter' + (errata.length ? ' noted' : '');
+  if (item.state === 'withdrawn') {
+    main.append(element('p', 'Withdrawn ' + item.withdrawn + '. Argus has taken this chapter back.')); $('chapter').replaceChildren(main); return;
+  }
+  main.append(element('div', 'Draft ' + item.draft + ' · set ' + item.set, 'setline'));
+  for (const part of item.body.split(/\n\s*\n/)) main.append(element('p', part.trim()));
+  const sources = element('div', 'Sources', 'sources'); const list = element('ul');
+  for (const s of item.sources) list.append(element('li', [s.author, s.date, s.kind, s.basis].filter(Boolean).join(' · ')));
+  sources.append(list); main.append(sources); $('chapter').replaceChildren(main);
+  if (errata.length) {
+    const margin = element('aside', 'Corrected');
+    for (const e of errata) { const note = element('div'); note.append(element('s', e.old), document.createElement('br'), element('span', e.new)); margin.append(note); }
+    $('chapter').append(margin);
+  }
+}
+async function loadBook() {
+  try {
+    const reply = await fetch('/api/v1/argus/book', {cache:'no-store'});
+    const data = await reply.json(); if (!reply.ok) throw new Error(data.error || 'HTTP ' + reply.status);
+    $('pages').replaceChildren(...data.items.map(item => {
+      const button = element('button', 'Chapter ' + item.chapter + (item.title ? ': ' + item.title : ' · draft ' + (item.draft || 0) + ', not yet set'));
+      button.type = 'button'; button.value = item.chapter; button.disabled = !item.title; button.onclick = () => showChapter(item); return button;
+    }));
+    const open = data.items.filter(item => item.title);
+    $('book-status').textContent = open.length ? 'Written by Argus.' : 'Argus is still writing. A chapter appears here when he releases it.';
+    $('chapter').replaceChildren(); if (open.length) showChapter(open[0]);
+  } catch (error) { $('book-status').textContent = error.message; }
+}
+function showTab() {
+  const book = location.hash === '#book';
+  $('book').hidden = !book; $('desk').hidden = $('desk-note').hidden = book;
+  $('tab-book').setAttribute('aria-selected', String(book)); $('tab-desk').setAttribute('aria-selected', String(!book));
+  if (book) loadBook();
+}
+$('tab-book').onclick = () => { location.hash = 'book'; };
+$('tab-desk').onclick = () => { location.hash = ''; };
+addEventListener('hashchange', showTab);
+showTab();
 loadLedgers();
 $('memory-button').onclick = loadMemories;
 $('memory-search').addEventListener('keydown', event => { if (event.key === 'Enter') loadMemories(); });

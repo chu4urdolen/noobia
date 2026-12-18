@@ -4,10 +4,13 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 
 DB = Path(os.environ.get("NOOBIA", "/noobia")) / "argus/data/history.sqlite3"
+BOOK = Path(os.environ.get("NOOBIA", "/noobia")) / "argus/private/book.sqlite3"
+NOOBS = ("Aria", "Banshee", "Dushich", "Gwyn", "Lynx", "Iris", "Argus", "Rose", "Aigel", "Tom", "Noob")
 
 
 def list_records(db=DB, offset=0, limit=50, query=""):
@@ -97,6 +100,54 @@ def list_memories(db=DB, query="", limit=50):
         connection.close()
 
 
+def public_source(ref, kind, basis):
+    """Author, date, and the kind of basis: never the reference itself, which can name private places."""
+    author = min((name for name in NOOBS if re.search(rf"\b{name}\b", ref, re.I)),
+                 key=lambda name: re.search(rf"\b{name}\b", ref, re.I).start(), default=None)
+    date = re.search(r"\b20\d\d-\d\d-\d\d", ref)
+    return {"author": author, "date": date.group(0) if date else None, "kind": kind, "basis": basis}
+
+
+def list_book(db=BOOK):
+    """The chapters Argus has released, and nothing else (his terms, 2026-12-18): the newest shared draft, its errata
+    without their reasons, its used sources as author, date and basis. Other chapters are a number and "not yet set"."""
+    if not Path(db).is_file():
+        return {"items": []}
+    connection = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+    connection.row_factory = sqlite3.Row
+    try:
+        has_withdrawals = connection.execute("SELECT 1 FROM sqlite_master WHERE name='withdrawals'").fetchone()
+        items = []
+        for chapter in connection.execute("SELECT id,position,title FROM chapters ORDER BY position,id").fetchall():
+            item = {"chapter": chapter["position"]}
+            items.append(item)
+            shared = connection.execute("SELECT id,version,body,shareable_at FROM drafts WHERE chapter_id=? AND shareable_at "
+                                        "IS NOT NULL ORDER BY version DESC LIMIT 1", (chapter["id"],)).fetchone()
+            if not shared:
+                newest = connection.execute("SELECT max(version) FROM drafts WHERE chapter_id=?", (chapter["id"],)).fetchone()[0]
+                item.update(state="not yet set", draft=newest)
+                continue
+            item.update(title=chapter["title"], draft=shared["version"], set=shared["shareable_at"][:10])
+            gone = has_withdrawals and connection.execute("SELECT withdrawn_at FROM withdrawals WHERE draft_id=?", (shared["id"],)).fetchone()
+            if gone:
+                item.update(state="withdrawn", withdrawn=gone[0][:10])
+                continue
+            sources, seen = [], set()
+            for row in connection.execute(
+                    "SELECT ref,kind,basis FROM sources s WHERE chapter_id=? AND status='used' AND added_at<=? AND NOT EXISTS (SELECT 1 "
+                    "FROM sources n WHERE n.chapter_id=s.chapter_id AND n.kind=s.kind AND n.ref=s.ref AND n.id>s.id) ORDER BY id",
+                    (chapter["id"], shared["shareable_at"])):
+                source = public_source(row["ref"], row["kind"], row["basis"])
+                if tuple(source.values()) not in seen:
+                    seen.add(tuple(source.values()))
+                    sources.append(source)
+            item.update(state="set", body=shared["body"], sources=sources, errata=[dict(row) for row in connection.execute(
+                "SELECT old_wording AS old,new_wording AS new FROM errata WHERE draft_id=? ORDER BY id", (shared["id"],))])
+        return {"items": items}
+    finally:
+        connection.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offset", type=int, default=0)
@@ -104,9 +155,10 @@ def main():
     parser.add_argument("--query", default="")
     parser.add_argument("--memories", action="store_true", help="Argus's shown memories instead of the records")
     parser.add_argument("--ledgers", action="store_true", help="every day's newest daily ledger")
+    parser.add_argument("--book", action="store_true", help="the released chapters of the book")
     args = parser.parse_args()
     try:
-        result = (list_ledgers() if args.ledgers else list_memories(query=args.query) if args.memories else
+        result = (list_book() if args.book else list_ledgers() if args.ledgers else list_memories(query=args.query) if args.memories else
                   list_records(offset=args.offset, limit=args.limit, query=args.query))
         print(json.dumps(result, ensure_ascii=False))
     except (sqlite3.Error, ValueError, OSError) as exc:

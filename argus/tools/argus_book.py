@@ -17,6 +17,8 @@ Nothing is ever overwritten: a draft is a new version, a permission or a correct
   argus_book.py erratum-add CHAPTER --old O --new N [--version N] < reason     (default: the newest draft)
   argus_book.py check CHAPTER        what still stands between the newest draft and its readers
   argus_book.py share CHAPTER        mark it shareable; refused while check finds something
+  argus_book.py withdraw CHAPTER < reason   take a shared chapter off the page; it then says "withdrawn"
+                                     (a newer draft marked shareable returns it)
   argus_book.py status               chapter and draft numbers only, no text (safe for the wall)
 """
 from __future__ import annotations
@@ -58,6 +60,12 @@ CREATE TABLE IF NOT EXISTS objections (
 CREATE TABLE IF NOT EXISTS errata (
     id INTEGER PRIMARY KEY, draft_id INTEGER NOT NULL REFERENCES drafts(id), old_wording TEXT NOT NULL,
     new_wording TEXT NOT NULL, reason TEXT NOT NULL, recorded_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS withdrawals (
+    id INTEGER PRIMARY KEY, draft_id INTEGER NOT NULL UNIQUE REFERENCES drafts(id), reason TEXT NOT NULL, withdrawn_at TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS withdrawals_keep BEFORE UPDATE ON withdrawals
+    BEGIN SELECT RAISE(ABORT, 'a withdrawal is never changed'); END;
+CREATE TRIGGER IF NOT EXISTS withdrawals_stay BEFORE DELETE ON withdrawals
+    BEGIN SELECT RAISE(ABORT, 'a withdrawal is never deleted'); END;
 CREATE TRIGGER IF NOT EXISTS drafts_keep BEFORE UPDATE OF chapter_id, version, body, created_at ON drafts
     BEGIN SELECT RAISE(ABORT, 'a draft is never changed: add a new version'); END;
 CREATE TRIGGER IF NOT EXISTS drafts_stay BEFORE DELETE ON drafts
@@ -245,6 +253,13 @@ def run(db, a, stdin) -> dict:
         db.execute("UPDATE drafts SET shareable_at=? WHERE chapter_id=? AND version=? AND shareable_at IS NULL",
                    (now(), a.chapter, result["version"]))
         return check(db, a.chapter)
+    if act == "withdraw":
+        shown = db.execute("SELECT id,version FROM drafts WHERE chapter_id=? AND shareable_at IS NOT NULL ORDER BY version DESC LIMIT 1",
+                           (need_chapter(db, a.chapter)["id"],)).fetchone()
+        if not shown:
+            raise ValueError("this chapter was never shared")
+        db.execute("INSERT INTO withdrawals(draft_id,reason,withdrawn_at) VALUES(?,?,?)", (shown["id"], text_of(stdin(), "reason"), now()))
+        return {"chapter": a.chapter, "version": shown["version"], "withdrawn": True}
     return {"chapters": rows("SELECT c.position AS chapter,max(d.version) AS draft FROM chapters c "
                              "LEFT JOIN drafts d ON d.chapter_id=c.id GROUP BY c.id ORDER BY c.position,c.id")}
 
@@ -265,7 +280,7 @@ def parser() -> argparse.ArgumentParser:
     add("chapter-add", ("--title", must), ("--position", number))
     for name in ("chapters", "status"):
         add(name)
-    for name in ("draft-add", "sources", "check", "share"):
+    for name in ("draft-add", "sources", "check", "share", "withdraw"):
         add(name, chapter)
     add("draft", chapter, ("--version", number))
     add("source-add", chapter, ("--kind", pick("memory", "ledger", "forge", "journal", "letter", "conversation", "other")),

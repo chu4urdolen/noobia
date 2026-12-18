@@ -74,6 +74,10 @@ def memories(query=""):
     return call("argus_web_records.py", "--memories", "--query", query)
 
 
+def book():
+    return call("argus_web_records.py", "--book")
+
+
 def new_conversation():
     return call("argus_web_chat.py", "--new", timeout=1815)  # Argus's own turn limit (TURN_LIMIT_S) is 1800 s
 

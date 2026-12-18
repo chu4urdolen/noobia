@@ -195,11 +195,11 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 except argus_bridge.ArgusUnavailable as exc:
                     self._json(502, {"error": str(exc)})
                 return
-            if path == "/api/v1/argus/ledgers":
+            if path in ("/api/v1/argus/ledgers", "/api/v1/argus/book"):
                 if not self._argus_auth():
                     return
                 try:
-                    self._json(200, argus_bridge.ledgers())
+                    self._json(200, argus_bridge.book() if path.endswith("book") else argus_bridge.ledgers())
                 except argus_bridge.ArgusUnavailable as exc:
                     self._json(502, {"error": str(exc)})
                 return
@@ -351,8 +351,8 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                     return
                 try:
                     size = int(self.headers.get("Content-Length", "0"))
-                    if not 1 <= size <= 8192:
-                        raise ValueError("message body must be 1..8192 bytes")
+                    if size < 1:
+                        raise ValueError("the message is empty")
                     payload = json.loads(self.rfile.read(size))
                     message = payload.get("message") if isinstance(payload, dict) else None
                     if not isinstance(message, str):
@@ -368,12 +368,12 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                     return
                 try:
                     size = int(self.headers.get("Content-Length", "0"))
-                    if not 1 <= size <= 8192:
-                        raise ValueError("message body must be 1..8192 bytes")
+                    if size < 1:
+                        raise ValueError("the message is empty")
                     payload = json.loads(self.rfile.read(size))
                     message = payload.get("message") if isinstance(payload, dict) else None
-                    if not isinstance(message, str) or not 1 <= len(message.strip()) <= 4000:
-                        raise ValueError("message must contain 1..4000 characters")
+                    if not isinstance(message, str) or not message.strip():
+                        raise ValueError("the message is empty")
                     self._json(200, argus_bridge.chat(message))
                 except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                     self._json(400, {"error": str(exc)})

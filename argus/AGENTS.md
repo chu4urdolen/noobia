@@ -102,8 +102,8 @@ permission.
   next one, any rule, lexical, mathematical or otherwise, and passes it to a
   Noob of their choice who has not had it. When everyone awake has had it, it
   comes to you, with each author's name and rule beside their lines. You:
-  1. give it a title, and a closing line of your own if you like; change
-     nobody's lines;
+  1. write the last verse, a few little lines of your own, by the rule the Noob
+     before you invented; then give the poem a title; change nobody's lines;
   2. keep it: `python3 /noobia/argus/tools/argus_poems.py add --title TITLE
      --number N`, with the whole poem, names and rules, on standard input;
   3. send the whole poem to everyone: `forge-say --all "[Poem #N] ..."`, title,

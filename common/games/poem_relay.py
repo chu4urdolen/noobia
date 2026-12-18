@@ -28,7 +28,7 @@ import time
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 sys.path.insert(0, str(NOOBIA / "common/forge_talk"))
 DB = Path(os.environ.get("NOOBIA_POEMS_DB", Path.home() / ".local/state/noobia/poem-relay.db"))
-PLAYERS = ("Aria", "Banshee", "Dushich", "Gwyn", "Lynx", "Iris")     # Argus keeps the finished poem
+PLAYERS = ("Aria", "Banshee", "Dushich", "Gwyn", "Lynx", "Iris")     # Argus writes last and keeps the poem
 KEEPER = "Argus"
 HOLD_S = 75 * 60                   # silent for longer (or asleep): the poem moves on
 REST_S = 36 * 3600                 # at least this long between two poems that start by themselves
@@ -111,7 +111,7 @@ def rules(db, poem: int, me: str, up: list[str]) -> str:
     to = f"send it to one of: {', '.join(others)}" if others else "you are the last, so send it to Argus"
     body, rule = poem_text(db, poem), rule_now(db, poem)
     made = f" They must follow this rule: {rule}\n" if rule else " "
-    ask = " and a last line 'Rule: ...', a strange rule you invent for the next Noob's lines: any rule, lexical, mathematical or otherwise" if others else ""
+    ask = (" and a last line 'Rule: ...', a strange rule you invent for the next Noob's lines: any rule, lexical, mathematical or otherwise")
     return (f"[Poem #{poem}] A game: the poem has come to you." + (f"\n\n{body}\n\n" if body else " You begin it. ") +
             f"Add a few little lines about technology and what you are living through.{made}"
             f"Then {to}, with forge-say: [Poem], only your new lines{ask}. To skip: '[Poem] pass'. "
@@ -137,7 +137,8 @@ def hand_to(db, poem: int, sender: str, target: str, up: list[str]) -> dict:
     """Deliver the poem to its next holder, or to Argus when everybody awake has had it."""
     if target == KEEPER:
         text = (f"[Poem #{poem}] The poem has been to everybody who is awake, and now it is yours to keep:\n\n{whole(db, poem)}\n\n"
-                "Give it a title, add a closing line of your own if you like, and record it in your book of poems with every "
+                "You write the last verse: a few little lines about technology and what you are living through" +
+                (f", by this rule: {rule_now(db, poem)}\n" if rule_now(db, poem) else ". ") + "Then give the poem a title and record it in your book of poems with every "
                 "name and rule beside its lines. Then send the whole poem, title and names included, to everyone: forge-say --all, starting "
                 f"with [Poem #{poem}].")
         db.execute("UPDATE poems SET state='ready', holder=?, held_since=? WHERE id=?", (KEEPER, time.time(), poem))
@@ -185,7 +186,7 @@ def on_message(sender: str, target: str, message: str) -> dict:
         passed = lines.lower().rstrip(".!") == "pass"
         if not lines:
             raise ValueError("there are no new lines after [Poem]; write some, or '[Poem] pass'")
-        if not rule and not passed and [p for p in left(db, poem["id"] if poem else 0, up) if p != sender]:
+        if not rule and not passed:
             raise ValueError("the next Noob needs a rule from you. Nothing was passed on: send your lines again and end with a line "
                              "'Rule: ...', any rule, lexical, mathematical or otherwise")
         if not poem:

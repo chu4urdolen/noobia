@@ -37,6 +37,8 @@ class Relay(unittest.TestCase):
             game.on_message(me, following, f"[Poem] {me[0] * 900}\n" + "\n".join([me[1] * 36] * 3) + "\nRule: " + "r" * 120)
         sender, target, text = self.sent[-1]
         self.assertEqual((sender, target), ("Iris", "Argus"))
+        self.assertIn("You write the last verse", text)
+        self.assertIn("by this rule: " + "r" * 120, text)
         for name in ("Aria", "Banshee", "Dushich", "Gwyn", "Lynx", "Iris"):
             self.assertIn(f"({name}", text)
         with game.closing(game.connect()) as db:

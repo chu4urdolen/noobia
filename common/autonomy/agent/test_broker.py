@@ -103,6 +103,8 @@ class BrokerTest(unittest.TestCase):
     def test_other_uids_are_refused(self):
         sock, _ = self.serve({os.getuid() + 12345})
         self.assertEqual(b.call("lynx_speech", {"text": "Hi"}, path=sock)["error"], "caller not allowed")
+        for _ in range(60):         # the answer arrives every time, however long the stranger's request
+            self.assertEqual(b.call("lynx_speech", {"text": "Hi" * 50000}, path=sock)["error"], "caller not allowed")
 
     def test_missing_broker_is_an_honest_error(self):
         r = lynx_agent.broker_call("lynx_speech", {"text": "x"}, path=Path(self.tmp.name) / "none.sock", timeout=2)

@@ -153,11 +153,21 @@ def handle(conn: socket.socket, allowed_uids: set[int], tools: Path | None = Non
         conn.settimeout(10)
         uid = uid_of(conn)
         data = b""
-        while not data.endswith(b"\n") and uid in allowed_uids:      # strangers are not read at all; a Noob may say as much as they like
-            chunk = conn.recv(4096)
+        while not data.endswith(b"\n"):                  # a Noob may say as much as they like
+            try:
+                chunk = conn.recv(4096)
+            except OSError:
+                if uid in allowed_uids:
+                    raise
+                break
             if not chunk:
                 break
-            data += chunk
+            if uid in allowed_uids:
+                data += chunk
+            else:                                        # a stranger's words are thrown away, for 10 s at most
+                data = chunk[-1:]
+                if time.monotonic() - t0 > 10:
+                    break
         if uid not in allowed_uids:
             answer, name = {"ok": False, "error": "caller not allowed"}, None
         else:

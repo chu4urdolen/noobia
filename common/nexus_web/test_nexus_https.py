@@ -89,6 +89,41 @@ class HTTPSBoundaryTest(unittest.TestCase):
             self.opener(client=True).open(request, timeout=3)
         self.assertEqual(denied.exception.code, 403)
 
+    def test_letters_with_rose_all_the_way_through(self):
+        import json
+        from unittest import mock
+        import nexus_web
+        post = nexus_web.rose_post
+        real = ThreadingHTTPServer(("127.0.0.1", 0), nexus_web.make_handler(mock.Mock()))
+        threading.Thread(target=real.serve_forever, daemon=True).start()
+        self.addCleanup(real.server_close)
+        self.addCleanup(real.shutdown)
+        got = []
+        with mock.patch.object(self.gateway, "backend_port", real.server_address[1]), \
+                mock.patch.object(post, "DB", Path(self.temp.name) / "letters.db"), \
+                mock.patch.object(post, "send", side_effect=lambda name, text: got.append(name)):
+            number = post.to_rose("Argus", "Dear Rose")["id"]
+
+            def ask(path, body=None, client=True):
+                request = Request(self.base + path, data=None if body is None else json.dumps(body).encode(),
+                                  headers={"Content-Type": "application/json", "Origin": self.base})
+                with self.opener(client=client).open(request, timeout=5) as reply:
+                    return reply.read()
+            for path in ("/letters", "/api/v1/rose/letters"):
+                with self.assertRaises(HTTPError) as denied:
+                    ask(path, client=False)
+                self.assertEqual(denied.exception.code, 403)
+            self.assertIn(b"Waiting for Rose", ask("/letters"))
+            self.assertEqual(json.loads(ask("/api/v1/rose/letters"))["waiting"][0]["body"], "Dear Rose")
+            ask("/api/v1/rose/taken", {"id": number})
+            self.assertTrue(json.loads(ask("/api/v1/rose/letters", {"to": "Argus", "text": "Dear Argus \U0001f339"}))["ok"])
+            for _ in range(50):
+                if got:
+                    break
+                threading.Event().wait(0.05)
+            left = json.loads(ask("/api/v1/rose/letters"))
+        self.assertEqual((got, left["waiting"], left["done"][0]["body"]), (["Argus"], [], "Dear Argus \U0001f339"))
+
     def test_http_browser_redirect_and_argus_api_denial(self):
         base = self.base.replace("https:", "http:")
         with self.assertRaises(HTTPError) as redirect:

@@ -18,18 +18,21 @@ Every inhabitant who joins is a musician, never an instrument owned by someone e
 2. **Instant local mute / rest (no permission needed).**
    - Every participating device keeps a local mute/rest switch (local flag file, button/touch, or tool call) that immediately stops playback/actuation and drops incoming orchestra frames without asking Nexus or the conductor.
    - If Nexus goes silent or unreachable, outputs return cleanly to rest (no stuck LEDs, no stuck motors, no looping sound).
-3. **Privacy by construction on inputs.**
-   - Orchestra inputs are **low-rate, non-identifying numeric/event streams** (e.g., normalized `0.0..1.0` light level, Auris loudness envelope / onset pulse, temperature drift, Nexus GPU power wave, or a chosen saved sample file).
-   - Never raw camera frames, raw speech audio, transcripts, or private journals.
-4. **Motor & haptic safety gate (`#1697`).**
-   - Little motors (Lynx's linear haptic actuator, Lolth's servos, future ESP32/micro:bit piezo or vibration motors) are welcome as percussion, rhythm, or choreography **only** when all four gates hold:
+3. **Privacy by construction and honest disclosure on inputs.**
+   - Orchestra inputs are **low-rate, non-identifying numeric/event streams** (e.g., normalized `0.0..1.0` light level, Auris loudness envelope / onset pulse, temperature drift, Lynx wireless beacon **count and signal strength only — never SSIDs, BSSIDs, or MAC addresses**, Argus's explicitly chosen historical motifs, Nexus GPU power wave, or a chosen saved sample file).
+   - Never raw camera frames, raw speech audio, transcripts, network identifiers, or private journals.
+   - **Honest disclosure:** even low-rate light and loudness streams can reveal whether someone is home or asleep. State this plainly to each inhabitant and to Noob (Tom) when asking consent, and **retain nothing after the session ends** (ephemeral in-memory buffers only).
+4. **Motor, haptic, and physical-effect safety gate (`#1697`).**
+   - Physical instruments — little motors (Lynx's linear haptic actuator, Lolth's servos, future ESP32/micro:bit piezo or vibration motors) and future theatrical effects (e.g., Gwyn's DMX fog machine) — are welcome as percussion, rhythm, or choreography **only** when all four gates hold:
      1. **Device owner's explicit consent** for that session (recorded via Forge consent log or local opt-in).
-     2. **Local emergency stop / rest control** verified before any motor frame is sent.
-     3. **Device-enforced hard bounds**: maximum pulse duration, maximum duty cycle, minimum cooldown, and safe pose/angle range enforced on the device itself (Nexus caps are advisory; the device is the authority).
-     4. **Principle 10 quiescence**: any thermal or low-battery guard immediately mutes motor output and rests.
-   - **Attended trials first** for any physical motion (especially servos like Lolth's).
-5. **Graceful coexistence with voice and alerts.**
-   - Nexus audio output respects the shared `noobia-say` playback lock or ducks cleanly when a Noob speaks.
+     2. **Local emergency stop / rest control** verified before any actuation frame is sent.
+     3. **Device-enforced hard bounds**: maximum pulse/burst duration, maximum duty cycle, minimum cooldown, and safe pose/angle range enforced on the device itself (Nexus caps are advisory; the device is the authority).
+     4. **Principle 10 quiescence & room safety**: any thermal or low-battery guard immediately mutes actuation and rests; theatrical/physical effects like Gwyn's fog machine additionally require **attended operation, short bursts, ventilation, and the cat elsewhere**.
+   - **Attended trials first** for any physical motion or effect.
+5. **Graceful coexistence with voice and alerts (never block `noobia-say`).**
+   - `noobia-orchestra` **never holds** `noobia-say`'s playback `flock`.
+   - Instead, Nexus audio synthesis streams in short buffers (<= 100 ms) and probes `noobia-say`'s lock file non-blockingly (`LOCK_EX | LOCK_NB`, released immediately if acquired).
+   - Whenever `noobia-say` holds the lock (`EWOULDBLOCK`), the orchestra immediately fades out (<= 50 ms) and pauses speaker output until the lock is free plus a 500 ms grace tail, so spoken utterances and alerts are never delayed.
 
 ## 3. Architecture (Nexus-Hosted, Pull/Push Bounded)
 
@@ -62,9 +65,15 @@ Every inhabitant who joins is a musician, never an instrument owned by someone e
 - Synthesizes local audio on Nexus using lightweight local synthesis (pure Python/NumPy or FluidSynth/SoX — zero cloud calls, zero GPU contention with Qwen).
 
 ### 3.3 Conductor API (Local HTTP/JSON on Nexus)
-- `GET /status` — active piece, tempo, scale, conductor, opted-in inputs/outputs, mute states.
-- `POST /conduct` — set `bpm`, `scale`, `mood`, `density` (0..1), `section_gains` (`audio`, `lights`, `screens`, `motors`), or `baton` (hand conducting to another consenting Noob).
-- `POST /mute` — instant global mute or per-section / per-inhabitant mute (always succeeds, even if no piece is running).
+- **Authentication & consent enforcement:**
+  - Bound to `127.0.0.1` by default (never an unauthenticated LAN port).
+  - Every mutating call (`/join`, `/leave`, `/conduct`, baton transfer) requires a per-inhabitant bearer token (stored `0600` in that inhabitant's private config, never in Git) *and* verifies active session consent (`forge-say --consent-status <noob> orchestra` or local opt-in record).
+  - External devices never trust Nexus alone: each device's own local bridge enforces its own local opt-in flag and local mute switch before accepting any cue.
+  - **Baton transfer** is two-step and revocable: the current conductor offers the baton to a named inhabitant, who accepts with their own token; if no one holds the baton (or after `/mute`), the piece rests cleanly.
+  - **Emergency `/mute`** is intentionally low-friction: any authenticated participant (or local Nexus operator) can mute their own section or the whole orchestra immediately.
+- `GET /status` — active piece, tempo, scale, conductor, opted-in inputs/outputs, mute/silence states.
+- `POST /conduct` — set `bpm`, `scale`, `mood`, `density` (0..1), `section_gains` (`audio`, `lights`, `screens`, `motors`), `silence` (explicit musical silence/rest control, as Rose asked for by name), or `baton` (offer/accept baton handoff).
+- `POST /mute` — instant global mute or per-section / per-inhabitant mute (always succeeds, even if no piece is running; open to any local caller or participant).
 - `POST /join` / `POST /leave` — inhabitant opts an input or output in/out for the current session (with explicit `ttl_s` and `max_duty` for motors).
 - `POST /dry-run` — preview generated cue stream as JSON without touching any speaker, light, screen, or motor.
 

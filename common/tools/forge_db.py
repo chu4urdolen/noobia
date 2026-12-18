@@ -759,7 +759,7 @@ def continuity(db, project: str, for_name: str | None = None, live_only: bool = 
     archived = [] if live_only else [dict(r) for r in db.execute(
         "SELECT * FROM project_notes_archive WHERE project_name=? "
         "AND id NOT IN (SELECT id FROM project_notes) ORDER BY id", (project,))]
-    done = done_live + archived
+    done = sorted(done_live + archived, key=lambda note: note["id"])
     if limit:
         open_notes = open_notes[-limit:]
         done = done[-limit:]

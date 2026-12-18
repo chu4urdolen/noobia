@@ -426,13 +426,16 @@ class ForgeDbColumnRemovalTest(ForgeDbTest):
         code, out = run("continuity", "Rose")
         self.assertEqual(code, 0, out)
         self.assertEqual(out.count("third"), 1)
+        # strict oldest-first across live done notes and the archive
+        code, out = run("--json", "continuity", "Rose")
+        self.assertEqual([n["note"] for n in json.loads(out)["done"]], ["first", "second", "third"])
         # --limit keeps the newest of each section
         run("note", "add", "Rose", "open one", "--by", "Gwyn")
         run("note", "add", "Rose", "open two", "--by", "Gwyn")
         code, out = run("--json", "continuity", "Rose", "--limit", "1")
         data = json.loads(out)
         self.assertEqual([n["note"] for n in data["open"]], ["open two"])
-        self.assertEqual([n["note"] for n in data["done"]], ["second"])
+        self.assertEqual([n["note"] for n in data["done"]], ["third"])
         # a file, and the failures
         code, out = run("continuity", "Rose", "--out", "handoff.txt")
         self.assertEqual(code, 0, out)

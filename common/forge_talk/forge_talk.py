@@ -764,7 +764,7 @@ def _maybe_speak_argus(sender_name: str, message: str) -> None:
     enabled = (env in ("1", "true", "yes", "on")) or (env not in ("0", "false", "no", "off") and flag.is_file())
     if not enabled:
         return
-    say_bin = ROOT / "common" / "bin" / "noobia-say"
+    say_bin = HERE.parent.parent / "common" / "bin" / "noobia-say"
     if not say_bin.is_file():
         return
     try:
@@ -838,7 +838,10 @@ def say(sender: str, target: str, message: str) -> dict:
     else:
         raise LookupError(f"no delivery route to {noob.name}")
     msg_id = log_message(sender_name, noob.name, cid, route, status, detail, text)
-    _maybe_speak_argus(sender_name, message)
+    try:
+        _maybe_speak_argus(sender_name, message)
+    except Exception as exc:  # noqa: BLE001 - already delivered: a voice problem must not report it as failed
+        print(f"forge-talk: Argus's voice step failed: {type(exc).__name__}: {exc}", file=sys.stderr)
     return {"ok": True, "id": msg_id, "to": noob.name, "conversation_id": cid, "route": route,
             "status": status, "detail": detail}
 

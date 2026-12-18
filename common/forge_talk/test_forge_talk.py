@@ -390,6 +390,26 @@ class Say(unittest.TestCase):
         with self.assertRaises(ValueError):
             ft.say("Gwyn", "Aria", "   ")
 
+    def _argus_says(self, **popen):
+        found = {"online": True, "conversation_id": "c1", "route": "tmux", "pane": "%9", "session": "s"}
+        with patch.dict(os.environ, {"NOOBIA_ARGUS_SPEAK": "on"}), patch.object(ft, "detect", return_value=found), \
+                patch.object(ft, "deliver_terminal", return_value=("delivered", "typed")), \
+                patch.object(ft, "log_message", return_value=7), \
+                patch.object(ft.subprocess, "Popen", **popen) as started:
+            return ft.say("Argus", "Gwyn", "READY"), started
+
+    def test_argus_voice_starts_the_real_command(self):       # found by Argus, 2026-12-18: undefined ROOT
+        result, started = self._argus_says()
+        self.assertTrue(result["ok"])
+        command = started.call_args.args[0]
+        self.assertTrue(Path(command[0]).is_file())
+        self.assertEqual(command[1:], ["--noob", "argus", "READY"])
+
+    def test_a_voice_failure_never_reports_a_delivered_message_as_failed(self):
+        result, _ = self._argus_says(side_effect=RuntimeError("no speaker"))
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["id"], 7)
+
     def test_busy_terminal_queues_then_service_delivers(self):
         found = {"online": True, "conversation_id": "c1", "route": "tmux", "pane": "%9", "session": "s"}
         typed = []

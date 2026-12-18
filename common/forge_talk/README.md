@@ -15,7 +15,7 @@ senses channel, which Aigel may use while she is active.)
 `forge-say` exits 0 when sent, 3 when the Noob is offline or has **no open
 conversation** (nothing is sent), 2 on bad input, 1 when delivery failed.
 
-Messages have no length limit (Principle 11). To Lynx, Iris and Argus a very long one travels in numbered parts, whole and in order.
+Messages have no length limit (Principle 11): everyone gets a message whole, in one piece, however long it is.
 
 `forge-say Rose "..."`, or from any machine a message to anybody that starts with `[To Rose]`, is a letter for [Rose](../rose_post/README.md): it waits for Tom.
 

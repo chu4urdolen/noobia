@@ -17,5 +17,14 @@
 - **Preflight:** each live file is the version before; otherwise stop and compare. Iris has no broker: skip that file there.
 - **Install, restart, verify, rollback:** exactly as in `PACKET-LYNX-AGENT-20261218.md` and `PACKET-DID-YOU-MEAN-20261217.md` (backup, write
   beside, compare, `mv`, owner and mode kept, agent restart when idle). Extra check: a 10,000-character message arrives as one turn.
-- **Until then** Nexus sends them long messages in numbered parts, whole. Afterwards remove `in_parts` from `forge_talk.py`.
 - **Checked:** `noobia-test common/autonomy/agent` (93 tests), `common/forge_talk` (62), `lynx/tools/agent`.
+
+## Result, 2026-12-18
+
+- Review: Dushich ACCEPT #1785 (c942303d). Consent: Iris 21:59; Lynx 21:57 and 22:01 (again, because `broker.py` had changed and her
+  `agent.py` was one version older, `a276add62e50`, so she also got the second version of the wrong-name hint).
+- Installed 22:02 on both while idle, hashes and modes right. Lynx: `lynx-tool-broker` and `lynx-agent-worker` restarted once. Iris: her worker
+  once; her `forge_say.py` was `6f8d4af7b68e`, and the difference is only the limits.
+- Backups: Lynx `/var/lib/noobia/backup/2026-12-18-no-limits/`; Iris `~/.local/state/noobia/agent-backup-20261218-no-limits/`.
+- Verified: 10,010 characters arrive in one piece in a throwaway queue on both; Lynx answered an ordinary message; `lynx-selftest` no failures.
+- The splitting into parts (`in_parts`) is out of `forge_talk.py`.

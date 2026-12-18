@@ -4,7 +4,6 @@ import base64
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -644,9 +643,7 @@ class IrisRouteAndConsent(unittest.TestCase):
             for text in ("One line of words.\n" * 1000, "\u0436" * 9000, "[Poem #1] short"):
                 took.clear(), heard.clear()
                 ft.say("Argus", "Lynx", text)
-                whole = "".join(re.sub(r"^\(\d+/\d+\) ", "", m) for m in took)
-                self.assertEqual("".join(whole.split()), "".join(text.split()))
-                self.assertTrue(all(len(f"CHAT: Argus: {m}".encode()) <= 8000 for m in took))
+                self.assertEqual(took, [text.strip()])       # one message, one turn
                 self.assertEqual(heard, [text.strip()])
             heard.clear()
             council._deliver_all("Argus", "to all", ["Lynx", "Lynx", "Lynx"])

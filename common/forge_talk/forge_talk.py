@@ -38,7 +38,6 @@ TALK_DB = STATE_DIR / "forge-talk.db"
 FRESH_S = 15             # presence older than this is not trusted for routing
 ARGUS_PAGE_FRESH_S = 90  # Argus's chat page counts as open while it renews its heartbeat this often
 ARGUS_INTERIM_TURN_S = 15 * 60  # until the page writes that heartbeat: a chat turn this recent counts as open
-PART_CHARS, PART_BYTES = 3800, 6800   # what one turn on Lynx's, Iris's or Argus's machine takes; longer goes in parts
 KEYBOARD_IDLE_S = 10     # nobody may have typed into the target terminal for this long
 QUEUE_EXPIRE_S = 30 * 60 # a waiting message is dropped (status expired) after this
 PROMPT_MARKS = ("\u203a", "\u276f", ">")   # Codex, Claude Code, Antigravity input prompts
@@ -779,18 +778,6 @@ def _maybe_speak_argus(sender_name: str, message: str) -> None:
         pass
 
 
-def in_parts(message: str) -> list[str]:
-    """The whole message in pieces one turn on Lynx's, Iris's or Argus's machine can take, cut between
-    paragraphs, lines or words where there are any (20 spare: the "(2/5) " in front). Goes away once their own files take any length."""
-    pieces, rest = [], message
-    while len(rest) > PART_CHARS or len(rest.encode()) > PART_BYTES:
-        piece = rest[:PART_CHARS - 20].encode()[:PART_BYTES - 20].decode(errors="ignore")
-        cut = next((at for mark in ("\n\n", "\n", " ") if (at := piece.rfind(mark) + len(mark)) > len(piece) // 2), len(piece))
-        pieces.append(rest[:cut])
-        rest = rest[cut:]
-    return pieces + [rest]
-
-
 def pass_poem(sender_name: str, noob: Noob, message: str, sender_noob: Noob | None) -> dict:
     sys.path.insert(0, str(HERE.parent / "games"))
     import poem_relay
@@ -827,12 +814,6 @@ def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bo
         raise ValueError("empty message")
     if POEM_MARK.match(message) and not relayed and sender_name != "Argus":     # the poem relay: common/games/poem_relay.py
         return pass_poem(sender_name, noob, message, sender_noob)
-    pieces = in_parts(message) if noob.remote else [message]    # never refused or cut (Principle 11)
-    if len(pieces) > 1:
-        sent = [say(sender, target, f"({n}/{len(pieces)}) {piece}", relayed=True, aloud=False) for n, piece in enumerate(pieces, 1)]
-        if aloud:
-            _maybe_speak_argus(sender_name, message)
-        return {**sent[-1], "detail": f"sent whole, in {len(pieces)} parts; the last one: {sent[-1]['detail']}"}
     text = f"{sender_name}: {message}"
 
     # Route on what is true right now. Local terminals are re-detected live (cheap); remote

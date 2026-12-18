@@ -146,6 +146,40 @@ def draw(bus, bitmap, contrast, orientation, skip_init=False):
     print(file=sys.stderr)
 
 
+def wrap_text(painter, text, max_width):
+    """Word-wrap text to fit within max_width pixels on the 128x128 OLED."""
+    if max_width <= 0:
+        return text
+    wrapped_lines = []
+    for paragraph in text.splitlines() or [""]:
+        if not paragraph:
+            wrapped_lines.append("")
+            continue
+        current = ""
+        for word in paragraph.split(" "):
+            candidate = f"{current} {word}" if current else word
+            if painter.textlength(candidate) <= max_width:
+                current = candidate
+                continue
+            if current:
+                wrapped_lines.append(current)
+                current = ""
+            if painter.textlength(word) <= max_width:
+                current = word
+            else:
+                chunk = ""
+                for ch in word:
+                    if chunk and painter.textlength(chunk + ch) > max_width:
+                        wrapped_lines.append(chunk)
+                        chunk = ch
+                    else:
+                        chunk += ch
+                current = chunk
+        if current:
+            wrapped_lines.append(current)
+    return "\n".join(wrapped_lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Draw a GIF on the 128x128 SH1107 OLED.")
     parser.add_argument("gif", nargs="?", help="monochrome GIF to draw")
@@ -209,13 +243,16 @@ def main():
                 raise ValueError("text position must be within the screen")
             painter = ImageDraw.Draw(bitmap)
             position = (2, 2) if args.layout == "status" else (args.text_x, args.text_y)
+            rendered_text = args.text
             if args.layout == "status":
-                bounds = painter.multiline_textbbox(position, args.text, spacing=4)
+                bounds = painter.multiline_textbbox(position, rendered_text, spacing=4)
                 if bounds[2] > size or bounds[3] > size - args.mascot_size:
                     raise ValueError("status text would overlap mascot or leave screen")
+            else:
+                rendered_text = wrap_text(painter, rendered_text, size - position[0] - 2)
             if args.text_background == "black":
-                painter.rectangle(painter.multiline_textbbox(position, args.text, spacing=4), fill=0)
-            painter.multiline_text(position, args.text,
+                painter.rectangle(painter.multiline_textbbox(position, rendered_text, spacing=4), fill=0)
+            painter.multiline_text(position, rendered_text,
                                    fill=0 if args.text_color == "black" else 1, spacing=4)
         white_pixels = sum(bool(value) for value in bitmap.getdata())
         print(

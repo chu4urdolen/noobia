@@ -620,6 +620,11 @@ class IrisRouteAndConsent(unittest.TestCase):
                 self.assertTrue(forge_outbox.say(to, "x" * 50_000, mode)["ok"])
             self.assertTrue(forge_outbox.consent("grant", "all", "y" * 50_000)["ok"])
 
+    def test_only_the_exact_mark_is_a_move_in_the_poem(self):
+        for text, move in (("[Poem] a", True), ("[poem #12]\nb", True), ("[Poems tool] ready", False), ("[Poem book] x", False),
+                           ("My [Poem] idea", False)):
+            self.assertEqual(bool(ft.POEM_MARK.match(text)), move, text)
+
     def test_long_messages_arrive_whole_and_argus_is_heard_once(self):
         took, heard = [], []
         row = {"online": True, "conversation_id": "a", "route": "lynx-chat"}

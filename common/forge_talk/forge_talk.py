@@ -42,6 +42,7 @@ PART_CHARS, PART_BYTES = 3800, 6800   # what one turn on Lynx's, Iris's or Argus
 KEYBOARD_IDLE_S = 10     # nobody may have typed into the target terminal for this long
 QUEUE_EXPIRE_S = 30 * 60 # a waiting message is dropped (status expired) after this
 PROMPT_MARKS = ("\u203a", "\u276f", ">")   # Codex, Claude Code, Antigravity input prompts
+POEM_MARK = re.compile(r"\[poem(?:\s*#\d+)?\]", re.I)   # exactly [Poem] or [Poem #3], not "[Poems tool]"
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -819,7 +820,7 @@ def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bo
     message = (message or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not message:
         raise ValueError("empty message")
-    if message.lower().startswith("[poem") and not relayed and sender_name != "Argus":     # the poem relay: common/games/poem_relay.py
+    if POEM_MARK.match(message) and not relayed and sender_name != "Argus":     # the poem relay: common/games/poem_relay.py
         return pass_poem(sender_name, noob, message, sender_noob)
     pieces = in_parts(message) if noob.remote else [message]    # never refused or cut (Principle 11)
     if len(pieces) > 1:

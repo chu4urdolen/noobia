@@ -325,7 +325,10 @@ class Catalog:
 
     def _dispatch_unchecked(self, name, arguments, exclude=frozenset()):
         result = self._dispatch(name, arguments, exclude)
-        if str(result.get('error', '')).lower() in ('unknown tool', 'invalid tool name'):
+        error = str(result.get('error', '')).lower()
+        # A Noob without a root broker (Iris: every tool is a drop-in) hears "broker unavailable" for a wrong name.
+        if error in ('unknown tool', 'invalid tool name') or (
+                error.startswith('tool broker unavailable') and name not in self.entries()):
             near = self._similar(name, exclude)
             result = {**result, 'error': f'There is no tool called {str(name)[:60]!r}; nothing was done.'
                       + (' Did you mean ' + ' or '.join(near) + '?' if near else '')}

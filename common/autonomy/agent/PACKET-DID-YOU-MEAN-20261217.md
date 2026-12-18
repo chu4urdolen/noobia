@@ -13,3 +13,16 @@
 - **Rollback:** `cp -p` the backup back, restart the worker.
 - **Not for Lynx yet:** she runs `4adec598` (12 December), seven commits behind, without the action ledger. She needs her
   own packet for the whole agent folder.
+
+## Second version, 2026-12-18: the first one did nothing for Iris
+
+- **Installed first version** on 2026-12-18 15:04 with her yes: hash, modes and services good, ordinary thoughts finish.
+  The real check failed: `say` answered "tool broker unavailable", not the hint. Iris has no root broker; all 34 of her
+  tools are drop-ins. The test had assumed a broker that answers.
+- **Change:** a name she does not have gets the hint when there is no broker, too. A tool she does have still reports the
+  real reason. Only `agent.py` changes.
+- **SHA-256:** `acc7fe8c65ec0091e06c23d020cd37c29571670a7aaef94d4d4f6c75aac54920`. **Preflight:** live file is `a276add62e50...`.
+- **Install:** as above, with a backup in `agent-backup-20261218/`. **No restart:** her worker starts `agent.py` afresh for
+  every job.
+- **Verify:** on her board, `Catalog()._dispatch_unchecked('say', {})` names `iris_say`; one ordinary job finishes.
+- **Rollback:** the first version, or the file from before it (`dccfae20521f...`), both in `agent-backup-20261218/`.

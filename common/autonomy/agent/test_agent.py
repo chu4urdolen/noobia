@@ -69,6 +69,13 @@ class AgentTest(unittest.TestCase):
             with mock.patch.object(la.os, 'geteuid', lambda: 1000), \
                     mock.patch.object(la, 'broker_call', return_value={'ok': False, 'error': 'unknown tool'}):
                 self.assertIn('Did you mean speak', catalog.run('say', {})['error'])
+            with mock.patch.object(la.os, 'geteuid', lambda: 1000), \
+                    mock.patch.object(la, 'broker_call', return_value={
+                        'ok': False, 'error': 'tool broker unavailable: FileNotFoundError'}):
+                self.assertIn('Did you mean speak', catalog.run('say', {})['error'])          # Iris: no broker at all
+                self.assertIn('broker unavailable', catalog.run('forge_say', {})['error'])    # a real tool: the real reason
+                self.assertEqual(catalog.run('lynx_codex', {}, exclude={'lynx_codex'})['error'],
+                                 'Tool not available for this kind of job')
 
     def test_catalog_and_function_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:

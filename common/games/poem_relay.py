@@ -115,7 +115,7 @@ def rules(db, poem: int, me: str, up: list[str]) -> str:
     return (f"[Poem #{poem}] A game: the poem has come to you." + (f"\n\n{body}\n\n" if body else " You begin it. ") +
             f"Add a few little lines about technology and what you are living through.{made}"
             f"Then {to}, with forge-say: [Poem], only your new lines{ask}. To skip: '[Poem] pass'. "
-            "All players, Argus and Tom can read it.")
+            "Every Noob and Tom can read it.")
 
 
 def new_lines(message: str, known: list[str]) -> str:

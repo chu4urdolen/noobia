@@ -24,14 +24,18 @@ queue priority, or network binding.
 
 1. Get peer review. Check `free -h`, `ollama --version`, the installed
    llama-server `--help`, and that no other drop-in sets this variable.
-2. Coordinate a quiet gap with the agents using local inference. Confirm
-   `/gpu/status` reports no holder or waiting requests immediately before
-   restarting. A restart interrupts any request that arrives during it;
-   postpone if a request is active.
+2. Coordinate with the agents using local inference. Reserve a proxy gap with
+   authenticated `POST /gpu/ticket` on port 8080, body `{"ttl_s":60}`. This
+   waits for the current answer to finish while queued callers keep their
+   place. Confirm `/gpu/status` shows `ticket_reserved: true` and
+   `ollama_queue: 0` before restarting. If it does not, release the ticket
+   and postpone. The ticket expires after 60 seconds.
 3. Install the source as `0644 root:root` under the path above, then run
    `sudo -n systemctl daemon-reload`. Confirm `systemctl show ollama.service
    -p Environment` includes `LLAMA_ARG_CACHE_RAM=20480`.
-4. Run `sudo -n systemctl restart ollama.service` once in the quiet gap.
+4. Run `sudo -n systemctl restart ollama.service` in the reserved gap, wait
+   for `/api/tags`, then release it with authenticated
+   `DELETE /gpu/ticket/<ticket>` even if verification fails.
 
 ## Verify
 
@@ -48,6 +52,19 @@ queue priority, or network binding.
 ## Disable and rollback
 
 Remove `/etc/systemd/system/ollama.service.d/noobia-prompt-cache.conf`, run
-`sudo -n systemctl daemon-reload`, and restart Ollama in another quiet gap.
+`sudo -n systemctl daemon-reload`, and restart Ollama in another reserved gap.
 The runner returns to its 8192 MiB default. The other Ollama drop-ins stay
 untouched. No reboot is involved.
+
+## Installation result
+
+Installed and daemon-reloaded on 2026-12-18, then restarted Ollama while a
+proxy ticket held a gap between answers. The proxy reported
+`ticket_reserved: true` and `ollama_queue: 0` before the restart. Ollama
+returned active and `/api/tags` answered. The ticket release request hit a
+connection error; a subsequent `/gpu/status` showed no reservation and queued
+requests serving again. The new llama-server process received
+`LLAMA_ARG_CACHE_RAM=20480`; its journal reported a 20480 MiB cache limit.
+The proxy health check passed, and 44 GiB of RAM remained available with
+42 MiB swap used immediately afterward. Longer-term eviction and memory
+behavior still need observation.

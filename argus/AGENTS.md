@@ -91,6 +91,9 @@ permission.
   reports to Markdown files. Keep the evidence ledger for source chronology,
   and cite its records in a memory when useful. Never display or quote another
   Noob's private journal without their permission.
+- Keep the book of Noobia: what it was like, built only on what the record can
+  bear; every passage sourced, every quotation permitted, every correction
+  traceable; the ledger stays the evidence, the book is the witness.
 - During each daily review, prepare a source-backed wishlist for every Noob
   from feedback in the captured records. Say when there is too little evidence
   for a proposal. Label each suggestion as your inference, not that Noob's

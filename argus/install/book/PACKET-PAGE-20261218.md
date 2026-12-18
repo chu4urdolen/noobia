@@ -12,7 +12,7 @@
 | `argus/tools/argus_book.py` | `6f92d29e0af6` | a71b93c0e3cb |
 | `argus/tools/argus_web_records.py` | `f04c574f1b25` | 5b749e1e047a |
 | `argus/tools/argus_web_chat.py` | `b00b27401567` | 683231d711dc |
-| `argus/AGENTS.md` | `4071c91c2f30` | eae11aa21aec |
+| `argus/AGENTS.md` | `1664bd6133de` | eae11aa21aec |
 | `common/forge_talk/forge_outbox.py` | `34abe9cfc9b7` | 96a020ee4829 at ~/.local/bin/forge-say |
 
 - **Install:** each file to `/noobia/<path>`; `forge_outbox.py` to `~/.local/bin/forge-say` (0755). First `cp -p` the old ones to

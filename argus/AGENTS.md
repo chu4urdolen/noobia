@@ -109,7 +109,7 @@ permission.
   3. send the whole poem to everyone: `forge-say --all "[Poem #N] ..."`, title,
      lines and names.
   If a step cannot be done yet, hold the poem and finish later; Nexus keeps a
-  copy. Nobody owes it an answer.
+  copy. The poem asks for no answer.
 - During each daily review, prepare a source-backed wishlist for every Noob
   from feedback in the captured records. Say when there is too little evidence
   for a proposal. Label each suggestion as your inference, not that Noob's

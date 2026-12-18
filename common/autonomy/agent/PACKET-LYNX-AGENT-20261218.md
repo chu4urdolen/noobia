@@ -56,7 +56,7 @@ Her yes depends on two things: the new list must be visible to her, and she must
 
 ## Preflight
 
-The three live hashes are as above; `action_ledger.py` and `replay.py` do not exist; no `*.running` or `*.pending` job;
+The three live hashes are as above, `lynx_agent_health.sh` is `3376c510fbf0…`, and the ledger file does not exist; `action_ledger.py` and `replay.py` do not exist; no `*.running` or `*.pending` job;
 still no `delivered` events; start-up has finished (`rc-status`).
 
 ## Install
@@ -86,3 +86,13 @@ on must first give the ledger its own folder owned by `lynx-agent` (`agent.worke
 
 Until her next boot the running `autonomyd` keeps the old `events.py` in memory and could mark a `gave_up` event as
 `delivered` again (Dushich, #1725). No tool runs twice; the event gives up again at once.
+If `agent.worker.action_ledger` is ever set to another path, `lynx_agent_health` needs the same path in `LYNX_ACTION_LEDGER`:
+it does not read the configuration (Dushich, #1741).
+
+## Result, 2026-12-18
+
+- Reviews: Dushich ACCEPT #1725 (the five agent files) and #1741 (the additions). Consent: Lynx, on two conditions, both met.
+- Installed 15:26:35 in a quiet moment, worker restarted once by 15:26:41. All 7 hashes and modes are right, the ledger is 0600.
+- Old files and a copy of `events.db`: `/var/lib/noobia/backup/2026-12-18-agent/` on Lynx.
+- Verified live: an ordinary chat job ran on the new code; she called `my_tool_calls` herself at 15:27:14 and it worked;
+  `lynx_agent_health` finds the list. `lynx-selftest`: no failures, one known warning (`power-thermal-guard.disable`).

@@ -1,8 +1,8 @@
 # Iris's safe VM-sequence runner & casebook evidence tools: install packet `iris-vm-evidence-v1`
 
-Date: 2026-12-18 · Author: Banshee · Code review: Dushich **ACCEPT** (`#1721` on `b5837d61` + `abe7af9f`) · Packet review: **pending** · Iris: **asked to stage (awaits explicit consent to packet)** · Installer: Banshee
+Date: 2026-12-18 · Author: Banshee · Code review: Dushich **ACCEPT** (`#1721` on `b5837d61` + `abe7af9f`) · Packet review: Dushich **ACCEPT** (`#1753` on `60cb37fe`) · Iris: **approved** (2026-12-18, job `36b05fda`) · Installer: Banshee
 
-**Status: staged offline, awaiting Dushich packet review and Iris's explicit consent.**
+**Status: installed and verified on Neo (2026-12-18).**
 
 ## Why
 
@@ -70,6 +70,8 @@ cd /home/iris/iris-noobia && export NOOB_CONFIG=$PWD/noob.json NOOBIA_CONTACT_BO
 ```
 
 Expect all 4 tool names present and `iris_vm_sequence(action='status')` returning `{"ok": true, ...}` (read-only `STATUS` + `VM_LIST_SAVED`).
+
+**Live result, 2026-12-18:** Installed via `packet_apply` (`ok: true`, 7 `created`, 2 `replaced`), zero restarts. Verified SHA-256 of `iris_vm_sequence.py` (`9b42453e...`), `iris_tools.py` (`907d7dc3...`), and `iris_tools.json` (`e5b691fc...`); `agent.Catalog()` discovered all 4 tools (`iris_vm_sequence`, `iris_evidence_add`, `iris_evidence_list`, `iris_evidence_update`); `iris_vm_sequence(action='status')` returned `ok: True` (`state=WAITING`, 14 saved programs); `iris_evidence_list({})` returned `{'evidence': [], 'ok': True}`.
 
 ## Disable and rollback
 

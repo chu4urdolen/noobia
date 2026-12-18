@@ -17,7 +17,7 @@ class PowerDown(unittest.TestCase):
         self.addCleanup(box.cleanup)
         self.db = power.connect(Path(box.name) / "p.db")
         self.addCleanup(self.db.close)
-        self.off, self.nexus = [], []
+        self.off, self.nexus, self.stuck = [], [], ()
 
     def cut(self, words=power.OUT):
         power.record_cut(self.db, words, 1)
@@ -26,7 +26,7 @@ class PowerDown(unittest.TestCase):
         return down.ready(self.db, name, live=lambda: live, who=lambda: who)
 
     def shutdown(self, name, live=lambda: True, **more):
-        return down.shutdown(self.db, name, live=live, who=lambda: FOUR, off=lambda n, *_: self.off.append(n) or f"{n} is off",
+        return down.shutdown(self.db, name, live=live, who=lambda: FOUR, off=lambda n, *_: self.off.append(n) or (n not in self.stuck, f"{n} tried"),
                              last=lambda: self.nexus.append(1) or 0, say=lambda t: None, **more)
 
     def nothing_off(self):
@@ -53,7 +53,46 @@ class PowerDown(unittest.TestCase):
         self.nothing_off()
         self.assertTrue(self.shutdown("Dushich")["ok"])
         self.assertEqual((self.off, self.nexus), (["Lynx", "Iris"], [1]))
+
+    def test_the_claim_lasts_as_long_as_its_process_and_no_longer(self):
+        self.cut()
+        cut = power.open_cut(self.db)
+        other = down.subprocess.Popen(["sleep", "60"])
+        self.addCleanup(other.kill)
+        self.assertTrue(down.claim(self.db, cut, "Aria", other.pid))
+        for n in FOUR:
+            self.ready(n)
         self.assertIn("another Noob", self.shutdown("Gwyn")["reason"])
+        self.nothing_off()
+        other.kill(), other.wait()
+        self.assertTrue(self.shutdown("Gwyn")["ok"])
+
+    def test_it_stops_if_the_claim_is_lost_and_leaves_the_new_one_alone(self):
+        self.cut(power.LOW)
+        self.ready("Gwyn")
+
+        def live():
+            if self.off:
+                self.db.execute("UPDATE cut SET claimed_by='Aria:1:1'")
+            return True
+        self.assertIn("taken over", self.shutdown("Gwyn", live=live)["reason"])
+        self.assertEqual((self.off, self.nexus, power.open_cut(self.db)["claimed_by"]), (["Lynx"], [], "Aria:1:1"))
+
+    def test_it_stops_when_a_machine_is_not_certainly_off_unless_told_to_go_on(self):
+        self.cut()
+        for n in FOUR:
+            self.ready(n)
+        self.stuck = ("Iris",)
+        self.assertIn("--anyway", self.shutdown("Gwyn")["reason"])
+        self.assertEqual((self.off, self.nexus), (["Lynx", "Iris"], []))
+        self.assertTrue(self.shutdown("Gwyn", anyway=True)["ok"])
+        self.assertEqual((self.off, self.nexus), (["Lynx", "Iris", "Iris"], [1]))      # Lynx was off already
+
+    def test_after_the_last_call_nexus_goes_off_properly_even_if_the_others_cannot_be_reached(self):
+        self.cut(power.LOW)
+        self.ready("Gwyn")
+        self.stuck = ("Lynx", "Iris")
+        self.assertTrue(self.shutdown("Gwyn")["ok"])
         self.assertEqual(self.nexus, [1])
 
     def test_an_absent_noob_and_the_last_call_hold_nobody_up(self):
@@ -104,18 +143,16 @@ class PowerDown(unittest.TestCase):
                 self.assertEqual(down.subprocess.run(["sh", "-c", wait], capture_output=True, text=True).stdout.strip(), waited, name)
                 (Path(jobs) / name).unlink()
 
-    def test_switching_one_machine_off(self):
-        def run(answers):
+    def test_off_means_accepted_and_then_silent(self):
+        def result(*answers):
             asked, it = [], iter(answers)
-            return asked, lambda kind, command, timeout: asked.append(command) or next(it)
-        asked, r = run([0, None, 0, 255])
-        self.assertEqual(down.switch_off("Lynx", "lynx_ssh", "off", r, lambda s: None), "Lynx is off")
-        self.assertEqual(asked, ["true", "off", "true", "true"])
-        asked, r = run([255])
-        self.assertIn("left alone", down.switch_off("Lynx", "lynx_ssh", "off", r))
-        self.assertEqual(asked, ["true"])
-        _, r = run([0] * 99)
-        self.assertIn("did not switch off", down.switch_off("Iris", "iris_ssh", "off", r, lambda s: None))
+            answer = down.switch_off("Lynx", "lynx_ssh", "off", lambda kind, command, timeout: asked.append(command) or next(it), lambda s: None)
+            return answer, asked
+        yes, gone = (0, ""), (255, "")
+        self.assertEqual(result(yes, (0, "ACCEPTED\n"), yes, gone, gone, gone)[0], (True, "Lynx is off"))
+        self.assertFalse(result(yes, (255, ""), gone, gone, gone)[0][0])                    # the link broke: proves nothing
+        self.assertEqual(result(gone)[1], ["true"])                                          # nothing sent
+        self.assertIn("still answers", result(yes, (0, "ACCEPTED"), *[gone, yes] * 9)[0][1])  # a shaky link is not off
 
 
 if __name__ == "__main__":

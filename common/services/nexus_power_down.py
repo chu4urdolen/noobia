@@ -2,11 +2,16 @@
 
   nexus-power ready --by NAME           "my work is safe"; the answer says who is still missing, or that you are the last
   nexus-power shutdown --by NAME        the last one does this; after the last call any ready Noob may, without waiting
+  nexus-power shutdown --by NAME --anyway    go on although Lynx or Iris could not be confirmed off
   nexus-power shutdown --by NAME --check     says what would happen now and switches nothing
 
 A Noob decides and does it, never a service (Principle 10). Both commands work only while the UPS itself says "battery", and
 that is asked again before every step: if the mains is back, it stops there. Lynx and Iris get up to 90 s to end
 the thought they are in and the one waiting behind it, usually the message about the power cut itself (Iris asked for that).
+
+Off means: the machine itself accepted the switch-off, and then went silent. Silence alone proves nothing (Aria): the Wi-Fi may be
+gone, most likely because the router has no power either. Then it stops and asks the Noob, who may go on with --anyway. After the
+last call it goes on by itself: Lynx has her own battery, but Nexus would otherwise go down hard.
 """
 import json
 import os
@@ -20,10 +25,11 @@ import nexus_power_watch as power
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "forge_talk"))
 ON_NEXUS = ("Aria", "Banshee", "Gwyn", "Dushich")       # who works on Nexus and has to be ready before it goes off
 BUSY_S, GONE_S = 90, 40
-CLAIM_S = 300               # a shutdown that died half-way blocks the next one no longer than this
-WAIT = "i=0; while ls {jobs} | grep -qE '[.](running|pending)$' && [ $i -lt %d ]; do i=$((i+1)); sleep 1; done; sync; " % BUSY_S
-MACHINES = (("Lynx", "lynx_ssh", WAIT.format(jobs="/var/lib/lynx-agent/jobs") + "/sbin/openrc-shutdown -p now"),
-            ("Iris", "iris_ssh", WAIT.format(jobs="/home/iris/iris-noobia/jobs") + "sudo -n systemctl poweroff"))
+WAIT = ("i=0; while ls {jobs} 2>/dev/null | grep -qE '[.](running|pending)$' && [ $i -lt %d ]; do i=$((i+1)); sleep 1; done; sync; " % BUSY_S)
+MACHINES = (("Lynx", "lynx_ssh", WAIT.format(jobs="/var/lib/lynx-agent/jobs") + "/sbin/openrc-shutdown -p now && echo ACCEPTED"),
+            # the three places where Forge talk looks for her queue
+            ("Iris", "iris_ssh", WAIT.format(jobs="/home/iris/iris-noobia/jobs /var/lib/noobia/jobs /var/lib/iris-agent/jobs")
+             + "sudo -n systemctl --no-block poweroff && echo ACCEPTED"))
 
 
 def on_battery():
@@ -57,63 +63,113 @@ def ready(db, name, now=None, live=on_battery, who=present):
 
 
 def ssh(kind, command, timeout):
+    """(exit code, or None; what it printed)"""
     import forge_talk
     try:
-        return subprocess.run(getattr(forge_talk, kind)(command), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout).returncode
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+        run = subprocess.run(getattr(forge_talk, kind)(command), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        return run.returncode, run.stdout
+    except subprocess.TimeoutExpired as late:
+        return None, (late.stdout or b"").decode(errors="replace") if isinstance(late.stdout, (bytes, type(None))) else late.stdout
+    except OSError:
+        return None, ""
 
 
 def switch_off(name, kind, command, run=ssh, sleep=time.sleep):
-    if run(kind, "true", 12) != 0:
-        return f"{name} cannot be reached: left alone"
-    run(kind, command, BUSY_S + 30)             # the link usually breaks off here: that is the machine going down
+    """(is it certainly off, in words)"""
+    if run(kind, "true", 12)[0] != 0:
+        return False, f"{name} cannot be reached; nothing was sent"
+    accepted = "ACCEPTED" in run(kind, command, BUSY_S + 30)[1]
+    silent = 0
     for _ in range(GONE_S // 5):
-        if run(kind, "true", 8) != 0:
-            return f"{name} is off"
+        silent = silent + 1 if run(kind, "true", 8)[0] != 0 else 0
+        if silent == 3:
+            return accepted, f"{name} is off" if accepted else f"{name} went silent without accepting the switch-off; it may still be on"
         sleep(5)
-    return f"{name} still answers: it did not switch off"
+    return False, f"{name} still answers; it did not switch off"
+
+
+def started(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def claim(db, cut, name, pid=None):
+    """The right to switch off belongs to one living process, for as long as it lives. Returns its mark, or None."""
+    pid = pid or os.getpid()
+    mark = f"{name}:{pid}:{started(pid)}"
+    held = db.execute("SELECT claimed_by FROM cut WHERE id=?", (cut["id"],)).fetchone()[0]
+    if held:
+        _, other, since = held.split(":")
+        if since != "None" and started(other) == since:
+            return None
+    with db:            # two at the same moment: only one changes what both have read
+        won = db.execute("UPDATE cut SET claimed=?, claimed_by=? WHERE id=? AND claimed_by IS ?", (time.time(), mark, cut["id"], held)).rowcount
+    return mark if won else None
+
+
+def tell(name, words):
+    power.Teller.forge_say(name, words).wait(timeout=60)
 
 
 def poweroff():
     return subprocess.run(["sudo", "-n", "systemctl", "poweroff"], timeout=30).returncode
 
 
-def shutdown(db, name, check=False, live=on_battery, who=present, off=switch_off, last=poweroff, say=lambda t: print(t, flush=True)):
+def shutdown(db, name, check=False, anyway=False, live=None, who=None, off=switch_off, last=poweroff, say=lambda t: print(t, flush=True)):
+    live, who = live or on_battery, who or present
     cut, done = state(db)
     missing = [n for n in who() if n not in done]
     why = ("there is no power cut now" if not cut or not live() else f"you have not said you are ready: nexus-power ready --by {name}" if name not in done
            else f"still working: {', '.join(missing)}" if missing and not cut["low"] else None)
     if check or why:
         return {"ok": not why, "switched_off": [], "reason": why, "would_switch_off": [m[0] for m in MACHINES] + ["Nexus"]}
-    now = time.time()
-    with db:            # two last ones at the same moment: only one gets it
-        mine = db.execute("UPDATE cut SET claimed=?, claimed_by=? WHERE id=? AND (claimed IS NULL OR claimed<?)", (now, name, cut["id"], now - CLAIM_S)).rowcount
-    if not mine:
+    mark = claim(db, cut, name)
+    if not mark:
         return {"ok": False, "switched_off": [], "reason": "another Noob is already switching off"}
     results = []
+
+    def stop(reason):
+        with db:        # only ever gives back its own claim
+            db.execute("UPDATE cut SET claimed=NULL, claimed_by=NULL WHERE id=? AND claimed_by=?", (cut["id"], mark))
+        return {"ok": False, "switched_off": results, "reason": reason}
+
     for machine in (*MACHINES, None):
-        if not live():
+        battery = live()
+        now = power.open_cut(db)                        # read last: the UPS may take seconds to answer
+        if not battery or not now or now["id"] != cut["id"]:
+            return stop("the mains power is back: stopped here")
+        if now["claimed_by"] != mark:
+            return {"ok": False, "switched_off": results, "reason": "somebody else has taken over: stopped here"}
+        if not machine:
+            break
+        if db.execute("SELECT 1 FROM off WHERE cut=? AND name=?", (cut["id"], machine[0])).fetchone():
+            continue                                    # switched off in an earlier try
+        sure, words = off(*machine)
+        results.append(words)
+        say(words)
+        if sure:
             with db:
-                db.execute("UPDATE cut SET claimed=NULL, claimed_by=NULL WHERE id=?", (cut["id"],))
-            return {"ok": False, "switched_off": results, "reason": "the mains power is back: stopped here"}
-        if machine:
-            results.append(off(*machine))
-            say(results[-1])
+                db.execute("INSERT OR IGNORE INTO off(cut, name) VALUES(?,?)", (cut["id"], machine[0]))
+        elif not anyway and not power.open_cut(db)["low"]:
+            return stop(f"{words}. Stopped before anything else. To go on without {machine[0]}: nexus-power shutdown --by {name} --anyway")
     say("Nexus goes off now")
     code = last()
-    return {"ok": code == 0, "switched_off": results, "reason": None if code == 0 else f"poweroff gave exit {code}"}
+    return {"ok": True, "switched_off": results, "reason": None} if code == 0 else stop(f"poweroff gave exit {code}")
 
 
-def command(action, name, check=False, here=False):
+def command(action, name, check=False, here=False, anyway=False):
     from contextlib import closing
     with closing(power.connect()) as db:
-        result = ready(db, name) if action == "ready" else shutdown(db, name, check or not here)
+        result = ready(db, name) if action == "ready" else shutdown(db, name, check or not here, anyway)
     if action == "shutdown" and result["ok"] and not check and not here:
         log = power.DB.with_name("power-down.log")          # on its own: it takes minutes, and a terminal may give up before
         with log.open("a") as out:
-            subprocess.Popen([sys.executable, power.__file__, "shutdown", "--by", name, "--here"], stdin=subprocess.DEVNULL,
+            subprocess.Popen([sys.executable, power.__file__, "shutdown", "--by", name, "--here"] + ["--anyway"] * anyway, stdin=subprocess.DEVNULL,
                              stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
-        result = {"ok": True, "started": "Lynx, then Iris, then Nexus; it stops by itself if the mains comes back", "log": str(log)}
+        result = {"ok": True, "started": "Lynx, then Iris, then Nexus; it stops by itself if the mains comes back, and tells you if it stops", "log": str(log)}
+    if here and not result["ok"]:
+        tell(name, f"Nexus is still on. {result['reason']}")
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result["ok"] else 3

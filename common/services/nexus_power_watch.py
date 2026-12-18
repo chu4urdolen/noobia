@@ -59,6 +59,7 @@ def connect(path=None):
     db.execute("CREATE TABLE IF NOT EXISTS cut (id INTEGER PRIMARY KEY, boot TEXT NOT NULL, told REAL NOT NULL, low REAL, ended REAL, "
                "claimed REAL, claimed_by TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS ready (cut INTEGER NOT NULL, name TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(cut, name))")
+    db.execute("CREATE TABLE IF NOT EXISTS off (cut INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY(cut, name))")
     db.commit()
     return db
 
@@ -266,11 +267,12 @@ def main(argv=None):
         q.add_argument("--by", required=True, choices=NOOBS)
         if name == "shutdown":
             q.add_argument("--check", action="store_true")
+            q.add_argument("--anyway", action="store_true")
             q.add_argument("--here", action="store_true", help=argparse.SUPPRESS)
     a = p.parse_args(argv)
     if a.action in ("ready", "shutdown"):
         import nexus_power_down
-        return nexus_power_down.command(a.action, a.by, getattr(a, "check", False), getattr(a, "here", False))
+        return nexus_power_down.command(a.action, a.by, getattr(a, "check", False), getattr(a, "here", False), getattr(a, "anyway", False))
     if a.action == "watch":
         watch()
         return 0

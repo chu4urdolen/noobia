@@ -1,0 +1,30 @@
+{
+ "packet": "no-limits-20261218",
+ "files": [
+  {
+   "path": "common/forge_talk/forge_outbox.py",
+   "sha256": "34abe9cfc9b75c14f6214c6f1f068361f03b2655f7fca5097ddff2518db6bf7a",
+   "mode": "0664"
+  },
+  {
+   "path": "common/autonomy/agent/agent.py",
+   "sha256": "2bee268feefd0de885882645f0dfa855d65d9a3a15bcbdf867c94a4e0854b0f3",
+   "mode": "0664"
+  },
+  {
+   "path": "common/autonomy/agent/worker.py",
+   "sha256": "4fb0e0e3890a0ac231e829a0cd8350f99a8efc26206d3b1bd240de87af3186b0",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/agent/broker.py",
+   "sha256": "67fcd3433b42be24fd8e41560c53d17942c338ce5343f127817d1bc68becf9ca",
+   "mode": "0644"
+  },
+  {
+   "path": "common/autonomy/agent/jobqueue.py",
+   "sha256": "a287f0c4d1201acc1136d0f3e57cfca3e7c1c7a716a671328829361a488a2271",
+   "mode": "0644"
+  }
+ ]
+}

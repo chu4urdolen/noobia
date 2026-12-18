@@ -1,0 +1,35 @@
+{
+ "packet": "page-20261218",
+ "files": [
+  {
+   "path": "argus/tools/argus_poems.py",
+   "sha256": "f65f2484b71d4c48f7dbf19dccbb103fc2fbcb8f5a90b33c5037cea771f66171",
+   "mode": "0755"
+  },
+  {
+   "path": "argus/tools/argus_book.py",
+   "sha256": "6f92d29e0af6b4c25428be542fc125e98ff95d6559f640c87583a7951a86a1df",
+   "mode": "0755"
+  },
+  {
+   "path": "argus/tools/argus_web_records.py",
+   "sha256": "f04c574f1b25ddc164a1693edec8630ef3b3e409a2963b27d63a27bebb63874e",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/tools/argus_web_chat.py",
+   "sha256": "b00b27401567a182e670cfadcf00b9c63c75ae61ff3113bc32815f1a64ca7553",
+   "mode": "0664"
+  },
+  {
+   "path": "argus/AGENTS.md",
+   "sha256": "4071c91c2f3040cae23c778ec7dc200266508593c444200d16085a3b102f9ab7",
+   "mode": "0644"
+  },
+  {
+   "path": "common/forge_talk/forge_outbox.py",
+   "sha256": "34abe9cfc9b75c14f6214c6f1f068361f03b2655f7fca5097ddff2518db6bf7a",
+   "mode": "0664"
+  }
+ ]
+}

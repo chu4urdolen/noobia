@@ -54,8 +54,31 @@ def connect(path=None):
     db.execute("PRAGMA synchronous=FULL")
     db.execute("CREATE TABLE IF NOT EXISTS over (id INTEGER PRIMARY KEY, limit_w REAL NOT NULL, began REAL NOT NULL, last_over REAL NOT NULL, "
                "ended REAL, peak_w REAL NOT NULL, gpu_w REAL, busiest TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS cut (id INTEGER PRIMARY KEY, boot TEXT NOT NULL, told REAL NOT NULL, low REAL, ended REAL, "
+               "claimed REAL, claimed_by TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS ready (cut INTEGER NOT NULL, name TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(cut, name))")
     db.commit()
     return db
+
+
+def boot_id():
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def open_cut(db):
+    """The power cut going on now. One that Nexus did not survive belongs to another boot and does not count."""
+    return db.execute("SELECT * FROM cut WHERE ended IS NULL AND boot=? ORDER BY id DESC LIMIT 1", (boot_id(),)).fetchone()
+
+
+def record_cut(db, words, now):
+    cut = open_cut(db)
+    with db:
+        if words == BACK:
+            db.execute("UPDATE cut SET ended=? WHERE ended IS NULL", (now,))
+            return
+        number = cut["id"] if cut else db.execute("INSERT INTO cut(boot, told) VALUES(?,?)", (boot_id(), now)).lastrowid
+        if words == LOW:
+            db.execute("UPDATE cut SET low=? WHERE id=?", (now, number))
 
 
 def watts(ups):
@@ -194,7 +217,12 @@ def watch():
     ups, silent = NutClient(), None
     with closing(connect()) as db:
         watcher, teller = Watch(db), Teller()
-        outage = Outage(teller.tell)
+
+        def tell(words):
+            teller.tell(words)
+            record_cut(db, words, time.time())
+
+        outage = Outage(tell)
         print(f"watching: noting everything over {LIMIT_W:.0f} W", flush=True)
         while not stop:
             now = time.time()
@@ -227,7 +255,16 @@ def main(argv=None):
     sub = p.add_subparsers(dest="action")
     sub.add_parser("watch")
     sub.add_parser("list").add_argument("--limit", type=int, default=10)
+    for name in ("ready", "shutdown"):          # the end of a power cut: nexus_power_down.py
+        q = sub.add_parser(name)
+        q.add_argument("--by", required=True, choices=NOOBS)
+        if name == "shutdown":
+            q.add_argument("--check", action="store_true")
+            q.add_argument("--here", action="store_true", help=argparse.SUPPRESS)
     a = p.parse_args(argv)
+    if a.action in ("ready", "shutdown"):
+        import nexus_power_down
+        return nexus_power_down.command(a.action, a.by, getattr(a, "check", False), getattr(a, "here", False))
     if a.action == "watch":
         watch()
         return 0

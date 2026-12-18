@@ -78,9 +78,10 @@ def new_conversation():
     return call("argus_web_chat.py", "--new", timeout=1815)  # Argus's own turn limit (TURN_LIMIT_S) is 1800 s
 
 
-def chat(message):
+def chat(message, speak=True):
+    """One turn of his page chat. speak=False for a Noob's Forge message: his own forge-say is already spoken."""
     result = call("argus_web_chat.py", payload=json.dumps({"message": message}).encode(), timeout=1815)  # Argus's own turn limit (TURN_LIMIT_S) is 1800 s
-    if argus_voice_enabled() and isinstance(result, dict) and isinstance(result.get("reply"), str) and result["reply"].strip():
+    if speak and argus_voice_enabled() and isinstance(result, dict) and isinstance(result.get("reply"), str) and result["reply"].strip():
         _speech.submit(_speak_reply, result["reply"])
     return result
 

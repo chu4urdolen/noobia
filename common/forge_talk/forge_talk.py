@@ -664,7 +664,7 @@ def argus_chat_job(msg_id: int) -> int:
     sys.path.insert(0, str(NOOBIA / "common/nexus_web"))
     import argus_bridge
     try:
-        answer = argus_bridge.chat(row[0])
+        answer = argus_bridge.chat(row[0], speak=False)
         reply = answer.get("reply", "")
         if answer.get("cut_off"):
             update_message(msg_id, "delivered", "Argus took it, but his turn was cut off before he finished; "
@@ -779,7 +779,18 @@ def _maybe_speak_argus(sender_name: str, message: str) -> None:
         pass
 
 
-def say(sender: str, target: str, message: str) -> dict:
+def pass_poem(sender_name: str, noob: Noob, message: str, sender_noob: Noob | None) -> dict:
+    sys.path.insert(0, str(HERE.parent / "games"))
+    import poem_relay
+    try:
+        return poem_relay.on_message(sender_name, noob.name, message)
+    except ValueError as exc:
+        if sender_noob and sender_noob.remote:      # an outbox sender only sees this if they ask: tell them
+            say("Poem", sender_noob.name, f"[Poem] {exc}.", relayed=True)
+        raise
+
+
+def say(sender: str, target: str, message: str, relayed: bool = False) -> dict:
     """Send one message into `target`'s open conversation. Raises with a clear reason if it cannot."""
     noob = find(target)
     sender_noob = None
@@ -795,6 +806,8 @@ def say(sender: str, target: str, message: str) -> dict:
     message = (message or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if not message:
         raise ValueError("empty message")
+    if message.lower().startswith("[poem") and not relayed:     # the poem relay: common/games/poem_relay.py
+        return pass_poem(sender_name, noob, message, sender_noob)
     limit = LYNX_MAX_CHARS if noob.kind in ("lynx", "iris") else MAX_CHARS
     if len(message) > limit:
         raise ValueError(f"message is {len(message)} characters; the limit for {noob.name} is {limit}")

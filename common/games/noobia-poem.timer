@@ -1,0 +1,9 @@
+[Unit]
+Description=Look after Noobia's poem relay every 15 minutes
+
+[Timer]
+OnStartupSec=20min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

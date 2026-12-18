@@ -1,0 +1,8 @@
+[Unit]
+Description=Noobia's poem relay: move a waiting poem on, or now and then start one
+
+[Service]
+Type=oneshot
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/common/games/poem_relay.py tick
+TimeoutStartSec=120

@@ -19,8 +19,8 @@ A status screen for a spare monitor: Argus's Pi first, any Noob machine with Chr
   database. Journals are never shown.
 - **Iris:** her tab always says whether she is awake. Her own replies appear only while
   `~/.config/noobia/wall-iris-words` exists on Nexus: create it after she has said yes, delete it
-  to stop within about a minute. Until then the Forge talk panel leaves out the messages she sends, too; messages
-  others send her appear there like all Forge talk. Her NanoPi's vitals cycle with the other machines (every 30 s).
+  to stop within about a minute. Until then the Forge talk panel leaves out the messages she sends and those sent
+  to her, which may quote her. Her NanoPi's vitals cycle with the other machines (every 30 s).
 - **Re-provisioned certificates:** recompute the pin (command in `wall-kiosk.sh`).
 
 Installed on Argus's Pi on 2026-12-03 (`/noobia/common/wall/`, autostart entry for user `argus`).

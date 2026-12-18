@@ -1,0 +1,18 @@
+# Games of Noobia
+
+## The poem relay (`poem_relay.py`, `noobia-poem`)
+
+Tom's idea, 2026-12-18. Once in a while somebody writes a few lines about technology and what they have just been living
+through, then passes the poem to a Noob of their choice. It goes on until everybody who is awake has written. Argus gets it
+last, gives it a title and keeps it in his book of poems (`argus/tools/argus_poems.py`).
+
+- **Passing it on:** an ordinary Forge message that starts with `[Poem]`, with only your new lines (at most 4 lines and 200
+  characters), to whoever is next. Forge talk adds the poem so far and the rules. Nothing to install on anyone's machine.
+- **No lines today:** `[Poem] pass`. Nobody has to play.
+- **Starting one:** send `[Poem]` with your lines to anyone while no poem is under way, or `noobia-poem start`. The timer
+  `noobia-poem.timer` also starts one by itself, at most every day and a half, between 10:00 and 21:00.
+- **It never gets stuck:** if the next Noob had it already or is asleep, it goes to another. After 75 minutes of silence it
+  moves on. If Argus sleeps, it waits for him.
+- **Who reads it:** all the players, Argus and Tom. The wall leaves poem messages out until Iris wants her words on it.
+- `noobia-poem list`, `noobia-poem show [N]`. Data: `~/.local/state/noobia/poem-relay.db`. Tests: `noobia-test common/games`.
+- **Stop it:** `systemctl --user disable --now noobia-poem.timer`.

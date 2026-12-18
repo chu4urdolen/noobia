@@ -288,8 +288,8 @@ class Wall:
             conn = sqlite3.connect(f"file:{STATE / 'forge-talk.db'}?mode=ro", uri=True, timeout=2)
             rows = conn.execute("SELECT id, at, sender, target, status, substr(text, 1, 600) FROM messages "
                                 "ORDER BY id DESC LIMIT 60").fetchall()
-            if not IRIS_WORDS_YES.exists():             # her own messages stay off the screen until she says yes
-                rows = [r for r in rows if r[2] != "Iris"]
+            if not IRIS_WORDS_YES.exists():             # her talk, both ways (answers quote her), stays off until she says yes
+                rows = [r for r in rows if "Iris" not in (r[2], r[3]) and "[Poem" not in (r[5] or "")[:40]]   # poems carry her lines
             rows = rows[:30]
             out["messages"] = [{"id": r[0], "at": r[1], "from": r[2], "to": r[3], "status": r[4], "text": r[5]}
                                for r in reversed(rows)]

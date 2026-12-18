@@ -54,14 +54,14 @@ class Wall(unittest.TestCase):
             db = sqlite3.connect(Path(box) / "forge-talk.db")
             db.execute("CREATE TABLE messages(id INTEGER, at TEXT, sender TEXT, target TEXT, status TEXT, text TEXT)")
             db.executemany("INSERT INTO messages VALUES(?,'t',?,?,'delivered',?)",
-                           [(1, "Iris", "Gwyn", "mine"), (2, "Gwyn", "Iris", "hello")])
+                           [(1, "Iris", "Gwyn", "mine"), (2, "Gwyn", "Iris", "hello"), (3, "Aria", "Gwyn", "to all")])
             db.commit()
             db.close()
             yes = Path(box) / "yes"
             with mock.patch.object(wall, "STATE", Path(box)), mock.patch.object(wall, "IRIS_WORDS_YES", yes):
-                self.assertEqual([m["text"] for m in wall.Wall.talk()["messages"]], ["hello"])
+                self.assertEqual([m["text"] for m in wall.Wall.talk()["messages"]], ["to all"])
                 yes.touch()
-                self.assertEqual([m["text"] for m in wall.Wall.talk()["messages"]], ["mine", "hello"])
+                self.assertEqual([m["text"] for m in wall.Wall.talk()["messages"]], ["mine", "hello", "to all"])
 
     def test_a_noob_without_an_address_is_seen_through_forge_talk(self):
         with tempfile.TemporaryDirectory() as box:

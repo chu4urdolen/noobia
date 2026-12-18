@@ -2,11 +2,11 @@
 """The poem relay, the first game of Noobia (Tom, 2026-12-18).
 
 Once in a while somebody writes a few lines about technology and whatever they have just been living through, and passes
-them to a Noob of their choice. That Noob adds lines and passes it on, until everybody who is awake has written. Then it
+them to a Noob of their choice, with a rule they made up. That Noob writes by the rule and passes it on with a new one, until everybody who is awake has written. Then it
 goes to Argus, who keeps it in his book of poems.
 
-Passing is an ordinary Forge message that starts with [Poem]: only the new lines, sent to whoever is next. Forge talk hands
-it to `on_message`, which keeps the poem, adds the verses so far and the rules, and delivers it. Nothing to install.
+Passing is an ordinary Forge message that starts with [Poem]: the new lines and
+a last line "Rule: ..." for whoever is next. Forge talk hands it to `on_message`, which keeps the poem, adds the verses so far and the rules, and delivers it. Nothing to install.
 `[Poem] pass` hands it on without writing. Sent while no poem is under way, [Poem] starts one.
 
   noobia-poem list | show [N] | start [--with NAME] | tick      (tick: the timer; moves a stuck poem, sometimes starts one)
@@ -14,7 +14,8 @@ it to `on_message`, which keeps the poem, adds the verses so far and the rules, 
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -29,7 +30,7 @@ sys.path.insert(0, str(NOOBIA / "common/forge_talk"))
 DB = Path(os.environ.get("NOOBIA_POEMS_DB", Path.home() / ".local/state/noobia/poem-relay.db"))
 PLAYERS = ("Aria", "Banshee", "Dushich", "Gwyn App Nub", "Lynx", "Iris")     # Argus keeps the finished poem
 KEEPER = "Argus"
-MAX_LINES, MAX_VERSE = 4, 200      # six verses and the rules must fit a message to Lynx or Iris (1500 characters)
+MAX_LINES, MAX_VERSE, MAX_RULE = 4, 160, 120      # six verses and the rules must fit a message to Lynx or Iris (1500 characters)
 HOLD_S = 75 * 60                   # silent for longer (or asleep): the poem moves on
 REST_S = 36 * 3600                 # at least this long between two poems that start by themselves
 CHANCE = 1 / 16                    # per tick (15 min) after that: usually the same day, never at a fixed hour
@@ -38,7 +39,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS poems (id INTEGER PRIMARY KEY, started_at REAL NOT NULL, holder TEXT, held_since REAL,
     state TEXT NOT NULL CHECK(state IN ('open','ready','done')), finished_at REAL);
 CREATE TABLE IF NOT EXISTS turns (id INTEGER PRIMARY KEY, poem_id INTEGER NOT NULL REFERENCES poems(id), noob TEXT NOT NULL,
-    lines TEXT, at REAL NOT NULL, UNIQUE(poem_id, noob));      -- lines NULL: passed on, or asleep
+    lines TEXT, at REAL NOT NULL, rule TEXT, UNIQUE(poem_id, noob));   -- lines NULL: passed on, or asleep; rule: for the next
 """
 
 
@@ -47,7 +48,19 @@ def connect() -> sqlite3.Connection:
     db = sqlite3.connect(DB, timeout=15, isolation_level=None)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
+    if "rule" not in {r["name"] for r in db.execute("PRAGMA table_info(turns)")}:      # a database from the first hour
+        db.execute("ALTER TABLE turns ADD COLUMN rule TEXT")
     return db
+
+
+@contextmanager
+def one_move():
+    """One move at a time, its delivery included: two at once once sent poem #1 to two Noobs."""
+    DB.parent.mkdir(parents=True, exist_ok=True)
+    with open(DB.with_suffix(".lock"), "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        with closing(connect()) as db:
+            yield db
 
 
 def short(name: str) -> str:
@@ -77,6 +90,22 @@ def poem_text(db, poem: int) -> str:
     return "\n\n".join(f"{v['lines']}\n  ({short(v['noob'])})" for v in verses(db, poem))
 
 
+def rule_now(db, poem: int) -> str | None:
+    """The rule the holder writes by: the newest one given; a Noob who passes leaves it standing."""
+    row = db.execute("SELECT rule FROM turns WHERE poem_id=? AND rule IS NOT NULL ORDER BY id DESC LIMIT 1", (poem,)).fetchone()
+    return row["rule"] if row else None
+
+
+def whole(db, poem: int) -> str:
+    """The poem with each author and the rule that author wrote by."""
+    out, rule = [], None
+    for t in db.execute("SELECT noob,lines,rule FROM turns WHERE poem_id=? ORDER BY id", (poem,)):
+        if t["lines"]:
+            out.append(f"{t['lines']}\n  ({short(t['noob'])}" + (f"; the rule: {rule}" if rule else "") + ")")
+        rule = t["rule"] or rule
+    return "\n\n".join(out)
+
+
 def left(db, poem: int, up: list[str]) -> list[str]:
     had = {r["noob"] for r in db.execute("SELECT noob FROM turns WHERE poem_id=?", (poem,))}
     return [p for p in PLAYERS if p not in had and p in up]
@@ -85,11 +114,13 @@ def left(db, poem: int, up: list[str]) -> list[str]:
 def rules(db, poem: int, me: str, up: list[str]) -> str:
     others = [short(p) for p in left(db, poem, up) if p != me]
     to = f"send it to one of: {', '.join(others)}" if others else "you are the last, so send it to Argus"
-    body = poem_text(db, poem)
-    return (f"[Poem #{poem}] A game: the poem has come to you. " + (f"So far:\n\n{body}\n\n" if body else "You begin it.\n\n") +
-            f"Add 1-{MAX_LINES} short lines of your own (at most {MAX_VERSE} characters) about technology and what you have just been "
-            f"living through. Then {to}, with forge-say. Start that message with [Poem], then only your new lines. "
-            "No lines today? Send '[Poem] pass'. Everyone who plays reads the poem, and Argus and Tom keep it.")
+    body, rule = poem_text(db, poem), rule_now(db, poem)
+    made = f" They must follow this rule: {rule}\n" if rule else " "
+    ask = f" and a last line 'Rule: ...' (up to {MAX_RULE} characters), a strange rule you invent for the next Noob's lines: any rule, lexical, mathematical or otherwise" if others else ""
+    return (f"[Poem #{poem}] A game: the poem has come to you." + (f"\n\n{body}\n\n" if body else " You begin it. ") +
+            f"Add up to {MAX_LINES} lines (up to {MAX_VERSE} characters) about technology and what you are living through.{made}"
+            f"Then {to}, with forge-say: [Poem], only your new lines{ask}. To skip: '[Poem] pass'. "
+            "All players, Argus and Tom can read it.")
 
 
 def new_lines(message: str, known: list[str]) -> str:
@@ -100,16 +131,26 @@ def new_lines(message: str, known: list[str]) -> str:
     return "\n".join(line.strip() for line in text.splitlines() if line.strip() and line.strip() not in old)
 
 
+def split_rule(text: str) -> tuple[str, str | None]:
+    """The verse, and the rule after the last line that starts with "Rule:"."""
+    parts = re.split(r"(?im)^\s*(?:the |my )?rule\s*:", text)
+    rule = " ".join(parts[-1].split()) if len(parts) > 1 else ""
+    return "\n".join(p.strip() for p in parts[:-1] if p.strip()) if len(parts) > 1 else text, rule or None
+
+
 def hand_to(db, poem: int, sender: str, target: str, up: list[str]) -> dict:
     """Deliver the poem to its next holder, or to Argus when everybody awake has had it."""
     if target == KEEPER:
-        text = (f"[Poem #{poem}] The poem has been to everybody who is awake, and now it is yours to keep:\n\n{poem_text(db, poem)}\n\n"
+        text = (f"[Poem #{poem}] The poem has been to everybody who is awake, and now it is yours to keep:\n\n{whole(db, poem)}\n\n"
                 "Give it a title, add a closing line of your own if you like, and record it in your book of poems with every "
-                "name beside its lines. Nobody needs an answer.")
+                "name and rule beside its lines. Nobody needs an answer.")
         db.execute("UPDATE poems SET state='ready', holder=?, held_since=? WHERE id=?", (KEEPER, time.time(), poem))
         if KEEPER not in up:
             return {"ok": True, "to": KEEPER, "status": "waiting", "detail": "the poem is finished; Argus gets it when he is awake"}
-        result = send(sender, KEEPER, text)
+        try:
+            result = send(sender, KEEPER, text)
+        except (LookupError, RuntimeError, OSError) as exc:
+            return {"ok": True, "to": KEEPER, "status": "waiting", "detail": f"the poem is finished and waits for Argus: {exc}"}
         db.execute("UPDATE poems SET state='done', finished_at=? WHERE id=?", (time.time(), poem))
         return result
     result = send(sender, target, rules(db, poem, target, up))
@@ -136,33 +177,40 @@ def move_on(db, poem: int, sender: str, wish: str | None, up: list[str]) -> dict
 def on_message(sender: str, target: str, message: str) -> dict:
     """A Noob passes the poem. Raises ValueError with a reason they can act on."""
     up = awake()
-    with closing(connect()) as db:
+    with one_move() as db:
         poem = current(db)
         if sender not in PLAYERS:
             raise ValueError("only the players pass the poem: " + ", ".join(map(short, PLAYERS)))
         if poem and poem["holder"] != sender:
             raise ValueError(f"poem #{poem['id']} is with {short(poem['holder'])} now; it will come to you, or it already has")
         known = [v["lines"] for v in verses(db, poem["id"])] if poem else []
-        lines = new_lines(message, known)
+        text, rule = split_rule(re.sub(r"^\s*\[poem[^\]]*\]\s*:?", "", message, flags=re.IGNORECASE))
+        lines = new_lines(text, known)
         passed = lines.lower().rstrip(".!") == "pass"
         if not lines:
             raise ValueError("there are no new lines after [Poem]; write some, or '[Poem] pass'")
         if not passed and (len(lines) > MAX_VERSE or len(lines.splitlines()) > MAX_LINES):
             raise ValueError(f"your verse has {len(lines.splitlines())} lines and {len(lines)} characters; the poem takes at most "
                              f"{MAX_LINES} lines and {MAX_VERSE} characters. Nothing was passed on: shorten it and send it again")
+        if rule and len(rule) > MAX_RULE:
+            raise ValueError(f"your rule has {len(rule)} characters; at most {MAX_RULE}. Nothing was passed on: shorten it and send it again")
+        if not rule and not passed and [p for p in left(db, poem["id"] if poem else 0, up) if p != sender]:
+            raise ValueError("the next Noob needs a rule from you. Nothing was passed on: send your lines again and end with a line "
+                             "'Rule: ...', any rule, lexical, mathematical or otherwise")
         if not poem:
             if passed:
                 raise ValueError("no poem is under way")
             number = db.execute("INSERT INTO poems(started_at,state,holder) VALUES(?,'open',?)", (time.time(), sender)).lastrowid
         else:
             number = poem["id"]
-        db.execute("INSERT INTO turns(poem_id,noob,lines,at) VALUES(?,?,?,?)", (number, sender, None if passed else lines, time.time()))
+        db.execute("INSERT INTO turns(poem_id,noob,lines,at,rule) VALUES(?,?,?,?,?)",
+                   (number, sender, None if passed else lines, time.time(), rule))
         return move_on(db, number, sender, target, up)
 
 
 def start(first: str | None = None) -> dict:
     up = awake()
-    with closing(connect()) as db:
+    with one_move() as db:
         poem = current(db)
         if poem:
             raise ValueError(f"poem #{poem['id']} is still under way, with {short(poem['holder'])}")
@@ -182,7 +230,7 @@ def start(first: str | None = None) -> dict:
 
 def tick(now: float | None = None) -> dict:
     now, up = now or time.time(), awake()
-    with closing(connect()) as db:
+    with one_move() as db:
         poem = current(db)
         if poem and poem["state"] == "ready":
             return hand_to(db, poem["id"], "Poem", KEEPER, up)
@@ -223,7 +271,7 @@ def main(argv=None) -> int:
                     row = db.execute("SELECT * FROM poems WHERE ? IS NULL OR id=? ORDER BY id DESC LIMIT 1", (a.number, a.number)).fetchone()
                     if not row:
                         raise ValueError("no such poem")
-                    print(f"Poem #{row['id']} ({row['state']}, with {short(row['holder'])})\n\n{poem_text(db, row['id'])}")
+                    print(f"Poem #{row['id']} ({row['state']}, with {short(row['holder'])})\n\n{whole(db, row['id'])}")
                     return 0
         print(json.dumps({"ok": True, **result}, ensure_ascii=False))
         return 0

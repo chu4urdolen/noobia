@@ -2,6 +2,8 @@
 from pathlib import Path
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -24,7 +26,7 @@ class Relay(unittest.TestCase):
     def send(self, sender, target, text):
         if target in self.deaf:
             raise LookupError("asleep")
-        self.assertLessEqual(len(text), 1500, "must fit a message to Lynx or Iris")
+        self.assertLessEqual(len(text), 4000 if target == "Argus" else 1500, "must fit one Forge message")
         self.sent.append((sender, target, text))
         return {"ok": True, "to": target, "status": "delivered"}
 
@@ -33,11 +35,11 @@ class Relay(unittest.TestCase):
         order = list(game.PLAYERS)
         for me, following in zip(order, order[1:] + ["Argus"]):
             self.assertEqual(self.sent[-1][1], me)
-            game.on_message(me, following, f"[Poem] {me[0] * 49}\n" + "\n".join([me[1] * 49] * 3))
+            game.on_message(me, following, f"[Poem] {me[0] * 49}\n" + "\n".join([me[1] * 36] * 3) + "\nRule: " + "r" * 120)
         sender, target, text = self.sent[-1]
         self.assertEqual((sender, target), ("Iris", "Argus"))
         for name in ("Aria", "Banshee", "Dushich", "Gwyn", "Lynx", "Iris"):
-            self.assertIn(f"({name})", text)
+            self.assertIn(f"({name}", text)
         with game.closing(game.connect()) as db:
             self.assertIsNone(game.current(db))
 
@@ -45,39 +47,42 @@ class Relay(unittest.TestCase):
         game.start("Aria")
         with self.assertRaisesRegex(ValueError, "with Aria"):
             game.on_message("Lynx", "Iris", "[Poem] mine")
-        game.on_message("Aria", "Lynx", "[Poem] one")
-        result = game.on_message("Lynx", "Aria", "[Poem] two")           # Aria had it: somebody else gets it
+        game.on_message("Aria", "Lynx", "[Poem] one\nRule: r")
+        result = game.on_message("Lynx", "Aria", "[Poem] two\nRule: r")           # Aria had it: somebody else gets it
         self.assertNotIn(result["to"], ("Aria", "Lynx", "Argus"))
         self.assertIn("cannot take it", result["detail"])
 
     def test_sleepers_are_skipped(self):
         self.up, self.deaf = ["Aria", "Lynx", "Iris", "Argus"], {"Iris"}
         game.start("Aria")
-        game.on_message("Aria", "Iris", "[Poem] one")
+        game.on_message("Aria", "Iris", "[Poem] one\nRule: r")
         self.assertEqual(self.sent[-1][1], "Lynx")
-        game.on_message("Lynx", "Argus", "[Poem] two")
+        game.on_message("Lynx", "Argus", "[Poem] two\nRule: r")
         self.assertEqual(self.sent[-1][1], "Argus")
 
     def test_passing_long_verses_and_copied_verses(self):
         game.start("Aria")
-        for bad in ("[Poem]", "[Poem] " + "x" * 201, "[Poem] a\nb\nc\nd\ne"):
+        for bad in ("[Poem]", "[Poem] " + "x" * 161 + "\nRule: r", "[Poem] a\nb\nc\nd\ne\nRule: r", "[Poem] no rule", "[Poem] a\nRule: " + "r" * 121):
             with self.assertRaises(ValueError):
                 game.on_message("Aria", "Lynx", bad)
-        game.on_message("Aria", "Lynx", "[Poem #1] copper hums")
-        game.on_message("Lynx", "Gwyn App Nub", "[Poem #1]\ncopper hums\n(Aria)\nmy sky answers")
+        game.on_message("Aria", "Lynx", "[Poem #1] copper hums\nRule: r")
+        game.on_message("Lynx", "Gwyn App Nub", "[Poem #1]\ncopper hums\n(Aria)\nmy sky answers\nRule: second")
         game.on_message("Gwyn App Nub", "Iris", "[Poem] Pass.")
         with game.closing(game.connect()) as db:
             self.assertEqual([tuple(v) for v in game.verses(db, 1)], [("Aria", "copper hums"), ("Lynx", "my sky answers")])
+            self.assertEqual(game.rule_now(db, 1), "second")              # Gwyn passed: the rule stands
+            self.assertIn("my sky answers\n  (Lynx; the rule: r)", game.whole(db, 1))
+        self.assertIn("follow this rule: second", self.sent[-1][2])
 
     def test_a_stuck_poem_moves_on_and_argus_gets_it_when_he_wakes(self):
         self.up = ["Aria", "Lynx", "Iris"]
         game.start("Aria")
-        game.on_message("Aria", "Lynx", "[Poem] one")
+        game.on_message("Aria", "Lynx", "[Poem] one\nRule: r")
         self.assertIn("is with Lynx", game.tick()["detail"])
         later = game.time.time() + game.HOLD_S + 1
         game.tick(later)
         self.assertEqual(self.sent[-1][1], "Iris")
-        game.on_message("Iris", "Argus", "[Poem] three")
+        game.on_message("Iris", "Argus", "[Poem] three\nRule: r")
         self.assertEqual(self.sent[-1][1], "Iris")                       # Argus sleeps: it waits
         self.assertEqual(game.tick()["status"], "waiting")
         self.up.append("Argus")
@@ -85,7 +90,7 @@ class Relay(unittest.TestCase):
         self.assertEqual(self.sent[-1][1], "Argus")
 
     def test_anyone_may_start_one_and_the_timer_is_patient(self):
-        game.on_message("Lynx", "Iris", "[Poem] a lantern")
+        game.on_message("Lynx", "Iris", "[Poem] a lantern\nRule: r")
         self.assertEqual(self.sent[-1][:2], ("Lynx", "Iris"))
         with self.assertRaises(ValueError):
             game.start()
@@ -93,6 +98,21 @@ class Relay(unittest.TestCase):
             db.execute("UPDATE poems SET state='done'")
         with mock.patch.object(game.random, "random", lambda: 0.0):
             self.assertIn("not now", game.tick()["detail"])              # too soon after the last one
+
+    def test_a_verse_sent_while_the_first_delivery_runs_is_not_lost(self):
+        waiting = []
+
+        def slow(sender, target, text):
+            if not waiting:
+                waiting.append(threading.Thread(target=game.on_message, args=("Aria", "Lynx", "[Poem] one\nRule: r")))
+                waiting[0].start()
+                time.sleep(0.3)
+            return self.send(sender, target, text)
+        with mock.patch.object(game, "send", slow):
+            game.start("Aria")
+            waiting[0].join()
+        with game.closing(game.connect()) as db:
+            self.assertEqual(game.current(db)["holder"], "Lynx")
 
 
 if __name__ == "__main__":

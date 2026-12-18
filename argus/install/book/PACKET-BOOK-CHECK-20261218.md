@@ -18,4 +18,5 @@
 - **File:** `argus/tools/argus_book.py`, 0755, `a71b93c0e3cb4b3be110450c165ffd2a4223070148014dae657ccede0886da45`. **Manifest:** `MANIFEST-ERRATA.json`.
 - **Preflight:** live file is `c810dd8bc5eac90a979812255a0979810650d59bb6ea8640ce0b36aade7961b6`. **Install, verify:** as above, with the backup as
   `argus_book.py.check`. **Rollback:** `cp -p` it back.
-- **Needs:** Dushich's review and Argus's yes.
+- **Result:** Dushich ACCEPT #1750, Argus's yes to exactly this file, installed 2026-12-18 about 17:30. Hash and mode are right,
+  his drafts are unchanged.

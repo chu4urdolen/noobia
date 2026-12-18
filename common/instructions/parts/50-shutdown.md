@@ -45,6 +45,16 @@ force an unsafe shutdown through.
 
 **When the mains power goes** (Tom, 2026-12-18), a message from `Nexus` asks every
 Noob to finish urgently: save, commit what is yours and complete, leave a short
-`forge-db` note about the rest, and start nothing new. A last call follows when
-the UPS battery is nearly empty, and another message when the power is back. It
-comes from `nexus_power_watch.service`, which shuts nothing down.
+`forge-db` note about the rest, and start nothing new.
+
+- Aria, Banshee, Gwyn and Dushich then say `nexus-power ready --by NAME`. The
+  answer names who is still working. **The last one ready switches off**, with
+  `nexus-power shutdown --by NAME`: Lynx, then Iris, then Nexus. No service
+  ever does it.
+- Lynx and Iris first get up to 90 seconds to end their thought.
+- Both commands refuse unless the UPS itself says "battery", and stop if the
+  mains comes back. If Lynx or Iris is not certainly off, it stops and tells
+  you; `--anyway` goes on without them.
+- After the last call (battery nearly empty) any ready Noob switches off without
+  waiting for the others.
+- A message follows when the power is back.

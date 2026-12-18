@@ -99,6 +99,9 @@ class PowerWatch(unittest.TestCase):
             teller.tell(words)
             teller.step(0)
         self.assertEqual({n for n, w in tries if w == power.OUT + power.FINISH}, {"Lynx", "Iris"})
+        self.assertEqual({n for n, w in tries if f"nexus-power ready --by {n}." in w}, set(power.ON_NEXUS))
+        self.assertIn("nexus-power shutdown --by Aria", power.Teller.for_whom("Aria", power.LOW))
+        self.assertEqual(power.Teller.for_whom("Argus", power.LOW), power.LOW)
         self.assertEqual(sum(w == power.BACK for _, w in tries), len(power.NOOBS))
 
     def test_the_real_command(self):

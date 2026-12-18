@@ -106,14 +106,25 @@ def tell_forge(about: str, message: str, first: str | None = None) -> str | None
     return None
 
 
+def after_cut(name: str, since: float | None) -> bool:
+    if not since:
+        return False
+    if str(HERE.parent / "services") not in sys.path:
+        sys.path.append(str(HERE.parent / "services"))
+    import nexus_power_down
+    return nexus_power_down.after_cut(name, since)
+
+
 def ago(seconds: float) -> str:
     return f"{seconds / 3600:.0f} hours" if seconds >= 5400 else f"{max(1, round(seconds / 60))} minutes"
 
 
-def wake_line(found: dict, slept_s: float | None, told: str | None) -> str:
+def wake_line(found: dict, slept_s: float | None, told: str | None, power_cut: bool = False) -> str:
     bad = found["problems"]
     text = "You woke up " + ago(found["uptime_s"]) + " ago"
     text += f", after {ago(slept_s)} away. " if slept_s and slept_s > 60 else ". "
+    if power_cut:       # Lynx's wish, 2026-12-18
+        text += "There was a power cut and you were switched off properly. The power is back" + (". " if bad else ", and all is well. ")
     text += ("The wake check found: " + "; ".join(bad)[:300] + ". " + (f"{told} knows." if told else
              "I am still looking for someone to tell.")) if bad else "The wake check found nothing wrong."
     return sense.format_line(20, "wake", "up", {"boot": found["boot_id"][:8], "problems": len(bad)}, text)
@@ -178,7 +189,7 @@ class WakeCheck:
         if first_result:
             boot_at = now - found["uptime_s"]
             slept = boot_at - s["slept_from"] if s.get("slept_from") else None
-            self.write(key, wake_line(found, slept, s["told"]))
+            self.write(key, wake_line(found, slept, s["told"], after_cut(name, s.get("slept_from"))))
 
 
 def loop(rows, stop) -> None:

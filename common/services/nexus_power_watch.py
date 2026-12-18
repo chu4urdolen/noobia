@@ -14,7 +14,7 @@ When the UPS has been seen on battery for 10 s, every Noob with an open conversa
 once more when the UPS calls its battery low, or shows 30% or less; and they hear when the power has been back for a minute.
 The 10 s count from the first reading that says "battery"; the UPS driver may refresh only every 30 s, so the message can leave
 up to about 40 s after the mains is lost. The journal shows who was told; whoever it failed for gets it again, 4 tries in all.
-The messages come from "Nexus". Nothing is shut down here: that is Tom's decision (Principle 10).
+The messages come from "Nexus". This service shuts nothing down (Principle 10): the last Noob ready does, with nexus_power_down.py.
 """
 import argparse
 from contextlib import closing
@@ -41,9 +41,14 @@ FORGE_SAY = Path(__file__).resolve().parents[1] / "forge_talk/forge_say.py"
 NOOBS = ("Aria", "Banshee", "Gwyn", "Dushich", "Lynx", "Argus", "Iris")
 OUT = ("The mains power is gone and Nexus is running on the UPS battery. Please finish urgently: save your work, commit what is yours "
        "and complete, leave a short forge-db note about what is not, and start nothing new. No answer needed. You will hear from me when the power is back.")
-LOW = ("LAST CALL: the UPS battery is nearly empty and Nexus can go off at any moment. Save now, whatever state it is in, and stop.")
+LOW = ("LAST CALL: the UPS battery is nearly empty and Nexus can go off at any moment. Save now, whatever state it is in.")
 FINISH = (" For you this is the moment to end your thought, put down what you noticed, and leave on your display what you would like people to "
           "see: once everyone is ready, your machine is switched off properly, unless the power is back by then.")
+READY = (" Then, when your work is safe, run: nexus-power ready --by {name}. The last one ready is told so, and switches off Lynx, Iris and then "
+         "Nexus with: nexus-power shutdown --by {name}.")
+NOW = (" Then switch off properly, without waiting for the others: nexus-power ready --by {name}, then nexus-power shutdown --by {name}. "
+       "If another Noob is already doing it, you will be told.")
+ON_NEXUS = ("Aria", "Banshee", "Gwyn", "Dushich")       # who works on Nexus and has to be ready before it goes off
 BACK = "The mains power is back, and has been steady for a minute. You can carry on."
 DB = Path(os.environ.get("NEXUS_POWER_DB") or Path.home() / ".local/state/noobia/power-watch.db")
 
@@ -182,7 +187,9 @@ class Teller:
 
     @staticmethod
     def for_whom(name, words):
-        return words + FINISH if name in ("Lynx", "Iris") and words == OUT else words
+        if words == OUT and name in ("Lynx", "Iris"):
+            return words + FINISH
+        return words + {OUT: READY, LOW: NOW}.get(words, "").format(name=name) if name in ON_NEXUS else words
 
     def tell(self, words):
         self.words, self.waiting = words, {name: (1, 0) for name in NOOBS}        # name: (which try, not before)

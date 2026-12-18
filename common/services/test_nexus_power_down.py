@@ -121,6 +121,30 @@ class PowerDown(unittest.TestCase):
         with mock.patch.object(power, "boot_id", return_value="another"):
             self.assertIsNone(power.open_cut(self.db))
 
+    def test_the_cut_may_end_while_a_machine_is_being_switched_off(self):
+        self.cut()
+        for n in FOUR:
+            self.ready(n)
+        result = down.shutdown(self.db, "Gwyn", live=lambda: True, who=lambda: FOUR, off=lambda *_: self.cut(power.BACK) or (False, "Lynx?"),
+                               last=lambda: self.nexus.append(1) or 0, say=lambda t: None)
+        self.assertIn("mains power is back", result["reason"])
+        self.assertEqual(self.nexus, [])
+
+    def test_the_wake_up_line_knows_a_power_cut(self):
+        path = Path(self.db.execute("PRAGMA database_list").fetchone()[2])
+        self.cut(power.LOW)
+        self.ready("Gwyn")
+        self.stuck = ("Iris",)
+        self.shutdown("Gwyn")
+        with mock.patch.object(power, "DB", path), mock.patch.object(power.NutClient, "read", return_value={"st": "OL CHRG"}) as ups:
+            self.assertTrue(down.after_cut("Lynx", 100))
+            self.assertFalse(down.after_cut("Iris", 100))           # never confirmed
+            self.assertFalse(down.after_cut("Lynx", 9000))          # an older cut
+            ups.return_value = {"st": "OB"}
+            self.assertFalse(down.after_cut("Lynx", 100))
+        with mock.patch.object(power, "DB", path.with_name("none.db")):
+            self.assertFalse(down.after_cut("Lynx", 100))
+
     def test_it_runs_on_its_own_and_only_when_it_may(self):
         path = Path(self.db.execute("PRAGMA database_list").fetchone()[2])
         with mock.patch.object(power, "DB", path), \
@@ -149,7 +173,7 @@ class PowerDown(unittest.TestCase):
             answer = down.switch_off("Lynx", "lynx_ssh", "off", lambda kind, command, timeout: asked.append(command) or next(it), lambda s: None)
             return answer, asked
         yes, gone = (0, ""), (255, "")
-        self.assertEqual(result(yes, (0, "ACCEPTED\n"), yes, gone, gone, gone)[0], (True, "Lynx is off"))
+        self.assertEqual(result(yes, (0, "ACCEPTED\n"), yes, gone, gone, gone)[0], (True, "Lynx accepted the switch-off and then went silent"))
         self.assertFalse(result(yes, (255, ""), gone, gone, gone)[0][0])                    # the link broke: proves nothing
         self.assertEqual(result(gone)[1], ["true"])                                          # nothing sent
         self.assertIn("still answers", result(yes, (0, "ACCEPTED"), *[gone, yes] * 9)[0][1])  # a shaky link is not off

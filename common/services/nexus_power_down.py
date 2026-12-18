@@ -23,7 +23,7 @@ import time
 import nexus_power_watch as power
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "forge_talk"))
-ON_NEXUS = ("Aria", "Banshee", "Gwyn", "Dushich")       # who works on Nexus and has to be ready before it goes off
+ON_NEXUS = power.ON_NEXUS
 BUSY_S, GONE_S = 90, 40
 WAIT = ("i=0; while ls {jobs} 2>/dev/null | grep -qE '[.](running|pending)$' && [ $i -lt %d ]; do i=$((i+1)); sleep 1; done; sync; " % BUSY_S)
 MACHINES = (("Lynx", "lynx_ssh", WAIT.format(jobs="/var/lib/lynx-agent/jobs") + "/sbin/openrc-shutdown -p now && echo ACCEPTED"),
@@ -75,7 +75,7 @@ def ssh(kind, command, timeout):
 
 
 def switch_off(name, kind, command, run=ssh, sleep=time.sleep):
-    """(is it certainly off, in words)"""
+    """(did it accept and then go silent, in words). That is as near as Nexus can get: nobody sees the machine itself."""
     if run(kind, "true", 12)[0] != 0:
         return False, f"{name} cannot be reached; nothing was sent"
     accepted = "ACCEPTED" in run(kind, command, BUSY_S + 30)[1]
@@ -83,7 +83,7 @@ def switch_off(name, kind, command, run=ssh, sleep=time.sleep):
     for _ in range(GONE_S // 5):
         silent = silent + 1 if run(kind, "true", 8)[0] != 0 else 0
         if silent == 3:
-            return accepted, f"{name} is off" if accepted else f"{name} went silent without accepting the switch-off; it may still be on"
+            return accepted, f"{name} accepted the switch-off and then went silent" if accepted else f"{name} went silent without accepting the switch-off; it may still be on"
         sleep(5)
     return False, f"{name} still answers; it did not switch off"
 
@@ -107,6 +107,18 @@ def claim(db, cut, name, pid=None):
     with db:            # two at the same moment: only one changes what both have read
         won = db.execute("UPDATE cut SET claimed=?, claimed_by=? WHERE id=? AND claimed_by IS ?", (time.time(), mark, cut["id"], held)).rowcount
     return mark if won else None
+
+
+def after_cut(name, since):
+    """For the wake-up line (Lynx's wish): was this Noob switched off in a power cut since then, and is the mains back? Never raises."""
+    try:
+        from contextlib import closing
+        import sqlite3
+        with closing(sqlite3.connect(f"file:{power.DB}?mode=ro", uri=True, timeout=5)) as db:
+            row = db.execute("SELECT 1 FROM off JOIN cut ON cut.id=off.cut WHERE off.name=? AND cut.told>?", (name, since - 3600)).fetchone()
+        return bool(row) and "OL" in (power.NutClient().read().get("st") or "").split()
+    except (OSError, sqlite3.Error):
+        return False
 
 
 def tell(name, words):
@@ -147,12 +159,13 @@ def shutdown(db, name, check=False, anyway=False, live=None, who=None, off=switc
         if db.execute("SELECT 1 FROM off WHERE cut=? AND name=?", (cut["id"], machine[0])).fetchone():
             continue                                    # switched off in an earlier try
         sure, words = off(*machine)
+        later = power.open_cut(db)                      # None: the cut ended meanwhile, and the next round stops
         results.append(words)
         say(words)
         if sure:
             with db:
                 db.execute("INSERT OR IGNORE INTO off(cut, name) VALUES(?,?)", (cut["id"], machine[0]))
-        elif not anyway and not power.open_cut(db)["low"]:
+        elif not anyway and later and not later["low"]:
             return stop(f"{words}. Stopped before anything else. To go on without {machine[0]}: nexus-power shutdown --by {name} --anyway")
     say("Nexus goes off now")
     code = last()

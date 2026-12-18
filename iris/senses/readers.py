@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import statistics
 import sys
 import threading
 import time
@@ -202,23 +203,47 @@ class IrisEnvironmentSense(Sense):
                     event="light_change",
                     fields={"from": prev["light_band"], "to": new_band, "raw": int(obs["light"])},
                     text=f"Light shifted from {prev['light_band']} to {new_band}",
-                    cooldown_s=30.0,
+                    cooldown_s=60.0,
                     priority=15,
                 ))
             state["light_band"] = new_band
             state["light_raw"] = obs["light"]
 
         if "distance_cm" in obs:
-            new_band = band(obs["distance_cm"], DISTANCE_LEVELS, prev.get("distance_band"), hysteresis=8.0)
-            if prev.get("distance_band") and new_band != prev.get("distance_band"):
-                events.append(Event(
-                    event="proximity_change",
-                    fields={"from": prev["distance_band"], "to": new_band, "cm": round(obs["distance_cm"], 1)},
-                    text=f"Ultrasonic range moved from {prev['distance_band']} to {new_band} ({obs['distance_cm']:.1f} cm)",
-                    cooldown_s=10.0,
-                    priority=25 if new_band == "near" else 15,
-                ))
-            state["distance_band"] = new_band
+            window = [float(x) for x in prev.get("distance_window", [])[-4:]]
+            window.append(float(obs["distance_cm"]))
+            state["distance_window"] = window
+            filtered_cm = float(statistics.median(window))
+            prev_band = prev.get("distance_band")
+            cand_band = band(filtered_cm, DISTANCE_LEVELS, prev_band, hysteresis=8.0)
+            if not prev_band:
+                state["distance_band"] = cand_band
+                state.pop("distance_pending_band", None)
+                state["distance_pending_count"] = 0
+            elif cand_band == prev_band:
+                state["distance_band"] = prev_band
+                state.pop("distance_pending_band", None)
+                state["distance_pending_count"] = 0
+            else:
+                if prev.get("distance_pending_band") == cand_band:
+                    count = int(prev.get("distance_pending_count", 0)) + 1
+                else:
+                    count = 1
+                if count >= 2:
+                    events.append(Event(
+                        event="proximity_change",
+                        fields={"from": prev_band, "to": cand_band, "cm": round(filtered_cm, 1)},
+                        text=f"Ultrasonic range moved from {prev_band} to {cand_band} ({filtered_cm:.1f} cm)",
+                        cooldown_s=60.0,
+                        priority=25 if cand_band == "near" else 15,
+                    ))
+                    state["distance_band"] = cand_band
+                    state.pop("distance_pending_band", None)
+                    state["distance_pending_count"] = 0
+                else:
+                    state["distance_band"] = prev_band
+                    state["distance_pending_band"] = cand_band
+                    state["distance_pending_count"] = count
 
         if "temp_c" in obs:
             last_t = prev.get("temp_c")

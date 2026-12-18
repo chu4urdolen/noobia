@@ -108,19 +108,60 @@ class IrisSensekitReadersTest(unittest.TestCase):
             self.assertEqual(rc2, 0)
             self.assertEqual(res2["emitted"], [])
 
-            # Real shift: dark -> bright, far -> near, temp +2.0C, humidity +10%.
+            # Real shift: dark -> bright, sustained far -> near, temp +2.0C, humidity +10%.
             broker.replies["CALL LIGHT_READ"] = "OK raw=3200"
             broker.replies["CALL ULTRASONIC_READ 3 30000"] = "OK value=250 detail=distance_mm=250"
             broker.replies["CALL TEMP_HUMIDITY_READ 0"] = "OK value=240 detail=temperature_c=24.0 humidity_pct=55"
-            res3, rc3 = sense.run(state_file=sf, now=1050.0)
-            self.assertEqual(rc3, 0)
-            joined = "\n".join(res3["emitted"])
+            all_emitted: list[str] = []
+            for step in range(4):
+                res_s, rc_s = sense.run(state_file=sf, now=1050.0 + step * 5.0)
+                self.assertEqual(rc_s, 0)
+                all_emitted.extend(res_s["emitted"])
+            joined = "\n".join(all_emitted)
             self.assertIn("iris_env light_change", joined)
             self.assertIn("iris_env proximity_change", joined)
             self.assertIn("iris_env temp_shift", joined)
             self.assertIn("iris_env humidity_shift", joined)
             self.assertIn("CALL TEMP_HUMIDITY_READ 0", " ".join(broker.seen_commands))
             self.assertIn("CALL ULTRASONIC_READ 3 30000", " ".join(broker.seen_commands))
+        finally:
+            broker.close()
+
+    def test_ultrasonic_glitch_rejected_by_median_and_debounce(self):
+        replies = {
+            "CALL LIGHT_READ": "OK raw=300",
+            "CALL TEMP_HUMIDITY_READ 0": "OK value=220 detail=temperature_c=22.0 humidity_pct=45",
+            "CALL ULTRASONIC_READ 3 30000": "OK value=1800 detail=distance_mm=1800",
+        }
+        broker = FakeUnixBroker(self.sock_path, replies)
+        try:
+            cli = readers.NrpBrokerClient(str(self.sock_path))
+            sense = readers.IrisEnvironmentSense(cli)
+            sf = str(self.state_dir / "iris_env_glitch.json")
+
+            # Establish steady far baseline (~180 cm)
+            for i in range(3):
+                res, rc = sense.run(state_file=sf, now=1000.0 + i * 5.0)
+                self.assertEqual(rc, 0)
+                self.assertEqual(res["emitted"], [])
+
+            # Single-sample echo glitches (16.5 cm, 2.9 cm) amid far readings must NOT fire
+            for idx, dist_mm in enumerate([165, 1740, 29, 1750, 231, 1760]):
+                broker.replies["CALL ULTRASONIC_READ 3 30000"] = f"OK value={dist_mm} detail=distance_mm={dist_mm}"
+                res, rc = sense.run(state_file=sf, now=1020.0 + idx * 5.0)
+                self.assertEqual(rc, 0)
+                self.assertEqual(res["emitted"], [], f"spurious emit on glitch {dist_mm}mm")
+
+            # Sustained real presence (~25 cm) across the median window + 2-read debounce DOES fire once
+            broker.replies["CALL ULTRASONIC_READ 3 30000"] = "OK value=250 detail=distance_mm=250"
+            fired: list[str] = []
+            for idx in range(5):
+                res, rc = sense.run(state_file=sf, now=1100.0 + idx * 5.0)
+                self.assertEqual(rc, 0)
+                fired.extend(res["emitted"])
+            self.assertEqual(len(fired), 1)
+            self.assertIn("iris_env proximity_change", fired[0])
+            self.assertIn("to=near", fired[0])
         finally:
             broker.close()
 

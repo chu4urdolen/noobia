@@ -62,12 +62,44 @@ class PowerWatch(unittest.TestCase):
         self.assertEqual(self.outage([(0, "OL", 100), (2, "OB", 95), (9, "OL", 100), (30, "OB", 95), (38, "OL", 99), (200, "OL", 100)]), [])
         self.assertEqual(self.outage([(0, "OB", 30), (10, "OB", 30), (12, "OB", 20)]), [power.LOW])
 
-    def test_everyone_is_told_by_name(self):
+    def teller(self, code):
+        """code(name, words, try) -> exit code, or None for one that never ends."""
+        tries, lines = [], []
+
+        def start(name, words):
+            tries.append((name, words))
+            answer = code(name, words, tries.count((name, words)))
+            return mock.Mock(poll=lambda: answer, communicate=lambda: ("a result", None))
+        return power.Teller(start, lines.append), tries, lines
+
+    def test_only_those_it_failed_for_get_it_again_and_not_forever(self):
+        teller, tries, lines = self.teller(lambda name, words, n: {"Iris": 1 if n < 3 else 0, "Argus": 3, "Lynx": None}.get(name, 0))
+        teller.tell("out")
+        for now in range(0, 600, 2):
+            teller.step(now)
+        self.assertEqual({n: tries.count((n, "out")) for n in power.NOOBS},
+                         {"Aria": 1, "Banshee": 1, "Gwyn": 1, "Dushich": 1, "Iris": 3, "Argus": 4, "Lynx": 4})
+        self.assertEqual(sum(x.startswith("told ") for x in lines), 5)
+        self.assertEqual([x for x in lines if "Argus" in x][-1], "NOT told Argus (try 4 of 4, exit 3): a result")
+        self.assertIn("NOT told Lynx (try 1 of 4, exit None), trying again: no result within 60 s", lines)
+        self.assertEqual((teller.running, teller.waiting), ([], {}))
+
+    def test_a_newer_message_ends_the_retries_of_the_older(self):
+        teller, tries, _ = self.teller(lambda name, words, n: 1 if words == "out" else 0)
+        teller.tell("out")
+        teller.step(0), teller.step(2)
+        teller.tell("low")
+        for now in range(4, 100, 2):
+            teller.step(now)
+        self.assertEqual({tries.count((n, w)) for n in power.NOOBS for w in ("out", "low")}, {1})
+
+    def test_the_real_command(self):
         import forge_talk
         self.assertEqual(set(power.NOOBS), {n.name for n in forge_talk.NOOBS.values()})
         with mock.patch.object(power.subprocess, "Popen") as started:
-            power.tell_everyone("words")
-        self.assertEqual([c.args[0][2:] for c in started.call_args_list], [["--from", "Nexus", n, "words"] for n in power.NOOBS])
+            power.Teller.forge_say("Iris", "words")
+        self.assertEqual(started.call_args.args[0][1:], [str(power.FORGE_SAY), "--from", "Nexus", "Iris", "words"])
+        self.assertTrue(power.FORGE_SAY.is_file())
 
 
 if __name__ == "__main__":

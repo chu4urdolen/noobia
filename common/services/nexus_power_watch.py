@@ -10,8 +10,10 @@ An episode begins at the first reading over the limit and ends when the readings
 It is written down at once, so it survives a sudden power-off. It only notes: it never switches or throttles anything.
 Another limit: NEXUS_POWER_LIMIT_W in the unit.
 
-When the UPS has run on battery for 10 s, every Noob with an open conversation is asked over Forge talk to finish urgently;
+When the UPS has been seen on battery for 10 s, every Noob with an open conversation is asked over Forge talk to finish urgently;
 once more when the UPS calls its battery low, or shows 30% or less; and they hear when the power has been back for a minute.
+The 10 s count from the first reading that says "battery"; the UPS driver may refresh only every 30 s, so the message can leave
+up to about 40 s after the mains is lost. The journal shows who was told; whoever it failed for gets it again, 4 tries in all.
 The messages come from "Nexus". Nothing is shut down here: that is Tom's decision (Principle 10).
 """
 import argparse
@@ -34,6 +36,7 @@ EVERY_S = 2
 QUIET_S = 60
 ON_BATTERY_S = 10           # shorter is a flicker, or the UPS testing itself
 LOW_PERCENT = 30            # the UPS works its percentage out from the voltage, so it is rough
+TRIES, RETRY_S, TRY_S = 4, 10, 60     # one Noob and one message: tries, the pause between them, the longest one may take
 FORGE_SAY = Path(__file__).resolve().parents[1] / "forge_talk/forge_say.py"
 NOOBS = ("Aria", "Banshee", "Gwyn", "Dushich", "Lynx", "Argus", "Iris")
 OUT = ("The mains power is gone and Nexus is running on the UPS battery. Please finish urgently: save your work, commit what is yours "
@@ -128,7 +131,7 @@ class Outage:
                 return None
             self.said.add(step)
             self.tell(words)
-            return f"on battery ({ups.get('bat')}%): told everyone" + (" it is nearly empty" if low else "")
+            return f"on battery ({ups.get('bat')}%): telling everyone" + (" it is nearly empty" if low else "")
         if "OL" in state and self.since is not None:
             self.good = now if self.good is None else self.good
             if not self.said:
@@ -136,18 +139,53 @@ class Outage:
             elif now - self.good >= QUIET_S:
                 self.since, self.good, self.said = None, None, set()
                 self.tell(BACK)
-                return "the power is back: told everyone"
+                return "the power is back: telling everyone"
         return None
 
 
-def tell_everyone(words):
-    """All at once and without waiting: a slow or absent Noob holds nobody up. Who got it: forge-talk.db."""
-    for name in NOOBS:
-        try:
-            subprocess.Popen([sys.executable, str(FORGE_SAY), "--from", "Nexus", name, words], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, start_new_session=True)
-        except OSError as exc:
-            print(f"could not tell {name}: {exc}", flush=True)
+class Teller:
+    """Tells all Noobs at once, without waiting for anyone. Each result goes to the journal; whoever it failed for gets it again,
+    up to TRIES times. A newer message replaces the retries of an older one."""
+    def __init__(self, start=None, say=lambda line: print(line, flush=True)):
+        self.start, self.say, self.words, self.waiting, self.running = start or self.forge_say, say, None, {}, []
+
+    @staticmethod
+    def forge_say(name, words):
+        return subprocess.Popen([sys.executable, str(FORGE_SAY), "--from", "Nexus", name, words], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def tell(self, words):
+        self.words, self.waiting = words, {name: (1, 0) for name in NOOBS}        # name: (which try, not before)
+
+    def step(self, now):
+        for entry in list(self.running):
+            name, words, number, began, process = entry
+            code = process.poll()
+            if code is None and now - began < TRY_S:
+                continue
+            self.running.remove(entry)
+            if code is None:
+                process.kill()
+                result = f"no result within {TRY_S} s"
+            else:
+                result = (process.communicate()[0] or "").strip()[-300:]
+            if code == 0:
+                self.say(f"told {name} (try {number}): {result}")
+                continue
+            again = words is self.words and number < TRIES
+            self.say(f"NOT told {name} (try {number} of {TRIES}, exit {code}){', trying again' if again else ''}: {result}")
+            if again:
+                self.waiting[name] = (number + 1, now + RETRY_S)
+        for name, (number, not_before) in list(self.waiting.items()):
+            if now < not_before:
+                continue
+            del self.waiting[name]
+            try:
+                self.running.append((name, self.words, number, now, self.start(name, self.words)))
+            except OSError as exc:
+                self.say(f"NOT told {name} (try {number} of {TRIES}): {exc}")
+                if number < TRIES:
+                    self.waiting[name] = (number + 1, now + RETRY_S)
 
 
 def watch():
@@ -155,7 +193,8 @@ def watch():
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     ups, silent = NutClient(), None
     with closing(connect()) as db:
-        watcher, outage = Watch(db), Outage(tell_everyone)
+        watcher, teller = Watch(db), Teller()
+        outage = Outage(teller.tell)
         print(f"watching: noting everything over {LIMIT_W:.0f} W", flush=True)
         while not stop:
             now = time.time()
@@ -167,6 +206,7 @@ def watch():
             for line in (outage.reading(now, seen), watcher.reading(now, w)):
                 if line:
                     print(line, flush=True)
+            teller.step(now)
             time.sleep(EVERY_S)
 
 

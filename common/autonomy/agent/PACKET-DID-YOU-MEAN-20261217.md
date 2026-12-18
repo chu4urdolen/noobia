@@ -26,3 +26,5 @@
   every job.
 - **Verify:** on her board, `Catalog()._dispatch_unchecked('say', {})` names `iris_say`; one ordinary job finishes.
 - **Rollback:** the first version, or the file from before it (`dccfae20521f...`), both in `agent-backup-20261218/`.
+- **Result:** Dushich ACCEPT #1743. Installed 2026-12-18 15:37 without a restart. On her board `say` names `forge_say`,
+  `iris_phrase_say` and `iris_say`; `teleport` gets no guess.

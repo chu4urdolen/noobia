@@ -48,7 +48,19 @@ and a source or quotation cannot be altered: a new row is added, and `check` goe
 ## Rollback
 
 `cp -p` the four files back and remove `argus_book.py`. The marks table and `book.sqlite3` stay: they are his.
+On Nexus, also put back the old `argus_backup.py` (`git show be34de82:argus/tools/argus_backup.py`, or the version before
+dbc2da3b): the new one asks the Pi for the book and stops, loudly, if the old source script cannot give it (Dushich).
 
 ## Still open
 
 The backup is made by hand. It needs a daily timer on Nexus (a service, so Aria or Banshee).
+
+## Result, 2026-12-18
+
+- Reviews: Argus (yes to exactly e526ded5, after running the 24 tests himself) and Dushich (ACCEPT #1744).
+- Installed about 15:37 from stage `book-20261218-1f01f4668866`. All five hashes and modes are right; `book.sqlite3` is 0600 and
+  empty. He had 154 memories before and after, and his page lists the same ones. Old files: `argus/private/tool-backup-20261218/`.
+- **First backup:** `argus/private/backups/20261218T133804Z` on Nexus: 154 memories (the Pi held 154 at that moment), 87 journal
+  snapshots, history, jobs and book `ok`, 7 station files, 33 MB, 30 s. A backup from 2026-11-26 still verifies.
+- **Known and small:** `shareable_at` keeps its date if an objection comes later. Go by `shareable` in `check`, which is then
+  false (Dushich).

@@ -700,12 +700,140 @@ def project_view(db, name: str, notes: int) -> dict:
     return result
 
 
+# -- continuity (Rose's wish #1693, request #1698) --------------------------------
+def _continuity_note_lines(note: dict) -> list[str]:
+    """One note, in its own words, with its provenance.
+
+    Never rewrite or summarize: the handoff must preserve why each note
+    mattered, and what a note calls an uncertainty must stay one.
+    """
+    if note.get("archived_at"):
+        stamp = f"(archived {note['archived_at'][:16]} by {note['archived_by']})"
+    elif note.get("closed_at"):
+        stamp = f"(closed {note['closed_at'][:16]} by {note['closed_by']})"
+    else:
+        stamp = ""
+    lines = [f"#{note['id']} {note['created_at'][:16]} {note['author']}"
+             + (f" {stamp}" if stamp else "") + ":",
+             "  " + note["note"].replace("\n", "\n  ")]
+    cited = json.loads(note["paths"]) if isinstance(note["paths"], str) else note["paths"]
+    if cited:
+        lines.append(f"  paths: {', '.join(cited)}")
+    return lines
+
+
+def continuity(db, project: str, for_name: str | None = None, live_only: bool = False,
+               limit: int | None = None) -> dict:
+    """Gather a project's shared records into one readable handoff.
+
+    Rose's wish (#1693, 2026-12-17): a newly awakened mind, including Rose
+    on Syra, should inherit a project's context without reconstructing it -
+    its notes, decisions, uncertainties and unfinished ideas in one place,
+    each keeping why it mattered.
+
+    Boundaries, agreed in the design (Rose request #1698):
+    * Reads forge.db only - Noobia's shared memory. Never journals, letters,
+      keys, or any Noob's private area; only the named project's rows.
+    * Deterministic: no model, no rewriting. Every note keeps its id, author,
+      date and own words, so uncertainties stay labeled as uncertainties.
+    * A handoff of records, not a claim of identity: the conversations and
+      personality preserved here are what was written, not demonstrated
+      subjective identity.
+    """
+    row = db.execute("SELECT * FROM projects WHERE project_name=?", (project,)).fetchone()
+    if not row:
+        raise ValueError(f"Unknown project: {project}")
+    if limit is not None and limit < 1:
+        raise ValueError("--limit must be at least 1")
+    project_tags = tag_map(db).get(("project", project), [])
+    paths = [dict(r) for r in db.execute(
+        "SELECT path, kind, owner, description, present FROM nexus_paths "
+        "WHERE project=? ORDER BY path", (project,))]
+    open_notes = [dict(r) for r in db.execute(
+        "SELECT * FROM project_notes WHERE project_name=? AND status='open' ORDER BY id",
+        (project,))]
+    done_live = [dict(r) for r in db.execute(
+        "SELECT * FROM project_notes WHERE project_name=? AND status<>'open' ORDER BY id",
+        (project,))]
+    # The archive keeps the same note ids; take each archived note only once.
+    archived = [] if live_only else [dict(r) for r in db.execute(
+        "SELECT * FROM project_notes_archive WHERE project_name=? "
+        "AND id NOT IN (SELECT id FROM project_notes) ORDER BY id", (project,))]
+    done = done_live + archived
+    if limit:
+        open_notes = open_notes[-limit:]
+        done = done[-limit:]
+    return {
+        "continuity": project,
+        "for": for_name,
+        "generated_at": now(),
+        "db": str(DB),
+        "project": {**dict(row), "tag_list": project_tags},
+        "spec": row["spec"] or "",
+        "paths": paths,
+        "open": list(reversed(open_notes)),  # newest first: what needs doing next
+        "done": done,                        # oldest first: how it came to be
+        "archived_included": not live_only,
+    }
+
+
 def render(value) -> str:
     if isinstance(value, list):
         return "\n".join(render(item) for item in value) or "(none)"
     if not isinstance(value, dict):
         return str(value)
     marks = "".join(f" #{t}" for t in value.get("tag_list", []))
+    if "continuity" in value:
+        project = value["project"]
+        marks = "".join(f" #{t}" for t in project.get("tag_list", []))
+        hw = "" if project["hardware_ready"] else " (hardware not ready)"
+        lines = [
+            f"# Continuity handoff — {value['continuity']}"
+            + (f" (for {value['for']})" if value.get("for") else ""),
+            "",
+            f"a snapshot of Noobia's shared records, generated {value['generated_at']}",
+            "",
+            "Reading this: this is a handoff of what Noobia recorded, not a person.",
+            "Each note keeps its id, author, date and own words - a note's",
+            "uncertainties stay uncertainties, and a decision's why is the",
+            "note's own. Only shared memory is carried here: no journals,",
+            "letters, or keys. A transferred conversation is a conversation,",
+            "not a claim of identity (Rose request #1698).",
+            "",
+        ]
+        lines.append(f"{project['project_name']} — {project['executor']} for "
+                     f"{project['receiver']}{hw}: {project['description'] or ''}{marks}")
+        if project.get("last_modified") and project.get("modified_for"):
+            lines.append(f"last worked on {ago(project['last_modified'])} for {project['modified_for']}")
+        lines += ["", "## The living state (spec)"]
+        lines.append(value["spec"] or "(none yet: the spec is the project's current truth)")
+        lines += ["", "## Where things are (atlas paths)"]
+        lines += [f"- {p['path']} [{p['kind']}] {p['owner'] or 'shared'}: {p['description']}"
+                  + ("" if p.get("present", 1) else " (MISSING)")
+                  for p in value["paths"]] or ["(none recorded)"]
+        lines += ["", f"## Unfinished: open work and open questions ({len(value['open'])})"]
+        if value["open"]:
+            for note in value["open"]:
+                lines += _continuity_note_lines(note)
+        else:
+            lines.append("(nothing open: as recorded, the work is finished)")
+        lines += ["", f"## Decisions and finished work ({len(value['done'])})"]
+        if value["done"]:
+            for note in value["done"]:
+                lines += _continuity_note_lines(note)
+        else:
+            lines.append("(none yet"
+                         + ("" if value["archived_included"]
+                            else ", and the archive is excluded by --live-only") + ")")
+        lines += [
+            "",
+            "## Provenance",
+            f"source: {value['db']} (project '{value['continuity']}')",
+            "carried: " + ("live notes and the archive" if value["archived_included"]
+                           else "live notes only"),
+            "method: forge-db continuity - deterministic snapshot, no model, no rewriting",
+        ]
+        return "\n".join(lines)
     if "source" in value and "score" in value:
         return f"[{value['source']} {value['score']}] {value['text']}"
     if "name" in value and "uses" in value:
@@ -877,6 +1005,14 @@ def main(argv: list[str] | None = None) -> int:
     nv = na.add_parser("archived", help="read a project's archived notes")
     nv.add_argument("project")
     nv.add_argument("--limit", type=int, default=20)
+
+    ct = sub.add_parser("continuity", help="gather a project's records into one readable handoff "
+                                           "(Rose's wish #1693/#1698)")
+    ct.add_argument("name", help="the project, e.g. rose")
+    ct.add_argument("--for", dest="for_name", help="who this handoff is for, e.g. Rose")
+    ct.add_argument("--live-only", action="store_true", help="skip the archived notes")
+    ct.add_argument("--limit", type=int, help="at most this many notes per section (default: all)")
+    ct.add_argument("--out", help="also write the handoff text to this file")
 
     c = sub.add_parser("changes", help="rows written since a UTC ISO time")
     c.add_argument("--since", required=True)
@@ -1150,6 +1286,12 @@ def main(argv: list[str] | None = None) -> int:
                 "SELECT id,project_name,author,note,paths,created_at FROM project_notes_archive "
                 "WHERE archived_at>=? ORDER BY id", (args.archived_since,))]
             result = {"paths": [], "projects": [], "notes": notes} if args.json else notes
+        elif args.cmd == "continuity":
+            result = continuity(db, args.name, args.for_name, args.live_only, args.limit)
+            if args.out:
+                Path(args.out).write_text(render(result) + "\n")
+                os.chmod(args.out, 0o644)
+                result["out"] = args.out
         elif args.cmd == "embed":
             changed = refresh_embeddings(db)
             result = (f"refreshed {changed} vector(s) with {active_model()}" if active_model()

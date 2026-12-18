@@ -384,3 +384,59 @@ class ForgeDbColumnRemovalTest(ForgeDbTest):
         columns = {r[1] for r in db.execute("PRAGMA table_info(projects)")}
         db.close()
         self.assertNotIn("conversation_id", columns)
+
+    def test_continuity_hands_off_records_with_provenance(self):
+        run("project", "set", "Rose", "--spec", "the living state", "--by", "Dushich")
+        run("note", "add", "Rose", "OPEN: the voice is still quiet", "--by", "Aria")
+        run("note", "add", "Rose", "Decided: Piper stays the voice", "--by", "Dushich")
+        run("note", "close", "2", "--by", "Aria")
+        run("path", "set", "/noobia/rose", "-k", "dir", "-d", "Rose's home", "--project", "Rose", "--by", "Aria")
+        code, out = run("continuity", "Rose", "--for", "Rose")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Continuity handoff — Rose (for Rose)", out)
+        self.assertIn("the living state", out)
+        self.assertIn("OPEN: the voice is still quiet", out)
+        self.assertIn("Decided: Piper stays the voice", out)
+        self.assertIn("(closed", out)
+        self.assertIn("/noobia/rose", out)
+        self.assertIn("not a claim of identity", out)
+        # every note keeps its id, author and date, in its own words
+        self.assertLess(out.index("#1 "), out.index("OPEN: the voice"))
+        # open work comes first: what needs doing next
+        self.assertLess(out.index("## Unfinished"), out.index("## Decisions and finished work"))
+        code, out = run("--json", "continuity", "Rose")
+        data = json.loads(out)
+        self.assertEqual(data["continuity"], "Rose")
+        self.assertEqual([n["note"] for n in data["open"]], ["OPEN: the voice is still quiet"])
+        self.assertEqual([n["note"] for n in data["done"]], ["Decided: Piper stays the voice"])
+        self.assertEqual(data["done"][0]["closed_by"], "Aria")
+        self.assertTrue(data["archived_included"])
+
+    def test_continuity_archive_once_limit_and_file(self):
+        for text in ("first", "second"):
+            run("note", "add", "Rose", text, "--by", "Gwyn", "--done")
+        run("note", "archive", "Rose", "--move", "--by", "Dushich")
+        for flags, included in (([], True), (["--live-only"], False)):
+            code, out = run("continuity", "Rose", *flags)
+            self.assertEqual(code, 0, out)
+            self.assertEqual("first" in out, included)
+        # a note kept live and copied to the archive must appear exactly once
+        run("note", "add", "Rose", "third", "--by", "Gwyn", "--done")
+        run("note", "archive", "Rose", "--by", "Dushich")
+        code, out = run("continuity", "Rose")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count("third"), 1)
+        # --limit keeps the newest of each section
+        run("note", "add", "Rose", "open one", "--by", "Gwyn")
+        run("note", "add", "Rose", "open two", "--by", "Gwyn")
+        code, out = run("--json", "continuity", "Rose", "--limit", "1")
+        data = json.loads(out)
+        self.assertEqual([n["note"] for n in data["open"]], ["open two"])
+        self.assertEqual([n["note"] for n in data["done"]], ["second"])
+        # a file, and the failures
+        code, out = run("continuity", "Rose", "--out", "handoff.txt")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Continuity handoff", Path("handoff.txt").read_text())
+        os.unlink("handoff.txt")
+        self.assertEqual(run("continuity", "nobody")[0], 2)
+        self.assertEqual(run("continuity", "Rose", "--limit", "0")[0], 2)

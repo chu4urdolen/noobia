@@ -13,7 +13,9 @@ import tempfile
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 SOURCES = {"history": NOOBIA / "argus/data/history.sqlite3",
            "jobs": NOOBIA / "argus/data/jobs.sqlite3",
-           "book": NOOBIA / "argus/private/book.sqlite3"}
+           "book": NOOBIA / "argus/private/book.sqlite3",
+           "poems": NOOBIA / "argus/private/poems.sqlite3",
+           "wishes": NOOBIA / "argus/private/wishes.sqlite3"}
 STATION_FILES = {
     "station/AGENTS-root.md": NOOBIA / "AGENTS.md",
     "station/AGENTS-argus.md": NOOBIA / "argus/AGENTS.md",
@@ -63,7 +65,7 @@ def stream_station():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", choices=("history", "jobs", "book", "archive", "station"))
+    parser.add_argument("source", choices=(*SOURCES, "archive", "station"))
     args = parser.parse_args()
     try:
         if args.source == "archive":

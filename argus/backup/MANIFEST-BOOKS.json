@@ -1,0 +1,10 @@
+{
+ "packet": "backup-books-20261218",
+ "files": [
+  {
+   "path": "argus/tools/argus_backup_source.py",
+   "sha256": "10aacee6aaf223ee0920212ea14b112f1d8aaf15d9553998f8358c3a60be663c",
+   "mode": "0644"
+  }
+ ]
+}

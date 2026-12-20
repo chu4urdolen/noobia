@@ -15,11 +15,16 @@ import re
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 
 
+# Nexus's forge-presence pushes the current contact book to every remote Noob, here (forge_talk SHARED_FILES).
+PUSHED = Path(os.environ.get("NOOBIA_SHARED_DIR", "/var/lib/noobia/forge-talk/shared")) / "CONTACT-BOOK.md"
+
+
 def book_path() -> Path:
-    """The contact book: $NOOBIA_CONTACT_BOOK, Nexus's repo copy, or the copy shipped beside this code."""
-    for candidate in (os.environ.get("NOOBIA_CONTACT_BOOK"), NOOBIA / "common/CONTACT-BOOK.md",
+    """The contact book: $NOOBIA_CONTACT_BOOK, Nexus's repo copy, the copy Nexus pushed to this machine,
+    or the copy shipped beside this code (oldest: only when nothing newer has arrived)."""
+    for candidate in (os.environ.get("NOOBIA_CONTACT_BOOK"), NOOBIA / "common/CONTACT-BOOK.md", PUSHED,
                       Path(__file__).resolve().parent / "CONTACT-BOOK.md"):
-        if candidate and Path(candidate).is_file():
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.R_OK):
             return Path(candidate)
     return NOOBIA / "common/CONTACT-BOOK.md"
 

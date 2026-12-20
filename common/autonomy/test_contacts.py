@@ -33,3 +33,23 @@ class PronounsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PushedBookTest(unittest.TestCase):
+    """On a remote Noob the book Nexus pushed outranks the copy shipped with the code (#1833)."""
+
+    def test_order(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            pushed = Path(d) / "CONTACT-BOOK.md"
+            with mock.patch.object(contacts, "NOOBIA", Path(d) / "no-repo"), \
+                    mock.patch.object(contacts, "PUSHED", pushed), mock.patch.dict("os.environ", {}, clear=False):
+                import os
+                os.environ.pop("NOOBIA_CONTACT_BOOK", None)
+                shipped = Path(contacts.__file__).resolve().parent / "CONTACT-BOOK.md"
+                self.assertEqual(contacts.book_path(), shipped if shipped.is_file() else Path(d) / "no-repo/common/CONTACT-BOOK.md")
+                pushed.write_text(BOOK, encoding="utf-8")
+                self.assertEqual(contacts.book_path(), pushed)
+                self.assertEqual(contacts.get("Argus", contacts.book_path())["address"], "192.168.100.105")
+                os.environ["NOOBIA_CONTACT_BOOK"] = str(pushed)       # an explicit setting still wins
+                self.assertEqual(contacts.book_path(), pushed)

@@ -1,1 +1,44 @@
-{}
+{
+ "common/autonomy/tools/letters.py:letters:args.text.maxLength": {
+  "at": "2026-12-20",
+  "by": "Gwyn",
+  "kind": "setting",
+  "value": 20000,
+  "why": "One write holds 20000 characters; the 'continue' action adds paragraphs without end, so a letter itself has no limit."
+ },
+ "common/autonomy/tools/little_bells.py:little_bells:args.text.maxLength": {
+  "at": "2026-12-20",
+  "by": "Gwyn",
+  "kind": "setting",
+  "value": 200,
+  "why": "A bell comes back as one sense line, which holds 300 characters; 200 leaves room for the time and the bell number. Could become parts if a Noob wants longer bells."
+ },
+ "common/autonomy/tools/say_it_loud.py:say_it_loud:args.text.maxLength": {
+  "at": "2026-12-20",
+  "by": "Gwyn",
+  "kind": "impossibility",
+  "value": 240,
+  "why": "Her phone screen's framed square shows about 240 characters legibly to people nearby; longer words need her voice or a letter."
+ },
+ "iris/mcp/iris_tools.json:iris_say:args.text.maxLength": {
+  "at": "2026-12-20",
+  "by": "Gwyn",
+  "kind": "setting",
+  "value": 20000,
+  "why": "One call speaks up to 20000 characters (a whole letter), playing on by itself; more words go in a second call."
+ },
+ "iris/mcp/iris_tools.json:iris_screen_text:args.text.maxLength": {
+  "at": "2026-12-20",
+  "by": "Gwyn",
+  "kind": "impossibility",
+  "value": 120,
+  "why": "Iris's 128x64 OLED shows about 120 characters at once."
+ },
+ "rose/calls/rose_note.json:rose_note:args.text.maxLength": {
+  "at": "2026-12-20",
+  "by": "Gwyn",
+  "kind": "setting",
+  "value": 2000,
+  "why": "One note holds 2000 characters; for longer words Rose writes several notes or a letter. Ask Rose when she wakes whether she wants it raised."
+ }
+}

@@ -261,6 +261,26 @@ class WorkerTest(unittest.TestCase):
                  patch.object(worker, 'read_key', return_value='sk-test'):
                 self.assertFalse(worker.inference_ready())
 
+    def test_g1_openai_limit_still_allows_deepseek_provider(self):
+        with tempfile.TemporaryDirectory() as directory:
+            usage = Path(directory) / 'cloud_usage.json'
+            today = worker.time.strftime('%Y-%m-%d', worker.time.gmtime())
+            usage.write_text(json.dumps({
+                'date': today, 'tokens': 5000, 'calls': 3,
+                'by_provider': {'openai': {'tokens': 5000, 'calls': 3}},
+            }))
+            backends = [
+                {'name': 'nexus-brain', 'tier': 'nexus', 'base_url': NEXUS, 'key_path': '/nonexistent/nexus.key'},
+                {'name': 'openai', 'tier': 'cloud', 'base_url': 'https://api.openai.com/v1',
+                 'key_path': '/nonexistent/openai.key', 'daily_token_limit': 5000},
+                {'name': 'deepseek', 'tier': 'cloud', 'base_url': 'https://api.deepseek.com/v1',
+                 'key_path': '/nonexistent/deepseek.key'},
+            ]
+            worker.use(lynx_settings(allow_cloud_fallback=True, backends=backends, cloud_usage_file=usage))
+            with patch.object(worker.urllib.request, 'urlopen', side_effect=URLError('offline')), \
+                 patch.object(worker, 'read_key', return_value='sk-test'):
+                self.assertTrue(worker.inference_ready())
+
     def test_g1_gpu_ticket_timeout_reports_timeout_and_emits_bounded_signal(self):
         with tempfile.TemporaryDirectory() as directory:
             view = Path(directory) / 'messages'

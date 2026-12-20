@@ -212,27 +212,33 @@ def read_key(path) -> str:
     return key
 
 
-def _cloud_budget_ok(now: float | None = None) -> bool:
+def _cloud_budget_ok(now: float | None = None, limit: int | None = None, provider: str | None = None) -> bool:
     s = settings()
-    if s.cloud_daily_token_limit <= 0 or not s.cloud_usage_file:
+    cap = s.cloud_daily_token_limit if limit is None else int(limit)
+    if cap <= 0 or not s.cloud_usage_file:
         return True
     today = time.strftime("%Y-%m-%d", time.gmtime(time.time() if now is None else now))
     try:
         data = json.loads(s.cloud_usage_file.read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("date") == today:
-            return int(data.get("tokens", 0)) < s.cloud_daily_token_limit
+            if provider and isinstance(data.get("by_provider"), dict) and provider in data["by_provider"]:
+                return int(data["by_provider"][provider].get("tokens", 0)) < cap
+            return int(data.get("tokens", 0)) < cap
     except (OSError, ValueError, TypeError):
         pass
     return True
 
 
 def cloud_available() -> bool:
-    """True only when G1 consent gate is on, daily token cap is not hit, and a cloud key reads."""
+    """True only when G1 consent gate is on and at least one cloud provider is within budget with a readable key."""
     s = settings()
-    if not s.allow_cloud_fallback or not _cloud_budget_ok():
+    if not s.allow_cloud_fallback:
         return False
     for b in s.backends:
         if b.get("tier") == "cloud" and b.get("key_path"):
+            cap = int(b.get("daily_token_limit", 0) or 0) or s.cloud_daily_token_limit
+            if not _cloud_budget_ok(limit=cap, provider=b.get("name")):
+                continue
             try:
                 read_key(b["key_path"])
                 return True

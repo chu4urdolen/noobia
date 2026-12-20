@@ -741,6 +741,32 @@ class BackendTest(unittest.TestCase):
             self.assertEqual(len(defs), 1)
             self.assertFalse(defs[0]["strict"])
 
+    def test_openai_daily_limit_rolls_over_to_deepseek(self):
+        with tempfile.TemporaryDirectory() as directory:
+            usage_file = Path(directory) / "cloud_usage.json"
+            backends = [
+                {"name": "nexus-brain", "tier": "nexus", "base_url": "http://nexus:8080/v1", "model": "qwen3.8:27b", "key_path": "/k"},
+                {"name": "openai", "tier": "cloud", "base_url": "https://api.openai.com/v1", "model": "gpt-5.4-mini",
+                 "key_path": "/k-oa", "daily_token_limit": 1000},
+                {"name": "deepseek", "tier": "cloud", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-flash",
+                 "key_path": "/k-ds"},
+            ]
+            la.use(lynx_settings(allow_cloud_fallback=True, backends=backends, cloud_usage_file=usage_file))
+            # Before OpenAI hits limit -> OpenAI wins
+            first = la.backend(check=lambda u: False, key_reader=lambda p: "key-" + p)
+            self.assertEqual((first[1], first[3]), ("gpt-5.4-mini", "cloud"))
+            # After OpenAI hits its 1000-token daily limit -> DeepSeek wins automatically
+            la.record_cloud_usage({"total_tokens": 1000}, path=usage_file, provider="openai")
+            second = la.backend(check=lambda u: False, key_reader=lambda p: "key-" + p)
+            self.assertEqual((second[1], second[3]), ("deepseek-flash", "cloud"))
+            # Explicit provider override works too
+            os.environ["NOOBIA_CLOUD_PROVIDER"] = "deepseek"
+            try:
+                third = la.backend(check=lambda u: True, key_reader=lambda p: "key-" + p)
+                self.assertEqual((third[1], third[3]), ("deepseek-flash", "cloud"))
+            finally:
+                os.environ.pop("NOOBIA_CLOUD_PROVIDER", None)
+
 
 class FreeTimePicksTest(unittest.TestCase):
     ENTRIES = {n: None for n in ('explore_airwaves', 'check_my_body', 'feel_the_room', 'music_box',

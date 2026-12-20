@@ -187,9 +187,26 @@ class Noob:
                 found.append({"name": f"{tier}-brain", "tier": tier, "base_url": url, "model": self.config["model"],
                               "key_path": keys.get("brain") if tier == "nexus" else keys.get("local_brain")})
         if not private:
-            found += [{"name": "cloud", "tier": "cloud", "base_url": u, "model": self.config.get("cloud_model", ""),
-                       "key_path": self.config.get("keys", {}).get("cloud_brain")}
-                      for u in self.config.get("services", {}).get("cloud_brain", [])]
+            keys = self.config.get("keys", {})
+            for entry in self.config.get("services", {}).get("cloud_brain", []):
+                if isinstance(entry, dict):
+                    base_url = entry.get("base_url", "")
+                    if not base_url:
+                        continue
+                    item = {
+                        "name": str(entry.get("name") or "cloud"),
+                        "tier": "cloud",
+                        "base_url": base_url,
+                        "model": entry.get("model") or self.config.get("cloud_model", ""),
+                        "key_path": entry.get("key_path") or keys.get(entry.get("key") or "cloud_brain"),
+                    }
+                    if "daily_token_limit" in entry:
+                        item["daily_token_limit"] = max(0, int(entry["daily_token_limit"]))
+                    found.append(item)
+                elif isinstance(entry, str) and entry:
+                    found.append({"name": "cloud", "tier": "cloud", "base_url": entry,
+                                  "model": self.config.get("cloud_model", ""),
+                                  "key_path": keys.get("cloud_brain")})
         return found
 
     # -- what each part needs -------------------------------------------------------------

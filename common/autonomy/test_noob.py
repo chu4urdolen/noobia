@@ -81,6 +81,29 @@ class NoobTest(unittest.TestCase):
         self.assertNotIn("cloud", [b["tier"] for b in n.brain_backends()])
         self.assertIn("cloud", [b["tier"] for b in n.brain_backends(private=False)])
 
+    def test_multi_provider_cloud_brain_chain_and_private_exclusion(self):
+        cfg = self.write("noob.json", {
+            "version": 2, "name": "lynx", "model": "qwen3.8:27b",
+            "services": {
+                "brain": ["Nexus:8080/v1"],
+                "cloud_brain": [
+                    {"name": "openai", "base_url": "https://api.openai.com/v1", "model": "gpt-5.4-mini",
+                     "key_path": "/etc/lynx/openai.key", "daily_token_limit": 2400000},
+                    {"name": "deepseek", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-flash",
+                     "key_path": "/etc/lynx/deepseek.key"},
+                ],
+            },
+            "keys": {"brain": "/etc/lynx/nexus-inference.key"},
+        })
+        n = self.noob.Noob.load(cfg)
+        self.assertEqual([b["tier"] for b in n.brain_backends(private=True)], ["nexus"])
+        full = n.brain_backends(private=False)
+        self.assertEqual([(b["name"], b["model"], b.get("daily_token_limit")) for b in full], [
+            ("nexus-brain", "qwen3.8:27b", None),
+            ("openai", "gpt-5.4-mini", 2400000),
+            ("deepseek", "deepseek-flash", None),
+        ])
+
     def test_v2_written_from_legacy_loads_back_the_same(self):
         profile = {"name": "lynx", "memory": {"notes_db": "/var/lib/noobia/memory/notes.db", "seed": "I am Lynx."},
                    "paths": {"events_db": "/var/lib/noobia/autonomy/events.db", "notes_db": "x"}}

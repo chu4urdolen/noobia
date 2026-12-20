@@ -195,28 +195,38 @@ def _usage_path(path=None) -> Path:
 
 
 def read_cloud_usage(path=None, now=None) -> dict:
-    """UTC-day cloud token ledger: {'date': YYYY-MM-DD, 'tokens': int, 'calls': int}."""
+    """UTC-day cloud token ledger: {'date': YYYY-MM-DD, 'tokens': int, 'calls': int, 'by_provider': {...}}."""
     today = _utc_day(now)
     p = _usage_path(path)
     try:
         data = json.loads(p.read_text(encoding='utf-8'))
         if isinstance(data, dict) and data.get('date') == today:
+            raw_bp = data.get('by_provider') if isinstance(data.get('by_provider'), dict) else {}
+            by_provider = {
+                str(k): {'tokens': max(0, int(v.get('tokens', 0))), 'calls': max(0, int(v.get('calls', 0)))}
+                for k, v in raw_bp.items() if isinstance(v, dict)
+            }
             return {'date': today, 'tokens': max(0, int(data.get('tokens', 0))),
-                    'calls': max(0, int(data.get('calls', 0)))}
+                    'calls': max(0, int(data.get('calls', 0))), 'by_provider': by_provider}
     except (OSError, ValueError, TypeError):
         pass
-    return {'date': today, 'tokens': 0, 'calls': 0}
+    return {'date': today, 'tokens': 0, 'calls': 0, 'by_provider': {}}
 
 
-def record_cloud_usage(usage, path=None, now=None) -> dict:
+def record_cloud_usage(usage, path=None, now=None, provider=None) -> dict:
     """Add one cloud call's usage tokens to the UTC-day ledger (atomic 0600 write)."""
     state = read_cloud_usage(path=path, now=now)
     if isinstance(usage, dict):
         total = usage.get('total_tokens')
         if not isinstance(total, int):
             total = int(usage.get('input_tokens', 0) or 0) + int(usage.get('output_tokens', 0) or 0)
-        state['tokens'] += max(0, int(total))
+        delta = max(0, int(total))
+        state['tokens'] += delta
         state['calls'] += 1
+        if provider:
+            bp = state.setdefault('by_provider', {})
+            cur = bp.get(provider) or {'tokens': 0, 'calls': 0}
+            bp[provider] = {'tokens': int(cur.get('tokens', 0)) + delta, 'calls': int(cur.get('calls', 0)) + 1}
     p = _usage_path(path)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -230,24 +240,48 @@ def record_cloud_usage(usage, path=None, now=None) -> dict:
     return state
 
 
-def cloud_budget_ok(path=None, limit=None, now=None) -> bool:
+def cloud_budget_ok(path=None, limit=None, now=None, provider=None) -> bool:
     cap = settings().cloud_daily_token_limit if limit is None else int(limit)
     if cap <= 0:
         return True
-    return read_cloud_usage(path=path, now=now)['tokens'] < cap
+    state = read_cloud_usage(path=path, now=now)
+    if provider:
+        used = int((state.get('by_provider') or {}).get(provider, {}).get('tokens', 0))
+    else:
+        used = int(state.get('tokens', 0))
+    return used < cap
+
+
+def _provider_name(base: str, model: str) -> str:
+    norm = base.rstrip('/')
+    for b in settings().backends:
+        burl = str(b.get('base_url', '')).rstrip('/')
+        burl = burl[:-3] if burl.endswith('/v1') else burl
+        if burl == norm and (not model or b.get('model') == model):
+            return str(b.get('name') or 'cloud')
+    if 'openai.com' in norm:
+        return 'openai'
+    if 'deepseek.com' in norm:
+        return 'deepseek'
+    return 'cloud'
 
 
 def backend(check=healthy, key_reader=read_key):
     """(base_url without /v1, model, key, tier): first healthy private tier, then gated cloud.
 
     G1 consent gate: cloud tiers are skipped unless settings().allow_cloud_fallback is True
-    and daily UTC usage is within cloud_daily_token_limit (when > 0).
-    When NOOBIA_CLOUD_SPILLOVER=1 is set and cloud fallback is allowed, cloud is tried first.
+    and daily UTC usage is within the provider/global daily_token_limit (when > 0).
+    When NOOBIA_CLOUD_SPILLOVER=1 (or NOOBIA_CLOUD_PROVIDER=<name>) is set and cloud fallback
+    is allowed, cloud is tried first.
     """
     s = settings()
     allow_cloud = bool(s.allow_cloud_fallback)
     eligible = [b for b in s.backends if b.get('tier') != 'cloud' or allow_cloud]
-    if allow_cloud and os.environ.get('NOOBIA_CLOUD_SPILLOVER') == '1':
+    want_provider = os.environ.get('NOOBIA_CLOUD_PROVIDER', '').strip()
+    if allow_cloud and want_provider:
+        eligible = ([b for b in eligible if b.get('tier') == 'cloud' and b.get('name') == want_provider]
+                    + [b for b in eligible if not (b.get('tier') == 'cloud' and b.get('name') == want_provider)])
+    elif allow_cloud and os.environ.get('NOOBIA_CLOUD_SPILLOVER') == '1':
         eligible = ([b for b in eligible if b.get('tier') == 'cloud']
                     + [b for b in eligible if b.get('tier') != 'cloud'])
     for i, b in enumerate(eligible):
@@ -259,7 +293,8 @@ def backend(check=healthy, key_reader=read_key):
             continue
         key_path = b.get('key_path')
         if tier == 'cloud':
-            if not key_path or not cloud_budget_ok():
+            cap = int(b.get('daily_token_limit', 0) or 0) or s.cloud_daily_token_limit
+            if not key_path or not cloud_budget_ok(limit=cap, provider=b.get('name')):
                 continue
         try:
             key = key_reader(key_path) if key_path else ''
@@ -275,7 +310,7 @@ def request(base, key, payload):
         url += '/v1'
     headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}
     ticket = os.environ.pop('NOOBIA_GPU_TICKET', '').strip()
-    if ticket and 'api.openai.com' not in url:
+    if ticket and 'api.openai.com' not in url and 'api.deepseek.com' not in url:
         headers['X-Noobia-Ticket'] = ticket
     query = urllib.request.Request(url + '/responses', data=json.dumps(payload).encode(),
         headers=headers, method='POST')
@@ -678,7 +713,7 @@ def _summarize_shift(prev_summary, shifted_turns, base, model, key, send):
     payload = {'model': model, 'store': False, 'max_output_tokens': 400,
                'instructions': f'You are a concise memory compactor for {who}. Output only the updated plain-ASCII summary.',
                'input': [{'role': 'user', 'content': compact_prompt}]}
-    if 'api.openai.com' not in base:
+    if 'api.openai.com' not in base and 'api.deepseek.com' not in base:
         payload['reasoning'] = NO_THINKING
     try:
         text = _output_text(send(base, key, payload).get('output', []))
@@ -766,11 +801,12 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     chosen = choose()
     base, model, key = chosen[:3]
     tier = chosen[3] if len(chosen) > 3 else ('cloud' if 'api.openai.com' in base else 'nexus')
+    provider = _provider_name(base, model) if tier == 'cloud' else tier
     if record:
         record({'event': 'backend', 'kind': tier, 'model': model})
         if tier == 'cloud':
-            reason = 'spillover' if os.environ.get('NOOBIA_CLOUD_SPILLOVER') == '1' else 'nexus_unavailable'
-            record({'event': 'cloud_fallback_fired', 'model': model, 'reason': reason})
+            reason = 'spillover' if (os.environ.get('NOOBIA_CLOUD_SPILLOVER') == '1' or os.environ.get('NOOBIA_CLOUD_PROVIDER')) else 'nexus_unavailable'
+            record({'event': 'cloud_fallback_fired', 'provider': provider, 'model': model, 'reason': reason})
     conv = load_conversation()
     mem_parts = []
     if conv['summary']:
@@ -836,7 +872,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         payload = {'model': model, 'instructions': instructions, 'input': turn,
                    'tools': catalog.definitions(model_exclude, notes), 'parallel_tool_calls': True,
                    'store': False, 'max_output_tokens': 600 if one_round else 1200}
-        if 'api.openai.com' not in base:
+        if tier != 'cloud':
             payload['reasoning'] = NO_THINKING   # Qwen on Ollama: answer, do not think aloud
         if first_round and sense and payload['tools']:
             payload['tool_choice'] = 'required'   # a perception always gets a reaction (Tom)
@@ -850,9 +886,9 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         result = send(base, key, payload)
         if tier == 'cloud' and isinstance(result, dict) and isinstance(result.get('usage'), dict):
             u = result['usage']
-            day_state = record_cloud_usage(u)
+            day_state = record_cloud_usage(u, provider=provider)
             if record:
-                record({'event': 'cloud_usage', 'model': model,
+                record({'event': 'cloud_usage', 'provider': provider, 'model': model,
                         'input_tokens': int(u.get('input_tokens', 0) or 0),
                         'output_tokens': int(u.get('output_tokens', 0) or 0),
                         'total_tokens': int(u.get('total_tokens', 0) or 0),

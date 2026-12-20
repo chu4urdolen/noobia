@@ -27,3 +27,26 @@
   - Live tool-schema fix: `Catalog.definitions()` changed `strict=True` -> `strict=False` so OpenAI Responses API accepts optional tool parameters across all 103 Lynx tools (verified HTTP 200 on full catalog).
   - `noobia-test common/autonomy/agent`: 5/5 files, 100 tests OK.
 - **Principle 10:** zero reboot/poweroff paths; bounded timeouts; quiescence preserved.
+
+## Part 2: DeepSeek 3rd tier (`deepseek-flash`) and per-provider daily cutover (2026-12-20)
+
+- **Asked for by:** Tom, 2026-12-20 ($20 DeepSeek balance, fast/cheap `deepseek-flash` model as 3rd tier after Nexus Qwen and OpenAI free daily tokens).
+- **Change:**
+  - `common/autonomy/noob.py`: `brain_backends(private=False)` accepts ordered `dict` entries in `services.cloud_brain` (`name`, `base_url`, `model`, `key_path`, optional `daily_token_limit`) alongside legacy strings; `private=True` remains 100% cloud-free.
+  - `common/autonomy/agent/agent.py` & `worker.py`: per-provider UTC-day token accounting (`by_provider` in `cloud_usage.json`) so when OpenAI hits its daily free-token ceiling (`2,400,000` tokens/UTC day, safely under the 2.5M Tier 1–2 small-model free allowance), Lynx automatically rolls over to DeepSeek `deepseek-flash` without billing OpenAI; adds `provider` to `cloud_fallback_fired` and `cloud_usage` audit records, omits `X-Noobia-Ticket` and `reasoning` on all cloud tiers, and supports `NOOBIA_CLOUD_PROVIDER` for bounded live verification.
+  - Installs `/etc/lynx/deepseek.key` (`0640 root:lynx-agent`, sourced from gitignored `/noobia/lynx/secrets/deepseek.key`) and updates `services.cloud_brain` in `/etc/noobia/noob.json` to `[openai (gpt-5.4-mini, daily_token_limit=2400000), deepseek (deepseek-flash)]`.
+
+- **Part 2 Files:**
+
+| File | New SHA-256 | Live before | Target on Lynx | Mode |
+| --- | --- | --- | --- | --- |
+| `common/autonomy/noob.py` | `a42b1b5aaa05fa47a94809e0a41d0fed666c9db146bebf1be2adc36111db3177` | `bdc82c07ec8d9a997f8d69d512be266ec1290872fa147904a5fb4732a02b7664` | `/usr/local/lib/noobia/autonomy/noob.py` | `0644 root:root` |
+| `common/autonomy/agent/agent.py` | `aa208ad2015512fa203c012cf91920a7ab790bc53d72d3ad7d353400f4a3467e` | `4decc146639daa5671380222cb24b7d1d5dc860b817453456f5ae8f8a225cec6` | `/usr/local/lib/noobia/autonomy/agent/agent.py` | `0644 root:root` |
+| `common/autonomy/agent/worker.py` | `f74412fa247a041ef46630596eac27c3be25024fa27aac90a80952e1b59f048b` | `e6c91781ba9f67ed5cc0c4497c96b4775841a89fa508aac681ac3af9e3682745` | `/usr/local/lib/noobia/autonomy/agent/worker.py` | `0644 root:root` |
+| `/etc/noobia/noob.json` | `services.cloud_brain` 2-provider chain | `3e6ae9414e155c27260049d6a9a72c72ba40e8d1056e5cc837be3098eef008a4` | `/etc/noobia/noob.json` | `0600 root:root` |
+| `/noobia/lynx/secrets/deepseek.key` (private, gitignored) | private | absent | `/etc/lynx/deepseek.key` | `0640 root:lynx-agent` |
+
+- **Backup & rollback:** backup to `/var/lib/noobia/backup/2026-12-20-cloud-fallback-part2/`; rollback restores all 4 files, `rm -f /etc/lynx/deepseek.key`, and restarts `lynx-agent-worker`.
+- **Checked:**
+  - Live probe from Lynx to `https://api.deepseek.com/v1/responses` with `deepseek-flash` and full 103-tool catalog returned HTTP 200 (`OK`).
+  - `noobia-test common/autonomy/test_noob.py common/autonomy/agent`: 6/6 files, 110 tests OK.

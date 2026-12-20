@@ -439,22 +439,24 @@ def backend(check=healthy, key_reader=read_key):
     raise RuntimeError('All configured brain backends are unavailable or unauthenticated')
 
 
-def request(base, key, payload):
+def request(base, key, payload, timeout=None):
     url = base.rstrip('/')
     if not url.endswith('/v1'):
         url += '/v1'
+    is_cloud = any(h in url for h in ('api.openai.com', 'api.deepseek.com', 'api.groq.com', 'openrouter.ai'))
     headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'User-Agent': 'NoobAgent/1'}
     ticket = os.environ.pop('NOOBIA_GPU_TICKET', '').strip()
-    if ticket and not any(h in url for h in ('api.openai.com', 'api.deepseek.com', 'api.groq.com', 'openrouter.ai')):
+    if ticket and not is_cloud:
         headers['X-Noobia-Ticket'] = ticket
+    req_timeout = (45 if is_cloud else 300) if timeout is None else timeout
     query = urllib.request.Request(url + '/responses', data=json.dumps(payload).encode(),
         headers=headers, method='POST')
     try:
-        with urllib.request.urlopen(query, timeout=300) as response:
+        with urllib.request.urlopen(query, timeout=req_timeout) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f'Inference HTTP {exc.code}') from None
-    except urllib.error.URLError:
+    except (urllib.error.URLError, TimeoutError):
         raise RuntimeError('Inference service unavailable') from None
 
 
@@ -1018,11 +1020,22 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             turn.append({'role': 'user', 'content': 'That was your last tool round for this message: '
                          'now answer in words, using what your tools already told you.'})
         first_round = False
+        def _is_incomplete_cloud(res):
+            if not isinstance(res, dict):
+                return True
+            out_items = res.get('output') or []
+            has_calls = any(item.get('type') == 'function_call' for item in out_items)
+            return (not has_calls) and res.get('status') != 'completed'
+
         try:
             result = send(base, key, payload)
+            if tier == 'cloud' and round_idx == 0 and _is_incomplete_cloud(result):
+                if isinstance(result, dict) and isinstance(result.get('usage'), dict):
+                    record_cloud_usage(result['usage'], provider=provider, model=model)
+                raise RuntimeError('Inference response incomplete')
         except RuntimeError as exc:
-            # Live cloud failover: if a cloud provider rejects on round 0 (e.g. Groq 413 ITPM / 429 rate limit),
-            # transparently roll to the next configured cloud provider (Groq -> OpenAI -> DeepSeek).
+            # Live cloud failover: if a cloud provider rejects, times out, or returns an incomplete
+            # reasoning-truncated reply on round 0, transparently roll to the next cloud provider.
             if tier != 'cloud' or round_idx > 0:
                 raise
             tried = {provider}
@@ -1034,7 +1047,12 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                 tried.add(n_provider)
                 payload['model'] = n_model
                 try:
-                    result = send(n_base, n_key, payload)
+                    cand = send(n_base, n_key, payload)
+                    if _is_incomplete_cloud(cand):
+                        if isinstance(cand, dict) and isinstance(cand.get('usage'), dict):
+                            record_cloud_usage(cand['usage'], provider=n_provider, model=n_model)
+                        raise RuntimeError('Inference response incomplete')
+                    result = cand
                     base, model, key, provider = n_base, n_model, n_key, n_provider
                     if record:
                         record({'event': 'cloud_fallback_fired', 'provider': provider, 'model': model, 'reason': 'cloud_failover'})

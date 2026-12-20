@@ -843,6 +843,37 @@ class BackendTest(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_incomplete_cloud_response_fails_over_to_next_provider(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            k_or = root / "or.key"
+            k_oa = root / "oa.key"
+            k_or.write_text("sk-or-test\n")
+            k_oa.write_text("sk-oa-test\n")
+            backends = [
+                {"name": "openrouter", "tier": "cloud", "base_url": "https://openrouter.ai/api/v1",
+                 "model": "openrouter/free", "key_path": str(k_or)},
+                {"name": "openai", "tier": "cloud", "base_url": "https://api.openai.com/v1",
+                 "model": "gpt-5.4-mini", "key_path": str(k_oa)},
+            ]
+            la.use(lynx_settings(allow_cloud_fallback=True, backends=backends,
+                                 cloud_usage_file=root / "u.json", conversation_file=root / "c.json",
+                                 memory_db=None))
+            events = []
+            def fake_send(base, key, payload):
+                if "openrouter" in base:
+                    return {"status": "incomplete", "output": [], "usage": {"total_tokens": 1200}}
+                return {
+                    "status": "completed",
+                    "output": [{"type": "message", "content": [{"type": "output_text", "text": "OpenAI finished it."}]}],
+                    "usage": {"total_tokens": 80},
+                }
+            ans = respond("CHAT: hi", catalog=Catalog(root / "empty"),
+                          choose=lambda: ("https://openrouter.ai/api", "openrouter/free", "sk-or-test", "cloud"),
+                          send=fake_send, record=events.append)
+            self.assertEqual(ans, "OpenAI finished it.")
+            self.assertIn("cloud_provider_failed", [e["event"] for e in events])
+
 
 class FreeTimePicksTest(unittest.TestCase):
     ENTRIES = {n: None for n in ('explore_airwaves', 'check_my_body', 'feel_the_room', 'music_box',

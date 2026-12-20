@@ -80,11 +80,15 @@ class Settings:
     action_phrases: dict = field(default_factory=dict)   # tool -> what she says when she acted silently
     feeling_phrases: list = field(default_factory=list)  # [[words], phrase] matched against a SENSE prompt
     context_files: list = field(default_factory=list)    # [{"when": words, "file": path, "max_chars": n, "label": text}]
+    allow_cloud_fallback: bool = False                   # G1: explicit consent gate (default off)
+    cloud_daily_token_limit: int = 0                     # 0 = track only, no local daily cutoff
+    cloud_usage_file: Path | None = None                 # UTC-day token ledger (defaults next to conversation_file)
 
     @classmethod
     def from_noob(cls, noob: Noob) -> 'Settings':
         cfg = noob.config
         a = cfg.get('agent') or {}
+        w = a.get('worker') or {}
         mem = cfg.get('memory') or {}
         tools = cfg.get('tools') or {}
         paths = cfg.get('paths') or {}
@@ -96,6 +100,18 @@ class Settings:
                             ('power_mode', paths.get('power_mode'))):
             if value:
                 setattr(s, attr, Path(value))
+        if 'allow_cloud_fallback' in a:
+            s.allow_cloud_fallback = bool(a['allow_cloud_fallback'])
+        elif 'allow_cloud_fallback' in w:
+            s.allow_cloud_fallback = bool(w['allow_cloud_fallback'])
+        if 'cloud_daily_token_limit' in a:
+            s.cloud_daily_token_limit = max(0, int(a['cloud_daily_token_limit']))
+        elif 'cloud_daily_token_limit' in w:
+            s.cloud_daily_token_limit = max(0, int(w['cloud_daily_token_limit']))
+        if a.get('cloud_usage_file'):
+            s.cloud_usage_file = Path(a['cloud_usage_file'])
+        else:
+            s.cloud_usage_file = s.conversation_file.parent / 'cloud_usage.json'
         if 'dropin' in tools:
             s.dropin_dir = Path(tools['dropin']) if tools['dropin'] else None
         for attr in ('sense_tools', 'sense_excluded', 'data_tools', 'speech_tools'):
@@ -167,19 +183,84 @@ def healthy(url, timeout=2.0):
         return False
 
 
+def _utc_day(now=None) -> str:
+    return time.strftime('%Y-%m-%d', time.gmtime(time.time() if now is None else now))
+
+
+def _usage_path(path=None) -> Path:
+    if path is not None:
+        return Path(path)
+    s = settings()
+    return s.cloud_usage_file or (s.conversation_file.parent / 'cloud_usage.json')
+
+
+def read_cloud_usage(path=None, now=None) -> dict:
+    """UTC-day cloud token ledger: {'date': YYYY-MM-DD, 'tokens': int, 'calls': int}."""
+    today = _utc_day(now)
+    p = _usage_path(path)
+    try:
+        data = json.loads(p.read_text(encoding='utf-8'))
+        if isinstance(data, dict) and data.get('date') == today:
+            return {'date': today, 'tokens': max(0, int(data.get('tokens', 0))),
+                    'calls': max(0, int(data.get('calls', 0)))}
+    except (OSError, ValueError, TypeError):
+        pass
+    return {'date': today, 'tokens': 0, 'calls': 0}
+
+
+def record_cloud_usage(usage, path=None, now=None) -> dict:
+    """Add one cloud call's usage tokens to the UTC-day ledger (atomic 0600 write)."""
+    state = read_cloud_usage(path=path, now=now)
+    if isinstance(usage, dict):
+        total = usage.get('total_tokens')
+        if not isinstance(total, int):
+            total = int(usage.get('input_tokens', 0) or 0) + int(usage.get('output_tokens', 0) or 0)
+        state['tokens'] += max(0, int(total))
+        state['calls'] += 1
+    p = _usage_path(path)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix('.tmp')
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(state, f, ensure_ascii=True)
+        os.replace(tmp, p)
+    except OSError:
+        pass
+    return state
+
+
+def cloud_budget_ok(path=None, limit=None, now=None) -> bool:
+    cap = settings().cloud_daily_token_limit if limit is None else int(limit)
+    if cap <= 0:
+        return True
+    return read_cloud_usage(path=path, now=now)['tokens'] < cap
+
+
 def backend(check=healthy, key_reader=read_key):
-    """(base_url without /v1, model, key, tier): the first healthy private tier, then cloud."""
-    backends = settings().backends
-    for i, b in enumerate(backends):
+    """(base_url without /v1, model, key, tier): first healthy private tier, then gated cloud.
+
+    G1 consent gate: cloud tiers are skipped unless settings().allow_cloud_fallback is True
+    and daily UTC usage is within cloud_daily_token_limit (when > 0).
+    When NOOBIA_CLOUD_SPILLOVER=1 is set and cloud fallback is allowed, cloud is tried first.
+    """
+    s = settings()
+    allow_cloud = bool(s.allow_cloud_fallback)
+    eligible = [b for b in s.backends if b.get('tier') != 'cloud' or allow_cloud]
+    if allow_cloud and os.environ.get('NOOBIA_CLOUD_SPILLOVER') == '1':
+        eligible = ([b for b in eligible if b.get('tier') == 'cloud']
+                    + [b for b in eligible if b.get('tier') != 'cloud'])
+    for i, b in enumerate(eligible):
         tier, base = b.get('tier', ''), b.get('base_url', '')
-        last = i == len(backends) - 1
+        last = i == len(eligible) - 1
         # The health check only chooses between tiers. With nothing after this one, a slow
         # check (Iris's Wi-Fi, 2026-12-13) must not lose the turn: try the request itself.
         if tier in ('nexus', 'local') and not last and not check(base):
             continue
         key_path = b.get('key_path')
-        if tier == 'cloud' and not key_path:
-            continue
+        if tier == 'cloud':
+            if not key_path or not cloud_budget_ok():
+                continue
         try:
             key = key_reader(key_path) if key_path else ''
         except (OSError, RuntimeError):
@@ -687,6 +768,9 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
     tier = chosen[3] if len(chosen) > 3 else ('cloud' if 'api.openai.com' in base else 'nexus')
     if record:
         record({'event': 'backend', 'kind': tier, 'model': model})
+        if tier == 'cloud':
+            reason = 'spillover' if os.environ.get('NOOBIA_CLOUD_SPILLOVER') == '1' else 'nexus_unavailable'
+            record({'event': 'cloud_fallback_fired', 'model': model, 'reason': reason})
     conv = load_conversation()
     mem_parts = []
     if conv['summary']:
@@ -764,6 +848,15 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                          'now answer in words, using what your tools already told you.'})
         first_round = False
         result = send(base, key, payload)
+        if tier == 'cloud' and isinstance(result, dict) and isinstance(result.get('usage'), dict):
+            u = result['usage']
+            day_state = record_cloud_usage(u)
+            if record:
+                record({'event': 'cloud_usage', 'model': model,
+                        'input_tokens': int(u.get('input_tokens', 0) or 0),
+                        'output_tokens': int(u.get('output_tokens', 0) or 0),
+                        'total_tokens': int(u.get('total_tokens', 0) or 0),
+                        'utc_day': day_state['date'], 'day_tokens': day_state['tokens']})
         output = result.get('output', [])
         turn.extend(output)
         calls = [item for item in output if item.get('type') == 'function_call']

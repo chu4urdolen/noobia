@@ -236,17 +236,49 @@ class WorkerTest(unittest.TestCase):
             self.assertFalse(worker.inference_ready())
             key.assert_not_called()
 
-    def test_g1_nexus_down_with_readable_cloud_key_opens_the_gate(self):
-        # G1 (Council #2): documents the current contract. With Nexus unreachable and a
-        # readable cloud key, the worker proceeds on cloud credits. On Lynx this is
-        # dormant only because /etc/lynx/openai.key does not exist (verified 2026-12-04).
-        # If the allow_cloud_fallback gate (default off) lands, this test must flip.
+    def test_g1_nexus_down_with_readable_cloud_key_stays_closed_by_default(self):
+        # G1 consent gate: allow_cloud_fallback defaults to False, so a readable key file
+        # alone does NOT open the gate.
+        with patch.object(worker.urllib.request, 'urlopen', side_effect=URLError('offline')), \
+             patch.object(worker, 'read_key', return_value='sk-test'):
+            self.assertFalse(worker.inference_ready())
+
+    def test_g1_nexus_down_with_allow_gate_and_readable_key_opens_the_gate(self):
+        # With allow_cloud_fallback=True and a readable key, the gate opens when Nexus is unreachable.
+        worker.use(lynx_settings(allow_cloud_fallback=True))
         with patch.object(worker.urllib.request, 'urlopen', side_effect=URLError('offline')), \
              patch.object(worker, 'read_key', return_value='sk-test'):
             self.assertTrue(worker.inference_ready())
 
+    def test_g1_daily_token_limit_closes_cloud_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            usage = Path(directory) / 'cloud_usage.json'
+            today = worker.time.strftime('%Y-%m-%d', worker.time.gmtime())
+            usage.write_text(json.dumps({'date': today, 'tokens': 5000, 'calls': 3}))
+            worker.use(lynx_settings(allow_cloud_fallback=True, cloud_daily_token_limit=5000,
+                                     cloud_usage_file=usage))
+            with patch.object(worker.urllib.request, 'urlopen', side_effect=URLError('offline')), \
+                 patch.object(worker, 'read_key', return_value='sk-test'):
+                self.assertFalse(worker.inference_ready())
+
+    def test_g1_gpu_ticket_timeout_reports_timeout_and_emits_bounded_signal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            view = Path(directory) / 'messages'
+            worker.use(lynx_settings(allow_cloud_fallback=True, gpu_ticket_timeout_s=25.0, view_log=view))
+            with patch.object(worker.urllib.request, 'urlopen', side_effect=TimeoutError('timed out')), \
+                 patch.object(worker, 'read_key', return_value='sk-test'):
+                tid, base, key, status = worker.take_gpu_ticket_status()
+                self.assertEqual((tid, status), (None, 'timeout'))
+            worker._LAST_CLOUD_SENSE_AT = 0.0
+            worker.emit_cloud_fallback_signal('gpu_ticket_timeout', now=1000.0)
+            worker.emit_cloud_fallback_signal('gpu_ticket_timeout', now=1010.0)  # rate-limited
+            lines = view.read_text().splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertIn('cloud_fallback_fired: reason=gpu_ticket_timeout', lines[0])
+
     def test_g1_nexus_down_with_invalid_cloud_key_still_waits(self):
-        # A cloud key that fails validation keeps the fallback dormant: the job waits.
+        # A cloud key that fails validation keeps the fallback dormant even when allowed.
+        worker.use(lynx_settings(allow_cloud_fallback=True))
         with patch.object(worker.urllib.request, 'urlopen', side_effect=URLError('offline')), \
              patch.object(worker, 'read_key', side_effect=RuntimeError('Invalid inference credential')):
             self.assertFalse(worker.inference_ready())

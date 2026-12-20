@@ -654,7 +654,8 @@ class OneDatabaseTest(unittest.TestCase):
 
 
 class BackendTest(unittest.TestCase):
-    def test_private_first_then_cloud_only_with_a_key(self):
+    def test_private_first_then_cloud_only_when_allowed_and_key_reads(self):
+        # Default: allow_cloud_fallback is False (G1 consent gate) — cloud stays dormant even with a key.
         la.use(lynx_settings())
         names = [(b["tier"], b["base_url"]) for b in la.settings().backends]
         self.assertEqual(names[0][0], "nexus")
@@ -663,12 +664,70 @@ class BackendTest(unittest.TestCase):
         base, model, key, tier = la.backend(check=lambda url: True, key_reader=lambda p: "k")
         self.assertEqual((tier, model), ("nexus", "qwen3.8:27b"))
         self.assertFalse(base.endswith("/v1"))
+        # With allow_cloud_fallback=False, even if Nexus is down and key reads, cloud is NOT chosen
+        # (last private tier 'local' is tried instead).
+        dormant = la.backend(check=lambda url: False, key_reader=lambda p: "k")
+        self.assertEqual(dormant[3], "local")
+
+        # With allow_cloud_fallback=True, cloud is chosen when private tiers are down and key reads.
+        la.use(lynx_settings(allow_cloud_fallback=True))
         down = la.backend(check=lambda url: False, key_reader=lambda p: "k")
         self.assertEqual(down[1:], ("gpt-5.4-mini", "k", "cloud"))
         def no_files(path):
             raise OSError(path)
         with self.assertRaises(RuntimeError):
             la.backend(check=lambda url: False, key_reader=no_files)
+
+    def test_cloud_daily_token_limit_and_utc_reset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            usage_file = Path(directory) / "cloud_usage.json"
+            la.use(lynx_settings(allow_cloud_fallback=True, cloud_daily_token_limit=1000,
+                                 cloud_usage_file=usage_file))
+            day1 = 1766188800.0  # 2025-12-20 00:00:00 UTC
+            day2 = day1 + 86400.0
+            self.assertTrue(la.cloud_budget_ok(path=usage_file, limit=1000, now=day1))
+            st = la.record_cloud_usage({"input_tokens": 600, "output_tokens": 400, "total_tokens": 1000},
+                                       path=usage_file, now=day1)
+            self.assertEqual(st["tokens"], 1000)
+            self.assertEqual(st["calls"], 1)
+            self.assertEqual(usage_file.stat().st_mode & 0o777, 0o600)
+            self.assertFalse(la.cloud_budget_ok(path=usage_file, limit=1000, now=day1))
+            # Next UTC day resets cleanly
+            self.assertTrue(la.cloud_budget_ok(path=usage_file, limit=1000, now=day2))
+
+    def test_cloud_spillover_env_prefers_cloud_only_when_allowed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            usage_file = Path(directory) / "cloud_usage.json"
+            os.environ["NOOBIA_CLOUD_SPILLOVER"] = "1"
+            try:
+                la.use(lynx_settings(allow_cloud_fallback=False, cloud_usage_file=usage_file))
+                self.assertEqual(la.backend(check=lambda url: True, key_reader=lambda p: "k")[3], "nexus")
+                la.use(lynx_settings(allow_cloud_fallback=True, cloud_usage_file=usage_file))
+                self.assertEqual(la.backend(check=lambda url: True, key_reader=lambda p: "k")[3], "cloud")
+            finally:
+                os.environ.pop("NOOBIA_CLOUD_SPILLOVER", None)
+
+    def test_cloud_turn_emits_loud_audit_and_records_usage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            usage_file = root / "cloud_usage.json"
+            la.use(lynx_settings(allow_cloud_fallback=True, cloud_usage_file=usage_file,
+                                 conversation_file=root / "conv.json", memory_db=None))
+            events = []
+            def fake_send(base, key, payload):
+                return {
+                    "status": "completed",
+                    "output": [{"type": "message", "content": [{"type": "output_text", "text": "Hello from cloud."}]}],
+                    "usage": {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150},
+                }
+            ans = respond("CHAT: hi", catalog=Catalog(root / "empty"),
+                          choose=lambda: ("https://api.openai.com", "gpt-5.4-mini", "k", "cloud"),
+                          send=fake_send, record=events.append)
+            self.assertEqual(ans, "Hello from cloud.")
+            kinds = [e["event"] for e in events]
+            self.assertIn("cloud_fallback_fired", kinds)
+            self.assertIn("cloud_usage", kinds)
+            self.assertEqual(la.read_cloud_usage(path=usage_file)["tokens"], 150)
 
 
 class FreeTimePicksTest(unittest.TestCase):

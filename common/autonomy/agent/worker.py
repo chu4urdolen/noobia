@@ -70,11 +70,17 @@ class WorkerSettings:
     reply_key: Path | None = None         # the Noob's Aigel key (signs replies)
     backends: list = field(default_factory=list)
     ready: dict = field(default_factory=dict)
+    allow_cloud_fallback: bool = False    # G1: explicit consent gate (default off)
+    cloud_daily_token_limit: int = 0      # 0 = track only, no local daily cutoff
+    cloud_usage_file: Path | None = None  # UTC-day token ledger written by agent.py
+    gpu_ticket_timeout_s: float = 180.0   # wait for Nexus GPU ticket before spillover
+    view_log: Path | None = None          # Noob's sense log for bounded cloud_fallback_fired notice
 
     @classmethod
     def from_noob(cls, noob) -> "WorkerSettings":
         cfg = noob.config
-        w = (cfg.get("agent") or {}).get("worker") or {}
+        a = cfg.get("agent") or {}
+        w = a.get("worker") or {}
         paths = cfg.get("paths") or {}
         s = cls(name=noob.name, backends=noob.brain_backends(private=False))
         if paths.get("jobs"):
@@ -83,9 +89,25 @@ class WorkerSettings:
             if w.get(attr):
                 setattr(s, attr, Path(w[attr]))
         for attr in ("command", "user_env", "timeout_s", "max_job_retries", "retry_delay_s",
-                     "max_event_attempts", "max_reply_retries", "ready", "replay_enabled", "replay_interval_s"):
+                     "max_event_attempts", "max_reply_retries", "ready", "replay_enabled",
+                     "replay_interval_s", "gpu_ticket_timeout_s"):
             if attr in w:
                 setattr(s, attr, w[attr])
+        if "allow_cloud_fallback" in w:
+            s.allow_cloud_fallback = bool(w["allow_cloud_fallback"])
+        elif "allow_cloud_fallback" in a:
+            s.allow_cloud_fallback = bool(a["allow_cloud_fallback"])
+        if "cloud_daily_token_limit" in w:
+            s.cloud_daily_token_limit = max(0, int(w["cloud_daily_token_limit"]))
+        elif "cloud_daily_token_limit" in a:
+            s.cloud_daily_token_limit = max(0, int(a["cloud_daily_token_limit"]))
+        if a.get("cloud_usage_file"):
+            s.cloud_usage_file = Path(a["cloud_usage_file"])
+        elif a.get("conversation_file"):
+            s.cloud_usage_file = Path(a["conversation_file"]).parent / "cloud_usage.json"
+        view = (cfg.get("logs") or {}).get("view")
+        if view:
+            s.view_log = Path(view)
         if paths.get("power_mode"):
             s.power_mode = Path(paths["power_mode"])
         if paths.get("events_db"):
@@ -190,34 +212,100 @@ def read_key(path) -> str:
     return key
 
 
-def take_gpu_ticket(timeout: float = 180.0) -> tuple[str | None, str | None, str | None]:
+def _cloud_budget_ok(now: float | None = None) -> bool:
+    s = settings()
+    if s.cloud_daily_token_limit <= 0 or not s.cloud_usage_file:
+        return True
+    today = time.strftime("%Y-%m-%d", time.gmtime(time.time() if now is None else now))
+    try:
+        data = json.loads(s.cloud_usage_file.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("date") == today:
+            return int(data.get("tokens", 0)) < s.cloud_daily_token_limit
+    except (OSError, ValueError, TypeError):
+        pass
+    return True
+
+
+def cloud_available() -> bool:
+    """True only when G1 consent gate is on, daily token cap is not hit, and a cloud key reads."""
+    s = settings()
+    if not s.allow_cloud_fallback or not _cloud_budget_ok():
+        return False
+    for b in s.backends:
+        if b.get("tier") == "cloud" and b.get("key_path"):
+            try:
+                read_key(b["key_path"])
+                return True
+            except (OSError, RuntimeError):
+                continue
+    return False
+
+
+_LAST_CLOUD_SENSE_AT = 0.0
+CLOUD_SENSE_COOLDOWN_S = 900.0
+
+
+def emit_cloud_fallback_signal(reason: str, now: float | None = None) -> None:
+    """Loud, bounded signal when a job routes to cloud fallback (G1)."""
+    global _LAST_CLOUD_SENSE_AT
+    print(json.dumps({"event": "cloud_fallback_fired", "reason": reason}), flush=True)
+    ts = time.monotonic() if now is None else now
+    if _LAST_CLOUD_SENSE_AT and (ts - _LAST_CLOUD_SENSE_AT) < CLOUD_SENSE_COOLDOWN_S:
+        return
+    _LAST_CLOUD_SENSE_AT = ts
+    view = settings().view_log
+    if not view:
+        return
+    try:
+        stamp = time.strftime("%b %d %H:%M:%S", time.localtime())
+        line = f"{stamp} {settings().name} cloud_fallback_fired: reason={reason}\n"
+        with view.open("a", encoding="utf-8") as f:
+            f.write(line)
+    except OSError:
+        pass
+
+
+def take_gpu_ticket_status(timeout: float | None = None) -> tuple[str | None, str | None, str | None, str]:
     """Take a number in Nexus's Priority GPU queue before claiming pending jobs.
 
-    Blocks cleanly until our number is called while senses and voice keep
-    accumulating in .pending. Returns (ticket, base, key) or (None, None, None)
-    when the backend does not support tickets (fail open).
+    Returns (ticket, base, key, status) where status is 'ok', 'timeout', 'unreachable', or 'none'.
     """
+    wait_s = float(settings().gpu_ticket_timeout_s if timeout is None else timeout)
     for b in settings().backends:
         tier, base, key_path = b.get("tier"), b.get("base_url", ""), b.get("key_path")
         if tier in ("nexus", "local") and base:
             root = (base[:-3] if base.endswith("/v1") else base).rstrip("/")
-            key = read_key(key_path) if key_path else ""
+            try:
+                key = read_key(key_path) if key_path else ""
+            except (OSError, RuntimeError):
+                return None, None, None, "unreachable"
             headers = {"Content-Type": "application/json"}
             if key:
                 headers["Authorization"] = "Bearer " + key
             body = json.dumps({"priority": "high", "ttl_s": 30}).encode("utf-8")
             req = urllib.request.Request(root + "/gpu/ticket", data=body, headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=timeout) as response:
+                with urllib.request.urlopen(req, timeout=wait_s) as response:
                     if response.status == 200:
                         data = json.loads(response.read().decode("utf-8"))
                         tid = data.get("ticket")
                         if isinstance(tid, str) and tid:
-                            return tid, root, key
+                            return tid, root, key, "ok"
+            except TimeoutError:
+                return None, None, None, "timeout"
+            except urllib.error.URLError as exc:
+                if isinstance(getattr(exc, "reason", None), TimeoutError):
+                    return None, None, None, "timeout"
+                return None, None, None, "unreachable"
             except Exception:
-                return None, None, None
-            return None, None, None
-    return None, None, None
+                return None, None, None, "unreachable"
+            return None, None, None, "none"
+    return None, None, None, "none"
+
+
+def take_gpu_ticket(timeout: float | None = None) -> tuple[str | None, str | None, str | None]:
+    """Backwards-compatible wrapper returning (ticket, base, key)."""
+    return take_gpu_ticket_status(timeout=timeout)[:3]
 
 
 def release_gpu_ticket(ticket: str | None, base: str | None, key: str | None) -> None:
@@ -254,11 +342,9 @@ def inference_ready() -> bool:
             except RuntimeError:
                 return False
         elif tier == "cloud" and key_path:
-            try:
-                read_key(key_path)
+            if cloud_available():
                 return True
-            except (OSError, RuntimeError):
-                continue
+            continue
     return False
 
 
@@ -384,7 +470,7 @@ def _mark(path: Path):
     return (path.stat().st_mtime_ns, path.stat().st_size) if path.is_file() else (0, 0)
 
 
-def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key=None):
+def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key=None, cloud_spillover=False):
     global current
     print(json.dumps({"event": "job_started", "job_id": job_id}), flush=True)
     try:
@@ -400,6 +486,10 @@ def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key
                 env["NOOBIA_GPU_TICKET"] = str(gpu_ticket)
             else:
                 env.pop("NOOBIA_GPU_TICKET", None)
+            if cloud_spillover:
+                env["NOOBIA_CLOUD_SPILLOVER"] = "1"
+            else:
+                env.pop("NOOBIA_CLOUD_SPILLOVER", None)
             ledger_path = settings().action_ledger or (Path(queue.root).parent / "action_ledger.sqlite3")
             env["NOOBIA_ACTION_LEDGER"] = str(ledger_path)
             current = subprocess.Popen(agent_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -553,16 +643,23 @@ def main():
             continue
         # Take a number in Nexus's Priority GPU queue first: while we wait for our
         # number, senses and voice keep piling up in .pending for ONE fresh turn.
-        ticket, t_base, t_key = take_gpu_ticket()
+        ticket, t_base, t_key, t_status = take_gpu_ticket_status()
         if stopping:
             release_gpu_ticket(ticket, t_base, t_key)
             break
+        cloud_spillover = False
+        if t_status == "timeout" and cloud_available():
+            cloud_spillover = True
+            emit_cloud_fallback_signal("gpu_ticket_timeout")
+        elif t_status == "unreachable" and cloud_available():
+            emit_cloud_fallback_signal("nexus_unavailable")
         job = queue.claim_next()
         if job is None:
             release_gpu_ticket(ticket, t_base, t_key)
             time.sleep(2)
             continue
-        run_job(queue, *job, gpu_ticket=ticket, ticket_base=t_base, ticket_key=t_key)
+        run_job(queue, *job, gpu_ticket=ticket, ticket_base=t_base, ticket_key=t_key,
+                cloud_spillover=cloud_spillover)
 
 
 if __name__ == "__main__":

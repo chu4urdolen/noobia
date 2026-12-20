@@ -36,6 +36,12 @@ import status as dushich_status  # noqa: E402
 OLLAMA = "http://127.0.0.1:11434"
 INTERVAL_S = 2.0
 HISTORY_POINTS = 300                 # 10 minutes at 2 s
+HISTORY_FILE = Path(os.environ.get(
+    "NOOBIA_GPU_HISTORY_FILE",
+    str(Path.home() / ".local" / "state" / "noobia" / "gpu_history.json"),
+))
+HISTORY_SAVE_EVERY_S = 10.0
+HISTORY_MAX_AGE_S = 900.0            # drop points older than 15 min on load
 RECENT_WINDOW_MIN = 10
 JOURNAL_EVERY_S = 10.0
 GENERATION_ENDPOINTS = ("/api/chat", "/api/generate", "/api/embed", "/api/embeddings",
@@ -164,16 +170,51 @@ def read_line() -> tuple[list[dict], dict]:
 class Sampler:
     """Collects a snapshot every INTERVAL_S seconds in a daemon thread."""
 
-    def __init__(self, interval: float = INTERVAL_S):
+    def __init__(self, interval: float = INTERVAL_S, history_file: Path | None = HISTORY_FILE):
         self.interval = interval
+        self.history_file = Path(history_file) if history_file else None
         self.lock = threading.Lock()
         self.history = {k: deque(maxlen=HISTORY_POINTS)
                         for k in ("t", "util", "power", "mem", "temp", "queue")}
         self.snapshot: dict = {"ready": False}
         self._recent = summarize_requests([])
         self._recent_at = 0.0
+        self._saved_at = 0.0
         self._stop = threading.Event()
+        self._load_history()
         self.thread = threading.Thread(target=self._run, name="ollama-sampler", daemon=True)
+
+    def _load_history(self) -> None:
+        if not self.history_file:
+            return
+        try:
+            raw = json.loads(self.history_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(raw, dict) or not isinstance(raw.get("t"), list):
+            return
+        cutoff = time.time() - HISTORY_MAX_AGE_S
+        keys = tuple(self.history.keys())
+        n = min(len(raw.get(k, [])) for k in keys if isinstance(raw.get(k), list))
+        if n <= 0:
+            return
+        for i in range(max(0, n - HISTORY_POINTS), n):
+            t_val = raw["t"][i]
+            if not isinstance(t_val, (int, float)) or t_val < cutoff:
+                continue
+            for k in keys:
+                self.history[k].append(raw[k][i])
+
+    def _save_history(self, data: dict) -> None:
+        if not self.history_file:
+            return
+        try:
+            self.history_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.history_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=True), encoding="utf-8")
+            os.replace(tmp, self.history_file)
+        except OSError:
+            pass
 
     def start(self) -> "Sampler":
         self.thread.start()
@@ -212,6 +253,12 @@ class Sampler:
                 "recent": self._recent,
                 "history": {k: list(v) for k, v in h.items()},
             }
+            should_save = (now - self._saved_at) >= HISTORY_SAVE_EVERY_S
+            hist_copy = self.snapshot["history"] if should_save else None
+            if should_save:
+                self._saved_at = now
+        if hist_copy is not None:
+            self._save_history(hist_copy)
         return self.snapshot
 
     def current(self) -> dict:

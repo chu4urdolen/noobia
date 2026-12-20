@@ -456,7 +456,12 @@ class Handler(BaseHTTPRequestHandler):
                     pass
             req_priority = priority_for_client(self.client_address[0], req_priority)
             ticket = ARBITER.reserve_ticket(req_priority, ttl_s=ttl_s)
-            self.json_reply(200, {"ok": True, "ticket": ticket, "priority": req_priority, "ttl_s": ttl_s})
+            try:
+                self.json_reply(200, {"ok": True, "ticket": ticket, "priority": req_priority, "ttl_s": ttl_s})
+                self.wfile.flush()
+            except OSError:
+                ARBITER.release_ticket(ticket)
+                raise
             return
         if path not in ALLOWED_POST:
             self.json_reply(404, {"error": "not found"})

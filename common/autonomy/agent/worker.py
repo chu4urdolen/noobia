@@ -618,6 +618,7 @@ def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key
             record_thought(text, written_by_tool)
     finally:
         current = None
+        release_gpu_ticket(gpu_ticket, ticket_base, ticket_key)
 
 
 def agent_response_headers(payload: bytes, key_path=None) -> dict:

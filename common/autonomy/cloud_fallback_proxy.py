@@ -211,6 +211,25 @@ class FallbackRouter:
             return None, "unreachable"
         return None, "unreachable"
 
+    def release_nexus_ticket(self, ticket: str | None) -> None:
+        if not ticket:
+            return
+        base = str(self.nexus.get("base_url") or "").rstrip("/")
+        if not base:
+            return
+        root = base[:-3] if base.endswith("/v1") else base
+        try:
+            key = read_key(self.nexus.get("key_path")) if self.nexus.get("key_path") else str(self.nexus.get("key") or "")
+        except (OSError, RuntimeError):
+            key = ""
+        headers = {"Authorization": "Bearer " + key} if key else {}
+        req = urllib.request.Request(f"{root}/gpu/ticket/{ticket}", headers=headers, method="DELETE")
+        try:
+            with urllib.request.urlopen(req, timeout=3):
+                pass
+        except Exception:
+            pass
+
     def eligible_clouds(self, want_provider: str = "") -> list[dict[str, Any]]:
         if not self.allow_cloud:
             return []
@@ -340,6 +359,8 @@ def make_handler(router: FallbackRouter):
                     except Exception as exc:
                         router.audit({"event": "nexus_failed", "error": str(exc)[:200]})
                         reason = "nexus_error"
+                    finally:
+                        router.release_nexus_ticket(ticket)
                 else:
                     reason = "gpu_ticket_timeout" if status == "timeout" else "nexus_unavailable"
 

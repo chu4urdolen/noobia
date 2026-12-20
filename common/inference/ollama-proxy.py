@@ -457,6 +457,10 @@ class Handler(BaseHTTPRequestHandler):
             req_priority = priority_for_client(self.client_address[0], req_priority)
             ticket = ARBITER.reserve_ticket(req_priority, ttl_s=ttl_s)
             try:
+                readable, _, _ = select.select([self.connection], [], [], 0)
+                if readable and self.connection.recv(1, socket.MSG_PEEK) == b"":
+                    ARBITER.release_ticket(ticket)
+                    return
                 self.json_reply(200, {"ok": True, "ticket": ticket, "priority": req_priority, "ttl_s": ttl_s})
                 self.wfile.flush()
             except OSError:

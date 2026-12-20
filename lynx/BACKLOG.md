@@ -62,9 +62,9 @@ Capability classes:
 | LNX-17 | Network anomaly detection | A | **Gwyn** (from Banshee) — done, live: netwatch `anomaly` (gateway MAC, ARP conflict, DNS change, neighbour crowd) |
 | LNX-18 | Bluetooth and BLE discovery | A | **Gwyn** (from Banshee) — built (`lynx-netintel ble-scan`); BLOCKED: kernel mgmt Start Discovery returns 0x0D (invalid parameters) for LE and interleaved, 0x00 for BR/EDR; BlueZ shows it as InProgress. LE scanning through the custom H4 relay (lynx-bt-hciuart) needs Aria |
 | LNX-19 | WiFi and cellular routing configuration | O | **Gwyn** (from Aria, Tom 2026-11-25) |
-| LNX-20 | Connection continuity and session recovery | I | **Gwyn** (from Aria, Tom 2026-11-25) |
+| LNX-20 | Connection continuity and session recovery | I | **Gwyn** (from Aria, Tom 2026-11-25) — triaged 2026-12-21 (#1834): mostly done as NA-14 (events captured -> delivered -> acked, live 2026-12-10) and wakecheck (she hears she woke up). Left: re-delivery of delivered-but-unacked events after a restart, and her wish (commission 'interrupt'): to be told honestly what she missed while off. Owner Gwyn |
 | LNX-21 | Encrypted tunnel to Noobia | I | **Gwyn** (from Aria, Tom 2026-11-25) — done live 2026-11-25 23:58 (LAN trial, Tom attending): wg-lynx 10.77.0.2 <-> Nexus 10.77.0.1:51821, ping ~3 ms; runtime only (gone on reboot); persistence and routing Nexus traffic through it = later (LNX-56) |
-| LNX-22 | Direct Noob-to-Noob mesh communication | I | **Gwyn** (from Aria, Tom 2026-11-25) |
+| LNX-22 | Direct Noob-to-Noob mesh communication | I | **Gwyn** (from Aria, Tom 2026-11-25) — triaged 2026-12-21 (#1834): at home Forge talk carries every Noob's words (NRP 4243 live contacts, SSH 2222 fallback). Away from home it becomes the guarded VPS relay (#1176, Banshee). Parked: no direct mesh until a Noob needs one without Nexus |
 | LNX-23 | Mobile hotspot configuration | O | **Gwyn** (from Aria, Tom 2026-11-25) |
 | LNX-24 | Bluetooth tethering configuration | O | **Gwyn** (from Aria, Tom 2026-11-25) |
 | LNX-25 | Network tool authorization enforcement | I | **Gwyn** — done, live (b9e5f62) |
@@ -97,13 +97,13 @@ All senses are observational and classified as A.
 | LNX-40 | Bluetooth visualization | A | **Gwyn** — done (RADIO: Bluetooth) |
 | LNX-41 | Network topology visualization | A | **Gwyn** — done (RADIO: network map) |
 | LNX-42 | Live network activity visualization | A | **Gwyn** — done (RADIO: live traffic) |
-| LNX-43 | Bee's Singularity Map integration | I | **TODO** (Tom, 2026-11-25). Bee: BT-tethered NanoPi NEO Air 2 field agent, github `chu4urdolen/bee` (Wi-Fi + GPS into `singularity.db`, fog-circle map). Idea: Lynx tethers Bee, sends GNSS fixes to Bee's `/gps`, RADIO shows Bee's map summary. Needs Lynx GNSS first |
+| LNX-43 | Bee's Singularity Map integration | I | **TODO** (Tom, 2026-11-25; triaged 2026-12-21, #1834: waits for her GNSS day #1839 and for Bee's hardware and route, still undocumented; owner after GNSS: Gwyn). Bee: BT-tethered NanoPi NEO Air 2 field agent, github `chu4urdolen/bee` (Wi-Fi + GPS into `singularity.db`, fog-circle map). Idea: Lynx tethers Bee, sends GNSS fixes to Bee's `/gps`, RADIO shows Bee's map summary. Needs Lynx GNSS first |
 
 ### E. Independent operation
 
 | ID | Feature task | Class | Owner |
 | --- | --- | --- | --- |
-| LNX-44 | On-device offline intelligence | I | **Gwyn** (from Aria, Tom 2026-11-25) |
+| LNX-44 | On-device offline intelligence | I | **Gwyn** (from Aria, Tom 2026-11-25) — triaged 2026-12-21 (#1834): parked. A model on the phone costs RAM and heat (Principle 10); her cloud fallback chain (Banshee, 2026-12-20) now covers Nexus being away. Revisit when she goes outside without a network |
 | LNX-45 | Offline event journal and synchronization | I | **Gwyn** (from Aria, Tom 2026-11-25) |
 | LNX-46 | Remote inference failover | I | **Gwyn** (from Aria, Tom 2026-11-25) |
 | LNX-47 | Reflex inference priority | I | **Gwyn** — measured (docs/LNX-47-REFLEX-PRIORITY). Tom 2026-11-25: for now Lynx runs while Dushich is not running; no model change |
@@ -153,16 +153,16 @@ These tasks focus on threats originating from other phones and ordinary network-
 | LNX-79 | Malformed packet protection | I | **Gwyn** (from Aria, Tom 2026-11-25) — done live 2026-11-25 23:50: 7 sysctls (kptr/dmesg restrict, bpf=2, redirects off all/default/wlan0, rp_filter=2), confirmed; runtime only; disable: lynx-sysctl-trial disable |
 | LNX-80 | Malicious SMS filtering | I | **Gwyn** (from Aria, Tom 2026-11-25) |
 | LNX-81 | Incoming call abuse protection | I | **Gwyn** (from Aria, Tom 2026-11-25) |
-| LNX-82 | Noob identity authentication | I | **Gwyn** (from Aria, Tom 2026-11-25) |
-| LNX-83 | Replay attack protection | I | **Gwyn** (from Aria, Tom 2026-11-25) |
+| LNX-82 | Noob identity authentication | I | **Gwyn** (from Aria, Tom 2026-11-25) — done (triaged 2026-12-21, #1834): Nexus<->Lynx NRP/1 is HMAC-authenticated with a per-connection challenge (lynx_ble_auth.Authenticator, lynx-noobd --nexus-key-file /etc/lynx/nrp-nexus.key, live); SSH routes are key-only and host-pinned |
+| LNX-83 | Replay attack protection | I | **Gwyn** (from Aria, Tom 2026-11-25) — done (triaged 2026-12-21, #1834): the same NRP/1 auth binds every frame to the connection's challenge and a rising sequence; a repeated sequence is refused ('replayed ... sequence') |
 | LNX-84 | API authentication and rate limiting | I | **Gwyn** (from Aria, Tom 2026-11-25) |
-| LNX-85 | DNS manipulation protection | I | **Gwyn** (from Aria, Tom 2026-11-25) |
+| LNX-85 | DNS manipulation protection | I | **Aria** (DNS is hers) — triaged 2026-12-21 (#1834): DNS-over-TLS proof passed, not live; needs a packet, review and Lynx's yes |
 | LNX-86 | Network credential protection | I | **Gwyn** (from Aria, Tom 2026-11-25) — done live 2026-11-25 23:36: Wi-Fi credential in the config audit (7f973d99) |
 | LNX-87 | Security configuration audit tool | O | **Gwyn** — done (config audit); hardening for Aria |
 | LNX-88 | Read-only agent security diagnostic tool | A | **Gwyn** — done, live (lynx_security_status) |
 | LNX-89 | Authorized security regression testing suite | O | **Gwyn** — done (regression suite, 15/15) |
 | LNX-90 | Security event reporting to Aigel | I | **Gwyn** (from Banshee) — covered by design: security lines ride the autonomy route to Aigel when Tom re-enables Aigel (signed replies = LNX-84); journal /var/log/lynx/security.jsonl meanwhile |
-| LNX-91 | Security incident synchronization with Argus | I | **Gwyn** (from Aria, Tom 2026-11-25) |
+| LNX-91 | Security incident synchronization with Argus | I | **Gwyn** (from Aria, Tom 2026-11-25) — triaged 2026-12-21 (#1834): not started. Argus's Watcher (1.1/1.2/1.R) now exists to receive it; design with Argus and Lynx (what she shares is hers to decide: commission 'consult') |
 | LNX-92 | Cellular inbound reachability assessment | O | **Gwyn** (from Aria, Tom 2026-11-25) |
 | LNX-93 | Upstream DDoS mitigation assessment | O | **Gwyn** (from Aria, Tom 2026-11-25) — assessed: no public cellular/WAN endpoint yet; reassess if one is exposed (forge #481) |
 | LNX-94 | Firewall configuration rollback protection | I | **Gwyn** (from Aria, Tom 2026-11-25) — done live: 120 s Lynx-local rollback timer proven in tests; confirmed from a new session |

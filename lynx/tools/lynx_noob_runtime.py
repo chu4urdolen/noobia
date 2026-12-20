@@ -15,6 +15,7 @@ import signal
 import socket
 import struct
 import subprocess
+import threading
 import time
 
 from lynx_hardware import inventory as hardware_inventory
@@ -29,6 +30,11 @@ DISPLAY = Path("/var/lib/lynx-display")
 MEDIA = Path("/run/lynx/media.sock")
 AGENT_TOOLS = Path("/usr/local/share/lynx/agent-tools")
 AGENT_JOBS = Path("/var/lib/lynx-agent/jobs")
+CAMERA_PHOTO = Path("/usr/local/bin/lynx-camera-photo")       # her own photo tool (cause=self)
+SPEECH = Path("/usr/local/bin/lynx-speech")                    # her own voice
+NRP_RUN = Path(os.environ.get("LYNX_NRP_RUN", "/run/lynx/nrp"))  # results of background natives
+SENSES_COMMON = Path(os.environ.get("LYNX_SENSES_ROOT", "/usr/local/lib/noobia/senses")) / "common"
+TEXT_PARTS_MAX = 20000   # characters gathered by TEXT_PART: a whole letter (Principle 11)
 QUEUE_HEALTH_ISSUES = {
     'queue_unavailable', 'queue_not_private', 'entry_unreadable',
     'unexpected_entry', 'entry_not_private', 'queue_unreadable',
@@ -54,6 +60,18 @@ def agent_job_queue():
     # while this optional service is absent from a development checkout.
     from lynx_agent_queue import JobQueue
     return JobQueue(AGENT_JOBS)
+
+
+def note_parts(words, size=280):
+    """Split words into sense-line parts at spaces where possible; together they are the whole text."""
+    words = re.sub(r"\s+", " ", words).strip()
+    parts = []
+    while len(words) > size:
+        cut = words.rfind(" ", 0, size + 1)
+        cut = cut if cut > size // 2 else size
+        parts.append(words[:cut].strip())
+        words = words[cut:].strip()
+    return parts + ([words] if words else [])
 
 
 def i32(value):
@@ -648,6 +666,8 @@ class Runtime:
         self.optical_cache = {}
         self.fusion_cache = {}
         self.touch = TouchInput()
+        self.parts = []            # TEXT_PART: words longer than one call, gathered in order
+        self.photo = None          # the one background photo: {"proc", "out", "started"}
         self.register()
 
     def register(self):
@@ -729,6 +749,13 @@ class Runtime:
         reg(395, "MIC_LEVEL", self.mic_level)
         reg(396, "FLASH_PULSE", self.flash_pulse)
         reg(397, "FLASH_STOP", self.flash_stop)
+        # Her programs' own photo, voice and notes (forge #1841); each waits for her yes.
+        reg(398, "CAMERA_CAPTURE", self.camera_capture)
+        reg(399, "CAMERA_RESULT", self.camera_result)
+        reg(400, "TEXT_PART", self.text_part)
+        reg(401, "SPEAK", self.speak)
+        reg(402, "SPEAK_STOP", self.speak_stop)
+        reg(403, "AGENT_NOTIFY", self.agent_notify)
         reg(510, "AGENT_SUBMIT", self.agent_submit)
         reg(511, "AGENT_STATUS", self.agent_status)
         reg(512, "AGENT_CANCEL", self.agent_cancel)
@@ -868,6 +895,116 @@ class Runtime:
                 return 1, f'tool={name} completed=1'
 
             self.registry.add(ident, name, invoke)
+
+    # -- her programs' own photo, voice and notes (forge #1841) -------------------------
+    def text_part(self, numbers, text):
+        """Gather words longer than one call (255 bytes); SPEAK or AGENT_NOTIFY use them up.
+        TEXT_PART 0 clears what is gathered. Nothing is ever cut: past 20000 characters it refuses."""
+        if numbers == [0] and not text:
+            self.parts = []
+            return 0, "parts=0 cleared=1"
+        if numbers or not text:
+            raise NativeError("usage: text of one part (or number 0 alone to clear)")
+        if sum(map(len, self.parts)) + len(text) > TEXT_PARTS_MAX:
+            raise NativeError("over 20000 characters gathered: speak or notify them first")
+        self.parts.append(text)
+        return len(self.parts), f"parts={len(self.parts)} chars={sum(map(len, self.parts))}"
+
+    def take_words(self, text):
+        words = "".join(self.parts) + text
+        self.parts = []
+        return words
+
+    def speak(self, numbers, text):
+        """Say the gathered parts and this text in her own voice; returns at once."""
+        if numbers:
+            raise NativeError("usage: text (gather longer words first with TEXT_PART)")
+        words = self.take_words(text).strip()
+        if not words:
+            raise NativeError("nothing to say")
+        try:
+            proc = subprocess.Popen(["/usr/bin/python3", str(SPEECH)], stdin=subprocess.PIPE,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    start_new_session=True)
+            proc.stdin.write(words.encode("utf-8"))
+            proc.stdin.close()
+        except OSError as exc:
+            raise NativeError("voice unavailable") from exc
+        threading.Thread(target=proc.wait, daemon=True).start()   # reaped, never a zombie
+        return len(words), f"chars={len(words)} started=1"
+
+    @staticmethod
+    def speak_stop(numbers, text):
+        no_args(numbers, text)
+        try:
+            result = subprocess.run(["/usr/bin/python3", str(SPEECH), "--stop"],
+                                    capture_output=True, timeout=5, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise NativeError("voice stop unavailable") from exc
+        return int(result.returncode == 0), f"stopped={int(result.returncode == 0)}"
+
+    def camera_capture(self, numbers, text):
+        """Start one photo with her own tool (both cameras, Nexus names what is seen)."""
+        no_args(numbers, text)
+        if self.photo and self.photo["proc"].poll() is None:
+            return 0, "busy=1 (one photo at a time; read CAMERA_RESULT)"
+        try:
+            NRP_RUN.mkdir(parents=True, exist_ok=True, mode=0o700)
+            out = NRP_RUN / "camera.json"
+            out.unlink(missing_ok=True)
+            handle = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            proc = subprocess.Popen(["/usr/bin/python3", str(CAMERA_PHOTO)], stdin=subprocess.PIPE,
+                                    stdout=handle, stderr=subprocess.DEVNULL, start_new_session=True)
+            os.close(handle)
+            proc.stdin.write(b"{}")
+            proc.stdin.close()
+        except OSError as exc:
+            raise NativeError("camera unavailable") from exc
+        self.photo = {"proc": proc, "out": out, "started": time.monotonic()}
+        return 1, "started=1"
+
+    def camera_result(self, numbers, text):
+        """0 while the photo is on its way; 1 with what she sees; an error if it failed."""
+        no_args(numbers, text)
+        if not self.photo:
+            raise NativeError("no photo started")
+        proc = self.photo["proc"]
+        if proc.poll() is None:
+            if time.monotonic() - self.photo["started"] > 180:
+                proc.kill()
+                proc.wait()
+                raise NativeError("photo took over 180 s and was stopped")
+            return 0, f"waiting=1 seconds={int(time.monotonic() - self.photo['started'])}"
+        try:
+            result = json.loads(self.photo["out"].read_text())
+        except (OSError, ValueError) as exc:
+            raise NativeError("photo failed") from exc
+        if not result.get("ok"):
+            raise NativeError("photo failed")
+        seen = re.sub(r"[^ -~]", "?", str(result.get("you_see") or "nothing named"))[:160]
+        return len(result.get("objects") or []), f"objects={len(result.get('objects') or [])} seen={seen}"
+
+    def agent_notify(self, numbers, text):
+        """A note from her program to her: one line in her senses (sense 'vm', event 'notify').
+        Number = priority 1 (most urgent) .. 5; her patterns decide what wakes her."""
+        if len(numbers) != 1 or not 1 <= numbers[0] <= 5:
+            raise NativeError("usage: priority(1..5) and text")
+        words = self.take_words(text).strip()
+        if not words:
+            raise NativeError("nothing to say")
+        try:
+            import sys
+            if str(SENSES_COMMON) not in sys.path:
+                sys.path.insert(0, str(SENSES_COMMON))
+            from lynx_senses_lib import emit_line, import_sense   # type: ignore
+            sense = import_sense()
+            chunks = note_parts(words)
+            for i, chunk in enumerate(chunks, 1):     # a sense line holds 300 characters: parts, never cut
+                fields = {"cause": "self"} if len(chunks) == 1 else {"cause": "self", "part": f"{i}/{len(chunks)}"}
+                emit_line(sense, numbers[0], "vm", "notify", fields=fields, text=chunk)
+        except Exception as exc:  # noqa: BLE001 - her sense log is the only route; report honestly
+            raise NativeError("senses unavailable") from exc
+        return numbers[0], f"sent=1 chars={len(words)} parts={len(chunks)}"
 
     @staticmethod
     def hardware_status(args, text, device):

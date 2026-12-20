@@ -248,5 +248,91 @@ class RuntimeTest(unittest.TestCase):
             self.assertIn("ERR NATIVE_ERROR", runtime.dispatch("NRP/1 4 CALL FUSION_X 72"))
 
 
+class OwnNativesTest(unittest.TestCase):
+    """Her programs' own photo, voice and notes (forge #1841), with fake tools."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.heard = self.root / "heard.txt"
+        speech = self.root / "speech.py"
+        speech.write_text("import sys\nopen(%r, 'a').write(sys.stdin.read() if sys.argv[1:] != ['--stop'] else 'STOP')\n" % str(self.heard))
+        photo = self.root / "photo.py"
+        photo.write_text("import json,sys,time\nsys.stdin.read(); time.sleep(0.3)\n"
+                         "print(json.dumps({'ok': True, 'you_see': 'cat, laptop', 'objects': [1, 2]}))\n")
+        for name, value in (("SPEECH", speech), ("CAMERA_PHOTO", photo), ("NRP_RUN", self.root / "run")):
+            patcher = patch.object(lynx_noob_runtime, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.runtime = Runtime()
+
+    def call(self, line):
+        return self.runtime.dispatch("NRP/1 1 " + line)
+
+    def wait_for(self, path, timeout=5):
+        end = time.time() + timeout
+        while time.time() < end and not (path.exists() and path.read_text()):
+            time.sleep(0.05)
+        return path.read_text() if path.exists() else ""
+
+    def test_caps_lists_the_new_natives(self):
+        caps = self.call("CAPS")
+        for name in ("398:CAMERA_CAPTURE", "399:CAMERA_RESULT", "400:TEXT_PART", "401:SPEAK",
+                     "402:SPEAK_STOP", "403:AGENT_NOTIFY"):
+            self.assertIn(name, caps)
+
+    def test_long_words_are_spoken_whole_in_parts(self):
+        part = "a" * 200
+        self.assertIn("parts=1", self.call("CALL_TEXT TEXT_PART " + part))
+        self.assertIn("parts=2", self.call("CALL_TEXT TEXT_PART " + part))
+        self.assertIn("started=1", self.call("CALL_TEXT SPEAK  and the end."))
+        self.assertEqual(self.wait_for(self.heard), part + part + " and the end.")
+        self.assertEqual(self.runtime.parts, [])
+
+    def test_parts_never_exceed_a_letter_and_can_be_cleared(self):
+        for _ in range(78):
+            self.call("CALL_TEXT TEXT_PART " + "b" * 255)
+        self.assertIn("ERR NATIVE_ERROR", self.call("CALL_TEXT TEXT_PART " + "b" * 255))
+        self.assertIn("cleared=1", self.call("CALL TEXT_PART 0"))
+        self.assertEqual(self.runtime.parts, [])
+
+    def test_photo_runs_in_the_background_and_one_at_a_time(self):
+        self.assertIn("started=1", self.call("CALL CAMERA_CAPTURE"))
+        self.assertIn("busy=1", self.call("CALL CAMERA_CAPTURE"))
+        self.assertIn("waiting=1", self.call("CALL CAMERA_RESULT"))
+        end = time.time() + 5
+        reply = ""
+        while time.time() < end:
+            reply = self.call("CALL CAMERA_RESULT")
+            if "waiting" not in reply:
+                break
+            time.sleep(0.1)
+        self.assertIn("value=2 detail=objects=2 seen=cat, laptop", reply)
+
+    def test_result_before_any_photo_is_an_honest_error(self):
+        self.assertIn("ERR NATIVE_ERROR", self.call("CALL CAMERA_RESULT"))
+
+    def test_notify_goes_to_her_senses_in_parts(self):
+        lines = []
+
+        def emit_line(sense, p, name, event, fields=None, text=""):
+            lines.append((p, name, event, fields, text))
+            return "x"
+        fake = SimpleNamespace(emit_line=emit_line, import_sense=lambda: None)
+        with patch.dict("sys.modules", {"lynx_senses_lib": fake}):
+            self.call("CALL_TEXT TEXT_PART " + "word " * 50)
+            self.call("CALL_TEXT TEXT_PART " + "word " * 50)
+            reply = self.call("CALL_MIXED AGENT_NOTIFY 2 " + '"' + "the light changed" + '"')
+        self.assertIn("value=2", reply)
+        self.assertGreater(len(lines), 1)
+        self.assertEqual({(l[0], l[1], l[2]) for l in lines}, {(2, "vm", "notify")})
+        self.assertEqual(" ".join(l[4] for l in lines), ("word " * 100).strip() + " the light changed")
+        self.assertEqual(lines[0][3]["part"], f"1/{len(lines)}")
+
+    def test_notify_needs_a_priority_from_one_to_five(self):
+        self.assertIn("ERR NATIVE_ERROR", self.call("CALL_MIXED AGENT_NOTIFY 9 \"hi\""))
+
+
 if __name__ == "__main__":
     unittest.main()

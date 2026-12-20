@@ -57,6 +57,12 @@ with no VM running and no thread or sequence active.
 | 395 | `MIC_LEVEL` | none | One-second level-only capture; integer value is late RMS × 100, external acoustic response unverified |
 | 396 | `FLASH_PULSE` | `duration_ms` | Bounded 20–100 ms torch request with health gate, cooldown, and OFF verification; visual light unconfirmed |
 | 397 | `FLASH_STOP` | none | Request OFF and report if the loaded driver verified it |
+| 398 | `CAMERA_CAPTURE` | none | Start one photo in the background with her own `lynx-camera-photo` (both cameras, Nexus names what is seen, logged cause=self); `busy=1` while one is running (forge #1841, waits for Lynx's yes) |
+| 399 | `CAMERA_RESULT` | none | `value=0 waiting=1` while on its way; then value = objects seen, `seen=` their names; stopped after 180 s |
+| 400 | `TEXT_PART` | ASCII part | Gather words longer than one 255-byte call, in order, up to 20000 characters (Principle 11); `TEXT_PART 0` clears them |
+| 401 | `SPEAK` | ASCII text | Say the gathered parts plus this text in her own voice (`lynx-speech`), returning at once |
+| 402 | `SPEAK_STOP` | none | `lynx-speech --stop` |
+| 403 | `AGENT_NOTIFY` | `priority(1..5)` and ASCII text (`CALL_MIXED`) | A note from her program to her: `vm notify` lines in her senses (cause=self), split into numbered parts at 280 characters, never cut; her patterns decide what wakes her |
 
 `CAMERA_STATUS` is inventory only: bound sensors and ISP processing nodes do
 not establish a capture stream. The flashlight boot service is staged but

@@ -17,7 +17,7 @@ import lynx_camera_photo as photo  # noqa: E402
 class PhotoTest(unittest.TestCase):
     def run_main(self, look_result, stdin="{}"):
         lines = []
-        with mock.patch.object(photo.frame, "look", lambda wait_s, camera="back": look_result), \
+        with mock.patch.object(photo.frame, "look", lambda wait_s, camera="back", intentional=False: look_result), \
                 mock.patch("lynx_senses_lib.emit_line",
                            lambda s, p, sn, ev, fields=None, text="", dry_run=False:
                            lines.append((p, sn, ev, dict(fields or {}), text)) or "line"), \
@@ -30,8 +30,9 @@ class PhotoTest(unittest.TestCase):
         objs = [{"label": "cat", "confidence": 0.91}, {"label": "cell_phone", "confidence": 0.6}]
         calls = []
 
-        def fake_look(wait_s, camera="back"):
+        def fake_look(wait_s, camera="back", intentional=False):
             calls.append(camera)
+            self.assertTrue(intentional)
             return {"ok": True, "camera": camera, "objects": objs,
                     "items": "cat(0.91)/cell_phone(0.60)",
                     "labels": ["cat", "cell_phone"]}
@@ -79,6 +80,25 @@ class PhotoTest(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertIn("not prepared", out["error"])
         self.assertEqual(lines, [])
+
+    def test_requested_look_returns_caption_and_partial_failure(self):
+        def fake_look(wait_s, camera="back", intentional=False):
+            self.assertTrue(intentional)
+            if camera == "front":
+                return {"ok": False, "error": "front sensor unavailable"}
+            return {"ok": True, "camera": camera, "objects": [],
+                    "caption": "A lamp glows on a desk.", "labels": [], "items": ""}
+        with mock.patch.object(photo.frame, "look", fake_look), \
+                mock.patch("lynx_senses_lib.emit_line", return_value="line"), \
+                mock.patch("sys.stdin", io.StringIO("{}")), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out_buf:
+            code = photo.main()
+        out = json.loads(out_buf.getvalue())
+        self.assertEqual(code, 0)
+        self.assertIn("A lamp glows", out["you_see"])
+        self.assertIn("front sensor unavailable", out["you_see"])
+        self.assertEqual(out["rear"]["caption"], "A lamp glows on a desk.")
+        self.assertEqual(out["front"]["error"], "front sensor unavailable")
 
 
 if __name__ == "__main__":

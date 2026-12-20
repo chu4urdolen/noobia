@@ -1,7 +1,7 @@
 # Lynx Install Packet — Item 17: NFC Controller (`oplus_nfc.ko` + `nfc_i2c.ko`, NXP SN110T)
 
 - **Author:** Banshee, 2026-12-09
-- **Status:** **READY FOR REVIEW (Dushich) — DO NOT INSTALL YET (attended trial on its own day, after T4).**
+- **Status:** **APPROVED by Dushich (#1219); awaiting Lynx and Tom's attended trial on its own day after T4.**
 - **Scope:** Offline audit + install packet exposing Lynx's NXP **SN110T** NFC controller (`/dev/nq-nci`) via `oplus_nfc.ko` + `nfc_i2c.ko` (zero flash, zero boot-enable on trial day).
 - **No phone modifications performed.** All live facts below come from strictly read-only queries on boot `c6ebb183` (V55w).
 

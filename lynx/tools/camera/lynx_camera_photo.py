@@ -59,24 +59,38 @@ def main() -> int:
 
             def _async_look():
                 if camera in ("both", "dual", "all"):
-                    res_front = frame.look(wait_s=10.0, camera="front")
-                    res_rear = frame.look(wait_s=10.0, camera="wide" if "wide" in frame.CAMERAS else "back")
+                    with frame.intentional_look():
+                        res_front = frame.look(wait_s=10.0, camera="front", intentional=True)
+                        res_rear = frame.look(wait_s=10.0, camera="wide" if "wide" in frame.CAMERAS else "back", intentional=True)
+                    if not res_front.get("ok") and not res_rear.get("ok"):
+                        raise RuntimeError("both cameras failed: front=" +
+                                           str(res_front.get("error", "unknown")) + "; rear=" +
+                                           str(res_rear.get("error", "unknown")))
                     parts = []
                     if res_front.get("ok"):
                         log_self_look(res_front)
+                        if res_front.get("caption"):
+                            parts.append("in front: " + res_front["caption"])
                         f_labels = [o["label"].replace("_", " ") for o in res_front.get("objects", [])]
                         f_clean = ", ".join(dict.fromkeys(frame.clean_label(l).replace("_", " ") for l in f_labels))
                         if f_clean:
                             parts.append(f"in front: {f_clean}")
                     if res_rear.get("ok"):
                         log_self_look(res_rear)
+                        if res_rear.get("caption"):
+                            parts.append("in back: " + res_rear["caption"])
                         r_labels = [o["label"].replace("_", " ") for o in res_rear.get("objects", [])]
                         r_clean = ", ".join(dict.fromkeys(frame.clean_label(l).replace("_", " ") for l in r_labels))
                         if r_clean:
                             parts.append(f"in back: {r_clean}")
                     summary = "; ".join(parts) or "nothing recognized"
+                    if not res_front.get("ok"):
+                        summary += "; front failed: " + str(res_front.get("error", "unknown"))
+                    if not res_rear.get("ok"):
+                        summary += "; rear failed: " + str(res_rear.get("error", "unknown"))
                     return f"camera objects.seen capture={cap_id} cam=both | {summary}"
-                res = frame.look(wait_s=10.0, camera=camera)
+                with frame.intentional_look():
+                    res = frame.look(wait_s=10.0, camera=camera, intentional=True)
                 if not res.get("ok"):
                     raise RuntimeError(res.get("error", "camera capture failed"))
                 labels = [o["label"].replace("_", " ") for o in res["objects"]]
@@ -103,10 +117,11 @@ def main() -> int:
             return 1
 
     if camera in ("both", "dual", "all"):
-        res_front = frame.look(wait_s=10.0, camera="front")
-        res_rear = frame.look(wait_s=10.0, camera="wide" if "wide" in frame.CAMERAS else "back")
+        with frame.intentional_look():
+            res_front = frame.look(wait_s=10.0, camera="front", intentional=True)
+            res_rear = frame.look(wait_s=10.0, camera="wide" if "wide" in frame.CAMERAS else "back", intentional=True)
         if not res_front.get("ok") and not res_rear.get("ok"):
-            err = res_front.get("error") or res_rear.get("error") or "camera unavailable"
+            err = "both cameras failed: front=" + str(res_front.get("error", "unknown")) + "; rear=" + str(res_rear.get("error", "unknown"))
             print(json.dumps({"ok": False, "error": err}))
             return 1
 
@@ -114,6 +129,8 @@ def main() -> int:
         descriptions = []
         logged = False
         if res_front.get("ok"):
+            if res_front.get("caption"):
+                descriptions.append("In front: " + res_front["caption"])
             f_labels = [o["label"].replace("_", " ") for o in res_front.get("objects", [])]
             f_clean = ", ".join(dict.fromkeys(frame.clean_label(l).replace("_", " ") for l in f_labels))
             if f_clean:
@@ -124,6 +141,8 @@ def main() -> int:
                 logged = True
 
         if res_rear.get("ok"):
+            if res_rear.get("caption"):
+                descriptions.append("In back: " + res_rear["caption"])
             r_labels = [o["label"].replace("_", " ") for o in res_rear.get("objects", [])]
             r_clean = ", ".join(dict.fromkeys(frame.clean_label(l).replace("_", " ") for l in r_labels))
             if r_clean:
@@ -133,20 +152,27 @@ def main() -> int:
             if log_self_look(res_rear) is not None:
                 logged = True
 
+        if not res_front.get("ok"):
+            descriptions.append("Front camera failed: " + str(res_front.get("error", "unknown")))
+        if not res_rear.get("ok"):
+            descriptions.append("Rear camera failed: " + str(res_rear.get("error", "unknown")))
         you_see = "; ".join(descriptions) if descriptions else "nothing you recognize"
         out = {
             "ok": True,
             "camera": "both",
             "you_see": you_see,
             "objects": all_objects,
-            "front": {"ok": res_front.get("ok", False), "objects": res_front.get("objects", [])},
-            "rear": {"ok": res_rear.get("ok", False), "objects": res_rear.get("objects", [])},
+            "front": {"ok": res_front.get("ok", False), "objects": res_front.get("objects", []),
+                      "caption": res_front.get("caption", ""), "error": res_front.get("error")},
+            "rear": {"ok": res_rear.get("ok", False), "objects": res_rear.get("objects", []),
+                     "caption": res_rear.get("caption", ""), "error": res_rear.get("error")},
             "logged": logged
         }
         print(json.dumps(out))
         return 0
 
-    result = frame.look(wait_s=10.0, camera=camera)
+    with frame.intentional_look():
+        result = frame.look(wait_s=10.0, camera=camera, intentional=True)
     if not result.get("ok"):
         print(json.dumps({"ok": False, "error": result.get("error", "camera unavailable")}))
         return 1
@@ -162,4 +188,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except frame.CameraBusy as exc:
+        print(json.dumps({"ok": False, "busy": True, "error": str(exc)}))
+        sys.exit(1)

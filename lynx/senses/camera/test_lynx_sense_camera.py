@@ -70,6 +70,7 @@ class FrameTest(unittest.TestCase):
                         mock.patch.object(frame, "CAPTURE", str(self.helper)),
                         mock.patch.object(frame, "FRAME", d / "look.bayer"),
                         mock.patch.object(frame, "LOCK", d / "camera.lock"),
+                        mock.patch.object(frame, "INTENT_LOCK", d / "camera-intent.lock"),
                         mock.patch.object(frame, "DISABLE", (d / "off1", d / "off2"))]
         for p in self.patches:
             p.start()
@@ -165,6 +166,20 @@ class FrameTest(unittest.TestCase):
         r = frame.look(run=self.writing_run(), opener=down)
         self.assertFalse(r["ok"])
         self.assertIn("unreachable", r["error"])
+
+    def test_intent_reserves_both_eyes_and_sense_resumes_afterward(self):
+        run = self.writing_run()
+        with frame.intentional_look():
+            self.assertTrue(frame.intentional_pending())
+            periodic = frame.look(run=run, opener=opener_for({}))
+            self.assertTrue(periodic["busy"])
+            self.assertIn("intentional", periodic["error"])
+            self.assertFalse(hasattr(run, "argv"), "periodic look must not capture")
+            requested = frame.look(run=run, opener=opener_for({"objects": []}), intentional=True)
+            self.assertTrue(requested["ok"])
+        self.assertFalse(frame.intentional_pending())
+        resumed = frame.look(run=self.writing_run(), opener=opener_for({"objects": []}))
+        self.assertTrue(resumed["ok"])
 
     def test_lock_makes_a_second_look_busy(self):
         held = threading.Event()

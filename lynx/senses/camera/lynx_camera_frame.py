@@ -24,6 +24,7 @@ absent and look() says so.
 from __future__ import annotations
 
 import fcntl
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,7 @@ import urllib.error
 import urllib.request
 
 LOCK = Path(os.environ.get("LYNX_CAMERA_LOCK", "/run/lynx/camera.lock"))
+INTENT_LOCK = Path(os.environ.get("LYNX_CAMERA_INTENT_LOCK", "/run/lynx/camera-intent.lock"))
 CAPTURE = os.environ.get("LYNX_CAMSV_CAPTURE", "/usr/local/libexec/lynx/lynx-camsv-capture")
 FRAME = Path(os.environ.get("LYNX_CAMERA_FRAME", "/run/lynx/camera-look.bayer"))
 DEVICE = Path(os.environ.get("LYNX_CAMERA_DEVICE", "/dev/video145"))
@@ -131,6 +133,42 @@ def select_route(target: str, run=subprocess.run) -> str | None:
 
 class CameraBusy(RuntimeError):
     pass
+
+
+@contextmanager
+def intentional_look(wait_s: float = 10.0):
+    """Reserve both eyes of a requested look ahead of the periodic sense.
+
+    The kernel releases this lock if the tool dies, so no stale marker can
+    suppress the sense. Capture still uses the separate camera hardware lock.
+    """
+    INTENT_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(INTENT_LOCK, "a+") as fh:
+        deadline = time.monotonic() + wait_s
+        while True:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise CameraBusy("another intentional camera look is in progress") from None
+                time.sleep(0.2)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def intentional_pending() -> bool:
+    """Whether a conscious look has reserved the next camera opportunity."""
+    INTENT_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(INTENT_LOCK, "a+") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(fh, fcntl.LOCK_UN)
+        return False
 
 
 def disabled() -> str | None:
@@ -329,14 +367,18 @@ def detect(raw: bytes, opener=urllib.request.urlopen, w: int = WIDTH, h: int = H
 
 
 def look(wait_s: float = 0.0, run=subprocess.run, opener=urllib.request.urlopen,
-         camera: str = "back") -> dict:
+         camera: str = "back", intentional: bool = False) -> dict:
     """One look. {"ok": bool, "objects": [...], "items": "a(0.9)/b(0.5)", "error": str}."""
     reason = disabled()
     if reason:
         return {"ok": False, "error": reason, "busy": False}
+    if not intentional and intentional_pending():
+        return {"ok": False, "error": "intentional camera look pending", "busy": True}
     t0 = time.monotonic()
     try:
         with _Lock(wait_s):
+            if not intentional and intentional_pending():
+                return {"ok": False, "error": "intentional camera look pending", "busy": True}
             if camera not in CAMERAS:
                 return {"ok": False, "error": f"unknown camera {camera!r}", "busy": False}
             raw, why = capture(run=run, camera=camera)

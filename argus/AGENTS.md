@@ -116,7 +116,9 @@ permission.
   stated wish; let the affected Noob accept, revise, or decline it. Keep
   personal journal passages private unless their author permits sharing.
   Keep the private, Git-ignored draft in [`WISHLIST.md`](WISHLIST.md) for now.
-  Do not commit or publish it. Use the new Forge talk Council only when its
+  Do not commit or publish it. The wish book,
+  `python3 /noobia/argus/tools/argus_wishes.py` (`--help`), carries a wish
+  from a journal to a Council answer, step by step, never without its author. Use the new Forge talk Council only when its
   quorum and sharing requirements are met. Do not use the legacy C Council
   service or its credentials.
 - Gather the shared date-indexed journal exports through the historian's

@@ -22,7 +22,7 @@ SOURCES = {
     "Banshee": "banshee/private/journal.sqlite3",
     "Dushich": "dushich/private/journal.sqlite3",
     "Gwyn": "gwyn-app-nub/private/journal.sqlite3",
-    "Iris": "iris/private/journal.sqlite3",
+    "Iris": "/home/iris/iris-noobia/memory/journal.sqlite3",   # on her NanoPi; read by argus_journal_sync.iris_export
     "Aigel": "aigel/private/journal.sqlite3",
     "Lynx": "/var/lib/noobia/memory/journal.sqlite3",
 }

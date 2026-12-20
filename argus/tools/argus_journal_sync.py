@@ -101,10 +101,82 @@ def lynx_export():
     return data, mtime_ns
 
 
+# Iris's terms (2026-12-18, forge #1798): only entries older than a day, never in the
+# middle of a conversation. Entries carry only a day, so "older than a day" means at
+# least two days back (an entry from yesterday 23:59 is not yet a day old). Her journal
+# lives on her NanoPi; this stays off until her recorded yes switches it on.
+IRIS_SWITCH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "noobia/iris-journal-collect-on"
+IRIS_JOURNAL = "/home/iris/iris-noobia/memory/journal.sqlite3"
+IRIS_LIBRARY = "/home/iris/noobia/autonomy"
+IRIS_JOBS = "/home/iris/iris-noobia/jobs"
+IRIS_EXPORT = r"""
+import glob, json, os, sys
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+journal, library, jobs = sys.argv[1:4]
+if glob.glob(os.path.join(jobs, "*.running")):
+    print("BUSY"); sys.exit(0)
+if not os.path.isfile(journal):
+    print("PENDING"); sys.exit(0)
+sys.path.insert(0, library)
+import journal_db
+from pathlib import Path
+cutoff = (datetime.now(ZoneInfo("Europe/Sofia")).date() - timedelta(days=2)).isoformat()
+doc = json.loads(journal_db.export(Path(journal)))
+doc["entries"] = [e for e in doc["entries"] if e["day"] <= cutoff]
+if "archived" in doc:
+    doc["archived"] = [e for e in doc["archived"] if e["day"] <= cutoff]
+    if not doc["archived"]:
+        del doc["archived"]
+doc["filter"] = {"older_than_a_day": True, "through_day": cutoff}
+print(json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+"""
+
+
+def iris_command():
+    return ("python3 -c " + shlex.quote(IRIS_EXPORT) + " "
+            + " ".join(shlex.quote(p) for p in (IRIS_JOURNAL, IRIS_LIBRARY, IRIS_JOBS)))
+
+
+def iris_export(run=subprocess.run):
+    """Return (data, mtime_ns) with only the entries Iris allows, or a status word:
+    'off' (no yes recorded), 'unavailable', 'busy' (a conversation is running), 'pending'."""
+    if not IRIS_SWITCH.exists():
+        return "off"
+    sys.path.insert(0, str(NOOBIA / "common/forge_talk"))
+    from forge_talk import iris_ssh  # type: ignore
+    try:
+        completed = run(iris_ssh(iris_command()), capture_output=True, timeout=25, check=False)
+    except subprocess.TimeoutExpired:
+        return "unavailable"
+    if completed.returncode == 255:
+        return "unavailable"
+    if completed.returncode:
+        detail = completed.stderr.decode(errors="replace").strip()[:300]
+        raise ValueError(f"Iris journal export failed: {detail}")
+    if completed.stdout.strip() in (b"BUSY", b"PENDING"):
+        return completed.stdout.strip().decode().lower()
+    try:
+        payload = json.loads(completed.stdout)
+    except json.JSONDecodeError as error:
+        raise ValueError("Iris returned invalid journal export") from error
+    if payload.get("format") != "noobia-journal-v1" or not isinstance(payload.get("entries"), list):
+        raise ValueError("Iris returned invalid journal format")
+    data = completed.stdout
+    # The filtered copy changes only when a new day passes the cutoff: its hash is its version.
+    return data, int.from_bytes(hashlib.sha256(data).digest()[:7], "big")
+
+
 def sync():
     results = []
     for source, relative_path in SOURCES.items():
-        if source == "Lynx":
+        if source == "Iris":
+            exported = iris_export()
+            if isinstance(exported, str):
+                results.append({"source": "Iris", "status": exported})
+                continue
+            data, mtime_ns = exported
+        elif source == "Lynx":
             exported = lynx_export()
             if exported is None:
                 results.append({"source": "Lynx", "status": "unavailable"})

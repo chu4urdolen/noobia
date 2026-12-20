@@ -8,6 +8,7 @@ import unittest
 
 from common.autonomy.senses.thermal import ThermalSense, read_zones
 from common.autonomy.senses.wifi import WifiSense, read_carrier
+from common.autonomy.senses.bluetooth import BluetoothSense, clean, parse_objects, devices
 
 
 class ThermalTest(unittest.TestCase):
@@ -63,6 +64,71 @@ class WifiTest(unittest.TestCase):
     def test_missing_interface_is_silent(self):
         s = WifiSense(iface="wlan7", carrier_fn=lambda i: None)
         self.assertEqual(s.detect({}, s.observe(), 0), ([], {}))
+
+
+DBUS_REPLY = """method return time=1 sender=:1.2 -> destination=:1.9 serial=5 reply_serial=2
+   array [
+      dict entry(
+         object path "/org/bluez/hci0"
+         array [
+            dict entry(
+               string "org.bluez.Adapter1"
+               array [
+                  dict entry(
+                     string "Powered"
+                     variant                         boolean true
+                  )
+               ]
+            )
+         ]
+      )
+      dict entry(
+         object path "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01"
+         array [
+            dict entry(
+               string "org.bluez.Device1"
+               array [
+                  dict entry(
+                     string "Address"
+                     variant                         string "AA:BB:CC:DD:EE:01"
+                  )
+                  dict entry(
+                     string "Name"
+                     variant                         string "Kettle\x07\"; rm -rf"
+                  )
+                  dict entry(
+                     string "RSSI"
+                     variant                         int16 -61
+                  )
+               ]
+            )
+         ]
+      )
+   ]
+"""
+
+
+class BluetoothTest(unittest.TestCase):
+    def test_parse_and_first_sight_only(self):
+        devs = devices(parse_objects(DBUS_REPLY))
+        self.assertEqual(list(devs), ["AA:BB:CC:DD:EE:01"])
+        seen = [{}]
+        s = BluetoothSense(read_fn=lambda: {"available": True, "devices": seen[0], "powered": True})
+        ev, st = s.detect({}, s.observe(), 100)
+        self.assertEqual(ev, [])                                  # baseline: nobody announced
+        seen[0] = devs
+        ev, st = s.detect(st, s.observe(), 200)
+        self.assertEqual([e.event for e in ev], ["device.discovered"])
+        self.assertEqual(ev[0].fields["rssi"], -61)
+        self.assertNotIn('"', ev[0].text.split("called", 1)[1].split("(")[0].strip()[1:-1])   # name cleaned
+        self.assertEqual(s.detect(st, s.observe(), 300)[0], [])   # once only
+
+    def test_bluetoothd_away_keeps_memory(self):
+        s = BluetoothSense(read_fn=lambda: {"available": False, "devices": {}, "powered": False})
+        self.assertEqual(s.detect({"known": {"X": 1}}, s.observe(), 0), ([], {"known": {"X": 1}}))
+
+    def test_clean(self):
+        self.assertEqual(clean('a\x07"b\\c' + "z" * 60), "abc" + "z" * 37)
 
 
 if __name__ == "__main__":

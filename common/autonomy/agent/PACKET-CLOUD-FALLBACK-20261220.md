@@ -50,3 +50,28 @@
 - **Checked:**
   - Live probe from Lynx to `https://api.deepseek.com/v1/responses` with `deepseek-flash` and full 103-tool catalog returned HTTP 200 (`OK`).
   - `noobia-test common/autonomy/test_noob.py common/autonomy/agent`: 6/6 files, 110 tests OK.
+
+## Part 3: Groq `qwen/qwen3.8-27b` before OpenAI, hourly/daily/request caps, and live cloud failover (2026-12-20)
+
+- **Asked for by:** Tom, 2026-12-20 (add Groq `qwen/qwen3.8-27b` before OpenAI, count daily/hourly tokens and requests on our side).
+- **Change:**
+  - `common/autonomy/noob.py`: passes through `daily_token_limit`, `hourly_token_limit`, `daily_request_limit`, `hourly_request_limit` on `services.cloud_brain` provider dicts.
+  - `common/autonomy/agent/agent.py` & `worker.py`: tracks UTC-day AND UTC-hour tokens and request counts per provider in `cloud_usage.json`; adds `User-Agent: NoobAgent/1` (for Groq/Cloudflare); adds **live cloud failover** on round 0 so if a cloud provider returns an error (e.g. Groq free-tier HTTP 413 when a prompt exceeds 7,000 ITPM, or HTTP 429 rate limit), `respond()` logs `cloud_provider_failed` and immediately rolls over to the next cloud provider (`groq` → `openai` → `deepseek`) in the same turn.
+  - Installs `/etc/lynx/groq.key` (`0640 root:lynx-agent`, from gitignored `/noobia/lynx/secrets/groq.key`) and updates `services.cloud_brain` in `/etc/noobia/noob.json` to:
+    1. `groq` (`qwen/qwen3.8-27b`, `daily_request_limit: 95`, `hourly_request_limit: 20`, `hourly_token_limit: 250000`, `daily_token_limit: 500000`)
+    2. `openai` (`gpt-5.4-mini`, `daily_token_limit: 2400000`)
+    3. `deepseek` (`deepseek-flash`)
+
+- **Part 3 Files:**
+
+| File | New SHA-256 | Live before | Target on Lynx | Mode |
+| --- | --- | --- | --- | --- |
+| `common/autonomy/noob.py` | `5f136affe1f101c54aba9b3d78697ad643f316a71126990cf10b8f8c86021c78` | `a42b1b5aaa05fa47a94809e0a41d0fed666c9db146bebf1be2adc36111db3177` | `/usr/local/lib/noobia/autonomy/noob.py` | `0644 root:root` |
+| `common/autonomy/agent/agent.py` | `65b34fba28ef9cf5c05b12908026c92418b00713b2fdd13c102a576d1170144f` | `aa208ad2015512fa203c012cf91920a7ab790bc53d72d3ad7d353400f4a3467e` | `/usr/local/lib/noobia/autonomy/agent/agent.py` | `0644 root:root` |
+| `common/autonomy/agent/worker.py` | `90255c63fd92396e4498f68cb4de8afc28d7e60eb7547065e42476c18d6f5363` | `f74412fa247a041ef46630596eac27c3be25024fa27aac90a80952e1b59f048b` | `/usr/local/lib/noobia/autonomy/agent/worker.py` | `0644 root:root` |
+| `/noobia/lynx/secrets/groq.key` (private, gitignored) | private | absent | `/etc/lynx/groq.key` | `0640 root:lynx-agent` |
+
+- **Backup & rollback:** backup to `/var/lib/noobia/backup/2026-12-20-cloud-fallback-part3/`; rollback restores all 4 files, `rm -f /etc/lynx/groq.key`, and restarts `lynx-agent-worker`.
+- **Checked:**
+  - Live probe from Lynx to `https://api.groq.com/openai/v1/responses` (`qwen/qwen3.8-27b`): HTTP 200 on small prompt (free-tier limits observed: 100 RPD, 8,000 TPM / 7,000 ITPM; full 30-tool SENSE prompt returns HTTP 413 on free tier, handled cleanly by live cloud failover to OpenAI).
+  - `noobia-test common/autonomy/test_noob.py common/autonomy/agent`: 6/6 files, 111 tests OK.

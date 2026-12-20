@@ -767,6 +767,51 @@ class BackendTest(unittest.TestCase):
             finally:
                 os.environ.pop("NOOBIA_CLOUD_PROVIDER", None)
 
+    def test_hourly_and_request_limits_and_live_cloud_failover(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            usage_file = root / "cloud_usage.json"
+            k_groq = root / "groq.key"
+            k_oa = root / "oa.key"
+            k_groq.write_text("gsk-test\n")
+            k_oa.write_text("sk-test\n")
+            backends = [
+                {"name": "groq", "tier": "cloud", "base_url": "https://api.groq.com/openai/v1",
+                 "model": "qwen/qwen3.8-27b", "key_path": str(k_groq),
+                 "hourly_token_limit": 2000, "daily_request_limit": 5, "hourly_request_limit": 2},
+                {"name": "openai", "tier": "cloud", "base_url": "https://api.openai.com/v1",
+                 "model": "gpt-5.4-mini", "key_path": str(k_oa)},
+            ]
+            la.use(lynx_settings(allow_cloud_fallback=True, backends=backends,
+                                 cloud_usage_file=usage_file, conversation_file=root / "conv.json",
+                                 memory_db=None))
+            t1 = 1766188800.0  # 2025-12-20T00:00:00Z
+            t2 = t1 + 3600.0   # 2025-12-20T01:00:00Z
+            la.record_cloud_usage({"total_tokens": 500}, path=usage_file, now=t1, provider="groq")
+            la.record_cloud_usage({"total_tokens": 500}, path=usage_file, now=t1, provider="groq")
+            # 2 hourly calls hit hourly_request_limit=2 -> blocked in hour 0, open again in hour 1
+            self.assertFalse(la.cloud_budget_ok(path=usage_file, now=t1, provider="groq", hourly_request_limit=2))
+            self.assertTrue(la.cloud_budget_ok(path=usage_file, now=t2, provider="groq", hourly_request_limit=2))
+            # Live failover: Groq raises HTTP 413 on round 0 -> OpenAI answers in the same turn
+            events = []
+            seen_models = []
+            def fake_send(base, key, payload):
+                seen_models.append(payload["model"])
+                if "groq" in base:
+                    raise RuntimeError("Inference HTTP 413")
+                return {
+                    "status": "completed",
+                    "output": [{"type": "message", "content": [{"type": "output_text", "text": "OpenAI caught it."}]}],
+                    "usage": {"input_tokens": 50, "output_tokens": 10, "total_tokens": 60},
+                }
+            ans = respond("CHAT: hi", catalog=Catalog(root / "empty"),
+                          choose=lambda: ("https://api.groq.com/openai", "qwen/qwen3.8-27b", "gsk-test", "cloud"),
+                          send=fake_send, record=events.append)
+            self.assertEqual(ans, "OpenAI caught it.")
+            self.assertEqual(seen_models, ["qwen/qwen3.8-27b", "gpt-5.4-mini"])
+            self.assertIn("cloud_provider_failed", [e["event"] for e in events])
+            self.assertEqual(la.read_cloud_usage(path=usage_file)["by_provider"]["openai"]["tokens"], 60)
+
 
 class FreeTimePicksTest(unittest.TestCase):
     ENTRIES = {n: None for n in ('explore_airwaves', 'check_my_body', 'feel_the_room', 'music_box',

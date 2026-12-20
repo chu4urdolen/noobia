@@ -212,18 +212,34 @@ def read_key(path) -> str:
     return key
 
 
-def _cloud_budget_ok(now: float | None = None, limit: int | None = None, provider: str | None = None) -> bool:
+def _cloud_budget_ok(now: float | None = None, limit: int | None = None, provider: str | None = None,
+                     hourly_token_limit: int = 0, daily_request_limit: int = 0,
+                     hourly_request_limit: int = 0) -> bool:
     s = settings()
     cap = s.cloud_daily_token_limit if limit is None else int(limit)
-    if cap <= 0 or not s.cloud_usage_file:
+    h_tok = int(hourly_token_limit or 0)
+    d_req = int(daily_request_limit or 0)
+    h_req = int(hourly_request_limit or 0)
+    if (cap <= 0 and h_tok <= 0 and d_req <= 0 and h_req <= 0) or not s.cloud_usage_file:
         return True
-    today = time.strftime("%Y-%m-%d", time.gmtime(time.time() if now is None else now))
+    ts = time.time() if now is None else now
+    today = time.strftime("%Y-%m-%d", time.gmtime(ts))
+    hour = time.strftime("%Y-%m-%dT%H", time.gmtime(ts))
     try:
         data = json.loads(s.cloud_usage_file.read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("date") == today:
-            if provider and isinstance(data.get("by_provider"), dict) and provider in data["by_provider"]:
-                return int(data["by_provider"][provider].get("tokens", 0)) < cap
-            return int(data.get("tokens", 0)) < cap
+            entry = (data.get("by_provider") or {}).get(provider, {}) if (
+                provider and isinstance(data.get("by_provider"), dict) and provider in data["by_provider"]
+            ) else data
+            same_hr = entry.get("hour") == hour
+            if cap > 0 and int(entry.get("tokens", 0)) >= cap:
+                return False
+            if h_tok > 0 and same_hr and int(entry.get("hour_tokens", 0)) >= h_tok:
+                return False
+            if d_req > 0 and int(entry.get("calls", 0)) >= d_req:
+                return False
+            if h_req > 0 and same_hr and int(entry.get("hour_calls", 0)) >= h_req:
+                return False
     except (OSError, ValueError, TypeError):
         pass
     return True
@@ -237,7 +253,11 @@ def cloud_available() -> bool:
     for b in s.backends:
         if b.get("tier") == "cloud" and b.get("key_path"):
             cap = int(b.get("daily_token_limit", 0) or 0) or s.cloud_daily_token_limit
-            if not _cloud_budget_ok(limit=cap, provider=b.get("name")):
+            if not _cloud_budget_ok(
+                    limit=cap, provider=b.get("name"),
+                    hourly_token_limit=b.get("hourly_token_limit", 0),
+                    daily_request_limit=b.get("daily_request_limit", 0),
+                    hourly_request_limit=b.get("hourly_request_limit", 0)):
                 continue
             try:
                 read_key(b["key_path"])

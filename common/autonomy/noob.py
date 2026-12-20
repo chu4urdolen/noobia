@@ -200,8 +200,10 @@ class Noob:
                         "model": entry.get("model") or self.config.get("cloud_model", ""),
                         "key_path": entry.get("key_path") or keys.get(entry.get("key") or "cloud_brain"),
                     }
-                    if "daily_token_limit" in entry:
-                        item["daily_token_limit"] = max(0, int(entry["daily_token_limit"]))
+                    for limit_key in ("daily_token_limit", "hourly_token_limit",
+                                      "daily_request_limit", "hourly_request_limit"):
+                        if limit_key in entry:
+                            item[limit_key] = max(0, int(entry[limit_key]))
                     found.append(item)
                 elif isinstance(entry, str) and entry:
                     found.append({"name": "cloud", "tier": "cloud", "base_url": entry,

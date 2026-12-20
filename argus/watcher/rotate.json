@@ -1,0 +1,8 @@
+{
+  "about": "Argus's terms for his Watcher logs (2026-12-21, forge #1337): 14 days or a size cap, whichever comes first. Rotated daily, only after his reporter has read a log to its end. Code: common/autonomy/senses/rotate_logs.py.",
+  "logs": ["/noobia/argus/data/watcher/wire.jsonl", "/noobia/argus/data/watcher/capture_gap.jsonl"],
+  "reporter_state": "/noobia/argus/data/watcher/state/report.json",
+  "keep_days": 14,
+  "max_bytes": 33554432,
+  "log": "/noobia/argus/data/watcher/rotate.jsonl"
+}

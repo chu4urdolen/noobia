@@ -1,0 +1,25 @@
+{
+ "packet": "watcher-1.3",
+ "files": [
+  {
+   "path": "common/autonomy/senses/rotate_logs.py",
+   "sha256": "f60b12b80adb7efe2207f55ea993f590afbd9beb9ea7e372fbdd47363293b231",
+   "mode": "0755"
+  },
+  {
+   "path": "argus/watcher/rotate.json",
+   "sha256": "07c034068d14ed16329fb86cc6a891d5c1f214152303dc1d79db9d81010a0b4b",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/watcher/units/argus-log-rotate.service",
+   "sha256": "1488efd072ebe695db497bafc17fffda28ca0699015bc88a9237cb4b1caccbed",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/watcher/units/argus-log-rotate.timer",
+   "sha256": "6e9fc179c825c056087fab15b0e8b11742ec8e6021d5c38ac898be5314e570c7",
+   "mode": "0644"
+  }
+ ]
+}

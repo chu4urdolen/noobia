@@ -1,0 +1,21 @@
+[Unit]
+Description=Keep Argus's Watcher logs to 14 days or 32 MiB each, whichever comes first (Watcher 1.3)
+
+[Service]
+Type=oneshot
+User=argus
+Group=argus
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/common/autonomy/senses/rotate_logs.py --config /noobia/argus/watcher/rotate.json
+TimeoutStartSec=60
+Nice=10
+IOSchedulingClass=idle
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/noobia/argus/data/watcher
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

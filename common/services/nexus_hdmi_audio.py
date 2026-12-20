@@ -40,6 +40,26 @@ def profile_index(card: dict, profile_name: str) -> int | None:
     return None
 
 
+def cycle_hdmi_link() -> None:
+    """Briefly cycle GNOME Mutter PowerSaveMode (1 -> 0) so the TCL TV re-locks HDMI audio."""
+    base = [
+        "gdbus", "call", "--session",
+        "--dest", "org.gnome.Mutter.DisplayConfig",
+        "--object-path", "/org/gnome/Mutter/DisplayConfig",
+        "--method", "org.freedesktop.DBus.Properties.Set",
+        "org.gnome.Mutter.DisplayConfig", "PowerSaveMode",
+    ]
+    try:
+        subprocess.run(base + ["<int32 1>"], check=True, timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(2.0)
+        subprocess.run(base + ["<int32 0>"], check=True, timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(2.0)
+    except Exception:
+        pass
+
+
 def main() -> int:
     card = None
     for _ in range(15):
@@ -51,6 +71,8 @@ def main() -> int:
     if card is None:
         print(f"nexus_hdmi_audio: card {CARD_NAME} not found", file=sys.stderr)
         return 1
+
+    cycle_hdmi_link()
 
     card_id = str(card["id"])
     off_idx = profile_index(card, "off")

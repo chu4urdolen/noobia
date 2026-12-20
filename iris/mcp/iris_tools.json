@@ -630,8 +630,7 @@
             ]
           },
           "text": {
-            "type": "string",
-            "maxLength": 2000
+            "type": "string"
           }
         },
         "required": [
@@ -702,7 +701,13 @@
           },
           "media_type": {
             "type": "string",
-            "enum": ["audio", "photo", "log", "sensor", "other"]
+            "enum": [
+              "audio",
+              "photo",
+              "log",
+              "sensor",
+              "other"
+            ]
           },
           "description": {
             "type": "string",
@@ -710,7 +715,13 @@
           },
           "status": {
             "type": "string",
-            "enum": ["pending", "analysed", "verified", "inconclusive", "discarded"],
+            "enum": [
+              "pending",
+              "analysed",
+              "verified",
+              "inconclusive",
+              "discarded"
+            ],
             "default": "pending"
           },
           "findings": {
@@ -719,7 +730,12 @@
             "default": ""
           }
         },
-        "required": ["case_id", "path", "media_type", "description"],
+        "required": [
+          "case_id",
+          "path",
+          "media_type",
+          "description"
+        ],
         "additionalProperties": false
       }
     },
@@ -735,7 +751,13 @@
           },
           "status": {
             "type": "string",
-            "enum": ["pending", "analysed", "verified", "inconclusive", "discarded"]
+            "enum": [
+              "pending",
+              "analysed",
+              "verified",
+              "inconclusive",
+              "discarded"
+            ]
           },
           "description": {
             "type": "string",
@@ -746,7 +768,9 @@
             "maxLength": 2000
           }
         },
-        "required": ["evidence_id"],
+        "required": [
+          "evidence_id"
+        ],
         "additionalProperties": false
       }
     },
@@ -762,7 +786,13 @@
           },
           "status": {
             "type": "string",
-            "enum": ["pending", "analysed", "verified", "inconclusive", "discarded"]
+            "enum": [
+              "pending",
+              "analysed",
+              "verified",
+              "inconclusive",
+              "discarded"
+            ]
           }
         },
         "additionalProperties": false
@@ -776,8 +806,7 @@
         "type": "object",
         "properties": {
           "text": {
-            "type": "string",
-            "maxLength": 1000
+            "type": "string"
           }
         },
         "required": [

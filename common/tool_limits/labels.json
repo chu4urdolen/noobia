@@ -20,6 +20,13 @@
   "value": 240,
   "why": "Her phone screen's framed square shows about 240 characters legibly to people nearby; longer words need her voice or a letter."
  },
+ "iris/mcp/iris_tools.json:iris_notify_agent:args.text.maxLength": {
+  "at": "2026-12-20",
+  "by": "Banshee",
+  "kind": "impossibility",
+  "value": 200,
+  "why": "ESP32-S3 NRP/1 AGENT_NOTIFY command carries a single fixed-buffer ASCII line over serial/UDP"
+ },
  "iris/mcp/iris_tools.json:iris_say:args.text.maxLength": {
   "at": "2026-12-20",
   "by": "Gwyn",

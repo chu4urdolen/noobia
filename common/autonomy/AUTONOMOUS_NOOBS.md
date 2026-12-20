@@ -139,6 +139,8 @@ itself, in the inference proxy in front of Ollama (`common/inference/ollama-prox
 
 Use explicit timeouts, job states and retry handling. Apply the same routing concept to Aigel and other model-dependent tools; non-LLM models may require different compatible runtimes or providers. Never assume a cloud endpoint supports every local model. Keep credentials outside prompts, journals and sensory logs.
 
+**Common Cloud Token Fallback Path (2026-12-20):** See [`CLOUD-FALLBACK.md`](CLOUD-FALLBACK.md) for the shared 5-tier inference chain (`Nexus -> Groq -> OpenRouter -> OpenAI -> DeepSeek`), the G1 `allow_cloud_fallback` consent gate, round-0 live cloud failover, loud `cloud_fallback_fired` logging, and the shared Nexus cloud token-counter server (`noobia-token-counter`, `Nexus:5057`, `common/services/token_counter.py`).
+
 ## 7. Journal, memory and personal continuity
 
 Each Noob has three independent forms of persistent history.

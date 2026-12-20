@@ -82,7 +82,8 @@ class Settings:
     context_files: list = field(default_factory=list)    # [{"when": words, "file": path, "max_chars": n, "label": text}]
     allow_cloud_fallback: bool = False                   # G1: explicit consent gate (default off)
     cloud_daily_token_limit: int = 0                     # 0 = track only, no local daily cutoff
-    cloud_usage_file: Path | None = None                 # UTC-day token ledger (defaults next to conversation_file)
+    cloud_usage_file: Path | None = None                 # UTC-day/hour/min local token ledger
+    token_counter_url: str | None = None                 # shared Nexus token-counter server (services.token_counter)
 
     @classmethod
     def from_noob(cls, noob: Noob) -> 'Settings':
@@ -112,6 +113,7 @@ class Settings:
             s.cloud_usage_file = Path(a['cloud_usage_file'])
         else:
             s.cloud_usage_file = s.conversation_file.parent / 'cloud_usage.json'
+        s.token_counter_url = noob.url('token_counter')
         if 'dropin' in tools:
             s.dropin_dir = Path(tools['dropin']) if tools['dropin'] else None
         for attr in ('sense_tools', 'sense_excluded', 'data_tools', 'speech_tools'):
@@ -191,6 +193,30 @@ def _utc_hour(now=None) -> str:
     return time.strftime('%Y-%m-%dT%H', time.gmtime(time.time() if now is None else now))
 
 
+def _utc_minute(now=None) -> str:
+    return time.strftime('%Y-%m-%dT%H:%M', time.gmtime(time.time() if now is None else now))
+
+
+def _remote_counter_post(endpoint: str, payload: dict, timeout: float = 1.5) -> dict | None:
+    base = settings().token_counter_url
+    if not base:
+        return None
+    req = urllib.request.Request(
+        base.rstrip('/') + endpoint,
+        data=json.dumps(payload, ensure_ascii=True).encode('utf-8'),
+        headers={'Content-Type': 'application/json', 'User-Agent': 'NoobAgent/1'},
+        method='POST',
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status == 200:
+                data = json.load(resp)
+                return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+    return None
+
+
 def _usage_path(path=None) -> Path:
     if path is not None:
         return Path(path)
@@ -199,9 +225,10 @@ def _usage_path(path=None) -> Path:
 
 
 def read_cloud_usage(path=None, now=None) -> dict:
-    """UTC-day + UTC-hour cloud token/request ledger."""
+    """UTC-day + UTC-hour + UTC-minute cloud token/request ledger."""
     today = _utc_day(now)
     hour = _utc_hour(now)
+    minute = _utc_minute(now)
     p = _usage_path(path)
     try:
         data = json.loads(p.read_text(encoding='utf-8'))
@@ -212,12 +239,15 @@ def read_cloud_usage(path=None, now=None) -> dict:
                 if not isinstance(v, dict):
                     continue
                 same_hr = v.get('hour') == hour
+                same_min = v.get('minute') == minute
                 by_provider[str(k)] = {
                     'tokens': max(0, int(v.get('tokens', 0))),
                     'calls': max(0, int(v.get('calls', 0))),
                     'hour': hour,
                     'hour_tokens': max(0, int(v.get('hour_tokens', 0))) if same_hr else 0,
                     'hour_calls': max(0, int(v.get('hour_calls', 0))) if same_hr else 0,
+                    'minute': minute,
+                    'minute_calls': max(0, int(v.get('minute_calls', 0))) if same_min else 0,
                 }
             return {'date': today, 'tokens': max(0, int(data.get('tokens', 0))),
                     'calls': max(0, int(data.get('calls', 0))), 'by_provider': by_provider}
@@ -226,27 +256,37 @@ def read_cloud_usage(path=None, now=None) -> dict:
     return {'date': today, 'tokens': 0, 'calls': 0, 'by_provider': {}}
 
 
-def record_cloud_usage(usage, path=None, now=None, provider=None) -> dict:
-    """Add one cloud call's usage tokens/request to the UTC-day + UTC-hour ledger (atomic 0600 write)."""
+def record_cloud_usage(usage, path=None, now=None, provider=None, model='') -> dict:
+    """Add one cloud call's usage to the local ledger and shared Nexus token-counter server."""
     state = read_cloud_usage(path=path, now=now)
     hour = _utc_hour(now)
+    minute = _utc_minute(now)
+    delta = 0
+    in_tok = 0
+    out_tok = 0
     if isinstance(usage, dict):
+        in_tok = max(0, int(usage.get('input_tokens', 0) or 0))
+        out_tok = max(0, int(usage.get('output_tokens', 0) or 0))
         total = usage.get('total_tokens')
         if not isinstance(total, int):
-            total = int(usage.get('input_tokens', 0) or 0) + int(usage.get('output_tokens', 0) or 0)
+            total = in_tok + out_tok
         delta = max(0, int(total))
         state['tokens'] += delta
         state['calls'] += 1
         if provider:
             bp = state.setdefault('by_provider', {})
-            cur = bp.get(provider) or {'tokens': 0, 'calls': 0, 'hour': hour, 'hour_tokens': 0, 'hour_calls': 0}
+            cur = bp.get(provider) or {'tokens': 0, 'calls': 0, 'hour': hour, 'hour_tokens': 0,
+                                       'hour_calls': 0, 'minute': minute, 'minute_calls': 0}
             same_hr = cur.get('hour') == hour
+            same_min = cur.get('minute') == minute
             bp[provider] = {
                 'tokens': int(cur.get('tokens', 0)) + delta,
                 'calls': int(cur.get('calls', 0)) + 1,
                 'hour': hour,
                 'hour_tokens': (int(cur.get('hour_tokens', 0)) if same_hr else 0) + delta,
                 'hour_calls': (int(cur.get('hour_calls', 0)) if same_hr else 0) + 1,
+                'minute': minute,
+                'minute_calls': (int(cur.get('minute_calls', 0)) if same_min else 0) + 1,
             }
     p = _usage_path(path)
     try:
@@ -258,23 +298,40 @@ def record_cloud_usage(usage, path=None, now=None, provider=None) -> dict:
         os.replace(tmp, p)
     except OSError:
         pass
+    if provider and path is None and now is None:
+        _remote_counter_post('/v1/record', {
+            'provider': provider, 'noob': settings().name, 'model': model,
+            'input_tokens': in_tok, 'output_tokens': out_tok, 'total_tokens': delta,
+        })
     return state
 
 
 def cloud_budget_ok(path=None, limit=None, now=None, provider=None,
-                    hourly_token_limit=0, daily_request_limit=0, hourly_request_limit=0) -> bool:
+                    hourly_token_limit=0, daily_request_limit=0,
+                    hourly_request_limit=0, minute_request_limit=0) -> bool:
     cap = settings().cloud_daily_token_limit if limit is None else int(limit)
     h_tok = int(hourly_token_limit or 0)
     d_req = int(daily_request_limit or 0)
     h_req = int(hourly_request_limit or 0)
-    if cap <= 0 and h_tok <= 0 and d_req <= 0 and h_req <= 0:
+    m_req = int(minute_request_limit or 0)
+    if cap <= 0 and h_tok <= 0 and d_req <= 0 and h_req <= 0 and m_req <= 0:
         return True
+    if provider and path is None and now is None:
+        remote = _remote_counter_post('/v1/check', {
+            'provider': provider, 'noob': settings().name,
+            'daily_token_limit': cap, 'hourly_token_limit': h_tok,
+            'daily_request_limit': d_req, 'hourly_request_limit': h_req,
+            'minute_request_limit': m_req,
+        })
+        if remote is not None and 'allowed' in remote:
+            return bool(remote['allowed'])
     state = read_cloud_usage(path=path, now=now)
     entry = (state.get('by_provider') or {}).get(provider, {}) if provider else state
     used_tok = int(entry.get('tokens', 0))
     used_calls = int(entry.get('calls', 0))
     used_htok = int(entry.get('hour_tokens', 0))
     used_hcalls = int(entry.get('hour_calls', 0))
+    used_mcalls = int(entry.get('minute_calls', 0))
     if cap > 0 and used_tok >= cap:
         return False
     if h_tok > 0 and used_htok >= h_tok:
@@ -282,6 +339,8 @@ def cloud_budget_ok(path=None, limit=None, now=None, provider=None,
     if d_req > 0 and used_calls >= d_req:
         return False
     if h_req > 0 and used_hcalls >= h_req:
+        return False
+    if m_req > 0 and used_mcalls >= m_req:
         return False
     return True
 
@@ -295,6 +354,8 @@ def _provider_name(base: str, model: str) -> str:
             return str(b.get('name') or 'cloud')
     if 'groq.com' in norm:
         return 'groq'
+    if 'openrouter.ai' in norm:
+        return 'openrouter'
     if 'openai.com' in norm:
         return 'openai'
     if 'deepseek.com' in norm:
@@ -323,7 +384,8 @@ def _cloud_candidates(key_reader=read_key, exclude_providers=frozenset()):
                 limit=cap, provider=pname,
                 hourly_token_limit=b.get('hourly_token_limit', 0),
                 daily_request_limit=b.get('daily_request_limit', 0),
-                hourly_request_limit=b.get('hourly_request_limit', 0)):
+                hourly_request_limit=b.get('hourly_request_limit', 0),
+                minute_request_limit=b.get('minute_request_limit', 0)):
             continue
         try:
             key = key_reader(key_path)
@@ -366,7 +428,8 @@ def backend(check=healthy, key_reader=read_key):
                     limit=cap, provider=b.get('name'),
                     hourly_token_limit=b.get('hourly_token_limit', 0),
                     daily_request_limit=b.get('daily_request_limit', 0),
-                    hourly_request_limit=b.get('hourly_request_limit', 0)):
+                    hourly_request_limit=b.get('hourly_request_limit', 0),
+                    minute_request_limit=b.get('minute_request_limit', 0)):
                 continue
         try:
             key = key_reader(key_path) if key_path else ''
@@ -382,7 +445,7 @@ def request(base, key, payload):
         url += '/v1'
     headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'User-Agent': 'NoobAgent/1'}
     ticket = os.environ.pop('NOOBIA_GPU_TICKET', '').strip()
-    if ticket and 'api.openai.com' not in url and 'api.deepseek.com' not in url and 'api.groq.com' not in url:
+    if ticket and not any(h in url for h in ('api.openai.com', 'api.deepseek.com', 'api.groq.com', 'openrouter.ai')):
         headers['X-Noobia-Ticket'] = ticket
     query = urllib.request.Request(url + '/responses', data=json.dumps(payload).encode(),
         headers=headers, method='POST')
@@ -785,7 +848,7 @@ def _summarize_shift(prev_summary, shifted_turns, base, model, key, send):
     payload = {'model': model, 'store': False, 'max_output_tokens': 400,
                'instructions': f'You are a concise memory compactor for {who}. Output only the updated plain-ASCII summary.',
                'input': [{'role': 'user', 'content': compact_prompt}]}
-    if 'api.openai.com' not in base and 'api.deepseek.com' not in base and 'api.groq.com' not in base:
+    if not any(h in base for h in ('api.openai.com', 'api.deepseek.com', 'api.groq.com', 'openrouter.ai')):
         payload['reasoning'] = NO_THINKING
     try:
         text = _output_text(send(base, key, payload).get('output', []))
@@ -984,7 +1047,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                 raise last_exc
         if tier == 'cloud' and isinstance(result, dict) and isinstance(result.get('usage'), dict):
             u = result['usage']
-            day_state = record_cloud_usage(u, provider=provider)
+            day_state = record_cloud_usage(u, provider=provider, model=model)
             if record:
                 record({'event': 'cloud_usage', 'provider': provider, 'model': model,
                         'input_tokens': int(u.get('input_tokens', 0) or 0),

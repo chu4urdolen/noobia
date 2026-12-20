@@ -1,0 +1,17 @@
+[Unit]
+Description=Noobia Shared Cloud Token Counter Server (Nexus)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aria
+WorkingDirectory=/noobia
+ExecStart=/usr/bin/python3 /noobia/common/services/token_counter.py --host 0.0.0.0 --port 5057
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -201,7 +201,8 @@ class Noob:
                         "key_path": entry.get("key_path") or keys.get(entry.get("key") or "cloud_brain"),
                     }
                     for limit_key in ("daily_token_limit", "hourly_token_limit",
-                                      "daily_request_limit", "hourly_request_limit"):
+                                      "daily_request_limit", "hourly_request_limit",
+                                      "minute_request_limit"):
                         if limit_key in entry:
                             item[limit_key] = max(0, int(entry[limit_key]))
                     found.append(item)

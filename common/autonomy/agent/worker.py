@@ -75,6 +75,7 @@ class WorkerSettings:
     cloud_usage_file: Path | None = None  # UTC-day token ledger written by agent.py
     gpu_ticket_timeout_s: float = 180.0   # wait for Nexus GPU ticket before spillover
     view_log: Path | None = None          # Noob's sense log for bounded cloud_fallback_fired notice
+    token_counter_url: str | None = None  # shared Nexus token-counter server (services.token_counter)
 
     @classmethod
     def from_noob(cls, noob) -> "WorkerSettings":
@@ -108,6 +109,7 @@ class WorkerSettings:
         view = (cfg.get("logs") or {}).get("view")
         if view:
             s.view_log = Path(view)
+        s.token_counter_url = noob.url("token_counter")
         if paths.get("power_mode"):
             s.power_mode = Path(paths["power_mode"])
         if paths.get("events_db"):
@@ -214,17 +216,41 @@ def read_key(path) -> str:
 
 def _cloud_budget_ok(now: float | None = None, limit: int | None = None, provider: str | None = None,
                      hourly_token_limit: int = 0, daily_request_limit: int = 0,
-                     hourly_request_limit: int = 0) -> bool:
+                     hourly_request_limit: int = 0, minute_request_limit: int = 0) -> bool:
     s = settings()
     cap = s.cloud_daily_token_limit if limit is None else int(limit)
     h_tok = int(hourly_token_limit or 0)
     d_req = int(daily_request_limit or 0)
     h_req = int(hourly_request_limit or 0)
-    if (cap <= 0 and h_tok <= 0 and d_req <= 0 and h_req <= 0) or not s.cloud_usage_file:
+    m_req = int(minute_request_limit or 0)
+    if cap <= 0 and h_tok <= 0 and d_req <= 0 and h_req <= 0 and m_req <= 0:
+        return True
+    if provider and now is None and s.token_counter_url:
+        req = urllib.request.Request(
+            s.token_counter_url.rstrip("/") + "/v1/check",
+            data=json.dumps({
+                "provider": provider, "noob": s.name,
+                "daily_token_limit": cap, "hourly_token_limit": h_tok,
+                "daily_request_limit": d_req, "hourly_request_limit": h_req,
+                "minute_request_limit": m_req,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": "NoobAgent/1"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=1.5) as resp:
+                if resp.status == 200:
+                    data = json.load(resp)
+                    if isinstance(data, dict) and "allowed" in data:
+                        return bool(data["allowed"])
+        except Exception:
+            pass
+    if not s.cloud_usage_file:
         return True
     ts = time.time() if now is None else now
     today = time.strftime("%Y-%m-%d", time.gmtime(ts))
     hour = time.strftime("%Y-%m-%dT%H", time.gmtime(ts))
+    minute = time.strftime("%Y-%m-%dT%H:%M", time.gmtime(ts))
     try:
         data = json.loads(s.cloud_usage_file.read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("date") == today:
@@ -232,6 +258,7 @@ def _cloud_budget_ok(now: float | None = None, limit: int | None = None, provide
                 provider and isinstance(data.get("by_provider"), dict) and provider in data["by_provider"]
             ) else data
             same_hr = entry.get("hour") == hour
+            same_min = entry.get("minute") == minute
             if cap > 0 and int(entry.get("tokens", 0)) >= cap:
                 return False
             if h_tok > 0 and same_hr and int(entry.get("hour_tokens", 0)) >= h_tok:
@@ -239,6 +266,8 @@ def _cloud_budget_ok(now: float | None = None, limit: int | None = None, provide
             if d_req > 0 and int(entry.get("calls", 0)) >= d_req:
                 return False
             if h_req > 0 and same_hr and int(entry.get("hour_calls", 0)) >= h_req:
+                return False
+            if m_req > 0 and same_min and int(entry.get("minute_calls", 0)) >= m_req:
                 return False
     except (OSError, ValueError, TypeError):
         pass
@@ -257,7 +286,8 @@ def cloud_available() -> bool:
                     limit=cap, provider=b.get("name"),
                     hourly_token_limit=b.get("hourly_token_limit", 0),
                     daily_request_limit=b.get("daily_request_limit", 0),
-                    hourly_request_limit=b.get("hourly_request_limit", 0)):
+                    hourly_request_limit=b.get("hourly_request_limit", 0),
+                    minute_request_limit=b.get("minute_request_limit", 0)):
                 continue
             try:
                 read_key(b["key_path"])

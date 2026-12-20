@@ -75,3 +75,26 @@
 - **Checked:**
   - Live probe from Lynx to `https://api.groq.com/openai/v1/responses` (`qwen/qwen3.8-27b`): HTTP 200 on small prompt (free-tier limits observed: 100 RPD, 8,000 TPM / 7,000 ITPM; full 30-tool SENSE prompt returns HTTP 413 on free tier, handled cleanly by live cloud failover to OpenAI).
   - `noobia-test common/autonomy/test_noob.py common/autonomy/agent`: 6/6 files, 111 tests OK.
+
+## Part 4: OpenRouter (`openrouter/free`) + Shared Nexus Token Counter Server (`:5057`) (2026-12-20)
+
+- **Asked for by:** Tom, 2026-12-20 (add OpenRouter free tier — 1,000 RPD / 20 RPM — plus a shared Nexus token-counter server for all Autonomous Noobs, and document the common fallback path in `common/autonomy/CLOUD-FALLBACK.md`).
+- **Change:**
+  - New Nexus service `common/services/token_counter.py` + unit `common/services/units/noobia-token-counter.service` (`0.0.0.0:5057`, LAN-only via UFW `192.168.100.0/24`, `User=aria`, state `~/.local/state/noobia/token_counter.json`, `0600`). Tracks shared UTC-day, UTC-hour, and UTC-minute tokens and request counts per provider and per Noob.
+  - `noob.py` / `agent.py` / `worker.py`: adds `minute_request_limit` and `services.token_counter` (`Nexus:5057`) with automatic fallback to local `cloud_usage.json` when Nexus is unreachable; wires `openrouter` (`openrouter/free`, `daily_request_limit: 950`, `minute_request_limit: 18`) into the 5-tier chain (`Nexus -> Groq -> OpenRouter -> OpenAI -> DeepSeek`).
+  - Installs `/etc/lynx/groq.key` and `/etc/lynx/openrouter.key` (`0640 root:lynx-agent`) and updates `/etc/noobia/noob.json` on Lynx.
+
+- **Part 4 Files (supersedes Part 3 install):**
+
+| File | New SHA-256 | Live before | Target on Lynx | Mode |
+| --- | --- | --- | --- | --- |
+| `common/autonomy/noob.py` | `74be16a2b358ccd15e1c0de91878f4124086602efae289f32387e1a432a3e300` | `a42b1b5aaa05fa47a94809e0a41d0fed666c9db146bebf1be2adc36111db3177` | `/usr/local/lib/noobia/autonomy/noob.py` | `0644 root:root` |
+| `common/autonomy/agent/agent.py` | `efb5619b4f00fc67bc8b225631e7d9fa1dadc529ef99245d64175ac00b3a0f5d` | `aa208ad2015512fa203c012cf91920a7ab790bc53d72d3ad7d353400f4a3467e` | `/usr/local/lib/noobia/autonomy/agent/agent.py` | `0644 root:root` |
+| `common/autonomy/agent/worker.py` | `27faa96bfba1acba690fa3780c6feb7f5a6575b546f666d3de806e067bc8dcd5` | `f74412fa247a041ef46630596eac27c3be25024fa27aac90a80952e1b59f048b` | `/usr/local/lib/noobia/autonomy/agent/worker.py` | `0644 root:root` |
+| `/noobia/lynx/secrets/groq.key` (gitignored) | private | absent | `/etc/lynx/groq.key` | `0640 root:lynx-agent` |
+| `/noobia/lynx/secrets/openrouter.key` (gitignored) | private | absent | `/etc/lynx/openrouter.key` | `0640 root:lynx-agent` |
+
+- **Backup & rollback:** backup to `/var/lib/noobia/backup/2026-12-20-cloud-fallback-part4/`; rollback restores all 4 files, removes `groq.key` + `openrouter.key`, and restarts `lynx-agent-worker`.
+- **Checked:**
+  - `noobia-token-counter.service` live on Nexus `:5057` (`/health` 200 OK).
+  - `noobia-test common/services/test_token_counter.py common/autonomy/test_noob.py common/autonomy/agent`: 7/7 files, 114 tests OK.

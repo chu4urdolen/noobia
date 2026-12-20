@@ -812,6 +812,37 @@ class BackendTest(unittest.TestCase):
             self.assertIn("cloud_provider_failed", [e["event"] for e in events])
             self.assertEqual(la.read_cloud_usage(path=usage_file)["by_provider"]["openai"]["tokens"], 60)
 
+    def test_shared_nexus_token_counter_and_minute_limit(self):
+        from http.server import ThreadingHTTPServer
+        import threading
+        from common.services.token_counter import TokenCounterStore, make_handler
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = TokenCounterStore(root / "nexus_usage.json")
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(store))
+            port = srv.server_address[1]
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                la.use(lynx_settings(
+                    allow_cloud_fallback=True,
+                    cloud_usage_file=root / "local_usage.json",
+                    token_counter_url=f"http://127.0.0.1:{port}",
+                ))
+                la.record_cloud_usage({"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+                                      provider="openrouter", model="openrouter/free")
+                self.assertTrue(la.cloud_budget_ok(provider="openrouter", minute_request_limit=2))
+                la.record_cloud_usage({"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+                                      provider="openrouter", model="openrouter/free")
+                # Shared Nexus server now blocks at minute_request_limit=2
+                self.assertFalse(la.cloud_budget_ok(provider="openrouter", minute_request_limit=2))
+                snap = store.snapshot()
+                self.assertEqual(snap["by_provider"]["openrouter"]["calls"], 2)
+                self.assertEqual(snap["by_noob"]["lynx"]["tokens"], 30)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 class FreeTimePicksTest(unittest.TestCase):
     ENTRIES = {n: None for n in ('explore_airwaves', 'check_my_body', 'feel_the_room', 'music_box',

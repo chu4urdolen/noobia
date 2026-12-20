@@ -13,7 +13,7 @@
 
 | File | New SHA-256 | Live before | Target on Lynx | Mode |
 | --- | --- | --- | --- | --- |
-| `common/autonomy/agent/agent.py` | `742b73720e79dfb926c975145693a5a95e5cad9c6e0d41a2584f4c29f9e66e6c` | `2bee268feefd0de885882645f0dfa855d65d9a3a15bcbdf867c94a4e0854b0f3` | `/usr/local/lib/noobia/autonomy/agent/agent.py` | `0644 root:root` |
+| `common/autonomy/agent/agent.py` | `4decc146639daa5671380222cb24b7d1d5dc860b817453456f5ae8f8a225cec6` | `2bee268feefd0de885882645f0dfa855d65d9a3a15bcbdf867c94a4e0854b0f3` | `/usr/local/lib/noobia/autonomy/agent/agent.py` | `0644 root:root` |
 | `common/autonomy/agent/worker.py` | `e6c91781ba9f67ed5cc0c4497c96b4775841a89fa508aac681ac3af9e3682745` | `4fb0e0e3890a0ac231e829a0cd8350f99a8efc26206d3b1bd240de87af3186b0` | `/usr/local/lib/noobia/autonomy/agent/worker.py` | `0644 root:root` |
 | `/etc/noobia/noob.json` | JSON patch (`agent.allow_cloud_fallback=true`, `agent.worker.gpu_ticket_timeout_s=25`) | `d948e462872c63ed03c7da16c31fb2a09652182af84b94d84cf4a0522b895a48` | `/etc/noobia/noob.json` | `0644 root:root` |
 | `/noobia/lynx/secrets/openai.key` (private, gitignored) | private | absent | `/etc/lynx/openai.key` | `0640 root:lynx-agent` |
@@ -24,5 +24,6 @@
 - **Rollback:** restore `agent.py`, `worker.py`, and `noob.json` from `/var/lib/noobia/backup/2026-12-20-cloud-fallback/`, `rm -f /etc/lynx/openai.key`, and restart `lynx-agent-worker`.
 - **Checked:**
   - Live key probe from Lynx to `https://api.openai.com/v1/responses` (`gpt-5.4-mini`) returned HTTP 200 (`OK`, 16 tokens) before touching `/etc/lynx/openai.key`.
-  - `noobia-test common/autonomy/agent`: 5/5 files, 99 tests OK.
+  - Live tool-schema fix: `Catalog.definitions()` changed `strict=True` -> `strict=False` so OpenAI Responses API accepts optional tool parameters across all 103 Lynx tools (verified HTTP 200 on full catalog).
+  - `noobia-test common/autonomy/agent`: 5/5 files, 100 tests OK.
 - **Principle 10:** zero reboot/poweroff paths; bounded timeouts; quiescence preserved.

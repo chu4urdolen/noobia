@@ -374,7 +374,7 @@ class Catalog:
         notes = notes or {}
         return [dict(type='function', name=name,
                      description=(meta.get('description', '') + notes.get(name, '')).strip(),
-                     parameters=meta.get('inputSchema') or meta.get('parameters', {}), strict=True)
+                     parameters=meta.get('inputSchema') or meta.get('parameters', {}), strict=False)
                 for name, (_, meta) in self.entries().items() if name not in exclude]
 
     def media_note(self):

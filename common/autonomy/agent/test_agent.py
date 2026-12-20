@@ -729,6 +729,18 @@ class BackendTest(unittest.TestCase):
             self.assertIn("cloud_usage", kinds)
             self.assertEqual(la.read_cloud_usage(path=usage_file)["tokens"], 150)
 
+    def test_tool_definitions_use_strict_false_for_openai_optional_params(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "demo.json").write_text(json.dumps({
+                "description": "Demo tool",
+                "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}}, "required": []},
+            }))
+            (root / "demo.sh").write_text("#!/bin/sh\necho ok\n")
+            defs = Catalog(root).definitions()
+            self.assertEqual(len(defs), 1)
+            self.assertFalse(defs[0]["strict"])
+
 
 class FreeTimePicksTest(unittest.TestCase):
     ENTRIES = {n: None for n in ('explore_airwaves', 'check_my_body', 'feel_the_room', 'music_box',

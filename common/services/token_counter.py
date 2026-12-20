@@ -51,20 +51,73 @@ class TokenCounterStore:
         self._lock = threading.Lock()
         self._data: dict[str, Any] = self._load()
 
-    def _empty(self, day: str) -> dict[str, Any]:
-        return {"date": day, "tokens": 0, "calls": 0, "by_provider": {}, "by_noob": {}}
+    def _empty(self, day: str, history: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {"date": day, "tokens": 0, "calls": 0, "by_provider": {}, "by_noob": {},
+                "history": dict(history or {})}
 
     def _load(self) -> dict[str, Any]:
         day, _, _ = _utc_windows()
         try:
             raw = json.loads(self.state_path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict) and raw.get("date") == day:
-                raw.setdefault("by_provider", {})
-                raw.setdefault("by_noob", {})
-                return raw
+            if isinstance(raw, dict):
+                hist = raw.get("history") if isinstance(raw.get("history"), dict) else {}
+                if raw.get("date") == day:
+                    raw.setdefault("by_provider", {})
+                    raw.setdefault("by_noob", {})
+                    raw["history"] = hist
+                    self._sync_today_history_locked(raw)
+                    return raw
+                # Preserve previous day into history on rollover
+                prev_day = raw.get("date")
+                if isinstance(prev_day, str) and len(prev_day) == 10 and int(raw.get("calls", 0) or 0) > 0:
+                    hist[prev_day] = self._day_summary(raw)
+                return self._empty(day, history=self._trim_history(hist, day))
         except (OSError, ValueError, TypeError):
             pass
         return self._empty(day)
+
+    @staticmethod
+    def _day_summary(data: dict[str, Any]) -> dict[str, Any]:
+        bp = {
+            str(k): {"tokens": int(v.get("tokens", 0)), "calls": int(v.get("calls", 0))}
+            for k, v in (data.get("by_provider") or {}).items() if isinstance(v, dict)
+        }
+        bn = {
+            str(k): {"tokens": int(v.get("tokens", 0)), "calls": int(v.get("calls", 0))}
+            for k, v in (data.get("by_noob") or {}).items() if isinstance(v, dict)
+        }
+        return {"tokens": int(data.get("tokens", 0)), "calls": int(data.get("calls", 0)),
+                "by_provider": bp, "by_noob": bn}
+
+    @staticmethod
+    def _trim_history(hist: dict[str, Any], today: str, keep_days: int = 30) -> dict[str, Any]:
+        keys = sorted(k for k in hist if isinstance(k, str) and len(k) == 10)
+        if len(keys) > keep_days:
+            keys = keys[-keep_days:]
+        return {k: hist[k] for k in keys}
+
+    def _sync_today_history_locked(self, data: dict[str, Any]) -> None:
+        day = data.get("date")
+        if isinstance(day, str) and len(day) == 10:
+            hist = data.setdefault("history", {})
+            hist[day] = self._day_summary(data)
+            data["history"] = self._trim_history(hist, day)
+
+    def _history_series_locked(self, now: float | None = None, days: int = 30) -> list[dict[str, Any]]:
+        ts = time.time() if now is None else now
+        hist = self._data.get("history") or {}
+        out = []
+        for offset in range(days - 1, -1, -1):
+            d = time.strftime("%Y-%m-%d", time.gmtime(ts - offset * 86400))
+            entry = hist.get(d) if isinstance(hist.get(d), dict) else None
+            if entry:
+                out.append({"date": d, "tokens": int(entry.get("tokens", 0)),
+                            "calls": int(entry.get("calls", 0)),
+                            "by_provider": entry.get("by_provider") or {},
+                            "by_noob": entry.get("by_noob") or {}})
+            else:
+                out.append({"date": d, "tokens": 0, "calls": 0, "by_provider": {}, "by_noob": {}})
+        return out
 
     def _save_locked(self) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -77,7 +130,11 @@ class TokenCounterStore:
     def _normalize_locked(self, now: float | None = None) -> tuple[str, str, str]:
         day, hour, minute = _utc_windows(now)
         if self._data.get("date") != day:
-            self._data = self._empty(day)
+            hist = self._data.get("history") if isinstance(self._data.get("history"), dict) else {}
+            prev_day = self._data.get("date")
+            if isinstance(prev_day, str) and len(prev_day) == 10 and int(self._data.get("calls", 0) or 0) > 0:
+                hist[prev_day] = self._day_summary(self._data)
+            self._data = self._empty(day, history=self._trim_history(hist, day))
         for pdata in self._data.get("by_provider", {}).values():
             if not isinstance(pdata, dict):
                 continue
@@ -91,10 +148,13 @@ class TokenCounterStore:
                 pdata["minute_calls"] = 0
         return day, hour, minute
 
-    def snapshot(self, now: float | None = None) -> dict[str, Any]:
+    def snapshot(self, now: float | None = None, days: int = 30) -> dict[str, Any]:
         with self._lock:
             self._normalize_locked(now)
-            return json.loads(json.dumps(self._data))
+            self._sync_today_history_locked(self._data)
+            snap = json.loads(json.dumps(self._data))
+            snap["history_30d"] = self._history_series_locked(now=now, days=days)
+            return snap
 
     def check(
         self,
@@ -167,6 +227,7 @@ class TokenCounterStore:
                 nc["tokens"] = int(nc.get("tokens", 0)) + delta
                 nc["calls"] = int(nc.get("calls", 0)) + 1
                 bn[noob] = nc
+            self._sync_today_history_locked(self._data)
             try:
                 self._save_locked()
             except OSError:

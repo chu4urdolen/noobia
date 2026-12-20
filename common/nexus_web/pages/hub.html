@@ -61,6 +61,7 @@
   <h2>Cloud fallback tokens (shared · UTC day)</h2>
   <div class="counts" id="token-meta"></div>
   <div class="tiles" id="token-tiles"></div>
+  <div id="token-chart" style="margin-top:12px"></div>
 
   <h2>Nexus health</h2>
   <div class="tiles" id="vitals"></div>
@@ -415,6 +416,78 @@ async function refreshTokens() {
               : null;
     return tile(sp.title, main, `${sp.model} · ${sp.extra(u)}`, pct);
   }));
+  renderTokenChart(d.history_30d || []);
+}
+
+function renderTokenChart(days) {
+  const host = document.getElementById("token-chart");
+  if (!days.length) { host.replaceChildren(); return; }
+  const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n || 0);
+  const provs = [
+    { key: "groq",       label: "Groq",       color: "#38bdf8" },
+    { key: "openrouter", label: "OpenRouter", color: "#34d399" },
+    { key: "openai",     label: "OpenAI",     color: "#a78bfa" },
+    { key: "deepseek",   label: "DeepSeek",   color: "#f59e0b" },
+  ];
+  const W = 760, H = 148, padL = 46, padR = 12, padT = 14, padB = 24;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const maxTok = Math.max(1000, ...days.map(d => d.tokens || 0));
+  const barW = Math.max(6, (plotW / days.length) - 4);
+  const step = plotW / days.length;
+  const svgNS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, text) => {
+    const n = document.createElementNS(svgNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, String(v));
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, style: "width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:6px" });
+  for (let i = 0; i <= 2; i++) {
+    const val = (maxTok * i) / 2;
+    const y = padT + plotH - (plotH * i) / 2;
+    svg.append(el("line", { x1: padL, x2: W - padR, y1: y, y2: y, stroke: "var(--border)", "stroke-dasharray": i ? "2,3" : "" }));
+    svg.append(el("text", { x: padL - 6, y: y + 4, "text-anchor": "end", fill: "var(--muted)", "font-size": 10 }, fmtTok(Math.round(val))));
+  }
+  days.forEach((day, idx) => {
+    const x = padL + idx * step + (step - barW) / 2;
+    let yCur = padT + plotH;
+    const bp = day.by_provider || {};
+    const bn = Object.entries(day.by_noob || {}).map(([k, v]) => `${k}: ${fmtTok(v.tokens)}`).join(", ");
+    const tipParts = [`${day.date}: ${fmtTok(day.tokens || 0)} tok (${day.calls || 0} calls)`];
+    for (const pr of provs) {
+      const t = (bp[pr.key] && bp[pr.key].tokens) || 0;
+      if (t <= 0) continue;
+      tipParts.push(`  ${pr.label}: ${fmtTok(t)} (${bp[pr.key].calls || 0} calls)`);
+      const h = Math.max(2, (t / maxTok) * plotH);
+      yCur -= h;
+      const rect = el("rect", { x, y: yCur, width: barW, height: h, rx: 1.5, fill: pr.color });
+      rect.append(el("title", {}, tipParts.join("\n") + (bn ? `\nNoobs: ${bn}` : "")));
+      svg.append(rect);
+    }
+    if ((day.tokens || 0) === 0) {
+      const base = el("rect", { x, y: padT + plotH - 2, width: barW, height: 2, fill: "var(--border)" });
+      base.append(el("title", {}, `${day.date}: 0 tokens`));
+      svg.append(base);
+    }
+    if (idx === 0 || idx === Math.floor(days.length / 2) || idx === days.length - 1) {
+      svg.append(el("text", { x: x + barW / 2, y: H - 6, "text-anchor": "middle", fill: "var(--muted)", "font-size": 10 }, day.date.slice(5)));
+    }
+  });
+  const wrap = document.createElement("div");
+  const leg = document.createElement("div");
+  leg.className = "muted";
+  leg.style.cssText = "display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-bottom:6px;align-items:center";
+  leg.append("30-day cloud token usage (UTC):");
+  for (const pr of provs) {
+    const s = document.createElement("span");
+    s.style.cssText = "display:inline-flex;align-items:center;gap:5px";
+    const sw = document.createElement("span");
+    sw.style.cssText = `width:10px;height:10px;border-radius:2px;background:${pr.color};display:inline-block`;
+    s.append(sw, pr.label);
+    leg.append(s);
+  }
+  wrap.append(leg, svg);
+  host.replaceChildren(wrap);
 }
 
 refreshPresence(); refreshLines(); refreshHost(); refreshUps(); refreshTokens();

@@ -31,9 +31,14 @@ class TokenCounterTest(unittest.TestCase):
             res3 = store.check("openrouter", hourly_request_limit=2, daily_request_limit=2, now=t0 + 3605)
             self.assertFalse(res3["allowed"])
             self.assertEqual(res3["reason"], "daily_request_limit")
-            # Next UTC day resets everything
+            # Next UTC day resets everything, while preserving yesterday in 30-day history
             res4 = store.check("openrouter", daily_request_limit=2, now=t0 + 86405)
             self.assertTrue(res4["allowed"])
+            snap = store.snapshot(now=t0 + 86405, days=30)
+            self.assertEqual(len(snap["history_30d"]), 30)
+            self.assertEqual(snap["history_30d"][-2]["tokens"], 250)
+            self.assertEqual(snap["history_30d"][-2]["by_provider"]["openrouter"]["calls"], 2)
+            self.assertEqual(snap["history_30d"][-1]["tokens"], 0)
 
     def test_http_endpoints_roundtrip(self):
         with tempfile.TemporaryDirectory() as d:

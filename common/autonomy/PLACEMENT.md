@@ -86,8 +86,8 @@ Audit by Gwyn, 2026-12-12, of `lynx/senses/`. The target is a new
 | C5 | `senses/security/` (security + guard) | log, port-scan, auth, integrity, resource and endpoint watching | her list of watched files (dropbear, inittab) and trusted endpoints, into `noob.json` |
 | C6 | `senses/solitude/`, `senses/inspiration/` | timers over her logs and power mode | her words; paths into `noob.json` |
 | C7 | `senses/agent/` | the S5 agent action view | none. **Moved 2026-12-21** to `common/autonomy/agent_action.py`; proven on Argus (journald, ident `noobia-agent`); Lynx keeps her installed copy until her packet |
-| C8 | `senses/wifi/` | `iw` signal, `/sys/class/net/*/carrier` | the `lynx-status` read |
-| C9 | `senses/power/` | thermal zones in `/sys/class/thermal` | battery and gauge (`lynx-status`) |
+| C8 | `senses/wifi/` | `iw` signal, `/sys/class/net/*/carrier` | the `lynx-status` read. **Written 2026-12-21:** `common/autonomy/senses/wifi.py`, proven read-only on Argus (wlan0 -39 dBm) |
+| C9 | `senses/power/` | thermal zones in `/sys/class/thermal` | battery and gauge (`lynx-status`). **Written 2026-12-21:** `common/autonomy/senses/thermal.py`, proven read-only on Argus (cpu-thermal 45.2 C) |
 | C10 | `senses/bluetooth/` | BlueZ discovery | check its `lynx-netintel` use first |
 | C11 | `tools/dns/lynx_dns_trial.sh`, `lynx-unbound-dot.conf` | A private unbound instance proves DoT sockets through `/proc` without changing the system resolver; the check uses POSIX shell and awk | trial state path, upstreams and ports move to `noob.json`; prove on Argus first |
 | C12 | `tools/agent/` shims and `lynx_agentctl.py` | The agent engine already lives in `common/autonomy/agent/`; its launcher and queue submit/status/result/cancel interface apply to every Noob | OpenRC service control, Lynx service names, paths and device tools |

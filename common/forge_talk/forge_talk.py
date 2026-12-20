@@ -331,12 +331,15 @@ def detect_argus() -> dict:
                 "detail": "his chat page is open (heartbeat " + str(int(chat["now"] - chat["heartbeat"])) + " s ago)"}
     turn = snap.get("web_chat_turn") or {}
     tid = turn.get("session_id")
-    if not snap.get("web_chat") and tid and UUID_RE.fullmatch(tid) and turn["now"] - turn["mtime"] <= ARGUS_INTERIM_TURN_S:
+    if tid and UUID_RE.fullmatch(tid):
+        mins = max(0, int((turn["now"] - turn["mtime"]) / 60))
         return {**base, "route": "argus-web-chat", "online": True, "conversation_id": tid,
-                "detail": f"page chat, last turn {int((turn['now'] - turn['mtime']) / 60)} min ago "
-                          "(interim rule until the page writes its open-heartbeat)"}
+                "detail": f"last Argus chat session (last turn {mins} min ago; page open not required)"}
+    if sid and UUID_RE.fullmatch(sid):
+        return {**base, "route": "argus-web-chat", "online": True, "conversation_id": sid,
+                "detail": "last Argus chat session"}
     return {**base, "route": None, "online": True, "conversation_id": None,
-            "detail": "Argus is up but no conversation is open (no Codex in tmux on his Pi, no chat page open)"}
+            "detail": "Argus is up but no previous chat session exists yet"}
 
 
 def detect(noob: Noob) -> dict:

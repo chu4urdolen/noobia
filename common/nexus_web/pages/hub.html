@@ -58,6 +58,10 @@
   <div class="counts" id="noob-counts"></div>
   <div class="grid" id="noobs"></div>
 
+  <h2>Cloud fallback tokens (shared · UTC day)</h2>
+  <div class="counts" id="token-meta"></div>
+  <div class="tiles" id="token-tiles"></div>
+
   <h2>Nexus health</h2>
   <div class="tiles" id="vitals"></div>
   <div class="charts" id="host-charts" style="margin-top:12px"></div>
@@ -379,11 +383,46 @@ async function refreshUps() {
   }
 }
 
-refreshPresence(); refreshLines(); refreshHost(); refreshUps();
+async function refreshTokens() {
+  const meta = document.getElementById("token-meta");
+  const tiles = document.getElementById("token-tiles");
+  let d;
+  try { d = await (await fetch("/api/v1/tokens")).json(); } catch { return; }
+  if (!d || !d.available) {
+    meta.textContent = "Shared token-counter service (Nexus:5057) is not reachable.";
+    tiles.replaceChildren();
+    return;
+  }
+  const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n || 0);
+  const byNoob = Object.entries(d.by_noob || {})
+    .map(([k, v]) => `${k}: ${fmtTok(v.tokens)} tok (${v.calls} calls)`)
+    .join(" · ");
+  meta.textContent = `UTC ${d.date || "?"} · Total ${fmtTok(d.tokens || 0)} tokens (${d.calls || 0} calls)` + (byNoob ? ` · ${byNoob}` : " · no cloud fallback used today");
+  const bp = d.by_provider || {};
+  const specs = [
+    { key: "groq",       title: "1. Groq (free)",       model: "qwen/qwen3.8-27b",  dayReq: 95,   dayTok: 500000,  extra: u => `${u.hour_calls || 0}/20 hr · ${fmtTok(u.tokens || 0)}/500k tok` },
+    { key: "openrouter", title: "2. OpenRouter (free)", model: "openrouter/free",   dayReq: 950,  dayTok: 0,       extra: u => `${u.minute_calls || 0}/18 min · ${fmtTok(u.tokens || 0)} tok` },
+    { key: "openai",     title: "3. OpenAI (free*)",    model: "gpt-5.4-mini",      dayReq: 0,    dayTok: 2400000, extra: u => `${u.calls || 0} calls · 2.4M/day free cap` },
+    { key: "deepseek",   title: "4. DeepSeek (paid)",   model: "deepseek-flash",    dayReq: 0,    dayTok: 0,       extra: u => `${u.calls || 0} calls · overflow` },
+  ];
+  tiles.replaceChildren(...specs.map(sp => {
+    const u = bp[sp.key] || { tokens: 0, calls: 0, hour_calls: 0, minute_calls: 0 };
+    const main = sp.dayReq ? `${u.calls || 0} / ${sp.dayReq} req`
+               : sp.dayTok ? `${fmtTok(u.tokens || 0)} / ${fmtTok(sp.dayTok)}`
+               : `${fmtTok(u.tokens || 0)} tok`;
+    const pct = sp.dayReq ? Math.min(100, (100 * (u.calls || 0)) / sp.dayReq)
+              : sp.dayTok ? Math.min(100, (100 * (u.tokens || 0)) / sp.dayTok)
+              : null;
+    return tile(sp.title, main, `${sp.model} · ${sp.extra(u)}`, pct);
+  }));
+}
+
+refreshPresence(); refreshLines(); refreshHost(); refreshUps(); refreshTokens();
 setInterval(refreshPresence, 30000);
 setInterval(refreshLines, 5000);
 setInterval(refreshHost, 5000);
 setInterval(refreshUps, 5000);
+setInterval(refreshTokens, 5000);
 </script>
 </body>
 </html>

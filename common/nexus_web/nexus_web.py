@@ -349,6 +349,16 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                     pass
                 self._json(200, now)
                 return
+            if path == "/api/v1/tokens":
+                import urllib.request
+                url = os.environ.get("NOOBIA_TOKEN_COUNTER_URL", "http://127.0.0.1:5057")
+                try:
+                    with urllib.request.urlopen(url.rstrip("/") + "/v1/usage", timeout=1.5) as resp:
+                        data = json.load(resp)
+                    self._json(200, {"available": True, **(data if isinstance(data, dict) else {})})
+                except Exception as exc:
+                    self._json(200, {"available": False, "error": type(exc).__name__})
+                return
             if path == "/api/v1/nexus":
                 self._json(200, {"service": "nexus-web", "aigel": has_aigel, "senses": senses is not None,
                                  "pages": ["/", "/ollama", "/argus", "/projects"] + (["/aigel"] if has_aigel else [])

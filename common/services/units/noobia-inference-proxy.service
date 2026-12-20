@@ -3,15 +3,15 @@ Description=Noobia authenticated inference proxy to local Ollama
 Wants=network-online.target
 After=network-online.target ollama.service
 Requires=ollama.service
-RequiresMountsFor=/noobia/aria/inference
+RequiresMountsFor=/noobia/common/inference
 
 [Service]
 Type=simple
 User=aria
 Group=aria
-WorkingDirectory=/noobia/aria/inference
+WorkingDirectory=/noobia/common/inference
 ExecStartPre=/usr/bin/test -r /home/aria/.config/noobia/gpt-oss-20b.api-key
-ExecStart=/usr/bin/python3 /noobia/aria/inference/ollama-proxy.py
+ExecStart=/usr/bin/python3 /noobia/common/inference/ollama-proxy.py
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true

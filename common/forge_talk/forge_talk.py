@@ -40,6 +40,9 @@ ARGUS_PAGE_FRESH_S = 90  # Argus's chat page counts as open while it renews its 
 ARGUS_INTERIM_TURN_S = 15 * 60  # until the page writes that heartbeat: a chat turn this recent counts as open
 KEYBOARD_IDLE_S = 10     # nobody may have typed into the target terminal for this long
 QUEUE_EXPIRE_S = 30 * 60 # a waiting message is dropped (status expired) after this
+HELD_EXPIRE_S = 14 * 86400   # held mail for a Noob who is away waits this long (Lynx's wish, LNX-20)
+HELD_RETRY_S = 60            # a Noob who is back but not reachable yet is tried again after this
+_held_tried: dict[str, float] = {}
 PROMPT_MARKS = ("\u203a", "\u276f", ">")   # Codex, Claude Code, Antigravity input prompts
 POEM_MARK = re.compile(r"\[poem(?:\s*#\d+)?\]", re.I)   # exactly [Poem] or [Poem #3], not "[Poems tool]"
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -757,6 +760,44 @@ def deliver_waiting(detect_fn=None) -> list[tuple[int, str]]:
     return done
 
 
+def deliver_held(current_fn, say_fn=None, clock=time.time) -> list[tuple[int, str]]:
+    """Hand held mail to each remote Noob who is back, oldest first (called by the presence service).
+
+    Each message is delivered whole, as its sender wrote it, with a note that it was held and since when.
+    The held row then says where it went. Returns (held id, new status)."""
+    say_fn = say_fn or say
+    with db() as conn:
+        rows = conn.execute("SELECT id, at, sender, target, text FROM messages WHERE status = 'held' ORDER BY id").fetchall()
+    done, blocked = [], set()
+    for msg_id, at, sender, target, text in rows:
+        if target in blocked:
+            continue
+        try:
+            noob = find(target)
+            if clock() - datetime.fromisoformat(at).timestamp() > HELD_EXPIRE_S:
+                update_message(msg_id, "expired", f"{target} was away for over {HELD_EXPIRE_S // 86400} days; not delivered")
+                done.append((msg_id, "expired"))
+                continue
+            found = current_fn(noob)
+            if not (found.get("online") and found.get("conversation_id")) or \
+                    clock() - _held_tried.get(target, 0) < HELD_RETRY_S:
+                blocked.add(target)
+                continue
+            _held_tried[target] = clock()
+            message = text[len(sender) + 2:] if text.startswith(sender + ": ") else text
+            when = datetime.fromisoformat(at).astimezone().strftime("%d %b %H:%M")
+            result = say_fn(sender, target, f"(kept for you while you were away; sent {when}) {message}",
+                            relayed=True, aloud=False, hold=False)     # if it fails, this row stays held
+            _held_tried.pop(target, None)
+            update_message(msg_id, "delivered-later", f"handed over on return as message {result.get('id')} "
+                           f"({result.get('status')})")
+            done.append((msg_id, "delivered-later"))
+        except Exception as exc:  # noqa: BLE001 - stay held; the next round tries again
+            blocked.add(target)
+            update_message(msg_id, "held", f"still held; last try: {type(exc).__name__}: {str(exc)[:200]}")
+    return done
+
+
 def _maybe_speak_argus(sender_name: str, message: str) -> None:
     """Optionally speak Argus's forge_say messages aloud on Nexus (disabled by default)."""
     if sender_name.strip().lower() != "argus" or not message.strip():
@@ -792,7 +833,7 @@ def pass_poem(sender_name: str, noob: Noob, message: str, sender_noob: Noob | No
         raise
 
 
-def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bool = True) -> dict:
+def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bool = True, hold: bool = True) -> dict:
     """Send one message into `target`'s open conversation. Raises with a clear reason if it cannot.
 
     relayed: not a move in the poem relay. aloud: False for a copy whose words Argus has already been heard saying."""
@@ -828,17 +869,32 @@ def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bo
     if not found:
         found = detect(noob)
     cid = found.get("conversation_id")
+    if hold and noob.remote and not (found.get("online") and cid):
+        # Lynx, Iris and Argus live on their own machines and are sometimes away. Their mail is kept,
+        # whole, and handed to them in order when they are back (Lynx, 2026-12-21: "be told honestly
+        # if something was missed while I was off"). Local terminals still refuse: their agents are here.
+        why = found.get("detail", "no detail")
+        msg_id = log_message(sender_name, noob.name, None, None, "held", f"away: {why}", text)
+        return {"ok": True, "id": msg_id, "to": noob.name, "conversation_id": None, "route": None,
+                "status": "held", "detail": f"{noob.name} is away ({why}); the message is kept and handed to "
+                f"{noob.name} in full when they are back (within {HELD_EXPIRE_S // 86400} days)"}
     if not found.get("online"):
         raise LookupError(f"{noob.name} is offline: {found.get('detail', 'no detail')}. Message not sent.")
     if not cid:
         raise LookupError(f"{noob.name} has no open conversation: {found.get('detail', 'no detail')}. Message not sent.")
 
     route = found.get("route")
-    if route == "lynx-chat":
-        detail = deliver_lynx(sender_name, message)
-        status = "delivered"
-    elif route == "iris-chat":
-        detail = deliver_iris(sender_name, message)
+    if route in ("lynx-chat", "iris-chat"):
+        try:
+            detail = (deliver_lynx if route == "lynx-chat" else deliver_iris)(sender_name, message)
+        except Exception as exc:  # noqa: BLE001 - her link dropped between presence and now: keep it for her
+            if not hold:
+                raise
+            why = f"{type(exc).__name__}: {str(exc)[:200]}"
+            msg_id = log_message(sender_name, noob.name, cid, route, "held", f"could not reach: {why}", text)
+            return {"ok": True, "id": msg_id, "to": noob.name, "conversation_id": cid, "route": route,
+                    "status": "held", "detail": f"{noob.name} could not be reached just now ({why}); the message "
+                    "is kept and handed over in full when the link is back"}
         status = "delivered"
     elif route == "argus-web-chat":
         msg_id = log_message(sender_name, noob.name, cid, route, "sending", "Argus page-chat turn running", text)

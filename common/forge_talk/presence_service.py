@@ -213,6 +213,11 @@ class Service:
             except Exception as exc:
                 print(f"queue delivery failed: {exc}", file=sys.stderr, flush=True)
             try:
+                for msg_id, status in ft.deliver_held(self.current):
+                    print(f"held message {msg_id}: {status}", flush=True)
+            except Exception as exc:
+                print(f"held delivery failed: {exc}", file=sys.stderr, flush=True)
+            try:
                 self.publish()
             except Exception as exc:
                 print(f"publish failed: {exc}", file=sys.stderr, flush=True)

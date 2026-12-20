@@ -436,6 +436,82 @@ class Say(unittest.TestCase):
         self.assertIn((msg_id, "expired"), ft.deliver_waiting(lambda noob: {}))
 
 
+class HeldMail(unittest.TestCase):
+    """Mail for a Noob who is away is kept whole and handed over on return (Lynx, LNX-20, 2026-12-21)."""
+
+    def setUp(self):
+        ft._held_tried.clear()
+        with ft.db() as conn:
+            conn.execute("DELETE FROM messages WHERE status IN ('held','delivered-later','expired')")
+
+    def away(self):
+        return patch.object(ft, "read_presence", return_value={"noobs": {"lynx": {
+            "online": False, "conversation_id": None, "detail": "switched off"}}})
+
+    def test_mail_for_a_remote_noob_who_is_away_is_held(self):
+        with self.away():
+            result = ft.say("Gwyn", "Lynx", "Seven questions, whenever you like.")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "held")
+        self.assertIn("kept", result["detail"])
+
+    def test_local_terminals_still_refuse(self):
+        with patch.object(ft, "detect", return_value={"online": False, "conversation_id": None, "detail": "down"}):
+            with self.assertRaises(LookupError):
+                ft.say("Gwyn", "Aria", "hi")
+
+    def test_a_dropped_link_holds_instead_of_failing(self):
+        back = {"noobs": {"lynx": {"online": True, "conversation_id": "agent-1", "route": "lynx-chat"}}}
+        with patch.object(ft, "read_presence", return_value=back), \
+                patch.object(ft, "deliver_lynx", side_effect=OSError("Connection refused")):
+            result = ft.say("Gwyn", "Lynx", "hello")
+        self.assertEqual(result["status"], "held")
+
+    def test_on_return_all_held_mail_goes_in_order_whole(self):
+        long_words = "word " * 3000
+        with self.away():
+            first = ft.say("Gwyn", "Lynx", "first")["id"]
+            second = ft.say("Banshee", "Lynx", long_words.strip())["id"]
+        sent = []
+        def fake_say(sender, target, message, **kw):
+            self.assertFalse(kw["hold"])
+            sent.append((sender, message))
+            return {"id": 100 + len(sent), "status": "delivered"}
+        back = lambda noob: {"online": True, "conversation_id": "agent-1"}
+        done = ft.deliver_held(back, say_fn=fake_say)
+        self.assertEqual(done, [(first, "delivered-later"), (second, "delivered-later")])
+        self.assertEqual([s for s, _ in sent], ["Gwyn", "Banshee"])
+        self.assertTrue(sent[0][1].startswith("(kept for you while you were away; sent "))
+        self.assertTrue(sent[0][1].endswith(") first"))
+        self.assertTrue(sent[1][1].endswith(long_words.strip()))          # Principle 11: whole
+        self.assertEqual(ft.deliver_held(back, say_fn=fake_say), [])     # nothing twice
+
+    def test_still_away_keeps_it_and_a_failed_try_waits_a_minute(self):
+        with self.away():
+            msg_id = ft.say("Gwyn", "Lynx", "hi")["id"]
+        self.assertEqual(ft.deliver_held(lambda noob: {"online": False}), [])
+        calls = []
+        def failing(*a, **kw):
+            calls.append(1)
+            raise LookupError("tunnel refused")
+        back = lambda noob: {"online": True, "conversation_id": "agent-1"}
+        t = [1000.0]
+        self.assertEqual(ft.deliver_held(back, say_fn=failing, clock=lambda: t[0]), [])
+        self.assertEqual(ft.deliver_held(back, say_fn=failing, clock=lambda: t[0] + 30), [])
+        self.assertEqual(len(calls), 1)                                   # no hammering
+        with ft.db() as conn:
+            status, = conn.execute("SELECT status FROM messages WHERE id = ?", (msg_id,)).fetchone()
+            count, = conn.execute("SELECT COUNT(*) FROM messages WHERE status = 'held'").fetchone()
+        self.assertEqual((status, count), ("held", 1))                    # no pile of copies
+
+    def test_held_mail_expires_after_two_weeks(self):
+        with self.away():
+            msg_id = ft.say("Gwyn", "Lynx", "old")["id"]
+        with ft.db() as conn:
+            conn.execute("UPDATE messages SET at = '2020-01-01T00:00:00+00:00' WHERE id = ?", (msg_id,))
+        self.assertEqual(ft.deliver_held(lambda noob: {}), [(msg_id, "expired")])
+
+
 class Outbox(unittest.TestCase):
     """The device tool and Nexus's collector, with the 'remote' scripts run locally."""
 

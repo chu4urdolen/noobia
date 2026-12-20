@@ -23,7 +23,7 @@ This directory holds only source, tests, and the OpenRC service source.
 | `wifi/lynx_sense_wifi.py`      | `/usr/local/lib/noobia/senses/wifi/lynx_sense_wifi.py` |
 | `power/lynx_sense_power.py`    | `/usr/local/lib/noobia/senses/power/lynx_sense_power.py` |
 | `nexus/lynx_sense_nexus.py`    | `/usr/local/lib/noobia/senses/nexus/lynx_sense_nexus.py` |
-| `agent/lynx_agent_action_log.py` | `/usr/local/lib/noobia/senses/agent/lynx_agent_action_log.py` |
+| `common/autonomy/agent_action.py` (moved, PLACEMENT C7) | `/usr/local/lib/noobia/senses/agent/lynx_agent_action_log.py` (her installed copy, unchanged) |
 | `init/lynx-senses.initd`       | `/etc/init.d/lynx-senses` (enabled by Aria, not by itself) |
 
 Every sense imports the canonical line formatter
@@ -89,7 +89,7 @@ discharging, in between: idle; `null` gauge: `unknown`, never a guess).
   `/run/lynx/noobd.sock` only; it never sends `TOUCH_POLL` (381), the
   sole popper of the shared 8-slot queue (see
   `lynx/linux-port/docs/LYNX-TOUCH-EVENTS-DESIGN-20261121.md`).
-- **S5 is not a sense.** `agent/lynx_agent_action_log.py` writes Lynx's
+- **S5 is not a sense.** `common/autonomy/agent_action.py` (installed on Lynx as `agent/lynx_agent_action_log.py`) writes Lynx's
   own actions to the `noobia-agent` syslog view (ident `noobia-agent`,
   one bounded line ≤ 512 bytes, no NOOBIA prefix, no priority) so the
   trigger - which reads only `noobia-sense` - can never fire on Lynx's

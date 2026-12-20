@@ -64,7 +64,7 @@ touch = _load("lynx_sense_touch", "touch/lynx_sense_touch.py")
 wifi = _load("lynx_sense_wifi", "wifi/lynx_sense_wifi.py")
 power = _load("lynx_sense_power", "power/lynx_sense_power.py")
 nexus = _load("lynx_sense_nexus", "nexus/lynx_sense_nexus.py")
-agent = _load("lynx_agent_action_log", "agent/lynx_agent_action_log.py")
+agent = _load("agent_action", "../../common/autonomy/agent_action.py")   # moved to common (C7)
 loop = _load("lynx_senses_loop", "common/lynx_senses_loop.py")
 
 REAL_SENSE = None  # filled in _real_sense_module()
@@ -642,7 +642,7 @@ class TestAgentActionLog(SensesCase):
         self.assertTrue(line.startswith("agent tool=test_action"))
 
     def test_cli_success_and_failure(self):
-        script = str(HERE / "agent" / "lynx_agent_action_log.py")
+        script = str(HERE.parent.parent / "common" / "autonomy" / "agent_action.py")
         ok = subprocess.run([sys.executable, script, "battery_status", "checked"],
                             capture_output=True, text=True, timeout=30)
         self.assertEqual(ok.returncode, 0, ok.stderr)

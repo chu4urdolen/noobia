@@ -1,29 +1,27 @@
 #!/usr/bin/env python3
-"""S5 agent view: log Lynx's own actions to the ``noobia-agent`` view.
+"""S5 agent view: log a Noob's own actions to the ``noobia-agent`` view.
+
+Linux-generic (PLACEMENT.md C7; moved from ``lynx/senses/agent/`` on 2026-12-21).
+Lynx's installed copy at ``/usr/local/lib/noobia/senses/agent/lynx_agent_action_log.py``
+keeps running unchanged until her own packet switches it.
 
 This is NOT a sense. The contract (ARCHITECTURE §3, loop guard #1) is
-that Lynx's own actions go to the ``noobia-agent`` view - never to
-``noobia-sense`` - so the trigger can never be set off by Lynx's own
-doing. This module is the single writer for that view on Lynx:
+that a Noob's own actions go to the ``noobia-agent`` view - never to
+``noobia-sense`` - so the trigger can never be set off by its own
+doing. This module is the single writer for that view:
 
 - one bounded line per action: ``agent tool=<name> <detail>``
   (plain text, one line, at most 512 bytes);
 - logged at ``user.info`` under the syslog ident ``noobia-agent``,
-  which on Lynx lands in ``/var/log/lynx/messages`` where the view
-  reader (the autonomy harness, V1) finds it by tag;
+  which the view reader (``views.py``) finds by tag: in the journal on
+  systemd hosts, in ``/var/log/messages`` (Lynx: ``/var/log/lynx/messages``)
+  under BusyBox syslogd;
 - no sense-line format, no NOOBIA prefix, no priority - on purpose.
 
-Intended wiring (owner: the lynx_agent.py maintainers, in an IS packet -
-this module does not patch their file): inside ``audit(event)``, add
+The JSONL audit file stays the detailed record; the view carries the
+human-readable trace.
 
-    emit_action(event.get("tool", "agent_job"), summary)
-
-so every agent job decision also lands in the view. The JSONL audit
-file stays the detailed record; the view carries the human-readable
-trace.
-
-    lynx-agent-action TOOL [DETAIL ...]     # one action line
-    python3 lynx_agent_action_log.py battery_status "checked capacity"
+    python3 agent_action.py battery_status "checked capacity"
 """
 
 from __future__ import annotations
@@ -61,8 +59,8 @@ def action_line(tool: str, detail: str = "") -> str:
 
 def syslog_writer(ident: str, level: int, message: str) -> None:
     """The default writer: one bounded line to syslog under the
-    given ident. Never raises for a missing daemon (Lynx has BusyBox
-    syslogd; on a test box without one the line is still returned by
+    given ident. Never raises for a missing daemon (BusyBox
+    syslogd on Lynx, journald on Argus; on a test box without one the line is still returned by
     emit_action, which is the honest contract).
 
     Same rule as common/autonomy/viewlog.py (kept inline so this tool
@@ -93,7 +91,7 @@ def emit_action(tool: str, detail: str = "", writer=None) -> str:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        description="Log one of Lynx's own actions to the noobia-agent view.")
+        description="Log one of this Noob's own actions to the noobia-agent view.")
     parser.add_argument("tool", help="the action name, e.g. battery_status")
     parser.add_argument("detail", nargs="*", help="short description words")
     args = parser.parse_args(argv)

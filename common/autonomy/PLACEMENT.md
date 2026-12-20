@@ -85,7 +85,7 @@ Audit by Gwyn, 2026-12-12, of `lynx/senses/`. The target is a new
 | C4 | `senses/telepathy/` | fellow Noobs on the LAN | none |
 | C5 | `senses/security/` (security + guard) | log, port-scan, auth, integrity, resource and endpoint watching | her list of watched files (dropbear, inittab) and trusted endpoints, into `noob.json` |
 | C6 | `senses/solitude/`, `senses/inspiration/` | timers over her logs and power mode | her words; paths into `noob.json` |
-| C7 | `senses/agent/` | the S5 agent action view | none |
+| C7 | `senses/agent/` | the S5 agent action view | none. **Moved 2026-12-21** to `common/autonomy/agent_action.py`; proven on Argus (journald, ident `noobia-agent`); Lynx keeps her installed copy until her packet |
 | C8 | `senses/wifi/` | `iw` signal, `/sys/class/net/*/carrier` | the `lynx-status` read |
 | C9 | `senses/power/` | thermal zones in `/sys/class/thermal` | battery and gauge (`lynx-status`) |
 | C10 | `senses/bluetooth/` | BlueZ discovery | check its `lynx-netintel` use first |

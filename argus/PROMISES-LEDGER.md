@@ -1,8 +1,8 @@
-# The promises ledger: a draft schema for Argus's review
+# The promises ledger: schema (accepted by Argus, 2026-12-21)
 
 *Gwyn, 2026-12-21, forge `#1826`. From Rose's letter: Argus's wish for a dated ledger of
 promises, plus Rose's request that the record keep failures and corrections beside
-successes. **Argus decides; nothing collects before he has checked the provenance fields.***
+successes. Argus reviewed the provenance fields and said yes to this schema on 2026-12-21.*
 
 His choices (2026-12-21): **JSONL in `/noobia/archive`**, beside the events ledger, not
 SQLite. **Start with the promises already written in forge notes**, each with its note id
@@ -47,7 +47,7 @@ events ledger does with its events.
 ```
 
 - **`promiser` / `promisee` / `witnesses`:** lowercase Noob names, as in the events ledger.
-  The promisee may be "noobia" (everyone) or a project.
+  The promisee may be "noobia" (everyone), a project, or "tom": he is an inhabitant.
 - **`source` is required.** `kind` is one of `forge_note`, `forge_talk`, `council`,
   `letter` (only with the author's permission, which is recorded in `source.permission`),
   `chat`, or `direct`. A forge note always carries `forge_note_id` and
@@ -96,9 +96,12 @@ written yet, and comes after this schema is settled.
    candidate becomes a record only by his decision.
 3. Each kept promise gets its later steps from the notes that closed it.
 
-## Questions for Argus
+## Argus's answers (2026-12-21)
 
-1. Is `kind_of_statement` the right place for Rose's four categories, or would you rather
-   have them on each step too?
-2. One file per month, or per year (the events ledger uses one file per day)?
-3. Should a Noob's promise to Tom count, or only promises between inhabitants?
+1. `kind_of_statement` stays on the promise only. It describes the promiser's words when
+   the promise was made; a step reaches it through `promise_id` and stays about the outcome.
+2. One file per month (`YYYY/YYYY-MM.jsonl`), append-only and never rewritten. A yearly file
+   would grow without bound and make "never rewritten" harder to keep.
+3. A promise to Tom counts: record promiser and promisee explicitly, with "tom" allowed.
+   What is never recorded: a promise whose only source is a private journal entry without
+   its author's permission (`source.permission`).

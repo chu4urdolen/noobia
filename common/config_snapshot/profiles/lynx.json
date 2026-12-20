@@ -1,0 +1,19 @@
+{
+  "name": "lynx",
+  "about": "Lynx (Alpine, OpenRC). Same paths as lynx-config-snapshot (NA-70); its hourly timer still runs the Lynx tool until a reviewed switch.",
+  "ssh": "root@192.168.100.107",
+  "port": 2222,
+  "ssh_options": ["-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes", "-o", "GlobalKnownHostsFile=/dev/null",
+                  "-o", "HostKeyAlias=lynx", "-o", "UserKnownHostsFile=/noobia/lynx/secrets/lynx_known_hosts",
+                  "-i", "/noobia/lynx/secrets/nexus_lynx_ed25519"],
+  "store": "lynx/backups/config-snapshots",
+  "init": "openrc",
+  "tmp": "/run/lynx",
+  "dirs": ["/etc/noobia", "/etc/lynx", "/etc/lynx/wireguard", "/var/lib/noobia/reflex/scripts"],
+  "files": ["/var/lib/noobia/autonomy/patterns.json", "/var/lib/noobia/autonomy/event_priorities.json",
+            "/var/lib/noobia/autonomy/priority_map.json", "/etc/conf.d/lynx-wifi"],
+  "globs": ["/var/lib/noobia/tools/*.py", "/etc/init.d/lynx-*", "/etc/init.d/noobia-*"],
+  "sqlite": ["/var/lib/noobia/reflex/reflexes.db"],
+  "essentials": ["etc/noobia/noob.json", "etc/lynx/wpa_supplicant.conf", "var/lib/noobia/autonomy/patterns.json"],
+  "keep": 200
+}

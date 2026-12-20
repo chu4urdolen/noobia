@@ -44,6 +44,7 @@ and cost no cloud tokens.
 | Did Lynx, Iris or Argus really wake up after their machine started? | `wakecheck status`; `wakecheck check NAME` looks now and changes nothing. It runs by itself at every boot: writes "you woke up" and the result into the Noob's own senses, and if something is wrong tells the Forge, one Noob after another, until a message gets through ([source](/noobia/common/wakecheck/wakecheck.py)) |
 | Is Lynx healthy and autonomous right now, and since when? | `lynx-selftest status` (11 assertions: services, power recovery, queue, private-DB integrity, network, guards, senses, reflexes, loneliness, inference; a timer runs `lynx-selftest run` every 15 min; `history` for past runs; read-only on Lynx) |
 | What changed in Lynx's configuration, and can we restore it? | `lynx-config-snapshot snapshot` (keeps a copy of her config, keys, patterns, reflex DB, tools and init scripts only when something changed; private, mode 700, in `lynx/backups/config-snapshots`), `diff` (what changed on the phone since), `drill` (restore the latest into a throwaway folder and verify it), `list` |
+| What changed in another machine's configuration (Argus first), and can we restore it? | `noobia-config-snapshot PROFILE snapshot\|diff\|drill\|list`: the same, for any Linux machine with a profile in `common/config_snapshot/profiles/` (private store, mode 700; [how](/noobia/common/config_snapshot/README.md)) |
 
 Details for each follow. When you build a tool others could use, put it in
 `common/`, link it from `common/bin/`, and add it to this table.

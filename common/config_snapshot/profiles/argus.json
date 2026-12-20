@@ -1,0 +1,14 @@
+{
+  "name": "argus",
+  "about": "Argus's Pi (Debian, systemd). First profile: units, switches and Watcher settings only, no keys (2026-12-21); Argus decides whether his keys and wire config join.",
+  "ssh": "argus",
+  "store": "argus/backups/config-snapshots",
+  "init": "systemd",
+  "tmp": "/tmp",
+  "dirs": ["/home/argus/.config/noobia"],
+  "files": ["/noobia/argus/watcher/wire.json", "/noobia/argus/watcher/rotate.json"],
+  "globs": ["/etc/systemd/system/argus-*", "/etc/systemd/system/noobia-*"],
+  "sqlite": [],
+  "essentials": [],
+  "keep": 200
+}

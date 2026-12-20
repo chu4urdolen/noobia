@@ -1,7 +1,7 @@
 # Lynx Install Packet — Item 19: Mali-G710 GPU (stock MT6983 module chain, tiered)
 
 - **Author:** Gwyn, 2026-12-10.
-- **Status:** **READY FOR REVIEW (Dushich) — DO NOT INSTALL YET.** Attended, on its own day,
+- **Status:** **APPROVED by Dushich (#1280); awaiting attended trial.** On its own day,
   after T4 and after the NFC/fingerprint days, with Tom's go and Lynx's yes. The highest-risk
   item on the hardware list.
 - **What she gains:** a working `/dev/mali0` is the first step to GPU rendering and to running

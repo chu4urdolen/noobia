@@ -89,13 +89,15 @@ Audit by Gwyn, 2026-12-12, of `lynx/senses/`. The target is a new
 | C8 | `senses/wifi/` | `iw` signal, `/sys/class/net/*/carrier` | the `lynx-status` read |
 | C9 | `senses/power/` | thermal zones in `/sys/class/thermal` | battery and gauge (`lynx-status`) |
 | C10 | `senses/bluetooth/` | BlueZ discovery | check its `lynx-netintel` use first |
+| C11 | `tools/dns/lynx_dns_trial.sh`, `lynx-unbound-dot.conf` | A private unbound instance proves DoT sockets through `/proc` without changing the system resolver; the check uses POSIX shell and awk | trial state path, upstreams and ports move to `noob.json`; prove on Argus first |
+| C12 | `tools/agent/` shims and `lynx_agentctl.py` | The agent engine already lives in `common/autonomy/agent/`; its launcher and queue submit/status/result/cancel interface apply to every Noob | OpenRC service control, Lynx service names, paths and device tools |
+| C13 | `tools/config_snapshot/lynx_config_snapshot.py` | Named-path snapshots, hash diffs and restore drills work on any Linux host with Python | her path list, backup store and contact route move to configuration; prove on Argus first |
 
 These stay Lynx's: touch, camera, light, magnet, motion, proximity, slider,
 hearing and cell (her phone hardware and modem).
 
-Still to audit for rule 5: `lynx/tools/agent/` (queue, worker, tool broker:
-already Argus's reference, ARG backlog), `lynx/tools/dns`,
-`lynx/tools/config_snapshot`.
+The rule-5 audit is complete. C11-C13 describe source placement; moving code
+and changing installed services remain separate, reviewed work.
 
 **Order.** A common sense is written once, proven first on Argus (his Watcher
 stage 1, `WATCHER-OF-NOOBIA.md`), then Lynx switches to it in a packet with

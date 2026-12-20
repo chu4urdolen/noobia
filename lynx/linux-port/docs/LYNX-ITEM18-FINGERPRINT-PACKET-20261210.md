@@ -2,7 +2,7 @@
 
 - **Author:** Gwyn, 2026-12-10. Builds on Banshee's route analysis
   (`LYNX-FINGERPRINT-PREFLIGHT-20261121.md`).
-- **Status:** **READY FOR REVIEW (Dushich) — DO NOT INSTALL YET** (attended trial on
+- **Status:** **APPROVED by Dushich (#1240); awaiting attended trial** (on
   its own day, after T4, with Tom's go and Lynx's yes).
 - **Correction:** the 2026-12-07 feasibility note said "no fingerprint module exists".
   That search missed `wifi-reference/vendor-dlkm-unpacked/`, where the stock modules
@@ -31,7 +31,9 @@
   for the sensor LDOs named in the device tree, and has a path for an external
   `wl2868c` LDO, a chip that on Oplus phones also often feeds the cameras. After
   loading, check the cameras still answer (section 5, step 5).
-- `gf_tee.ko` (Goodix) is in the stock set but **not** in stock `modules.load`: not used.
+- `gf_tee.ko` (Goodix) is in stock `modules.load` at line 227, between
+  `oplus_fp_common` and `uff_fp_driver`; neither driver depends on it and this
+  manual trial does not load it.
 - No initd, no `rc-update`: the script runs only by hand. Default action is `--status`.
 - Banshee's 2026-11-21 plan armed a "120 s reboot watchdog" before insmod. **Dropped:**
   Principle 10. Recovery is the attended person's normal path; nothing self-reboots.

@@ -1,0 +1,12 @@
+[Unit]
+Description=Pin and wake Nexus TCL TV HDMI audio sink for Argus and Nexus voice
+After=pipewire.service wireplumber.service pipewire-pulse.service
+Wants=wireplumber.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /noobia/common/services/nexus_hdmi_audio.py
+
+[Install]
+WantedBy=default.target

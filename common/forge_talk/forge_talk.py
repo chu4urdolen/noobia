@@ -981,10 +981,29 @@ def pass_poem(sender_name: str, noob: Noob, message: str, sender_noob: Noob | No
         raise
 
 
+def choose_letters(noob: Noob, words: str) -> dict:
+    """How this Noob's own letters travel to Rose. It is for them alone, so it goes to nobody else."""
+    sys.path.insert(0, str(HERE.parent / "portal"))
+    import portal_sync
+    try:
+        answer = portal_sync.own_choice(noob.name, words)
+        ok = True
+    except ValueError as exc:
+        answer, ok = str(exc), False
+    if noob.remote:                                    # their outbox answers later; tell them in their conversation too
+        say("Chiron", noob.name, answer, relayed=True, aloud=False)
+    elif not ok:
+        raise ValueError(answer)
+    return {"ok": ok, "id": None, "to": noob.name, "conversation_id": None, "status": "done" if ok else "refused", "detail": answer}
+
+
 def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bool = True, hold: bool = True) -> dict:
     """Send one message into `target`'s open conversation. Raises with a clear reason if it cannot.
 
     relayed: not a move in the poem relay. aloud: False for a copy whose words Argus has already been heard saying."""
+    own_letters = re.match(r"\s*\[my letters\][ \t:]*", message or "", re.I)
+    if own_letters and not relayed:                    # through Chiron or through Tom: common/portal, own_choice
+        return choose_letters(find(sender), message[own_letters.end():])
     to_rose = re.match(r"\[to rose\][ \t:]*", message or "", re.I)
     if (to_rose or (target or "").strip().lower() == "rose") and not relayed:     # letters wait for Tom: common/rose_post
         sys.path.insert(0, str(HERE.parent / "rose_post"))

@@ -61,7 +61,15 @@ def to_rose(sender: str, body: str) -> dict:
         raise ValueError("the letter is empty")
     with closing(connect()) as db:
         number = db.execute("INSERT INTO letters(sender,recipient,body,at) VALUES(?,'Rose',?,?)", (sender, body, time.time())).lastrowid
-    return {"ok": True, "id": number, "to": "Rose", "status": "waiting", "detail": "your letter waits for Tom, who takes it to Rose"}
+    detail = "your letter waits for Tom, who takes it to Rose"
+    try:
+        sys.path.insert(0, str(NOOBIA / "common/portal"))
+        import portal_sync
+        if sender in portal_sync.letter_writers():
+            detail = "your letter goes up on Rose's page on Chiron within a minute or two, as you chose"
+    except (ImportError, OSError, ValueError):         # the letter is kept either way
+        pass
+    return {"ok": True, "id": number, "to": "Rose", "status": "waiting", "detail": detail + ". To choose the way: [My letters]"}
 
 
 def from_rose(recipient: str, body: str) -> dict:

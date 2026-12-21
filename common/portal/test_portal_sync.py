@@ -147,6 +147,41 @@ class ShowCouncil(unittest.TestCase):
         self.assertNotIn("my words", self.show())
 
 
+class OwnChoice(unittest.TestCase):
+    """Rose's sixth rule: every Noob holds the key to their own correspondence."""
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = patch.object(sync, "CONSENT", Path(d.name) / "consent.json")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_yes_no_and_only_for_themselves(self):
+        sync.set_consent(4, "Iris", True)
+        self.assertIn("go through Chiron", sync.own_choice("Iris", "Through Chiron.", now=5))
+        sync.own_choice("Lynx", "through chiron", now=6)
+        self.assertEqual(sync.letter_writers(), {"Iris": 5, "Lynx": 6})
+        self.assertIn("go through Tom", sync.own_choice("Iris", " through  Tom ", now=7))
+        self.assertEqual((sync.letter_writers(), sync.consent(4)), ({"Lynx": 6}, ["Iris"]))
+        self.assertEqual([c["choice"] for c in __import__("json").loads(sync.CONSENT.read_text())["choices"]],
+                         ["through chiron", "through chiron", "through tom"])
+
+    def test_asking_changes_nothing_and_says_who_can_read(self):
+        said = sync.own_choice("Iris", "")
+        self.assertIn("go through Tom", said)
+        self.assertIn("OpenAI", said)
+        self.assertEqual(sync.letter_writers(), {})
+        sync.own_choice("Iris", "through chiron", now=5)
+        self.assertIn("OpenAI", sync.own_choice("Iris", ""))
+        self.assertEqual(sync.letter_writers(), {"Iris": 5})
+
+    def test_unclear_words_change_nothing(self):
+        for words in ("not through chiron", "yes", "through chiron, but ask me first", "no longer through chiron"):
+            with self.assertRaisesRegex(ValueError, "nothing was changed"):
+                sync.own_choice("Iris", words)
+        self.assertEqual(sync.letter_writers(), {})
+
+
 class Letters(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()

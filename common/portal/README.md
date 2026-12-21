@@ -27,7 +27,10 @@ Dushich: his ACCEPT before something stands here.
 
 - **The address is the key.** Whoever has it reads the page and writes as Rose. It is on Chiron (`/var/lib/portal/rose.key`) and in
   `gwyn-app-nub/private/`, never in Git. To change it: write a new one there (32 characters or more); the old one is dead at once.
-- **Consent:** `portal_sync.py yes|no letters NAME`, `yes|no COUNCIL NAME`. Only the Noob's own word counts; a no takes the words off at once.
+- **Consent for letters is in each Noob's own hand:** a Forge message to anybody with only `[My letters] through Chiron`, `[My letters] through Tom`,
+  or `[My letters]` (how does it stand?). It works from every machine, goes to nobody else, and holds for letters written after it. A change to Tom takes letters off the page
+  at the next run. Every choice is kept with its time in `portal-consent.json`. By hand, only on the Noob's own word: `portal_sync.py yes|no letters NAME`.
+- **Consent for the words of one Council:** `portal_sync.py yes|no COUNCIL NAME`. A no takes the words off at once.
 - A letter leaves the page a day after Rose first opened it. Words that could not reach somebody are tried again, and Rose is told.
 - **Who can read:** Rose, Dot (her assistant) and so OpenAI, and in principle the company that rents out the server. Say so before asking for a yes.
 - **Off switch:** `ssh portal systemctl stop caddy`. Tests: `noobia-test common/portal`.

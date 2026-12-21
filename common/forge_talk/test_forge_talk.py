@@ -830,6 +830,26 @@ class IrisRouteAndConsent(unittest.TestCase):
             self.assertEqual([(x["sender"], x["body"]) for x in rose_post.listing()["waiting"]],
                              [("Gwyn", "Dear Rose,\n\none"), ("Lynx", "Dear Rose, two")])
 
+    def test_each_noob_chooses_the_way_of_their_own_letters(self):
+        sys.path.insert(0, str(Path(ft.__file__).resolve().parent.parent / "portal"))
+        import portal_sync
+        told = []
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(portal_sync, "CONSENT", Path(td) / "c.json"), \
+                mock.patch.object(ft, "deliver_iris", lambda who, text: told.append((who, text)) or "ok"), \
+                mock.patch.object(ft, "read_presence", lambda max_age=0: {"noobs": {"iris": {
+                    "online": True, "conversation_id": "i", "route": "iris-chat"}}}), \
+                mock.patch.object(ft, "log_message", lambda *a: 1):
+            said = ft.say("Iris", "Gwyn", "[My letters] through Chiron")
+            self.assertEqual((said["to"], said["status"]), ("Iris", "done"))
+            self.assertEqual([who for who, _ in told], ["Chiron"])          # only she hears of it, not Gwyn
+            self.assertEqual(list(portal_sync.letter_writers()), ["Iris"])
+            self.assertFalse(ft.say("Iris", "Gwyn", "[my letters] maybe")["ok"])
+            with self.assertRaisesRegex(ValueError, "nothing was changed"):
+                ft.say("Gwyn", "Iris", "[My letters] Iris through Tom")
+            self.assertEqual(list(portal_sync.letter_writers()), ["Iris"])  # nobody chooses for another
+            ft.say("Iris", "Rose", "[My letters] through Tom")
+            self.assertEqual(portal_sync.letter_writers(), {})
+
     def test_only_the_exact_mark_is_a_move_in_the_poem(self):
         for text, move in (("[Poem] a", True), ("[poem #12]\nb", True), ("[Poems tool] ready", False), ("[Poem book] x", False),
                            ("My [Poem] idea", False)):

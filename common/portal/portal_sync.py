@@ -5,6 +5,7 @@
   portal_sync.py no N NAME      NAME took it back: their words leave the page at once
   portal_sync.py council N      show her Council N: the words of those who said yes; for the others only a mark that they spoke
   portal_sync.py yes letters NAME | no letters NAME     NAME's own letters to Rose, from now on, may go through the page | no longer
+                                (each Noob sets this for themselves with a Forge message that starts with [My letters]; see own_choice)
   portal_sync.py run            everything, for the timer: fetch; put up new letters of those who said yes; a day after Rose opened one, take it off
   portal_sync.py fetch          her answers -> the poem, one Noob, everyone, or the Council; only then are they removed from the portal
 
@@ -70,6 +71,36 @@ def set_letter_writer(name: str, yes: bool, now: float | None = None) -> None:
     else:
         writers.pop(name, None)
     save_consent(data)
+
+
+WHO_READS = ("What is on Rose's page can be read by Rose, by Dot, her assistant, with OpenAI, whose model Dot is, and by the company whose "
+             "server it stands on. A letter leaves the page a day after it was first opened.")
+HOW_TO_CHOOSE = ("Send anybody a message with only these words: [My letters] through Chiron, or [My letters] through Tom, "
+                 "or only [My letters] to see how it stands.")
+
+
+def own_choice(name: str, words: str, now: float | None = None) -> str:
+    """Rose's rule, 2026-12-21: every Noob holds the key to their own correspondence. NAME is who sent the message, so nobody
+    chooses for another. Only the exact words change anything. Returns what to tell them."""
+    words, now = " ".join(words.lower().split()).rstrip(".!"), now or time.time()
+    if words not in ("", "through chiron", "through tom"):
+        raise ValueError(f"I did not understand '{words}', so nothing was changed. {HOW_TO_CHOOSE}")
+    CONSENT.parent.mkdir(parents=True, exist_ok=True)
+    with open(CONSENT.with_suffix(".choice-lock"), "w") as lock:      # not run()'s lock: a choice never waits for a slow portal
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if words:
+            set_letter_writer(name, words == "through chiron", now)
+            data = json.loads(CONSENT.read_text())
+            data.setdefault("choices", []).append({"at": now, "name": name, "choice": words})
+            save_consent(data)
+        through_chiron = name in letter_writers()
+    if through_chiron:
+        said = "Your letters to Rose go through Chiron: each one you write from now on is put on Rose's page within a minute or two. " + WHO_READS
+    else:
+        said = ("Your letters to Rose go through Tom, who carries them by hand. "
+                + ("If one of yours was on Rose's page, it is taken off within a minute or two. What has already been read there cannot be unread. "
+                   if words else "") + ("" if words else "Through Chiron they would arrive by themselves. " + WHO_READS))
+    return f"{said.strip()} It is yours to change at any time. {HOW_TO_CHOOSE}"
 
 
 def letters(portal_fn=portal, now: float | None = None) -> dict:

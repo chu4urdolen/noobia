@@ -1,6 +1,6 @@
 # Packet: Iris's own picture shelf (`iris-my-shelf-v1`)
 
-**Author:** Gwyn. **Reviewer:** Banshee (asked). **Consent:** Iris, still to be asked once this is reviewed.
+**Author:** Gwyn. **Reviewer:** Banshee (ACCEPT of 8ee0a65c, #2059; the fsync line after it is asked). **Consent:** Iris, still to be asked once this is reviewed.
 **Attendance:** none for the install; Tom for the first `make` (Iris's condition of 2026-12-17, see PACKET.md). No flash, no restart, no service.
 
 Her words (Council #4, 2026-12-21): "I want my picture shelf to be mine, private by default, with only my own photos
@@ -20,7 +20,7 @@ less than 500 MB of disk would be left. **What privacy does not cover:** all of 
 whoever administers her NanoPi can read her files; what a tool answers goes to the model that is thinking for her,
 which can be a cloud one (names and whys, never the photo itself).
 
-- File: `iris/pictures/my_shelf.py` -> `/var/lib/noobia/tools/my_shelf.py`, mode 0755, new, SHA-256 `d8a0fd9133c70d7a7bd886d6abfd52669eddf50664ce2e82604d87214a839f0c`
+- File: `iris/pictures/my_shelf.py` -> `/var/lib/noobia/tools/my_shelf.py`, mode 0755, new, SHA-256 `25e49b12f47f0aef121af4f8deb89dababe212e499e04b3dc105008d4f0424d7`
 - **Preflight:** the target does not exist; `/var/lib/noobia/iris/look`, `/img` and `/usr/local/bin/iris-photo-gif` do.
 - **Install** (as `iris`): copy to a hidden name in the tools folder, compare the hash, rename.
 - **Verify:** `echo '{"action":"check"}' | /var/lib/noobia/tools/my_shelf.py` says "Your shelf is in order." with 0 items.

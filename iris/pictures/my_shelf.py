@@ -80,6 +80,8 @@ def put(conn, a: dict) -> dict:
     file, part = f"{int(time.time() * 1000)}-{photo.name}", SHELF / ".part"
     shutil.copyfile(photo, part)
     part.chmod(0o600)
+    with open(part, "rb") as whole:
+        os.fsync(whole.fileno())                    # her power can fail: the copy is on the disk before it counts
     part.replace(SHELF / file)
     number = conn.execute("INSERT INTO items(file, photo, name, why, taken, kept) VALUES(?,?,?,?,?,?)",
                           (file, photo.name, str(a.get("name") or "").strip(), str(a.get("why") or "").strip(),

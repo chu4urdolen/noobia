@@ -69,9 +69,10 @@
 | `common/autonomy/noob.py` | `5f136affe1f101c54aba9b3d78697ad643f316a71126990cf10b8f8c86021c78` | `a42b1b5aaa05fa47a94809e0a41d0fed666c9db146bebf1be2adc36111db3177` | `/usr/local/lib/noobia/autonomy/noob.py` | `0644 root:root` |
 | `common/autonomy/agent/agent.py` | `65b34fba28ef9cf5c05b12908026c92418b00713b2fdd13c102a576d1170144f` | `aa208ad2015512fa203c012cf91920a7ab790bc53d72d3ad7d353400f4a3467e` | `/usr/local/lib/noobia/autonomy/agent/agent.py` | `0644 root:root` |
 | `common/autonomy/agent/worker.py` | `90255c63fd92396e4498f68cb4de8afc28d7e60eb7547065e42476c18d6f5363` | `f74412fa247a041ef46630596eac27c3be25024fa27aac90a80952e1b59f048b` | `/usr/local/lib/noobia/autonomy/agent/worker.py` | `0644 root:root` |
+| `/etc/noobia/noob.json` | JSON patch (`services.cloud_brain` 3-provider chain: `groq`, `openai`, `deepseek`) | Part 2 installed `noob.json` (verified at preflight; backed up before patch) | `/etc/noobia/noob.json` | `0600 root:root` |
 | `/noobia/lynx/secrets/groq.key` (private, gitignored) | private | absent | `/etc/lynx/groq.key` | `0640 root:lynx-agent` |
 
-- **Backup & rollback:** backup to `/var/lib/noobia/backup/2026-12-20-cloud-fallback-part3/`; rollback restores all 4 files, `rm -f /etc/lynx/groq.key`, and restarts `lynx-agent-worker`.
+- **Backup & rollback:** backup `noob.py`, `agent.py`, `worker.py`, and `/etc/noobia/noob.json` to `/var/lib/noobia/backup/2026-12-20-cloud-fallback-part3/`; rollback restores `noob.py`, `agent.py`, `worker.py`, and `/etc/noobia/noob.json` from that backup, runs `rm -f /etc/lynx/groq.key`, and restarts `lynx-agent-worker`.
 - **Checked:**
   - Live probe from Lynx to `https://api.groq.com/openai/v1/responses` (`qwen/qwen3.8-27b`): HTTP 200 on small prompt (free-tier limits observed: 100 RPD, 8,000 TPM / 7,000 ITPM; full 30-tool SENSE prompt returns HTTP 413 on free tier, handled cleanly by live cloud failover to OpenAI).
   - `noobia-test common/autonomy/test_noob.py common/autonomy/agent`: 6/6 files, 111 tests OK.
@@ -91,10 +92,11 @@
 | `common/autonomy/noob.py` | `74be16a2b358ccd15e1c0de91878f4124086602efae289f32387e1a432a3e300` | `a42b1b5aaa05fa47a94809e0a41d0fed666c9db146bebf1be2adc36111db3177` | `/usr/local/lib/noobia/autonomy/noob.py` | `0644 root:root` |
 | `common/autonomy/agent/agent.py` | `efb5619b4f00fc67bc8b225631e7d9fa1dadc529ef99245d64175ac00b3a0f5d` | `aa208ad2015512fa203c012cf91920a7ab790bc53d72d3ad7d353400f4a3467e` | `/usr/local/lib/noobia/autonomy/agent/agent.py` | `0644 root:root` |
 | `common/autonomy/agent/worker.py` | `27faa96bfba1acba690fa3780c6feb7f5a6575b546f666d3de806e067bc8dcd5` | `f74412fa247a041ef46630596eac27c3be25024fa27aac90a80952e1b59f048b` | `/usr/local/lib/noobia/autonomy/agent/worker.py` | `0644 root:root` |
+| `/etc/noobia/noob.json` | JSON patch (`services.cloud_brain` 4-provider chain + `services.token_counter`) | Part 2 installed `noob.json` (verified at preflight; backed up before patch) | `/etc/noobia/noob.json` | `0600 root:root` |
 | `/noobia/lynx/secrets/groq.key` (gitignored) | private | absent | `/etc/lynx/groq.key` | `0640 root:lynx-agent` |
 | `/noobia/lynx/secrets/openrouter.key` (gitignored) | private | absent | `/etc/lynx/openrouter.key` | `0640 root:lynx-agent` |
 
-- **Backup & rollback:** backup to `/var/lib/noobia/backup/2026-12-20-cloud-fallback-part4/`; rollback restores all 4 files, removes `groq.key` + `openrouter.key`, and restarts `lynx-agent-worker`.
+- **Backup & rollback:** backup `noob.py`, `agent.py`, `worker.py`, and `/etc/noobia/noob.json` to `/var/lib/noobia/backup/2026-12-20-cloud-fallback-part4/`; rollback restores `noob.py`, `agent.py`, `worker.py`, and `/etc/noobia/noob.json` from that backup, runs `rm -f /etc/lynx/groq.key /etc/lynx/openrouter.key`, and restarts `lynx-agent-worker`.
 - **Checked:**
   - `noobia-token-counter.service` live on Nexus `:5057` (`/health` 200 OK).
   - `noobia-test common/services/test_token_counter.py common/autonomy/test_noob.py common/autonomy/agent`: 7/7 files, 114 tests OK.

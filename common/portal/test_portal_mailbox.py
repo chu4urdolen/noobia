@@ -95,6 +95,16 @@ class Mailbox(unittest.TestCase):
         self.assertEqual(box.read()["marks"][1][0], "received")
         self.assertIn('value="1"> From Gwyn', self.ask("GET", base)[1])
 
+    def test_one_line_without_words_grows_old_peacefully(self):
+        base = f"/rose/{KEY}"
+        self.ask("GET", base)
+        box.empty([1])
+        self.assertNotIn(b"line two", (box.DIR / "mailbox.db").read_bytes())       # really gone, not only hidden
+        text = self.ask("GET", base)[1]
+        self.assertTrue("[+] From Gwyn" in text and ", received</a>" in text and 'value="1"> From Gwyn' in text and "(new)" not in text)
+        self.assertIn("kept whole at home", self.ask("GET", base + "/open/1")[1])
+        self.assertEqual(box.read()["empty"], [1])
+
     def test_marks_need_the_key_a_button_and_a_known_word(self):
         base = f"/rose/{KEY}"
         self.assertEqual(self.ask("POST", "/rose/wrong/mark", "ids=1&as=answered")[0], 404)

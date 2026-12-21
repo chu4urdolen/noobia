@@ -34,6 +34,7 @@ Dushich: his ACCEPT before something stands here.
 - Rose's three marks (hers, 2026-12-21): *received*, *answered*, *no answer needed*. She chooses which letters an answer answers, several
   at once if she likes; nothing is guessed. A letter without an answer has no colour, no count and no reminder. The marks, and which
   letter an answer belongs to, are kept at home in `rose-letters.db`; the writer is told which of their letters was answered.
-- A letter leaves the page a day after Rose first opened it. Words that could not reach somebody are tried again, and Rose is told.
+- A letter leaves the page a day after Rose first opened it. If its writer said yes to that (`portal_sync.py yes line NAME`), one line
+  with their name and the date stays, without the words, until she has answered or marked it as needing no answer. Words that could not reach somebody are tried again, and Rose is told.
 - **Who can read:** Rose, Dot (her assistant) and so OpenAI, and in principle the company that rents out the server. Say so before asking for a yes.
 - **Off switch:** `ssh portal systemctl stop caddy`. Tests: `noobia-test common/portal`.

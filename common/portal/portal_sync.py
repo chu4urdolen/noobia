@@ -6,6 +6,8 @@
   portal_sync.py council N      show her Council N: the words of those who said yes; for the others only a mark that they spoke
   portal_sync.py yes letters NAME | no letters NAME     NAME's own letters to Rose, from now on, may go through the page | no longer
                                 (each Noob sets this for themselves with a Forge message that starts with [My letters]; see own_choice)
+  portal_sync.py yes line NAME | no line NAME           one line (NAME and the date, no words) may stay on the page after that day,
+                                until Rose has answered the letter or marked it as needing no answer (her wish; only their own yes counts)
   portal_sync.py run            everything, for the timer: fetch; put up new letters of those who said yes; a day after Rose opened one, take it off
   portal_sync.py fetch          her answers -> the poem, one Noob, everyone, or the Council; only then are they removed from the portal
 
@@ -73,6 +75,16 @@ def set_letter_writer(name: str, yes: bool, now: float | None = None) -> None:
     save_consent(data)
 
 
+def line_may_stay() -> list[str]:
+    return json.loads(CONSENT.read_text()).get("line", []) if CONSENT.exists() else []
+
+
+def set_line(name: str, yes: bool) -> None:
+    data = json.loads(CONSENT.read_text()) if CONSENT.exists() else {}
+    data["line"] = sorted(set(data.get("line", [])) - {name} | ({name} if yes else set()))
+    save_consent(data)
+
+
 WHO_READS = ("What is on Rose's page can be read by Rose, by Dot, her assistant, with OpenAI, whose model Dot is, and by the company whose "
              "server it stands on. A letter leaves the page a day after it was first opened.")
 HOW_TO_CHOOSE = ("Send anybody a message with only these words: [My letters] through Chiron, or [My letters] through Tom, "
@@ -119,9 +131,15 @@ def letters(portal_fn=portal, now: float | None = None) -> dict:
         if i in rows and rows[i]["taken_at"] is None:
             rose_post.taken(i)                     # so Tom does not carry it a second time
     off = [i for i in there if i not in rows or rows[i]["sender"] not in writers or now - opened.get(i, now) > STAY_S]
+    marks, may = {int(i): m[0] for i, m in seen.get("marks", {}).items()}, line_may_stay()
+    line = [i for i in off if "empty" in seen and i in rows and rows[i]["sender"] in writers and rows[i]["sender"] in may
+            and marks.get(i, "") in ("", "received")]
+    off, words_off = [i for i in off if i not in line], [i for i in line if i not in seen["empty"]]
+    if words_off:
+        portal_fn("empty", *map(str, words_off))
     if off:
         portal_fn("remove", *map(str, off))
-    return {"ok": True, "on the page": [i for i in there if i not in off], "opened": sorted(opened), "taken off": off}
+    return {"ok": True, "on the page": [i for i in there if i not in off], "opened": sorted(opened), "taken off": off, "only a line": words_off}
 
 
 def run() -> dict:
@@ -273,12 +291,16 @@ def main(argv: list[str]) -> int:
         result = fetch()
     elif argv == ["run"]:
         result = run()
-        if not (result["brought"] or result["failed"] or result["taken off"] or result["reached later"]):
+        if not (result["brought"] or result["failed"] or result["taken off"] or result["only a line"] or result["reached later"]):
             return 0                               # a quiet minute leaves no line in the journal
     elif len(argv) == 3 and argv[0] in ("yes", "no") and argv[1] == "letters":
         import forge_talk
         set_letter_writer(forge_talk.find(argv[2]).name, argv[0] == "yes")
         result = {**letters(), "writers": sorted(letter_writers())}
+    elif len(argv) == 3 and argv[0] in ("yes", "no") and argv[1] == "line":
+        import forge_talk
+        set_line(forge_talk.find(argv[2]).name, argv[0] == "yes")
+        result = {"ok": True, "one line may stay": line_may_stay()}
     elif len(argv) == 3 and argv[0] in ("yes", "no") and argv[1].isdigit():
         import forge_talk
         set_consent(int(argv[1]), forge_talk.find(argv[2]).name, argv[0] == "yes")

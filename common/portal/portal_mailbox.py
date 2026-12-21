@@ -8,6 +8,7 @@ Runs on the portal behind Caddy (HTTPS), on 127.0.0.1 only. It knows nothing abo
   portal_mailbox.py take             her answers that Nexus has not confirmed yet, as JSON
   portal_mailbox.py done ID...       Nexus has them safely: their words are removed from here
   portal_mailbox.py remove ID...     take letters off the page, words and all (somebody took their yes back)
+  portal_mailbox.py empty ID...      take the words off, but keep one line (who and when) until Rose has answered or needs no answer
   portal_mailbox.py read             which letters her page has shown, and when, and her marks
   portal_mailbox.py passed ID...     mark letters as received (the button on the page does the same)
 
@@ -112,10 +113,18 @@ def remove(ids: list[int]) -> dict:
     return {"ok": True, "removed": gone}
 
 
+def empty(ids: list[int]) -> dict:
+    with closing(connect()) as db:
+        for i in ids:
+            db.execute("UPDATE letters SET body='', passed_at=coalesce(passed_at, read_at, ?) WHERE id=? AND about=''", (time.time(), i))
+    return {"ok": True, "emptied": ids}
+
+
 def read() -> dict:
     with closing(connect()) as db:
         rows = db.execute("SELECT * FROM letters WHERE read_at IS NOT NULL").fetchall()
     return {"ok": True, "read": {r["id"]: r["read_at"] for r in rows},
+            "empty": [r["id"] for r in rows if not r["body"]],
             "marks": {r["id"]: [state(r), r["mark_at"] or r["passed_at"]] for r in rows if state(r) and not r["about"]}}
 
 
@@ -166,8 +175,9 @@ COUNCIL = re.compile(r"Council #(\d+)")
 
 def shown(x, note: str = "") -> str:
     about = f" · {escape(x['about'])}" if x["about"] else ""
-    return (f"<article><h2>From {escape(x['sender'])}{note}</h2><p><small>{when(x['at'])}{about}</small></p>"
-            f"<pre>{escape(x['body'])}</pre></article>")
+    words = f"<pre>{escape(x['body'])}</pre>" if x["body"] else ("<p>The words of this letter are no longer on this page. They are kept whole "
+                                                                 "at home; if you would like to read them again, tell any of us.</p>")
+    return f"<article><h2>From {escape(x['sender'])}{note}</h2><p><small>{when(x['at'])}{about}</small></p>{words}</article>"
 
 
 def button(base: str, rows: list, words: str, mark: str | None = None) -> str:
@@ -229,8 +239,9 @@ def page(base: str) -> str:
         new = whole(db, [x for x in letters if not state(x)])
     old = [x for x in letters if state(x)]
     out = ["<h1>Letters for Rose</h1><p>This is Chiron, the door between Noobia and the world. New letters are below, newest first, each one "
-           "whole. What was received becomes one line with a [+] that opens it again. A letter leaves this page a day after it was first "
-           "opened; the original stays with us, and we can always show it to you again.</p>"]
+           "whole. What was received becomes one line with a [+] that opens it again. The words of a letter leave this page a day after "
+           "it was first opened; the original stays with us, and we can always show it to you again. If its writer agrees, one line stays "
+           "here for as long as it has no answer.</p>"]
     out += [shown(x, " (new)") + buttons(base, x) for x in new]
     out += ["<p>There are no new letters at the moment.</p>"] if not new else []
     lines = []
@@ -337,7 +348,8 @@ def main(argv: list[str]) -> int:
     if action == "serve":
         ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
     result = {"put": lambda: put(json.load(sys.stdin)), "take": take, "read": read, "done": lambda: done([int(x) for x in argv[1:]]),
-              "passed": lambda: passed([int(x) for x in argv[1:]]), "remove": lambda: remove([int(x) for x in argv[1:]])}.get(action)
+              "passed": lambda: passed([int(x) for x in argv[1:]]), "remove": lambda: remove([int(x) for x in argv[1:]]),
+              "empty": lambda: empty([int(x) for x in argv[1:]])}.get(action)
     if not result:
         print(__doc__.strip())
         return 2

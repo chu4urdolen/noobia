@@ -227,6 +227,36 @@ class Letters(unittest.TestCase):
             sync.letters(self.portal, self.now + 25 * 3600)
             self.assertEqual(list(self.page), [sync.BASE + 5])
 
+    def test_one_line_stays_only_with_a_yes_and_only_until_an_answer(self):
+        ids, marks, emptied, day = {}, {}, [], self.now + 25 * 3600
+        for name in ("Gwyn", "Banshee"):
+            sync.set_letter_writer(name, True)
+            ids[name] = self.post.to_rose(name, "hello")["id"]
+        sync.set_line("Gwyn", True)
+        real = self.portal
+
+        def page(action, *a, data=None):
+            if action == "empty":
+                emptied.extend(map(int, a))
+                return {}
+            got = real(action, *a, data=data)
+            return {**got, "marks": marks, "empty": list(emptied)} if action == "read" else got
+        sync.letters(page, self.now)
+        self.opened.update({i: self.now for i in ids.values()})
+        first = sync.letters(page, day)
+        self.assertEqual((emptied, first["only a line"], first["taken off"]), ([ids["Gwyn"]], [ids["Gwyn"]], [ids["Banshee"]]))
+        self.assertEqual(sync.letters(page, day)["only a line"], [])   # once, not every minute
+        self.assertEqual(emptied, [ids["Gwyn"]])
+        marks[str(ids["Gwyn"])] = ["answered", 5.0]
+        self.assertEqual(sync.letters(page, day)["taken off"], [ids["Gwyn"]])
+
+    def test_a_line_taken_back_leaves_too(self):
+        sync.set_letter_writer("Gwyn", True)
+        sync.set_line("Gwyn", True)
+        sync.set_line("Gwyn", False)
+        self.assertEqual(sync.line_may_stay(), [])
+        self.assertEqual(list(sync.letter_writers()), ["Gwyn"])
+
     def test_her_marks_and_her_answer_come_home_together(self):
         sync.set_letter_writer("Gwyn", True)
         n = self.post.to_rose("Gwyn", "about the stars")["id"]

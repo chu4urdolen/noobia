@@ -279,8 +279,27 @@ class OwnNativesTest(unittest.TestCase):
     def test_caps_lists_the_new_natives(self):
         caps = self.call("CAPS")
         for name in ("398:CAMERA_CAPTURE", "399:CAMERA_RESULT", "400:TEXT_PART", "401:SPEAK",
-                     "402:SPEAK_STOP", "403:AGENT_NOTIFY"):
+                     "402:SPEAK_STOP", "403:AGENT_NOTIFY", "404:AUDIO_RECORD", "405:AUDIO_RESULT"):
             self.assertIn(name, caps)
+
+    def test_a_clip_is_recorded_in_the_background_and_kept(self):
+        tool, asked = self.root / "record.py", self.root / "asked.json"
+        tool.write_text("import json,sys,time\nopen(%r,'w').write(sys.stdin.read()); time.sleep(0.3)\n"
+                        "print(json.dumps({'ok': True, 'duration_s': 4, 'audio_path': '/x/clip_1.wav'}))\n" % str(asked))
+        with patch.object(lynx_noob_runtime, "RECORD_AUDIO", tool):
+            self.assertIn("no_clip_started", self.call("CALL AUDIO_RESULT"))
+            for bad in ("CALL AUDIO_RECORD", "CALL AUDIO_RECORD 0", "CALL AUDIO_RECORD 11"):
+                self.assertIn("ERR", self.call(bad))
+            self.assertIn("started=1", self.call("CALL AUDIO_RECORD 4"))
+            self.assertIn("busy=1", self.call("CALL AUDIO_RECORD 4"))
+            self.assertIn("waiting=1", self.call("CALL AUDIO_RESULT"))
+            self.runtime.clip["proc"].wait(5)
+            self.assertIn("value=4 detail=kept=1 clip=clip_1.wav", self.call("CALL AUDIO_RESULT"))
+            self.assertEqual(json.loads(asked.read_text()), {"action": "record", "seconds": 4, "keep": True})
+            tool.write_text("print('{\"ok\": false, \"error\": \"microphone busy\"}')\n")
+            self.call("CALL AUDIO_RECORD 2")
+            self.runtime.clip["proc"].wait(5)
+            self.assertIn("microphone_busy", self.call("CALL AUDIO_RESULT"))
 
     def test_long_words_are_spoken_whole_in_parts(self):
         part = "a" * 200

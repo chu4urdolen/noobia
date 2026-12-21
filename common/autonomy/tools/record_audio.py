@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Record a bounded audio clip (1-15 s) from your own microphone and optionally send it straight to Auris (:5054) for full voice/sound analysis. Actions: record (save a temporary WAV clip in /tmp/noobia-clips, auto-pruned to last 5), record_and_analyse (capture in memory and send directly to Auris without saving audio to disk), delete (remove a temporary clip).","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["record","record_and_analyse","delete"]},"seconds":{"type":"integer","minimum":1,"maximum":15,"description":"Clip length in seconds (1-15, default 5)."},"profile":{"type":"string","enum":["quick","full"],"description":"For record_and_analyse: Auris profile (default quick)."},"audio_path":{"type":"string","description":"For delete: path under /tmp/noobia-clips to remove."}},"required":["action"],"additionalProperties":false},"timeout":90}
+# NOOBIA_TOOL: {"description":"Record a short audio clip from your own microphone (1-15 s; on Lynx 1-10 s, her recorder's limit). Actions: record (a temporary WAV in /tmp/noobia-clips, only the last 5 stay; with keep=true it goes to your private kept clips instead), keep (move a temporary clip to your kept clips), list (all your clips), record_and_analyse (capture in memory and send directly to Auris :5054 on Nexus, nothing saved), delete (one clip, temporary or kept). Kept clips stay on this machine, only for you, until you delete them; nothing removes or sends them by itself.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["record","keep","list","record_and_analyse","delete"]},"seconds":{"type":"integer","minimum":1,"maximum":15,"description":"Clip length in seconds (default 5; on Lynx at most 10)."},"keep":{"type":"boolean","description":"For record: keep it until you delete it (default false)."},"profile":{"type":"string","enum":["quick","full"],"description":"For record_and_analyse: Auris profile (default quick)."},"audio_path":{"type":"string","description":"For keep and delete: the clip's path, as record or list gave it."}},"required":["action"],"additionalProperties":false},"timeout":90}
 """Standalone drop-in autonomy tool: bounded microphone recording + Auris handoff.
 
 Works on Lynx (/usr/local/bin/lynx_microphone_clip.py, 48 kHz S16LE mono PCM)
 and generic Linux hosts with `arecord`. Stdlib-only so it runs directly from
-/var/lib/noobia/tools/. No continuous recording; temporary clips are bounded.
+/var/lib/noobia/tools/. No continuous recording; temporary clips are bounded. Kept clips
+(Lynx's wish, 2026-12-20) are private files that only their owner deletes.
 """
 from __future__ import annotations
 
@@ -24,7 +25,9 @@ from pathlib import Path
 LYNX_CLIP_BIN = Path(os.environ.get("LYNX_MIC_CLIP_BIN", "/usr/local/bin/lynx_microphone_clip.py"))
 AURIS_URL = os.environ.get("AURIS_SERVICE_URL", "http://192.168.100.106:5054")
 CLIP_DIR = Path(os.environ.get("NOOBIA_CLIP_DIR", "/tmp/noobia-clips"))
-MAX_KEPT_CLIPS = 5
+KEEP_DIR = Path(os.environ.get("NOOBIA_KEPT_CLIP_DIR", "/var/lib/noobia/clips"))
+MAX_KEPT_CLIPS = 5                      # temporary ones; kept clips are never pruned
+MIN_FREE_BYTES = 1_000_000_000          # a kept clip is refused, with this reason, when the disk is nearly full
 
 
 def _pcm_to_wav(pcm: bytes, sample_rate: int = 48000, channels: int = 1) -> bytes:
@@ -74,6 +77,40 @@ def _prune_clips() -> None:
         old.unlink(missing_ok=True)
 
 
+def _new_path(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for n in range(1, 100):
+        path = folder / f"clip_{stamp}{'' if n == 1 else f'-{n}'}.wav"
+        if not path.exists():
+            return path
+    raise RuntimeError("too many clips in one second")
+
+
+def _own_clip(value) -> Path:
+    path = Path(str(value or "")).resolve()
+    if path.parent not in (CLIP_DIR.resolve(), KEEP_DIR.resolve()) or not path.name.startswith("clip_"):
+        raise ValueError(f"not one of your clips; they are in {CLIP_DIR} and {KEEP_DIR} (action list)")
+    return path
+
+
+def _room_to_keep() -> None:
+    KEEP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if shutil.disk_usage(KEEP_DIR).free < MIN_FREE_BYTES:
+        raise RuntimeError("less than 1 GB free on this disk; delete something before keeping another clip")
+
+
+def _list_clips() -> list[dict]:
+    rows = []
+    for folder, kept in ((KEEP_DIR, True), (CLIP_DIR, False)):
+        for path in sorted(folder.glob("clip_*.wav")) if folder.is_dir() else []:
+            with wave.open(str(path)) as wf:
+                seconds = round(wf.getnframes() / wf.getframerate(), 1)
+            rows.append({"audio_path": str(path), "kept": kept, "duration_s": seconds, "bytes": path.stat().st_size,
+                         "recorded": time.strftime("%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime))})
+    return rows
+
+
 def main() -> int:
     try:
         req = json.loads(sys.stdin.read(8192) or "{}")
@@ -82,30 +119,55 @@ def main() -> int:
         if not 1 <= seconds <= 15:
             raise ValueError("seconds must be between 1 and 15")
 
+        if LYNX_CLIP_BIN.is_file() and seconds > 10:
+            raise ValueError("this recorder takes 1 to 10 seconds")
+
+        if action == "list":
+            print(json.dumps({"ok": True, "clips": _list_clips()}))
+            return 0
+
+        if action == "keep":
+            source = _own_clip(req.get("audio_path"))
+            if source.parent != KEEP_DIR.resolve():
+                _room_to_keep()
+                target = _new_path(KEEP_DIR)
+                shutil.copy2(source, target)       # /tmp is often another file system
+                target.chmod(0o600)
+                source.unlink()
+                source = target
+            print(json.dumps({"ok": True, "kept": True, "audio_path": str(source)}))
+            return 0
+
         if action == "delete":
-            target = Path(str(req.get("audio_path") or "")).resolve()
-            base = CLIP_DIR.resolve()
-            if base not in target.parents or not target.name.startswith("clip_"):
-                raise ValueError("Can only delete temporary clips inside /tmp/noobia-clips")
+            target = _own_clip(req.get("audio_path"))
             existed = target.is_file()
             target.unlink(missing_ok=True)
             print(json.dumps({"ok": True, "deleted": existed, "audio_path": str(target)}))
             return 0
 
+        if action not in ("record", "record_and_analyse"):     # before the microphone opens
+            raise ValueError(f"Unknown action: {action}")
+        keep = action == "record" and req.get("keep") is True
+        if keep:
+            _room_to_keep()
+
         wav_bytes, sr = _capture_wav(seconds)
 
         if action == "record":
-            CLIP_DIR.mkdir(parents=True, exist_ok=True)
-            clip_path = CLIP_DIR / f"clip_{int(time.time())}.wav"
-            clip_path.write_bytes(wav_bytes)
-            _prune_clips()
+            clip_path = _new_path(KEEP_DIR if keep else CLIP_DIR)
+            with os.fdopen(os.open(clip_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as fh:
+                fh.write(wav_bytes)
+            if not keep:
+                _prune_clips()
             print(json.dumps({
                 "ok": True,
                 "audio_path": str(clip_path),
+                "kept": keep,
                 "duration_s": seconds,
                 "sample_rate_hz": sr,
                 "bytes": len(wav_bytes),
-                "note": "Temporary clip; pass audio_path to auris_voice or delete when done.",
+                "note": ("Yours until you delete it." if keep else
+                         "Temporary: only the last 5 stay, and none after a restart. Action keep saves it."),
             }))
             return 0
 
@@ -127,8 +189,7 @@ def main() -> int:
             print(json.dumps({"ok": True, "duration_s": seconds, "sample_rate_hz": sr, "result": result}, ensure_ascii=False))
             return 0
 
-        raise ValueError(f"Unknown action: {action}")
-    except (urllib.error.URLError, ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+    except (urllib.error.URLError, ValueError, RuntimeError, OSError, EOFError, wave.Error, subprocess.SubprocessError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         return 1
 

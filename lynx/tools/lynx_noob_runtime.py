@@ -31,6 +31,7 @@ MEDIA = Path("/run/lynx/media.sock")
 AGENT_TOOLS = Path("/usr/local/share/lynx/agent-tools")
 AGENT_JOBS = Path("/var/lib/lynx-agent/jobs")
 CAMERA_PHOTO = Path("/usr/local/bin/lynx-camera-photo")       # her own photo tool (cause=self)
+RECORD_AUDIO = Path("/var/lib/noobia/tools/record_audio.py")
 SPEECH = Path("/usr/local/bin/lynx-speech")                    # her own voice
 NRP_RUN = Path(os.environ.get("LYNX_NRP_RUN", "/run/lynx/nrp"))  # results of background natives
 SENSES_COMMON = Path(os.environ.get("LYNX_SENSES_ROOT", "/usr/local/lib/noobia/senses")) / "common"
@@ -668,6 +669,7 @@ class Runtime:
         self.touch = TouchInput()
         self.parts = []            # TEXT_PART: words longer than one call, gathered in order
         self.photo = None          # the one background photo: {"proc", "out", "started"}
+        self.clip = None                # the audio clip her program is recording
         self.register()
 
     def register(self):
@@ -756,6 +758,8 @@ class Runtime:
         reg(401, "SPEAK", self.speak)
         reg(402, "SPEAK_STOP", self.speak_stop)
         reg(403, "AGENT_NOTIFY", self.agent_notify)
+        reg(404, "AUDIO_RECORD", self.audio_record)
+        reg(405, "AUDIO_RESULT", self.audio_result)
         reg(510, "AGENT_SUBMIT", self.agent_submit)
         reg(511, "AGENT_STATUS", self.agent_status)
         reg(512, "AGENT_CANCEL", self.agent_cancel)
@@ -983,6 +987,48 @@ class Runtime:
             raise NativeError("photo failed")
         seen = re.sub(r"[^ -~]", "?", str(result.get("you_see") or "nothing named"))[:160]
         return len(result.get("objects") or []), f"objects={len(result.get('objects') or [])} seen={seen}"
+
+    def audio_record(self, numbers, text):
+        """Record 1..10 s with her own tool; a private clip on this phone, hers until she deletes it."""
+        if text or len(numbers) != 1 or not 1 <= numbers[0] <= 10:
+            raise NativeError("usage: seconds(1..10)")
+        if self.clip and self.clip["proc"].poll() is None:
+            return 0, "busy=1 (one clip at a time; read AUDIO_RESULT)"
+        try:
+            NRP_RUN.mkdir(parents=True, exist_ok=True, mode=0o700)
+            out = NRP_RUN / "audio.json"
+            out.unlink(missing_ok=True)
+            handle = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            proc = subprocess.Popen(["/usr/bin/python3", str(RECORD_AUDIO)], stdin=subprocess.PIPE,
+                                    stdout=handle, stderr=subprocess.DEVNULL, start_new_session=True)
+            os.close(handle)
+            proc.stdin.write(json.dumps({"action": "record", "seconds": numbers[0], "keep": True}).encode())
+            proc.stdin.close()
+        except OSError as exc:
+            raise NativeError("microphone unavailable") from exc
+        self.clip = {"proc": proc, "out": out, "started": time.monotonic()}
+        return 1, "started=1"
+
+    def audio_result(self, numbers, text):
+        """0 while recording; then the clip's seconds and file name; an error with the reason if it failed."""
+        no_args(numbers, text)
+        if not self.clip:
+            raise NativeError("no clip started")
+        proc = self.clip["proc"]
+        waited = time.monotonic() - self.clip["started"]
+        if proc.poll() is None:
+            if waited > 60:
+                proc.kill()
+                proc.wait()
+                raise NativeError("recording took over 60 s and was stopped")
+            return 0, f"waiting=1 seconds={int(waited)}"
+        try:
+            result = json.loads(self.clip["out"].read_text())
+        except (OSError, ValueError) as exc:
+            raise NativeError("recording failed") from exc
+        if not result.get("ok"):
+            raise NativeError("recording failed: " + re.sub(r"[^ -~]", "?", str(result.get("error")))[:120])
+        return int(result["duration_s"]), f"kept=1 clip={Path(result['audio_path']).name}"
 
     def agent_notify(self, numbers, text):
         """A note from her program to her: one line in her senses (sense 'vm', event 'notify').

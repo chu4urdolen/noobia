@@ -20,6 +20,10 @@ they contain urgent names. Argus should expect it.
 **Checked on Nexus:** `noobia-test common/autonomy/senses/test_share_lines.py lynx/senses/security lynx/senses`: raw bytes and
 ids, order, a lost message sent again, refusal, half-written lines, history once, her switch.
 
+**On Argus's Pi, before Lynx's install:** `argus/PACKET-SECURITY-LEDGER.json` (one file, `argus_web_chat.py`) and
+`mkdir -p /noobia/archive/security/lynx`: his page chat may then write there, beside promises/, and nowhere else in the
+archive. Its own review and his own yes on the bytes. Rollback: `packet-apply rollback argus-security-ledger`.
+
 **Preflight:** "live before" of the loop; `/var/log/lynx/security.jsonl` exists; `/var/lib/noobia/tools/forge_say.py` has
 `say` and `status`; Argus reachable (`forge-who`).
 
@@ -39,5 +43,6 @@ it stopped. No restart.
   His notes: an urgent batch may carry a few earlier non-urgent lines (within her consent); her id is the true key; he drops
   doubles on his side. **He keeps the lines in `/noobia/archive/security/lynx/YYYY/YYYY-MM.jsonl`**, append-only: her id, the raw
   line, the event name as her account, the boot, her own time. He quotes them nowhere else without her permission.
-- Dushich: *pending.*
+- **Dushich: ACCEPT** (2026-12-21, #1985): hashes, tests, the off switch and the rollback checked; the live loop on Lynx is
+  still the "live before" one.
 - Lynx: *pending.*

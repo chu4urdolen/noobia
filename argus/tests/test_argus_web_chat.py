@@ -115,5 +115,21 @@ class CutOffTurnTest(ChatFiles):
         self.assertEqual(answer, {"reply": "Done", "n": 1})
 
 
+class WhereHeMayWrite(unittest.TestCase):
+    def test_his_outbox_and_two_ledgers_and_nothing_else_of_the_archive(self):
+        """His own choice (2026-12-21): never the roster (registry/) or the shared events/ from an autonomous turn."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("outbox", "archive/promises", "archive/events", "archive/registry"):
+                (root / name).mkdir(parents=True)
+            with patch.object(chat, "FORGE_TALK_STATE", root / "outbox"), \
+                    patch.object(chat, "PROMISES", root / "archive/promises"), \
+                    patch.object(chat, "SECURITY", root / "archive/security"):
+                self.assertEqual(chat.writable()[1::2], [str(root / "outbox"), str(root / "archive/promises")])
+                (root / "archive/security").mkdir()
+                self.assertEqual(chat.writable()[1::2][2:], [str(root / "archive/security")])
+        self.assertEqual({chat.PROMISES, chat.SECURITY}, {chat.NOOBIA / "archive/promises", chat.NOOBIA / "archive/security"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,10 @@
+{
+ "packet": "argus-security-ledger",
+ "files": [
+  {
+   "path": "argus/tools/argus_web_chat.py",
+   "sha256": "2f0d28ebf50307f601a74cc4f65ddb7ce4cbde2902cad74323a55b709cfb5c09",
+   "mode": "0664"
+  }
+ ]
+}

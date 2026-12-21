@@ -23,6 +23,7 @@ to look at (Forge note numbers, ledger dates). Answer with the handoff only and 
 CODEX = Path.home() / ".local/bin/codex"
 FORGE_TALK_STATE = Path.home() / ".local/state/noobia/forge-talk"
 PROMISES = NOOBIA / "archive/promises"          # argus/PROMISES-LEDGER.md; the rest of the archive stays read-only
+SECURITY = NOOBIA / "archive/security"          # Lynx's security lines, entrusted to him (LNX-91); opens once the folder exists
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 # Local Qwen serves one request at a time and can queue behind Lynx for many minutes, so a long
 # turn is normal. The bridge on Nexus (argus_bridge.py) waits a little longer than this.
@@ -110,8 +111,8 @@ def new_conversation():
 
 
 def writable():
-    """Folders outside his workspace where Argus may write: his Forge outbox and his promises ledger."""
-    return [arg for folder in (FORGE_TALK_STATE, PROMISES) if folder.is_dir()
+    """Folders outside his workspace where Argus may write: his Forge outbox and his two ledgers."""
+    return [arg for folder in (FORGE_TALK_STATE, PROMISES, SECURITY) if folder.is_dir()
             for arg in ("--add-dir", str(folder))]
 
 

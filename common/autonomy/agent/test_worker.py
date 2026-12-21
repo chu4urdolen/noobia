@@ -594,6 +594,57 @@ class WorkerTest(unittest.TestCase):
             self.assertNotIn("acked", counts)
             self.assertEqual(counts.get("delivered"), 1)
 
+    def _unreachable(self, root, **over):
+        agent = root / "agent.py"
+        agent.write_text('import sys\nsys.stderr.write("Inference service unavailable\\n")\nsys.exit(1)\n')
+        worker.use(with_agent(agent, action_ledger=root / "ledger.db", events_db=root / "events.db",
+                              **{"retry_delay_s": 0, **over}))
+        return JobQueue(root / "jobs")
+
+    def test_message_survives_a_short_network_drop(self):
+        # Iris, 2026-12-21: her link was gone for 3 s, all providers failed, the message was lost.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            queue = self._unreachable(root)
+            job = queue.create_job("Gwyn: a letter for you")
+            worker.run_job(queue, *queue.claim_next())
+            self.assertTrue((root / "jobs" / f"{job}.pending").exists())
+            (root / "agent.py").write_text('import sys\nprint("read: " + sys.stdin.read())\n')
+            worker.run_job(queue, *queue.claim_next())
+            done = json.loads((root / "jobs" / f"{job}.done").read_text())
+            self.assertTrue(done["ok"])
+            self.assertIn("Gwyn: a letter for you", done["text"])
+
+    def test_unreachable_retries_are_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            queue = self._unreachable(root, max_unreachable_retries=2)
+            job = queue.create_job("hello")
+            for _ in range(3):
+                worker.run_job(queue, *queue.claim_next())
+            self.assertFalse(json.loads((root / "jobs" / f"{job}.done").read_text())["ok"])
+
+    def test_unreachable_after_a_tool_is_never_repeated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            queue = self._unreachable(root)
+            job = queue.create_job("say hello aloud")
+            with patch.object(worker, "get_action_ledger") as ledger:
+                ledger.return_value.has_any_dispatch.return_value = True
+                worker.run_job(queue, *queue.claim_next())
+            self.assertTrue((root / "jobs" / f"{job}.done").exists())
+
+    def test_unreachable_sense_job_is_left_to_the_event_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            queue = self._unreachable(root)
+            store = self._event_store(root)
+            eid = store.capture("NOOBIA P1 bench drop test bench=1", origin="bench").event_id
+            store.mark_delivered([eid], batch_id="batch-1")
+            job = queue.create_job("SENSE", event_ids=[eid])
+            worker.run_job(queue, *queue.claim_next())
+            self.assertTrue((root / "jobs" / f"{job}.done").exists())
+
     def test_successful_job_still_acks_events(self):
         # The existing success path (NA-14: captured -> delivered -> acked) must hold.
         with tempfile.TemporaryDirectory() as directory:

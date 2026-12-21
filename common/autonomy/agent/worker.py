@@ -31,6 +31,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -58,6 +59,7 @@ class WorkerSettings:
     user_env: str = "NOOBIA_AGENT_USER"
     timeout_s: float = 360.0
     max_job_retries: int = 2      # bounded requeues after a timeout kill (G3)
+    max_unreachable_retries: int = 6   # a message no inference service could be reached for: about 30 min in all
     retry_delay_s: float = 30.0   # base requeue delay; doubles per attempt, capped at 3600 s
     max_event_attempts: int = 3   # Council #3 (#1204): failed-job count before an event is visibly marked 'gave_up' (never silently acked)
     max_reply_retries: int = 200  # G11: bounded outbox attempts before quarantine (~100 min at the 30 s cadence)
@@ -90,7 +92,7 @@ class WorkerSettings:
             if w.get(attr):
                 setattr(s, attr, Path(w[attr]))
         for attr in ("command", "user_env", "timeout_s", "max_job_retries", "retry_delay_s",
-                     "max_event_attempts", "max_reply_retries", "ready", "replay_enabled",
+                     "max_unreachable_retries", "max_event_attempts", "max_reply_retries", "ready", "replay_enabled",
                      "replay_interval_s", "gpu_ticket_timeout_s"):
             if attr in w:
                 setattr(s, attr, w[attr])
@@ -526,6 +528,31 @@ def _mark(path: Path):
     return (path.stat().st_mtime_ns, path.stat().st_size) if path.is_file() else (0, 0)
 
 
+def requeue_unreachable(queue, job_id, text):
+    """Keep a message whose answer failed only because no inference service could be reached.
+
+    Iris's link drops for some seconds at a time; every provider then fails at once and the
+    message was lost for good (2026-12-21). Only for jobs without event IDs: sense events have
+    their own replay. Never after a tool or speech was dispatched. Returns True when requeued.
+    """
+    if text.strip() != "Inference service unavailable":
+        return False
+    s = settings()
+    try:
+        if get_action_ledger(queue).has_any_dispatch(job_id):
+            return False
+        attempts = queue.attempts(job_id)
+        if attempts >= s.max_unreachable_retries:
+            return False
+        delay = min(s.retry_delay_s * (2 ** attempts), 3600.0)
+        queue.retry(job_id, delay)
+    except (OSError, ValueError, QueueError, sqlite3.Error):
+        return False
+    print(json.dumps({"event": "job_requeued", "job_id": job_id, "reason": "inference_unreachable",
+                      "attempt": attempts + 1, "retry_in_s": delay}), flush=True)
+    return True
+
+
 def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key=None, cloud_spillover=False):
     global current
     print(json.dumps({"event": "job_started", "job_id": job_id}), flush=True)
@@ -607,6 +634,8 @@ def run_job(queue, job_id, prompt, gpu_ticket=None, ticket_base=None, ticket_key
         ok = current.returncode == 0 and not stopping
         text = (output if ok else errors or output).decode(errors="replace")
         eids = queue.get_event_ids(job_id)
+        if not ok and not stopping and not eids and requeue_unreachable(queue, job_id, text):
+            return
         queue.finish(job_id, ok, text or ("Agent stopped" if stopping else "No response"),
                      reply_pending=bool(ok and text and settings().reply_url))
         if ok:

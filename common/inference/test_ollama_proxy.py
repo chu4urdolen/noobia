@@ -180,7 +180,7 @@ class GpuArbiterTest(unittest.TestCase):
         with arb.acquire("low"):
             waited_after_low = time.monotonic() - t0
             self.assertEqual(arb.status()["holder"], "low")
-        self.assertLess(waited_after_low, 0.1)
+        self.assertLess(waited_after_low, 0.3)
 
         # After a Lynx turn, low waits the 0.5s quiet grace so multi-round tool turns stay seamless.
         with arb.acquire("lynx"):

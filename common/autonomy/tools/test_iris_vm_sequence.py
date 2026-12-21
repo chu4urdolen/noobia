@@ -18,7 +18,7 @@ import noob_vm_asm
 
 class IrisVmSequenceTest(unittest.TestCase):
     def _assemble_led_sequence(self) -> bytes:
-        # Minimal valid VM v1 LED pulse: LED_RGB(0, 0, 255), SLEEP 250ms, LED_RGB(0, 0, 0), HALT
+        # Minimal valid VM v1 LED pulse: LED_RGB(0, 0, 255), WAIT 250ms, LED_RGB(0, 0, 0), HALT
         src = "\n".join([
             "MOVI r1, 0",
             "MOVI r2, 0",
@@ -30,18 +30,64 @@ class IrisVmSequenceTest(unittest.TestCase):
         ])
         return noob_vm_asm.assemble(src)
 
-    def test_validate_accepts_safe_led_sequence_and_rejects_unsafe_native(self):
+    def _sd_reply(self, path: str, payload: bytes, offset: int = 0) -> str:
+        chunk = payload[offset:offset + iris_vm_sequence.SD_VM_CHUNK]
+        eof = 1 if offset + len(chunk) >= len(payload) else 0
+        return f"OK value={len(chunk)} detail=path={path} offset={offset} size={len(payload)} data={chunk.hex()} eof={eof}"
+
+    def test_validate_accepts_safe_led_sequence_and_rejects_unsafe_natives(self):
         prog = self._assemble_led_sequence()
         out = iris_vm_sequence.handle({"action": "validate", "hex_program": prog.hex()})
         self.assertTrue(out["ok"])
         self.assertTrue(out["valid"])
         self.assertEqual(out["native_calls"], [{"id": 130, "name": "LED_RGB"}])
 
-        # SD_DELETE (105) must be rejected by the allowlist
-        bad_src = "MOVI r1, 0\nSYS r0, 105, r1\nHALT\n"
-        bad_prog = noob_vm_asm.assemble(bad_src)
-        with self.assertRaisesRegex(iris_vm_sequence.SequenceError, "not in Iris's safe VM sequence allowlist"):
-            iris_vm_sequence.handle({"action": "validate", "hex_program": bad_prog.hex()})
+        # SD_DELETE (105), POLICE_SEQUENCE (201), and IR_TRANSMIT (210) must all be refused
+        for bad_id, label in ((105, "SD_DELETE"), (201, "POLICE_SEQUENCE"), (210, "IR_TRANSMIT")):
+            bad_src = f"MOVI r1, 0\nSYS r0, {bad_id}, r1\nHALT\n"
+            bad_prog = noob_vm_asm.assemble(bad_src)
+            with self.assertRaisesRegex(iris_vm_sequence.SequenceError, label):
+                iris_vm_sequence.handle({"action": "validate", "hex_program": bad_prog.hex()})
+
+    def test_list_and_run_saved_program_by_name_with_backup_and_allowlist(self):
+        safe_prog = self._assemble_led_sequence()
+        police_prog = noob_vm_asm.assemble("MOVI r1, 1\nSYS r0, 201, r1\nHALT\n")
+        sent: list[str] = []
+
+        def fake_broker(cmd: str) -> str:
+            sent.append(cmd)
+            if cmd == "CALL_TEXT VM_LIST_SAVED":
+                return "OK value=2 detail=light_change.nvm,police.nvm"
+            if '"/programs/light_change.nvm"' in cmd:
+                return self._sd_reply("/programs/light_change.nvm", safe_prog, 0)
+            if '"/programs/police.nvm"' in cmd:
+                return self._sd_reply("/programs/police.nvm", police_prog, 0)
+            return "OK"
+
+        listed = iris_vm_sequence.handle({"action": "list"}, call_fn=fake_broker)
+        self.assertTrue(listed["ok"])
+        self.assertEqual(listed["programs"], ["light_change", "police"])
+
+        # Unsafe saved program (police) is refused BEFORE VM_SAVE or STOP
+        sent.clear()
+        with self.assertRaisesRegex(iris_vm_sequence.SequenceError, "POLICE_SEQUENCE"):
+            iris_vm_sequence.handle({"action": "run", "saved_name": "police"}, call_fn=fake_broker)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("SD_READ", sent[0])
+
+        # Safe saved program is read, validated, backed up, loaded with validated bytes, and run
+        sent.clear()
+        res = iris_vm_sequence.handle({"action": "run", "saved_name": "light_change"}, call_fn=fake_broker)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["source"], "saved:light_change")
+        self.assertEqual(sent, [
+            'CALL_MIXED SD_READ 0 256 "/programs/light_change.nvm"',
+            "CALL_TEXT VM_SAVE pre_seq_backup",
+            "STOP",
+            f"LOAD {safe_prog.hex()}",
+            "RUN",
+            "STATUS",
+        ])
 
     def test_run_backs_up_loads_runs_and_restore_recovers(self):
         prog = self._assemble_led_sequence()

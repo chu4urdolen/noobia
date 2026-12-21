@@ -366,39 +366,6 @@
       }
     },
     {
-      "name": "iris_vm_send",
-      "status": "existing",
-      "nrp": {
-        "function": "VM_DOWNLOAD",
-        "args": [
-          "replace"
-        ],
-        "ascii": "file"
-      },
-      "description": "Iris: send one of her VM reflex programs (a .nvm file from iris/programs) to the ESP32 over BLE.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "file": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]{1,64}\\.nvm$"
-          },
-          "replace": {
-            "type": "integer",
-            "enum": [
-              0,
-              1
-            ],
-            "default": 0
-          }
-        },
-        "required": [
-          "file"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "iris_notify_agent",
       "status": "existing",
       "nrp": {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Iris safe VM sequence runner: validate a Dushich-written VM LED/sensor sequence (job_id or hex), back up the current VM on SD, load and run it on the ESP32, or stop/restore the previous VM.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["validate","status","run","stop","restore"]},"job_id":{"type":"string","description":"Finished Dushich kind=vm job_id containing a .hex program (for validate/run)."},"hex_program":{"type":"string","description":"Optional raw VM v1 hex bytecode instead of job_id (for validate/run)."},"save_as":{"type":"string","description":"Optional name (a-zA-Z0-9_-, max 24 chars) to save this sequence on SD after loading."},"backup_name":{"type":"string","description":"Backup slot name for backup/restore (default: pre_seq_backup)."}},"required":["action"],"additionalProperties":false},"timeout":30}
-"""Drop-in tool for Iris: validate, back up, run, stop, and restore Dushich-built VM sequences."""
+# NOOBIA_TOOL: {"description":"Iris safe VM sequence runner: list her saved VM programs on SD, validate and run a saved program by name (saved_name) or a Dushich-written VM sequence (job_id or hex_program) after backing up her current VM, or stop/restore the previous VM. Refuses any program that calls functions outside her safe allowlist (e.g. ir_transmit, police, destructive SD calls).","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","status","validate","run","stop","restore"]},"saved_name":{"type":"string","description":"Name of one of Iris's saved VM programs on SD (from action='list', e.g. 'light_change'; for validate/run)."},"job_id":{"type":"string","description":"Finished Dushich kind=vm job_id containing a .hex program (for validate/run)."},"hex_program":{"type":"string","description":"Optional raw VM v1 hex bytecode instead of saved_name/job_id (for validate/run)."},"save_as":{"type":"string","description":"Optional name (a-zA-Z0-9_-, max 24 chars) to save this sequence on SD after loading."},"backup_name":{"type":"string","description":"Backup slot name for backup/restore (default: pre_seq_backup)."}},"required":["action"],"additionalProperties":false},"timeout":35}
+"""Drop-in tool for Iris: list, validate, back up, run, stop, and restore saved or Dushich-built VM sequences."""
 
 from __future__ import annotations
 
@@ -20,10 +20,12 @@ for cand in (str(HERE.parent), "/home/iris/noobia/autonomy", "/usr/local/lib/noo
 
 BROKER_SOCKET = os.environ.get("IRIS_NRP_SOCKET", "/var/lib/noobia/iris/nrp.sock")
 NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,24}$")
+SD_VM_CHUNK = 256
+MAX_VM_BYTES = 1024
 
 # Strictly allowlisted safe native function IDs (from iris/COMMANDS.md):
-# read-only sensors, timing, LEDs, light patterns, OLED/phrases, agent notify.
-# Never includes destructive, credential, Wi-Fi/BLE config, GPIO, or IR-transmit calls.
+# read-only sensors, timing, gentle LEDs, light patterns, OLED/phrases, agent notify.
+# Never includes destructive, credential, Wi-Fi/BLE config, GPIO, police-siren/strobe, or IR-transmit calls.
 SAFE_VM_NATIVE_IDS: dict[int, str] = {
     1: "TIME_NOW",
     120: "MIC_LEVEL",
@@ -39,7 +41,6 @@ SAFE_VM_NATIVE_IDS: dict[int, str] = {
     198: "LED_RED",
     199: "DISTANCE_MM",
     200: "BLUE_BLINK_SEQUENCE",
-    201: "POLICE_SEQUENCE",
     223: "ENV_SNAPSHOT",
     224: "ENV_TEMPERATURE",
     225: "ENV_HUMIDITY",
@@ -54,6 +55,15 @@ SAFE_VM_NATIVE_IDS: dict[int, str] = {
     286: "OBSERVE_SNAPSHOT",
     287: "LIGHT_PATTERN_SET",
     288: "LIGHT_PATTERN_PLAY",
+}
+
+# Known disallowed native names for clearer refusal messages.
+DISALLOWED_NATIVE_HINTS: dict[int, str] = {
+    105: "SD_DELETE",
+    143: "VM_DELETE_SAVED",
+    201: "POLICE_SEQUENCE",
+    210: "IR_TRANSMIT",
+    252: "IR_REPLAY_LAST",
 }
 
 
@@ -82,7 +92,7 @@ def validate_vm_bytecode(program: bytes, allowed_ids: dict[int, str] = SAFE_VM_N
 
     Returns the sorted list of native function IDs referenced by the program.
     """
-    if not 1 <= len(program) <= 1024:
+    if not 1 <= len(program) <= MAX_VM_BYTES:
         raise SequenceError("program length must be 1..1024 bytes")
     pc = 0
     starts: set[int] = set()
@@ -129,8 +139,10 @@ def validate_vm_bytecode(program: bytes, allowed_ids: dict[int, str] = SAFE_VM_N
                 raise SequenceError(f"invalid syscall register at byte {start}")
             pc += count
             if native_id not in allowed_ids:
+                hint = DISALLOWED_NATIVE_HINTS.get(native_id)
+                label = f"{native_id} ({hint})" if hint else str(native_id)
                 raise SequenceError(
-                    f"native ID {native_id} at byte {start} is not in Iris's safe VM sequence allowlist"
+                    f"native ID {label} at byte {start} is not in Iris's safe VM sequence allowlist"
                 )
             used_natives.add(native_id)
             if opcode == 0x22:
@@ -173,6 +185,55 @@ def broker_call(command: str, sock_path: str = BROKER_SOCKET, timeout: float = 1
     raise RuntimeError("NRP broker closed or did not reply")
 
 
+def parse_saved_list(reply: str) -> list[str]:
+    """Extract sorted saved program names from a VM_LIST_SAVED NRP reply."""
+    text = (reply or "").strip()
+    if not text.startswith("OK"):
+        return []
+    m = re.search(r"\bdetail=(.+)$", text)
+    raw = m.group(1).strip() if m else text[2:].strip()
+    if not raw or raw in ("none", "(none)", "empty"):
+        return []
+    names = []
+    for tok in re.split(r"[\s,]+", raw):
+        clean = tok.strip().removesuffix(".nvm")
+        if clean and NAME_RE.match(clean):
+            names.append(clean)
+    return sorted(dict.fromkeys(names))
+
+
+def read_saved_program(saved_name: str, call_fn=broker_call) -> bytes:
+    """Read /programs/<saved_name>.nvm from the ESP32 SD card via SD_READ (never NEO_FILE_DOWNLOAD)."""
+    clean = saved_name.strip().removesuffix(".nvm")
+    if not NAME_RE.match(clean):
+        raise SequenceError(f"Invalid saved_name {saved_name!r} (expected 1..24 of a-z, A-Z, 0-9, _, -)")
+    sd_path = f"/programs/{clean}.nvm"
+    data = bytearray()
+    total_size: int | None = None
+    for _ in range(16):
+        reply = call_fn(f'CALL_MIXED SD_READ {len(data)} {SD_VM_CHUNK} "{sd_path}"')
+        if not reply.startswith("OK "):
+            raise SequenceError(f"Saved program '{clean}' could not be read from SD ({sd_path}): {reply[:160]}")
+        fields = dict(kv.split("=", 1) for kv in reply.split() if "=" in kv)
+        size = int(fields.get("size", "-1"))
+        offset = int(fields.get("offset", "-1"))
+        if total_size is None:
+            if not 1 <= size <= MAX_VM_BYTES:
+                raise SequenceError(f"Saved program '{clean}' size {size} is outside 1..{MAX_VM_BYTES} bytes")
+            total_size = size
+        if size != total_size or offset != len(data):
+            raise SequenceError(f"Saved program '{clean}' changed or chunk out of order")
+        chunk = bytes.fromhex(fields.get("data", ""))
+        if not chunk and fields.get("eof") != "1":
+            raise SequenceError(f"Empty SD_READ chunk before EOF for '{clean}'")
+        data += chunk
+        if fields.get("eof") == "1":
+            break
+    if total_size is None or len(data) != total_size:
+        raise SequenceError(f"Short read for saved program '{clean}' ({len(data)} of {total_size} bytes)")
+    return bytes(data)
+
+
 def _extract_hex_from_job(job_id: str) -> tuple[str, str]:
     import dushich_client  # type: ignore
 
@@ -188,14 +249,19 @@ def _extract_hex_from_job(job_id: str) -> tuple[str, str]:
     raise SequenceError(f"No .hex file found in Dushich job {job_id} (files={list(code_map.keys())})")
 
 
-def _load_and_validate(req: dict[str, Any]) -> tuple[bytes, list[int], str]:
+def _load_and_validate(req: dict[str, Any], call_fn=broker_call) -> tuple[bytes, list[int], str]:
+    if req.get("saved_name"):
+        clean = str(req["saved_name"]).strip().removesuffix(".nvm")
+        program = read_saved_program(clean, call_fn=call_fn)
+        natives = validate_vm_bytecode(program)
+        return program, natives, f"saved:{clean}"
     if req.get("hex_program"):
         source = "inline"
         raw_hex = str(req["hex_program"])
     elif req.get("job_id"):
         source, raw_hex = _extract_hex_from_job(str(req["job_id"]).strip())
     else:
-        raise SequenceError("Provide either 'job_id' (from ask_dushich kind=vm) or 'hex_program'")
+        raise SequenceError("Provide 'saved_name' (from action='list'), 'job_id' (from ask_dushich kind=vm), or 'hex_program'")
     program = parse_hex_program(raw_hex)
     natives = validate_vm_bytecode(program)
     return program, natives, source
@@ -207,13 +273,28 @@ def handle(req: dict[str, Any], call_fn=broker_call) -> dict[str, Any]:
     if not NAME_RE.match(backup_name):
         raise SequenceError(f"Invalid backup_name {backup_name!r}")
 
+    if action == "list":
+        saved = call_fn("CALL_TEXT VM_LIST_SAVED")
+        return {
+            "ok": True,
+            "action": "list",
+            "programs": parse_saved_list(saved),
+            "raw": saved,
+        }
+
     if action == "status":
         st = call_fn("STATUS")
         saved = call_fn("CALL_TEXT VM_LIST_SAVED")
-        return {"ok": True, "action": "status", "vm_status": st, "saved": saved}
+        return {
+            "ok": True,
+            "action": "status",
+            "vm_status": st,
+            "programs": parse_saved_list(saved),
+            "saved": saved,
+        }
 
     if action == "validate":
-        program, natives, source = _load_and_validate(req)
+        program, natives, source = _load_and_validate(req, call_fn=call_fn)
         return {
             "ok": True,
             "action": "validate",
@@ -225,7 +306,7 @@ def handle(req: dict[str, Any], call_fn=broker_call) -> dict[str, Any]:
         }
 
     if action == "run":
-        program, natives, source = _load_and_validate(req)
+        program, natives, source = _load_and_validate(req, call_fn=call_fn)
         save_as = req.get("save_as")
         if save_as is not None:
             save_as = str(save_as).strip()

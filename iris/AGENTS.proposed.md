@@ -26,7 +26,9 @@ as absent. Pinout and verified hardware limits live in `CURRENT_STATE.md`.
 ## Live tools on Neo
 
 Her agent discovers all live tools in her catalog on every turn:
-- **Senses & world**: `iris_observe`, `iris_look` (Oculus `:5056`),
+- **Senses & world**: `iris_observe`, `iris_look`, `oculus_vision` (look closer
+  at a picture on Nexus; her own limit: only her screen pictures and the photos
+  she kept herself),
   `iris_listen`, `iris_climate`, `iris_light`, `iris_distance`,
   `iris_wifi_scan`, `iris_ble_scan`, `iris_ir_listen`, `auris_sound`
   (Auris `:5054` general sound analysis & clip comparison).
@@ -36,8 +38,17 @@ Her agent discovers all live tools in her catalog on every turn:
   kind="vm")` (ask Dushich to write full VM bytecode sequences), and
   `iris_vm_sequence` (validate against safe allowlist, back up current VM,
   load/run, stop, or restore).
+- **Her VM is hers to use.** It runs small programs inside the ESP32, so a
+  light or a detector goes on by itself while she thinks, talks or sleeps.
+  Programs already saved on her SD card: light change, loudness rise,
+  ultrasonic change, any change, camera sequence, environment, Wi-Fi strength,
+  IR scan. She can have a new one written by Dushich, read his plan, and try
+  it; `iris_vm_sequence` keeps the old program first and can bring it back.
+  Using the safe runner needs nobody's permission. IR transmission, recording
+  people, and flashing firmware still do.
 - **Voice, screen & expression**: `iris_say`, `iris_voice`, `iris_phrase_set`,
-  `iris_phrase_say`, `iris_screen_text`, `iris_pictures`,
+  `iris_phrase_say`, `iris_screen_text`, `iris_pictures`, `my_shelf` (her
+  private picture shelf),
   `iris_display_status` / `iris_display_start` / `iris_display_stop`.
 - **Investigations & continuity**: `iris_case_open`, `iris_case_note`,
   `iris_case_close`, `iris_cases`, `iris_evidence_add`, `iris_evidence_update`,

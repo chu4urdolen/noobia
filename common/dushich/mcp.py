@@ -46,7 +46,7 @@ def tools(name: str) -> list[dict]:
     return [
         {"name": "dushich_context_status", "description": f"Check this {name} session's local Dushich handoff context.",
          "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
-        {"name": "dushich_ask", "description": f"Talk to your linked Helper Dushich in plain sentences: a question, or any work (forge-db and atlas, investigation, coding, tests, reviews, chores). He knows this {name} conversation and has his full tools on Nexus (local GPU, no cloud tokens). Waits up to 10 minutes for his answer, or returns an id earlier if the request has not reached the inference launcher. Use dushich_ask_wait to collect the result.",
+        {"name": "dushich_ask", "description": f"Talk to your linked Helper Dushich in plain sentences: a question, or any work (forge-db and atlas, investigation, coding, tests, reviews, chores). He knows this {name} conversation and has his full tools on Nexus (local GPU, no cloud tokens). Waits up to 10 minutes for his answer, or returns an id after 2 minutes if he could not begin or is waiting for Ada (the GPU). Use dushich_ask_wait to collect the result.",
          "inputSchema": {"type": "object", "properties": {"question": TEXT}, "required": ["question"], "additionalProperties": False}},
         {"name": "dushich_ask_wait", "description": "Wait up to 10 more minutes for a dushich_ask that was still working, and return his answer when he has finished.", "inputSchema": ID_ONLY},
         {"name": "dushich_start", "description": "Start a small coding task in Dushich's separate local-GPU Codex workspace. Supply an expected changed file and an independent test. Returns a handoff ID immediately.",
@@ -96,15 +96,18 @@ ASK_RUNNER = r"""
 import json, os, subprocess, sys
 folder, job, command = sys.argv[1], sys.argv[2], sys.argv[3:]
 env = dict(os.environ, NOOBIA_HELPER_ASK_DISPATCHED=os.path.join(folder, job + ".dispatched"))
+with open(os.path.join(folder, job + ".pid"), "w") as handle:
+    handle.write(str(os.getpid()))
 run = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env)
 tmp = os.path.join(folder, "." + job + ".tmp")
 with open(tmp, "w") as handle:
     json.dump({"rc": run.returncode, "out": run.stdout.strip(), "err": run.stderr.strip()[-2000:]}, handle)
 os.replace(tmp, os.path.join(folder, job + ".json"))
-try:
-    os.unlink(env["NOOBIA_HELPER_ASK_DISPATCHED"])
-except FileNotFoundError:
-    pass
+for left in (env["NOOBIA_HELPER_ASK_DISPATCHED"], os.path.join(folder, job + ".pid")):
+    try:
+        os.unlink(left)
+    except FileNotFoundError:
+        pass
 """
 
 
@@ -116,6 +119,22 @@ def ask_start(command: list[str], folder: Path = None) -> str:
     subprocess.Popen([sys.executable, "-c", ASK_RUNNER, str(folder), job, *command], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return job
+
+
+def ask_place(job: str, folder: Path) -> str:
+    """What is known this moment about an unfinished ask: 'ada_busy' (his request waits, Ada works for a Noob
+    who goes first), 'with_ada' (his request is open: waiting or being answered), or '' (between requests, unknown)."""
+    try:
+        import status
+        return status.ask_place(int((folder / f"{job}.pid").read_text()), job)
+    except Exception:  # noqa: BLE001 - a missing detail must never cost the asker his answer
+        return ""
+
+
+PLACES = {"ada_busy": "Dushich has begun. Right now his request waits, because Ada (the GPU) works for a Noob who "
+                      "goes first. ",
+          "with_ada": "Dushich has begun, and his request is with Ada (the GPU): in line or being answered. ",
+          "": "No answer yet. "}
 
 
 def ask_wait(job: str, wait_s: float = ASK_WAIT_S, folder: Path = None,
@@ -135,9 +154,15 @@ def ask_wait(job: str, wait_s: float = ASK_WAIT_S, folder: Path = None,
             return json.dumps({"id": job, "status": "pending",
                                "next": "This request has not reached the inference launcher yet. "
                                        "It remains active; call dushich_ask_wait with this id."})
+        if queue_notice_s is not None and now >= started + queue_notice_s:
+            queue_notice_s = None                    # look once; if he is not held up, wait on as usual
+            if ask_place(job, folder) == "ada_busy" and not done.exists():
+                return json.dumps({"id": job, "status": "waiting_for_ada",
+                                   "next": PLACES["ada_busy"] + "He carries on by himself; do something else "
+                                           "and call dushich_ask_wait with this id later."})
         if now >= end:
             return json.dumps({"id": job, "status": "working",
-                               "next": "No answer yet; call dushich_ask_wait with this id."})
+                               "next": PLACES[ask_place(job, folder)] + "Call dushich_ask_wait with this id."})
         deadline = end
         if queue_notice_s is not None and now < started + queue_notice_s:
             deadline = min(deadline, started + queue_notice_s)

@@ -49,6 +49,7 @@ NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 HOME = Path(os.environ.get("HOME", "/home/aria"))
 OLLAMA = "http://127.0.0.1:11434"
 OLLAMA_PORT = 11434
+QUEUE_PORT = 11435  # the proxy where Dushich's requests wait for Ada
 MODEL = "qwen3.8:27b"
 AGENTS = ("aria", "banshee", "gwyn")
 REVIEW_HOURS = 12
@@ -237,6 +238,31 @@ def parse_sockets(server: str, client: str) -> list[dict]:
 def ollama_line(requests: list[dict]) -> list[dict]:
     """Ollama's line, first = being answered: streaming first, then longest waiting."""
     return sorted(requests, key=lambda r: (r["state"] != "answering", -r["waited_ms"]))
+
+
+def ask_place(runner: int, job: str, procs: dict[int, dict] | None = None, client: str | None = None,
+              gpu: dict | None = None) -> str:
+    """Where the ask run by process `runner` stands: 'ada_busy', 'with_ada' or '' (see mcp.ask_place).
+
+    Dushich's requests go to the queue on :11435. Its holder tells for whom Ada works; when that is
+    not the 'low' lane, every open request there is certainly waiting. No place in line is claimed.
+    """
+    procs = read_processes() if procs is None else procs
+    if job not in procs.get(runner, {}).get("argv", []):   # finished, or the pid now belongs to somebody else
+        return ""
+    if client is None:
+        client = _ss(["-p", "state", "established", f"( dport = :{QUEUE_PORT} )"])
+    for pid in map(int, re.findall(r"pid=(\d+)", client)):
+        seen = set()
+        while pid > 1 and pid in procs and pid not in seen:
+            if pid == runner:
+                if gpu is None:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{QUEUE_PORT}/gpu/status", timeout=3) as reply:
+                        gpu = json.load(reply)
+                return "ada_busy" if gpu.get("holder") in ("lynx", "high") else "with_ada"
+            seen.add(pid)
+            pid = procs[pid]["ppid"]
+    return ""
 
 
 def hidden_owner(procs: dict[int, dict], proc: str = "/proc") -> int | None:

@@ -3,11 +3,14 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import helper_mirror  # noqa: E402
 import mcp  # noqa: E402
+import status  # noqa: E402
 
 
 class AskJobs(unittest.TestCase):
@@ -39,6 +42,33 @@ class AskJobs(unittest.TestCase):
         (self.dir / f"{job}.dispatched").touch()
         self.assertEqual(mcp.ask_wait(job, 20, self.dir, queue_notice_s=0), "finished")
         self.assertFalse((self.dir / f"{job}.dispatched").exists())
+
+    def test_waiting_for_ada_is_told_early_and_stays_collectible(self):
+        job = mcp.ask_start([sys.executable, "-c", "import time; time.sleep(2); print('finished')"], self.dir)
+        (self.dir / f"{job}.dispatched").touch()
+        with mock.patch.object(mcp, "ask_place", return_value="ada_busy"):
+            notice = json.loads(mcp.ask_wait(job, 20, self.dir, queue_notice_s=0))
+        self.assertEqual((notice["id"], notice["status"]), (job, "waiting_for_ada"))
+        self.assertEqual(mcp.ask_wait(job, 20, self.dir), "finished")
+        for _ in range(50):                                        # the runner tidies up just after the answer
+            if not list(self.dir.glob("*.pid")):
+                break
+            time.sleep(0.05)
+        self.assertEqual(list(self.dir.glob("*.pid")), [])
+
+    def test_place_is_claimed_only_when_known(self):
+        procs = {10: {"ppid": 1, "argv": ["python3", "-c", "x", "dir", "JOB"]}, 11: {"ppid": 10, "argv": ["codex"]},
+                 20: {"ppid": 1, "argv": ["codex"]}}
+        mine, other = 'users:(("codex",pid=11,fd=4))', 'users:(("codex",pid=20,fd=4))'
+        place = lambda client, holder, runner=10, job="JOB": status.ask_place(runner, job, procs, client, {"holder": holder})
+        self.assertEqual(place(mine, "lynx"), "ada_busy")
+        self.assertEqual(place(mine, "high"), "ada_busy")
+        self.assertEqual(place(mine, "low"), "with_ada")           # his own turn, or another of Dushich's
+        self.assertEqual(place(other, "lynx"), "")                 # somebody else's request
+        self.assertEqual(place(mine, "lynx", job="OLD"), "")       # a reused process number
+
+    def test_unknown_place_never_costs_the_answer(self):
+        self.assertEqual(mcp.ask_place("20260101T000000-00000000", self.dir), "")
 
     def test_failure_is_reported(self):
         job = mcp.ask_start([sys.executable, "-c", "import sys; sys.exit('no conversation')"], self.dir)

@@ -659,6 +659,22 @@ class CannotAnswer(unittest.TestCase):
         self.assertTrue(ft.cannot_answer(claude).startswith("out of tokens until 4am"))
         self.assertIsNone(ft.cannot_answer(self.LIMIT))
 
+    def test_yesterdays_notice_does_not_block_after_the_reset(self):
+        from datetime import datetime
+        at = lambda *a: datetime(*a).timestamp()
+        bare = "out of tokens until 1:55 AM (the usage-limit notice is the newest thing on the screen)"
+        noticed = at(2026, 12, 21, 0, 38)
+        self.assertFalse(ft.limit_is_over(bare, noticed, at(2026, 12, 21, 1, 50)))
+        self.assertTrue(ft.limit_is_over(bare, noticed, at(2026, 12, 21, 13, 35)))
+        late = at(2026, 12, 20, 23, 54)                               # the reset is after midnight
+        self.assertFalse(ft.limit_is_over(bare, late, at(2026, 12, 21, 0, 30)))
+        self.assertTrue(ft.limit_is_over(bare, late, at(2026, 12, 21, 2, 0)))
+        dated = "out of tokens until Dec 10th, 2026 6:51 PM (the"
+        self.assertFalse(ft.limit_is_over(dated, None, at(2026, 12, 10, 18, 0)))
+        self.assertTrue(ft.limit_is_over(dated, None, at(2026, 12, 10, 19, 0)))
+        self.assertFalse(ft.limit_is_over(bare, None, at(2026, 12, 21, 13, 35)))   # unsure: still refused
+        self.assertFalse(ft.limit_is_over("out of tokens until 4am (the", noticed, at(2026, 12, 22, 0, 0)))
+
 
 class IrisRouteAndConsent(unittest.TestCase):
     def setUp(self):

@@ -34,6 +34,20 @@ class Sources(unittest.TestCase):
                 if expect == 0:
                     self.assertEqual(got["windows"][0]["resets_at"], datetime(2099, 12, 10, 18, 51).timestamp())
 
+    def test_a_bare_reset_time_counts_from_the_refused_turn(self):
+        """Aria, 2026-12-21: "try again at 1:55 AM" (no date) kept her at 0% all the next day."""
+        from datetime import datetime, timezone
+        now = datetime.now().replace(second=0, microsecond=0)
+        def line(wrote, reset):
+            return json.dumps({"timestamp": wrote.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                               "payload": {"error": {"codex_error_info": "usage_limit_exceeded",
+                                                     "message": f"try again at {reset.strftime('%I:%M %p').lstrip('0')}."}}})
+        from datetime import timedelta
+        h = timedelta(hours=1)
+        self.assertIsNone(quota.limited(line(now - 12 * h, now - 10 * h)))          # over: older records decide
+        ahead = quota.limited(line(now - h, now + 2 * h))
+        self.assertEqual(ahead["windows"][0]["resets_at"], (now + 2 * h).timestamp())
+
     def test_codex_rate_limits_and_reset_windows(self):
         with tempfile.TemporaryDirectory() as tmp:
             day = Path(tmp) / "sessions/2026/12/03"

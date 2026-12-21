@@ -19,7 +19,7 @@ import base64
 import hashlib
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -464,6 +464,28 @@ BANNER = re.compile(r"hit your usage limit|limit reached\s*[\u2219\u00b7|]|RESOU
 TRY_AGAIN = re.compile(r"(?:try again|resets?)(?: at| in)?\s+(.+?)(?:\.\s*$|$)", re.I | re.S)
 
 
+def limit_is_over(why_not: str, noticed_at: float | None, now: float | None = None) -> bool:
+    """True when a usage-limit notice names a reset time that has passed. A CLI resumed the next day still shows
+    yesterday's notice last on its screen (Aria, 2026-12-21). Codex gives a bare time ("1:55 AM") when the reset is
+    within a day: it means the first such time after the notice was written (`noticed_at`). Unsure means False."""
+    m = re.search(r"until (?:(\w{3})\w* (\d+)(?:st|nd|rd|th)?,? (\d{4}),? )?(\d+:\d+ [AP]M)", why_not or "", re.I)
+    if not m:
+        return False
+    now = time.time() if now is None else now
+    try:
+        if m.group(1):
+            at = datetime.strptime(" ".join(m.groups()), "%b %d %Y %I:%M %p").timestamp()
+        elif noticed_at:
+            clock, written = datetime.strptime(m.group(4), "%I:%M %p"), datetime.fromtimestamp(noticed_at)
+            at_day = written.replace(hour=clock.hour, minute=clock.minute, second=0, microsecond=0)
+            at = (at_day if at_day > written else at_day + timedelta(days=1)).timestamp()
+        else:
+            return False
+    except ValueError:
+        return False
+    return now > at + 60
+
+
 def cannot_answer(screen: str) -> str | None:
     """Why the CLI on this screen cannot answer, or None. The newest block above the input box decides:
     a usage-limit banner there means every message typed now would only get the banner back (Aria, 2026-12-09)."""
@@ -706,9 +728,10 @@ def deliver_terminal(noob: Noob, found: dict, text: str, wait_s: float = 12) -> 
         if not ready:
             return "waiting", why
         why_not = cannot_answer(_tmux(found, "capture-pane", "-e", "-p", "-t", found["pane"], ssh=ssh).stdout)
-        if why_not:
-            raise LookupError(f"{noob.name} cannot answer right now: {why_not}. Message not sent.")
         path = None if ssh else transcript_for(noob, found)
+        # The refused turn is the newest thing in the transcript, so its file time is when the notice was written.
+        if why_not and not limit_is_over(why_not, path.stat().st_mtime if path and path.is_file() else None):
+            raise LookupError(f"{noob.name} cannot answer right now: {why_not}. Message not sent.")
         start, needle = size_of(path), needle_of(text)
         type_into_pane(found, text, ssh=ssh)
     status, detail = "typed", f"typed into {found.get('session')} pane {found.get('pane')}"

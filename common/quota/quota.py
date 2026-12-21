@@ -133,6 +133,16 @@ def limited(line: str) -> dict | None:
             at = datetime.strptime(f"{m.group(1)} {m.group(2)} {m.group(3)}", "%b %d %Y %I:%M %p").timestamp()
         except ValueError:
             at = None
+    bare = None if m else re.search(r"try again at (\d+:\d+ [AP]M)", err.get("message", ""))
+    if bare:                      # a reset within a day has no date: the first such time after the refused turn
+        from datetime import timedelta
+        try:
+            wrote = datetime.fromisoformat(d.get("timestamp", "").replace("Z", "+00:00")).astimezone()
+            clock = datetime.strptime(bare.group(1), "%I:%M %p")
+            when = wrote.replace(hour=clock.hour, minute=clock.minute, second=0, microsecond=0)
+            at = (when if when > wrote else when + timedelta(days=1)).timestamp()
+        except ValueError:
+            at = None
     if at is not None and at < time.time():
         return None               # that limit is over; older records decide
     return {"source": f"Codex usage limit reached ({d.get('timestamp', '')[:19]}Z)", "plan": None,

@@ -113,7 +113,12 @@ bool BleClientTransport::receive(String &message) {
 }
 void BleClientTransport::send(const String &message) {
   maintainConnection();
-  if (connected()) uplink_->writeValue(message, true);
+  // A GATT value holds at most 512 bytes: longer replies go in consecutive parts (Principle 11).
+  constexpr size_t PART = 500;
+  const size_t length = message.length();
+  for (size_t sent = 0; sent < length && connected(); sent += PART)
+    uplink_->writeValue(reinterpret_cast<uint8_t *>(const_cast<char *>(message.c_str())) + sent,
+                        min(PART, length - sent), true);
 }
 bool BleClientTransport::connected() const {
   return client_ && client_->isConnected() && downlink_ && uplink_;

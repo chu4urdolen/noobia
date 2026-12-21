@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include <Preferences.h>
 #include <services/MonotonicTimeService.h>
+#include "services/wifi_order.h"
 
 namespace {
 int scanCount = -1;
@@ -14,8 +15,40 @@ uint32_t nextScanAt = 0;
 uint32_t scanSequence = 0;
 int emitIndex = 0;
 Preferences wifiPreferences;
-String savedSsid;
-String savedPassword;
+
+// Saved networks in the order to try them. Slot 0 keeps the old key names
+// ("ssid", "password"), so older firmware still finds the first network.
+constexpr int MAX_NETWORKS = 8;
+struct SavedNetwork { String ssid; String password; };
+SavedNetwork saved[MAX_NETWORKS];
+int savedCount = 0;
+WifiOrder order;
+
+String slotKey(const char *name, int slot) {
+  return slot ? String(name) + String(slot) : String(name);
+}
+
+void loadNetworks() {
+  savedCount = 0;
+  for (int slot = 0; slot < MAX_NETWORKS; ++slot) {
+    const String ssid = wifiPreferences.getString(slotKey("ssid", slot).c_str(), "");
+    if (ssid.isEmpty()) break;
+    saved[savedCount++] = {ssid, wifiPreferences.getString(slotKey("password", slot).c_str(), "")};
+  }
+}
+
+void storeNetworks() {
+  for (int slot = 0; slot < MAX_NETWORKS; ++slot) {
+    const String ssidKey = slotKey("ssid", slot), passwordKey = slotKey("password", slot);
+    if (slot < savedCount) {
+      wifiPreferences.putString(ssidKey.c_str(), saved[slot].ssid);
+      wifiPreferences.putString(passwordKey.c_str(), saved[slot].password);
+    } else if (wifiPreferences.isKey(ssidKey.c_str())) {
+      wifiPreferences.remove(ssidKey.c_str());
+      wifiPreferences.remove(passwordKey.c_str());
+    }
+  }
+}
 
 int hexNibble(char value) {
   if (value >= 48 && value <= 57) return value - 48;
@@ -87,6 +120,21 @@ class RssiGatherer : public NoobBackgroundService {
 };
 
 RssiGatherer gatherer;
+
+// Joins the next saved network when it is time. Never during a scan.
+void joinStep() {
+  if (gathering || scanRunning) return;
+  const int index = order.step(millis(), WiFi.status() == WL_CONNECTED, savedCount);
+  if (index >= 0 && index < savedCount)
+    WiFi.begin(saved[index].ssid.c_str(), saved[index].password.c_str());
+}
+
+class NetworkKeeper : public NoobBackgroundService {
+ public:
+  bool tick(String &) override { joinStep(); return false; }
+};
+
+NetworkKeeper keeper;
 }
 
 namespace Esp32WifiService {
@@ -94,66 +142,94 @@ bool begin(const char *defaultSsid, const char *defaultPassword) {
   WiFi.mode(WIFI_STA);
   WiFi.disconnect(false, false);
   wifiPreferences.begin("noob-wifi", false);
-  savedSsid = wifiPreferences.getString("ssid", "");
-  savedPassword = wifiPreferences.getString("password", "");
-  if (savedSsid.isEmpty() && defaultSsid && defaultSsid[0]) {
-    savedSsid = defaultSsid;
-    savedPassword = defaultPassword ? defaultPassword : "";
-    wifiPreferences.putString("ssid", savedSsid);
-    wifiPreferences.putString("password", savedPassword);
+  loadNetworks();
+  if (!savedCount && defaultSsid && defaultSsid[0]) {
+    saved[savedCount++] = {defaultSsid, defaultPassword ? defaultPassword : ""};
+    storeNetworks();
   }
   return true;
 }
 
 bool startAutoConnect() {
-  if (savedSsid.isEmpty()) return false;
-  WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
+  if (!savedCount) return false;
+  order.start(millis());
+  joinStep();
   return true;
 }
 
 NativeResult connect(const int32_t *arguments, uint8_t count) {
-  if (savedSsid.isEmpty()) return {false, 0, "Wi-Fi credentials not set"};
+  if (!savedCount) return {false, 0, "Wi-Fi credentials not set"};
   const uint32_t timeout = count ? constrain(arguments[0], 1000, 30000) : 15000;
   gathering = false;
   if (scanRunning) WiFi.scanDelete();
   scanRunning = false;
-  WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
+  WiFi.disconnect(false, false);
+  delay(100);
+  order.start(millis());
   const uint32_t started = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - started < timeout) delay(50);
+  do {
+    joinStep();
+    delay(50);
+  } while (WiFi.status() != WL_CONNECTED && millis() - started < timeout);
   if (WiFi.status() != WL_CONNECTED)
-    return {false, int32_t(WiFi.status()), "connect timeout ssid_hex=" + hexText(savedSsid)};
-  return {true, WiFi.RSSI(), "ssid_hex=" + hexText(savedSsid) +
+    return {false, int32_t(WiFi.status()), "not connected yet; still trying networks=" + String(savedCount)};
+  return {true, WiFi.RSSI(), "ssid_hex=" + hexText(WiFi.SSID()) +
                             " ip=" + WiFi.localIP().toString()};
 }
 
 NativeResult disconnect(const int32_t *, uint8_t) {
+  order.stop();
   WiFi.disconnect(false, false);
   return {true, 0, "disconnected credentials_preserved=1"};
 }
 
 NativeResult status(const int32_t *, uint8_t) {
   const bool linked = WiFi.status() == WL_CONNECTED;
-  return {true, linked ? WiFi.RSSI() : 0,
-          "connected=" + String(linked ? 1 : 0) +
-              " configured=" + String(savedSsid.isEmpty() ? 0 : 1) +
-              (linked ? " ip=" + WiFi.localIP().toString() : "")};
+  String detail = "connected=" + String(linked ? 1 : 0) +
+                  " configured=" + String(savedCount ? 1 : 0) +
+                  (linked ? " ip=" + WiFi.localIP().toString() + " ssid_hex=" + hexText(WiFi.SSID()) : "") +
+                  " networks=" + String(savedCount) + " order=";
+  for (int index = 0; index < savedCount; ++index)
+    detail += (index ? "," : "") + hexText(saved[index].ssid);     // names only, never a password
+  return {true, linked ? WiFi.RSSI() : 0, detail};
 }
 
+// SSID_HEX PASSWORD_HEX [POSITION]: save a network at POSITION in the order (0 = tried first, the default).
+// SSID_HEX - : forget it. A network already saved is moved, not doubled.
 NativeResult setCredentials(const String &arguments) {
-  const int separator = arguments.indexOf(32);
-  if (separator < 1) return {false, 0, "usage: SSID_HEX PASSWORD_HEX"};
-  String ssid;
-  String password;
-  if (!decodeHexText(arguments.substring(0, separator), ssid) ||
-      !decodeHexText(arguments.substring(separator + 1), password) ||
-      ssid.length() > 32 || password.length() > 63) {
+  static const char usage[] = "usage: SSID_HEX PASSWORD_HEX [POSITION], or SSID_HEX - to forget it";
+  String text = arguments;
+  text.trim();
+  const int first = text.indexOf(32);
+  if (first < 1) return {false, 0, usage};
+  const int second = text.indexOf(32, first + 1);
+  const String secret = text.substring(first + 1, second < 0 ? text.length() : second);
+  const String place = second < 0 ? String("0") : text.substring(second + 1);
+  const bool forget = secret == "-";
+  if (place.length() != 1 || place[0] < 48 || place[0] >= 48 + MAX_NETWORKS || (forget && second >= 0))
+    return {false, 0, usage};
+  String ssid, password;
+  if (!decodeHexText(text.substring(0, first), ssid) || (!forget && !decodeHexText(secret, password)) ||
+      ssid.length() > 32 || password.length() > 63)
     return {false, 0, "invalid hex or credential length"};
+  int at = 0;
+  while (at < savedCount && saved[at].ssid != ssid) ++at;
+  const bool known = at < savedCount;
+  if (forget && !known) return {false, savedCount, "that network is not saved"};
+  if (!known && savedCount >= MAX_NETWORKS) return {false, savedCount, "8 networks are saved: forget one first"};
+  if (known) {
+    for (int index = at; index + 1 < savedCount; ++index) saved[index] = saved[index + 1];
+    saved[--savedCount] = SavedNetwork();
   }
-  savedSsid = ssid;
-  savedPassword = password;
-  wifiPreferences.putString("ssid", savedSsid);
-  wifiPreferences.putString("password", savedPassword);
-  return {true, 1, "updated ssid_hex=" + hexText(savedSsid)};
+  if (!forget) {
+    const int position = min(int(place[0]) - 48, savedCount);
+    for (int index = savedCount; index > position; --index) saved[index] = saved[index - 1];
+    saved[position] = {ssid, password};
+    ++savedCount;
+  }
+  storeNetworks();
+  return {true, savedCount, String(forget ? "forgotten" : "updated") + " ssid_hex=" + hexText(ssid) +
+                            " networks=" + String(savedCount)};
 }
 
 NativeResult scan(const int32_t *, uint8_t) {
@@ -225,6 +301,7 @@ NativeResult rssiOff(const int32_t *, uint8_t) {
 }
 
 NoobBackgroundService &rssiService() { return gatherer; }
+NoobBackgroundService &networkKeeper() { return keeper; }
 }
 
 #endif  // ESP32

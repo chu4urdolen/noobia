@@ -138,7 +138,14 @@ bool BleClientTransport::receive(String &message) {
 
 void BleClientTransport::send(const String &message) {
   maintainConnection();
-  if (connected()) uplink_->writeValue(message.c_str(), message.length(), true);
+  // A GATT value holds at most 512 bytes: a longer reply (CAPS) was refused by the
+  // stack and vanished. It goes out whole, in consecutive parts (Principle 11).
+  constexpr size_t PART = 500;
+  const size_t length = message.length();
+  for (size_t sent = 0; sent < length && connected(); sent += PART) {
+    const size_t part = min(PART, length - sent);
+    if (!uplink_->writeValue(reinterpret_cast<const uint8_t *>(message.c_str()) + sent, part, true)) break;
+  }
 }
 
 bool BleClientTransport::connected() const {

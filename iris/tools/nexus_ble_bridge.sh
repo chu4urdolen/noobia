@@ -28,10 +28,15 @@ STATE=${OPT_STATE:-"$RUN_DIR/ble-bridge.state"}
 LOG="$RUN_DIR/ble-bridge.log"
 mkdir -p "$RUN_DIR"
 mkdir -p "$(dirname -- "$STATE")"
-# Keep earlier diagnostic history.
-touch "$LOG"
 exec 9>"$RUN_DIR/ble-bridge.lock"
 flock -n 9 || { echo "BLE bridge already running" >&2; exit 1; }
+# Keep earlier diagnostic history, compressed: a transcript over 10 MB is put aside
+# when the bridge starts (never while it runs: irisctl reads it by byte offset).
+if [[ -f $LOG ]] && (( $(stat -c %s "$LOG") > 10000000 )); then
+  aside="$LOG-$(date +%Y%m%d-%H%M%S)"
+  mv "$LOG" "$aside" && { gzip "$aside" 9>&- & }
+fi
+touch "$LOG"
 
 # Resilience (Tom, 2026-12-13). A re-plugged dongle, a new USB hub or a
 # bluetoothd restart deletes the controller and silently drops our GATT
@@ -111,10 +116,12 @@ while true; do
   [[ -n $line ]] || continue
   # bluetoothctl redraws its prompt with ANSI codes and carriage returns when
   # service-managed. Convert that stream into the stable lines irisctl parses.
-  cleaned=$(printf "%s\n" "$line" | tr "\r" "\n" |
-    sed $'s/\033\\[[0-9;?]*[[:alpha:]]//g')
+  # In bash itself: a long reply is hundreds of lines, and tr and sed cost two processes for each.
+  cleaned=${line//$'\r'/$'\n'}
+  while [[ $cleaned =~ $'\033'\[[0-9\;?]*[[:alpha:]] ]]; do cleaned=${cleaned//"${BASH_REMATCH[0]}"/}; done
   while IFS= read -r segment; do
-    [[ -n $segment ]] || continue
+    # Empty lines and bare prompts were half of the transcript.
+    [[ $segment =~ [^[:space:]] && ! $segment =~ ^[[:space:]]*\[[^]]*\](\>|\#)[[:space:]]*$ ]] || continue
     if [[ $segment =~ ^[[:space:]]+(([0-9a-f]{2}[[:space:]]+){1,16}) ]]; then
       segment="#   ${BASH_REMATCH[1]}"
     elif [[ $segment =~ \#[[:space:]]+(([0-9a-f]{2}[[:space:]]+){1,16}) ]]; then

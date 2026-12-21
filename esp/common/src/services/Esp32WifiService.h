@@ -17,4 +17,6 @@ NativeResult status(const int32_t *arguments, uint8_t count);
 NativeResult setCredentials(const String &arguments);
 NativeResult scanToCsv(fs::FS &storage, const String &path);
 NoobBackgroundService &rssiService();
+// Joins the saved networks in their order; the runtime ticks it on every pass.
+NoobBackgroundService &networkKeeper();
 }

@@ -11,7 +11,7 @@
 #include "src/noobs/iris/nexus_peer_config.h"
 
 namespace {
-NoobRuntime runtime("Iris", "0.8.0-guardian");
+NoobRuntime runtime("Iris", "0.8.1-guardian");
 StreamTransport serialTransport("uart", Serial);
 TcpServerTransport usbControl(
     IPAddress(IrisUsbNet::IP[0], IrisUsbNet::IP[1], IrisUsbNet::IP[2],
@@ -77,6 +77,7 @@ extern "C" void app_main(void) {
     Serial.printf("NRP/1 0 EVENT USB_CONTROL port=%u ready=0\n",
                   IrisUsbNet::CONTROL_PORT);
   }
+  runtime.addService(Esp32WifiService::networkKeeper());   // the saved networks, in their order
   const bool wifiAutoConnect = Esp32WifiService::startAutoConnect();
   Serial.printf("NRP/1 0 EVENT WIFI_AUTOCONNECT started=%d\n", wifiAutoConnect);
   Serial.println(ready ? "NRP/1 0 EVENT READY name=Iris"

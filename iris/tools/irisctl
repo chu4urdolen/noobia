@@ -676,6 +676,7 @@ case ${1:-} in
     scratch=$(mktemp)
     trap "rm -f \"$scratch\"" EXIT
     previous_size=-1
+    still=0
     # Long replies (CAPS, SELF_TEST) arrive in many small BLE chunks; on a weak
     # link they need more than 30 s. IRIS_BLE_REPLY_S overrides (default 30).
     wait_s=${IRIS_BLE_REPLY_S:-30}
@@ -686,8 +687,10 @@ case ${1:-} in
       hex=$(sed -n "s/.*#   \\(\\([0-9a-f][0-9a-f] \\)\\{1,16\\}\\).*/\\1/p" \
         "$scratch" | tr -d " \\r\\n")
       response=$(printf "%s" "$hex" | xxd -r -p 2>/dev/null || true)
-      if [[ $response == *"NRP/1 $request_id "* &&
-            $current_size == $previous_size ]]; then
+      (( current_size == previous_size )) && still=$((still + 1)) || still=0
+      # Replies over 500 bytes come in parts (firmware 0.8.1): after a long piece, wait longer for the next.
+      (( ${#response} >= 480 )) && need=10 || need=1
+      if [[ $response == *"NRP/1 $request_id "* ]] && (( still >= need )); then
         response="NRP/1 $request_id ${response#*"NRP/1 $request_id "}"
         response=${response%%"NRP/1 0 EVENT "*}  # a sensor event may follow in the same BLE chunk
         printf "%s\n" "$response"

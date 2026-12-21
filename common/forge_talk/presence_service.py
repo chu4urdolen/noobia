@@ -162,6 +162,12 @@ class Service:
                 print(f"{noob.name} outbox {result['id']}: {result.get('status')} -> {result.get('to')}", flush=True)
         except Exception as exc:
             print(f"{noob.name} outbox: {exc}", file=sys.stderr, flush=True)
+        if noob.key == "iris":
+            try:
+                for msg_id in ft.collect_iris_replies():
+                    print(f"Iris answered #{msg_id}", flush=True)
+            except Exception as exc:
+                print(f"Iris's replies: {exc}", file=sys.stderr, flush=True)
 
     def quota_loop(self) -> None:
         """Token limits of the cloud agents for the Forge badge, the wall, and prompt hooks."""

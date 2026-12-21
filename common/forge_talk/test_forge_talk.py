@@ -765,6 +765,44 @@ class IrisRouteAndConsent(unittest.TestCase):
             os.environ["FORGE_TALK_OUTBOX"] = self.old_env
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def iris_answers(self, sender, text, reply, age_s=0, spoke=False):
+        job = "ab" * 16
+        i = ft.log_message(sender, "Iris", "c", "iris-chat", "delivered", f"queued on Iris's chat channel (Neo) as job {job}", text)
+        if spoke:
+            ft.log_message("Iris", sender, "c", "tmux", "typed", "", "I said it myself")
+        carried, asked = [], []
+
+        def run(program):
+            asked.append(program)
+            return mock.Mock(returncode=0, stdout="REPLIES " + ft.json.dumps({job: reply} if reply is not None else {}), stderr="")
+        for _ in range(2):                                 # the second round must not carry it again
+            ft.collect_iris_replies(run, lambda *a: carried.append(a), now=ft.time.time() + age_s)
+        with ft.db() as conn:
+            return conn.execute("SELECT detail FROM messages WHERE id = ?", (i,)).fetchone()[0], carried, len(asked)
+
+    def test_her_reply_is_kept_and_carried_once_and_whole(self):
+        long = "the room is bright 🌙 " * 3000
+        detail, carried, asked = self.iris_answers("Gwyn", "Gwyn: how are you?", long)
+        self.assertIn("her reply: " + long.strip(), detail)
+        self.assertEqual(carried, [("Iris", "Gwyn", "(my reply to your message) " + long.strip())])
+        self.assertEqual(asked, 1)
+
+    def test_kept_but_not_carried(self):
+        for case in ({"sender": "Lynx", "text": "Lynx: hi"}, {"sender": "Poem", "text": "Poem: [Poem #3] x"},
+                     {"sender": "Gwyn", "text": "Gwyn: [Council #4] x"}, {"sender": "Gwyn", "text": "Gwyn: hi", "age_s": 3 * 3600},
+                     {"sender": "Gwyn", "text": "Gwyn: hi", "spoke": True}):
+            with self.subTest(case):
+                detail, carried, _ = self.iris_answers(reply="hello", **case)
+                self.assertIn("her reply: hello", detail)
+                self.assertEqual(carried, [])
+                with ft.db() as conn:
+                    conn.execute("DELETE FROM messages")
+
+    def test_while_she_is_still_thinking_we_ask_again_later(self):
+        detail, carried, asked = self.iris_answers("Gwyn", "Gwyn: hi", None)
+        self.assertNotIn("reply", detail)
+        self.assertEqual((carried, asked), ([], 2))
+
     def test_iris_is_messageable_in_the_live_contact_book(self):
         self.assertEqual(lc.talk_key("Iris"), "iris")   # Lynx saw her as unreachable (2026-12-13)
 

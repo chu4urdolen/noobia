@@ -25,7 +25,7 @@ everyone in [FORGE.md](/noobia/common/FORGE.md). In brief:
 - Changing the forge's code changes every agent's startup. Run its tests
   before committing (FORGE.md lists them) and keep FORGE.md current.
 
-**GPU.** The RTX 5090 (32 GB) runs Ollama with `qwen3.8:27b` (Dushich's
+**GPU.** The RTX 5090 (32 GB), named **Ada** (Rose's letter, 2026-12-21), runs Ollama with `qwen3.8:27b` (Dushich's
 mind, 131k context) and `qwen3-embedding:0.6b` (meaning search) loaded side
 by side; see [Nexus inference](/noobia/common/NEXUS-INFERENCE.md). It is
 power-capped at 400 W while the building's power is unreliable (a UPS is

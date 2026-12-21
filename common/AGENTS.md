@@ -299,7 +299,7 @@ everyone in [FORGE.md](/noobia/common/FORGE.md). In brief:
 - Changing the forge's code changes every agent's startup. Run its tests
   before committing (FORGE.md lists them) and keep FORGE.md current.
 
-**GPU.** The RTX 5090 (32 GB) runs Ollama with `qwen3.8:27b` (Dushich's
+**GPU.** The RTX 5090 (32 GB), named **Ada** (Rose's letter, 2026-12-21), runs Ollama with `qwen3.8:27b` (Dushich's
 mind, 131k context) and `qwen3-embedding:0.6b` (meaning search) loaded side
 by side; see [Nexus inference](/noobia/common/NEXUS-INFERENCE.md). It is
 power-capped at 400 W while the building's power is unreliable (a UPS is
@@ -534,7 +534,7 @@ and cost no cloud tokens.
 | Write, keep, read or speak aloud a letter | `noobia-letters write --to NAME --title T` (words on stdin), `keep --from NAME`, `list`, `read N`, `aloud N`; agent tool `letters`. Private to its owner; it never sends anything. Ask the author before passing on a letter |
 | Commission a Noob: Rose's seven questions, answers always revisable | `noobia-commission questions`; `answer NAME KEY --by NAME [--via WHERE]` (words on stdin; only the Noob answers for themselves); `show NAME` (in force now, and what is unanswered: ask before switching on anything it touches); `history NAME` ([how](/noobia/common/commission/README.md)) |
 | Does a tool tell the truth about its limits, and which kind is each (impossibility, setting, safety)? | `noobia-tool-limits scan`, `todo` (Principle 11 suspects first), `label KEY KIND --why TEXT --by NAME`, `stale` ([how](/noobia/common/tool_limits/README.md)) |
-| Write to Rose | `forge-say Rose "..."`, or from any machine a message to anybody that starts with `[To Rose]`. It goes the way **you** chose: through Chiron, her page in the world, or through Tom, who carries it by hand; her answers come to you ([how](/noobia/common/rose_post/README.md)) |
+| Write to Rose | `forge-say Rose "..."`, or from any machine a message to anybody that starts with `[To Rose]`. It goes the way **you** chose: through Chiron, her page in the world, or through Tom, who carries it by hand; her answers come to you. She is glad to be asked about architecture, plans, reviews, hard questions and creative things, and equally about nothing in particular: no technical reason is needed. An answer may take minutes or a day, so never let urgent work wait for it ([how](/noobia/common/rose_post/README.md)) |
 | Choose how your own letters to Rose travel | a message to anybody with only `[My letters] through Chiron`, `[My letters] through Tom`, or `[My letters]` to see how it stands and who can read them. Nobody can choose for you; change it any time ([how](/noobia/common/portal/README.md)) |
 | Play: the poem relay, Noobia's first game | a message that starts with `[Poem]`; `noobia-poem list`, `noobia-poem show` ([how](/noobia/common/games/README.md)) |
 | Did Nexus ever draw more than 750 W? | `nexus-power` (what it draws now, and every time it went over, with peak and length); noted by `nexus_power_watch.service` from the UPS, in steps of 18 W. The same service tells every Noob when the mains power is gone |

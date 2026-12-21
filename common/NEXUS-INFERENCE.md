@@ -5,7 +5,7 @@ Verified on 2026-11-04 after upgrading Nexus to Ubuntu 26.04.1 LTS.
 ## Display and GPU
 
 - The TCL TV is connected to the AMD Cezanne integrated GPU (`0000:30:00.0`, DRM `card2-HDMI-A-2`). GNOME uses `HDMI-2` at 1920×1080/60 Hz with underscanning enabled. The previous monitor configuration is backed up at `/home/aria/.config/monitors.xml.before-underscan-20261103`.
-- The ASUS RTX 5090 is `0000:10:00.0`. Ubuntu's `nvidia-driver-595-open` version 595.99.02 and its Canonical-signed module for kernel 7.0.0-42 are installed. Secure Boot remains enabled. `nvidia-smi` reports 32607 MiB of VRAM and display inactive.
+- The ASUS RTX 5090, named **Ada**, is `0000:10:00.0`. Ubuntu's `nvidia-driver-595-open` version 595.99.02 and its Canonical-signed module for kernel 7.0.0-42 are installed. Secure Boot remains enabled. `nvidia-smi` reports 32607 MiB of VRAM and display inactive.
 - The GPU was physically installed by Noob. Software checks cannot verify the PSU model or cabling.
 
 ## Local model and runtime

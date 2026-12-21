@@ -1,0 +1,13 @@
+table inet lark_chiron {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname "lark-carrier" drop
+    }
+    chain forward {
+        type filter hook forward priority -10; policy accept;
+        iifname "lark-carrier" oifname "lark-carrier" ip saddr 10.77.240.2 ip daddr 10.77.240.3 udp sport 51822 udp dport 51822 counter accept
+        iifname "lark-carrier" oifname "lark-carrier" ip saddr 10.77.240.3 ip daddr 10.77.240.2 udp sport 51822 udp dport 51822 counter accept
+        iifname "lark-carrier" drop
+        oifname "lark-carrier" drop
+    }
+}

@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import hashlib
 from contextlib import closing
+import fcntl
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import json
@@ -626,10 +627,14 @@ def seen_in(path: Path | None, offset: int, needle: str) -> bool:
 LYNX_SEND = r'''
 import base64, json, sys
 from pathlib import Path
-sender, msg = json.loads(base64.b64decode(sys.argv[1]))
+sender, msg, job_id = json.loads(base64.b64decode(sys.argv[1]))
 sys.path.insert(0, "/usr/local/lib/noobia/autonomy"); sys.path.insert(0, "/usr/local/share/lynx/agent")
 from lynx_agent_queue import JobQueue
-job = JobQueue(Path("/var/lib/lynx-agent/jobs")).create_job("CHAT: " + sender + ": " + msg)
+queue = JobQueue(Path("/var/lib/lynx-agent/jobs"))
+job = queue.create_job("CHAT: " + sender + ": " + msg, **({"job_id": job_id} if job_id else {}))
+if job_id is not None:
+    print("QUEUED", job)
+    raise SystemExit(0)
 try:
     with open("/var/lib/noobia/lynx_thought.txt", "a", encoding="utf-8") as f:
         f.write(sender + ": " + msg + "\n")
@@ -640,8 +645,8 @@ print("QUEUED", job)
 '''
 
 
-def deliver_lynx(sender: str, message: str) -> str:
-    b64 = base64.b64encode(json.dumps([sender, message]).encode()).decode()     # her link resets long command lines
+def deliver_lynx(sender: str, message: str, job_id: str | None = None) -> str:
+    b64 = base64.b64encode(json.dumps([sender, message, job_id]).encode()).decode()     # her link resets long command lines
     run = _run(lynx_ssh("python3 -"), timeout=25, input=f"import sys\nsys.argv = [sys.argv[0], {b64!r}]\n" + LYNX_SEND)
     m = re.search(r"QUEUED (\S+)", run.stdout)
     if run.returncode or not m:
@@ -884,6 +889,20 @@ def end_the_night(say_fn=None, started: float | None = None) -> list[str]:
     return done
 
 
+def held_job_id(msg_id: int) -> str:
+    return hashlib.sha256(f"forge-held:{msg_id}".encode()).hexdigest()[:32]
+
+
+def held_body(at: str, sender: str, text: str) -> tuple[str, bool]:
+    message = text[len(sender) + 2:] if text.startswith(sender + ": ") else text
+    sent = datetime.fromisoformat(at)
+    when = sent.astimezone().strftime("%d %b %H:%M")
+    over = message.startswith(TONIGHT) and sent.timestamp() < nexus_started()
+    note = (f"{OVER}this was for one night only, sent {when}, and that night has passed)"
+            if over else f"(kept for you while you were away; sent {when})")
+    return f"{note} {message}", over
+
+
 def deliver_held(current_fn, say_fn=None, clock=time.time) -> list[tuple[int, str]]:
     """Hand held mail to each remote Noob who is back, oldest first (called by the presence service).
 
@@ -908,20 +927,22 @@ def deliver_held(current_fn, say_fn=None, clock=time.time) -> list[tuple[int, st
                 blocked.add(target)
                 continue
             _held_tried[target] = clock()
-            message = text[len(sender) + 2:] if text.startswith(sender + ": ") else text
-            when = datetime.fromisoformat(at).astimezone().strftime("%d %b %H:%M")
-            over = message.startswith(TONIGHT) and datetime.fromisoformat(at).timestamp() < nexus_started()
-            note = f"(kept for you while you were away; sent {when})" if not over else \
-                f"{OVER}this was for one night only, sent {when}, and that night has passed)"
-            result = say_fn(sender, target, f"{note} {message}",
-                            relayed=True, aloud=False, hold=False)     # if it fails, this row stays held
+            body, over = held_body(at, sender, text)
+            if noob.key == "lynx" and say_fn is say and (STATE_DIR / "lark-forge.enabled").is_file():
+                # The pull client uses the same durable job ID if both routes race.
+                deliver_lynx(sender, body, held_job_id(msg_id))
+                result = {"status": "delivered", "id": held_job_id(msg_id)}
+            else:
+                result = say_fn(sender, target, body, relayed=True, aloud=False, hold=False)
             _held_tried.pop(target, None)
             update_message(msg_id, "delivered-later", f"handed over on return{', marked as over,' if over else ''} as message {result.get('id')} "
                            f"({result.get('status')})")
             done.append((msg_id, "delivered-later"))
         except Exception as exc:  # noqa: BLE001 - stay held; the next round tries again
             blocked.add(target)
-            update_message(msg_id, "held", f"still held; last try: {type(exc).__name__}: {str(exc)[:200]}")
+            with db() as conn:
+                conn.execute("UPDATE messages SET detail = ? WHERE id = ? AND status = 'held'",
+                             (f"still held; last try: {type(exc).__name__}: {str(exc)[:200]}", msg_id))
     return done
 
 
@@ -1230,8 +1251,29 @@ def collect_outbox(noob: Noob, rows: dict, deliver=None, contacts: dict | None =
             wrote = _remote(noob, SHARED_WRITE, {"name": name, "sha256": shared[name][0], "text": shared[name][1]})
             if wrote.returncode:
                 print(f"forge-presence: {noob.name} shared {name}: {wrote.stderr.strip()[-200:]}", file=sys.stderr)
+    results = dispatch_outbox(noob, json.loads(m.group(1)), deliver)
+    if results:
+        done = _remote(noob, OUTBOX_FINISH, results)
+        if done.returncode:
+            raise RuntimeError(f"could not write results on {noob.name}: {done.stderr.strip()[-200:]}")
+    return list(results.values())
+
+
+def dispatch_outbox(noob: Noob, items: list[dict], deliver=None) -> dict:
+    """Serialize Lynx's LAN and tunnel submissions against the same receipts."""
+    deliver = deliver or say
+    if noob.key != "lynx":
+        return _dispatch_outbox(noob, items, deliver)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    fd = os.open(STATE_DIR / "lynx-outbox.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(fd, "r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _dispatch_outbox(noob, items, deliver)
+
+
+def _dispatch_outbox(noob: Noob, items: list[dict], deliver) -> dict:
     results = {}
-    for item in json.loads(m.group(1)):
+    for item in items:
         msg_id = str(item.get("id", ""))
         if not re.fullmatch(r"[0-9T]+-[0-9a-f]{8}", msg_id):
             continue
@@ -1302,8 +1344,4 @@ def collect_outbox(noob: Noob, rows: dict, deliver=None, contacts: dict | None =
             conn.execute("INSERT OR REPLACE INTO outbox_seen (noob, id, at, result) VALUES (?,?,?,?)",
                          (noob.key, msg_id, result["at"], json.dumps(result)))
         results[msg_id] = result
-    if results:
-        done = _remote(noob, OUTBOX_FINISH, results)
-        if done.returncode:
-            raise RuntimeError(f"could not write results on {noob.name}: {done.stderr.strip()[-200:]}")
-    return list(results.values())
+    return results

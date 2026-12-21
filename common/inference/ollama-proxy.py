@@ -48,7 +48,9 @@ def priority_for_client(client_ip: str, requested: str = "high") -> str:
     if requested == "low":
         return "low"
     lynx = contact_get("Lynx")
-    return "lynx" if lynx and lynx.get("ip") == client_ip else "high"
+    if client_ip == "10.77.241.2" or (lynx and lynx.get("ip") == client_ip):
+        return "lynx"
+    return "high"
 
 
 def enable_tcp_keepalive(sock: socket.socket, idle_s: int = 15, intvl_s: int = 5, count: int = 3) -> None:
@@ -662,9 +664,13 @@ def main() -> None:
     parser.add_argument("--dushich-port", type=int, default=11435,
                         help="Loopback low-priority Ollama proxy port for Dushich (0 to disable)")
     parser.add_argument("--loopback-only", action="store_true")
+    parser.add_argument("--lark-door", action="store_true",
+                        help="also listen on the firewalled Lark Door interface")
     args = parser.parse_args()
     warm_model()
     hosts = ["127.0.0.1"] if args.loopback_only else ["127.0.0.1", "192.168.100.106"]
+    if args.lark_door:
+        hosts.append("10.77.241.3")
     servers = [ThreadingHTTPServer((host, args.port), Handler) for host in hosts]
     if args.dushich_port > 0:
         servers.append(ThreadingHTTPServer(("127.0.0.1", args.dushich_port), DushichOllamaHandler))

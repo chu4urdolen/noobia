@@ -1,0 +1,26 @@
+table inet lark_peer {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname "lark-carrier" ip saddr { 10.77.240.2, 10.77.240.3 } udp sport 51822 udp dport 51822 accept
+        iifname "lark-carrier" drop
+        iifname != "lark-inner" ip saddr 10.77.241.2 drop
+        iifname != "lark-inner" ip daddr { 10.77.241.2, 10.77.241.3 } drop
+        iifname "lark-inner" ct state established accept
+        iifname "lark-inner" ip saddr 10.77.241.2 ip daddr 10.77.241.3 tcp dport { 8080, 5088 } accept
+        iifname "lark-inner" drop
+    }
+    chain output {
+        type filter hook output priority -10; policy accept;
+        oifname "lark-carrier" ip daddr { 10.77.240.2, 10.77.240.3 } udp sport 51822 udp dport 51822 accept
+        oifname "lark-carrier" drop
+        oifname != "lark-inner" ip daddr { 10.77.241.2, 10.77.241.3 } reject
+        oifname "lark-inner" ct state established accept
+        oifname "lark-inner" ip saddr 10.77.241.2 ip daddr 10.77.241.3 tcp dport { 8080, 5088 } accept
+        oifname "lark-inner" drop
+    }
+    chain forward {
+        type filter hook forward priority -10; policy accept;
+        iifname { "lark-carrier", "lark-inner" } drop
+        oifname { "lark-carrier", "lark-inner" } drop
+    }
+}

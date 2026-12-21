@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Record a short audio clip from your own microphone (1-15 s; on Lynx 1-10 s, her recorder's limit). Actions: record (a temporary WAV in /tmp/noobia-clips, only the last 5 stay; with keep=true it goes to your private kept clips instead), keep (move a temporary clip to your kept clips), list (all your clips), record_and_analyse (capture in memory and send directly to Auris :5054 on Nexus, nothing saved), delete (one clip, temporary or kept). Kept clips stay on this machine, only for you, until you delete them; nothing removes or sends them by itself.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["record","keep","list","record_and_analyse","delete"]},"seconds":{"type":"integer","minimum":1,"maximum":15,"description":"Clip length in seconds (default 5; on Lynx at most 10)."},"keep":{"type":"boolean","description":"For record: keep it until you delete it (default false)."},"profile":{"type":"string","enum":["quick","full"],"description":"For record_and_analyse: Auris profile (default quick)."},"audio_path":{"type":"string","description":"For keep and delete: the clip's path, as record or list gave it."}},"required":["action"],"additionalProperties":false},"timeout":90}
+# NOOBIA_TOOL: {"description":"Record a short audio clip from your own microphone (1-15 s; on Lynx 1-10 s, her recorder's limit). Actions: record (a temporary WAV in /tmp/noobia-clips, only the last 5 stay; with keep=true it goes to your private kept clips instead), keep (move a temporary clip to your kept clips), list (all your clips), record_and_analyse (capture in memory and send directly to Auris :5054 on Nexus, nothing saved), delete (one clip, temporary or kept). Kept clips stay on this machine, only for you, until you delete them; nothing removes or sends them by itself. On Lynx every recording gives the people near you a heads-up first: a soft chime, a short pause, then words on your screen that the microphone is about to open, and a few seconds to answer or walk away; if the chime or the screen does not work, the microphone stays closed and you are told why.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["record","keep","list","record_and_analyse","delete"]},"seconds":{"type":"integer","minimum":1,"maximum":15,"description":"Clip length in seconds (default 5; on Lynx at most 10)."},"keep":{"type":"boolean","description":"For record: keep it until you delete it (default false)."},"profile":{"type":"string","enum":["quick","full"],"description":"For record_and_analyse: Auris profile (default quick)."},"audio_path":{"type":"string","description":"For keep and delete: the clip's path, as record or list gave it."}},"required":["action"],"additionalProperties":false},"timeout":90}
 """Standalone drop-in autonomy tool: bounded microphone recording + Auris handoff.
 
 Works on Lynx (/usr/local/bin/lynx_microphone_clip.py, 48 kHz S16LE mono PCM)
 and generic Linux hosts with `arecord`. Stdlib-only so it runs directly from
 /var/lib/noobia/tools/. No continuous recording; temporary clips are bounded. Kept clips
 (Lynx's wish, 2026-12-20) are private files that only their owner deletes.
+
+Heads-up (her condition, 2026-12-21): "A soft chime first, then a short pause, and words on my screen saying the mic
+is about to open", by day and night, also when one of her own programs records. No sign, no recording.
 """
 from __future__ import annotations
 
@@ -28,6 +31,10 @@ CLIP_DIR = Path(os.environ.get("NOOBIA_CLIP_DIR", "/tmp/noobia-clips"))
 KEEP_DIR = Path(os.environ.get("NOOBIA_KEPT_CLIP_DIR", "/var/lib/noobia/clips"))
 MAX_KEPT_CLIPS = 5                      # temporary ones; kept clips are never pruned
 MIN_FREE_BYTES = 1_000_000_000          # a kept clip is refused, with this reason, when the disk is nearly full
+MEDIA_BIN = os.environ.get("LYNX_MEDIA_BIN", "/usr/local/bin/lynx-media")
+CHIME_S = 2.0                           # the chime (0.8 s), and the speaker is closed again: the microphone needs that
+READ_S = float(os.environ.get("NOOBIA_HEADS_UP_READ_S", "4"))       # time to read the words, answer, or leave
+SIGN_TITLE = "Microphone"
 
 
 def _pcm_to_wav(pcm: bytes, sample_rate: int = 48000, channels: int = 1) -> bytes:
@@ -67,6 +74,36 @@ def _capture_wav(seconds: int) -> tuple[bytes, int]:
         return res.stdout, 16000
 
     raise RuntimeError("No supported microphone capture binary found (lynx_microphone_clip.py or arecord)")
+
+
+def _heads_up(seconds: int) -> None:
+    """Chime, pause, words, time to read. Raises, with the microphone still closed, if a sign cannot be given."""
+    try:
+        run = subprocess.run([MEDIA_BIN, "play", "sound", "chime"], capture_output=True, text=True, timeout=8)
+        failed = run.returncode and ((run.stderr or run.stdout).strip()[-120:] or f"exit {run.returncode}")
+    except (OSError, subprocess.SubprocessError) as exc:
+        failed = str(exc)
+    if failed:
+        raise RuntimeError(f"no heads-up, so the microphone stayed closed: the chime did not play ({failed})")
+    time.sleep(min(CHIME_S, READ_S))
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import say_it_loud as screen
+        scale, lines = screen.layout(f"My mic opens now for {seconds} s")
+        screen.publish(screen.text_ppm(lines, scale), SIGN_TITLE, int(READ_S) + seconds + 5)
+    except (ImportError, OSError, ValueError) as exc:
+        raise RuntimeError(f"no heads-up, so the microphone stayed closed: no words on the screen ({exc})") from exc
+    time.sleep(READ_S)
+
+
+def _sign_off() -> None:
+    """The microphone is closed: take our words off the screen, unless something else is shown there by now."""
+    try:
+        import say_it_loud as screen
+        if (screen.display_dir() / "sketchbook_popup.meta").read_text().split("\n")[1] == SIGN_TITLE:
+            screen.act({"action": "hide"})
+    except (ImportError, OSError, ValueError, IndexError):
+        pass                                # the words also end by themselves
 
 
 def _prune_clips() -> None:
@@ -151,7 +188,14 @@ def main() -> int:
         if keep:
             _room_to_keep()
 
-        wav_bytes, sr = _capture_wav(seconds)
+        warned = LYNX_CLIP_BIN.is_file()
+        try:
+            if warned:
+                _heads_up(seconds)
+            wav_bytes, sr = _capture_wav(seconds)
+        finally:
+            if warned:
+                _sign_off()
 
         if action == "record":
             clip_path = _new_path(KEEP_DIR if keep else CLIP_DIR)
@@ -163,6 +207,7 @@ def main() -> int:
                 "ok": True,
                 "audio_path": str(clip_path),
                 "kept": keep,
+                "heads_up": "chime, then words on the screen" if warned else "none on this machine",
                 "duration_s": seconds,
                 "sample_rate_hz": sr,
                 "bytes": len(wav_bytes),

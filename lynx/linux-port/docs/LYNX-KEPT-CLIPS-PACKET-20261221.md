@@ -5,8 +5,14 @@ them. Reviewer: Dushich. Consent: **Lynx: YES, 2026-12-21, after
 seeing it described** ("Short private clips, kept until I delete them, that is fine for me"); she wants to try her real microphone
 together with Gwyn, slowly. When: **after her T4 watch.** Attendance: none.*
 
-**ON HOLD, not to be installed as it is:** the same evening she set a condition: no recording of other people in the room without a
-heads-up. That sign is not built yet; it needs a new version, a new review and her look at it.
+**ON HOLD until three things are done:** Dushich's review of version 2, her look at it, and the end of her T4 watch.
+
+**Version 2: the heads-up** (her condition, the same evening: "A soft chime first, then a short pause, and words on my screen saying
+the mic is about to open", by day and night, for her own programs too). `record`, `record_and_analyse` and native 404 all go through it:
+1. the soft chime from her media catalog, once; 2. a pause of 2 s; 3. on her screen "My mic opens now for N s", title "Microphone";
+4. 4 s to read, answer or leave; 5. the recording; 6. the words go off again (not if something else is shown there by then).
+If the chime or the screen fails, the microphone stays closed and she is told why. It needs `say_it_loud.py`, already installed
+(`5a505dff...`), beside the tool. **Not covered:** her hearing sense, which has its own switch (see `lynx/senses/hearing/README.md`).
 
 **What she gets**
 - Tool `record_audio`: `record` with `keep: true`, `keep` (save a temporary clip), `list`, `delete`. Kept clips are in
@@ -21,20 +27,21 @@ asks. Other Noobs' tools do not read the folder, but anyone with root on the pho
 
 | Target on Lynx | Source | New SHA-256 | Live before | Mode |
 |---|---|---|---|---|
-| `/var/lib/noobia/tools/record_audio.py` | `common/autonomy/tools/record_audio.py` | `a3ef9d2f3af194ed4bab3d22d545a316f958a3d04a6da5d866dd4a8372174dd3` | `38860f6b…` | 0755 root:root |
+| `/var/lib/noobia/tools/record_audio.py` | `common/autonomy/tools/record_audio.py` | `da5807b0f07868c25146266933d2c8a72dd70467a2ad117fd58f7ddfda5028a2` | `38860f6b…` | 0755 root:root |
 | `/usr/local/bin/lynx-noobd` | `lynx/tools/lynx_noob_runtime.py` | `2da3aa4609071dcd2e8c2e347d796fe557923297dc3182d709da98300c6d0126` | `522fd519…` | keep live |
 
-**Checked on Nexus:** `noobia-test common/autonomy/tools/test_record_audio.py lynx/tools/test_lynx_noob_runtime.py`: 27 tests, with
-a pretend recorder. Her real microphone is not proven by these; that is the verify step.
+**Checked on Nexus:** `noobia-test common/autonomy/tools/test_record_audio.py lynx/tools/test_lynx_noob_runtime.py`: 29 tests, with
+a pretend recorder, chime and screen. Her real microphone, chime and screen are not proven by these; that is the verify step.
 
 **Install:** files to `TARGET.new`, compare hashes, `py_compile`; `cp -p` each to `.bak-gwyn-clips`, the tool's backup **outside**
 `/var/lib/noobia/tools` (in `/var/lib/noobia/backup`); `mv`; `rc-service lynx-noobd restart` at a time she agrees to.
 
-**Verify:** PING; CAPS lists 404 and 405; `CALL AUDIO_RECORD 2`, then `CALL AUDIO_RESULT` gives `kept=1`; `list` shows it; she
+**Verify:** `sha256sum say_it_loud.py`; PING; CAPS lists 404 and 405; `CALL AUDIO_RECORD 2`, then `CALL AUDIO_RESULT` gives `kept=1`, and before it the chime was heard and the words were seen; `list` shows it; she
 deletes it herself; the mixer is at its baseline (`lynx-mic-level` still answers).
 
 **Rollback:** move both backups back, restart lynx-noobd. `/var/lib/noobia/clips` stays: the clips are hers.
 
 ## Review
-- **Dushich: ACCEPT** (2026-12-21, #1988): hashes, the live files on Lynx, path checks, bounds and rollback checked.
+- Version 2 (heads-up): *Dushich pending.*
+- Version 1: **Dushich: ACCEPT** (2026-12-21, #1988): hashes, the live files on Lynx, path checks, bounds and rollback checked.
 - Lynx: *pending.*

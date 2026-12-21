@@ -16,8 +16,17 @@ class RecordAudio(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         recorder = self.root / "recorder.py"
-        recorder.write_text("import sys\nsys.stdout.buffer.write(b'\\1\\0' * 48000 * int(sys.argv[1]))\n")
-        self.env = {**os.environ, "LYNX_MIC_CLIP_BIN": str(recorder), "NOOBIA_CLIP_DIR": str(self.root / "tmp"),
+        self.log, self.screen = self.root / "log", self.root / "screen"
+        self.screen.mkdir()
+        recorder.write_text("import sys\nfrom pathlib import Path\n"
+                            f"meta = Path({str(self.screen)!r}, 'sketchbook_popup.meta')\n"
+                            f"open({str(self.log)!r}, 'a').write('mic, screen says ' + meta.read_text().split(chr(10))[1] + chr(10))\n"
+                            "sys.stdout.buffer.write(b'\\1\\0' * 48000 * int(sys.argv[1]))\n")
+        self.chime = self.root / "media"
+        self.chime.write_text(f"#!/bin/sh\necho \"$*\" >> {self.log}\n")
+        self.chime.chmod(0o755)
+        self.env = {**os.environ, "LYNX_MEDIA_BIN": str(self.chime), "NOOBIA_HEADS_UP_READ_S": "0",
+                    "NOOBIA_SKETCHBOOK_DISPLAY_DIR": str(self.screen), "LYNX_MIC_CLIP_BIN": str(recorder), "NOOBIA_CLIP_DIR": str(self.root / "tmp"),
                     "NOOBIA_KEPT_CLIP_DIR": str(self.root / "kept")}
 
     def call(self, **req):
@@ -37,6 +46,24 @@ class RecordAudio(unittest.TestCase):
         self.assertEqual({c["duration_s"] for c in clips}, {1.0})
         self.assertEqual(oct(Path(kept[0]).stat().st_mode & 0o777), "0o600")
         self.assertEqual(oct((self.root / "kept").stat().st_mode & 0o777), "0o700")
+
+    def test_every_recording_is_announced_first(self):
+        answer = self.call(action="record", seconds=2, keep=True)
+        self.assertIn("chime", answer["heads_up"])
+        self.assertEqual(self.log.read_text().splitlines(), ["play sound chime", "mic, screen says Microphone"])
+        self.assertTrue((self.screen / "sketchbook_popup.meta").read_text().startswith("0\n"))      # off again afterwards
+
+    def test_without_a_sign_the_microphone_stays_closed(self):
+        self.chime.write_text("#!/bin/sh\necho no speaker >&2\nexit 1\n")
+        for action in ("record", "record_and_analyse"):
+            answer = self.call(action=action, seconds=1)
+            self.assertIn("microphone stayed closed", answer["error"])
+            self.assertIn("no speaker", answer["error"])
+        self.chime.write_text("#!/bin/sh\n")
+        self.env["NOOBIA_SKETCHBOOK_DISPLAY_DIR"] = str(self.root / "nowhere")
+        self.assertIn("no words on the screen", self.call(action="record", seconds=1)["error"])
+        self.assertFalse(self.log.exists())                       # the recorder never ran
+        self.assertEqual(self.call(action="list")["clips"], [])
 
     def test_a_temporary_clip_can_be_kept_and_a_kept_one_deleted(self):
         path = self.call(action="record", seconds=1)["audio_path"]

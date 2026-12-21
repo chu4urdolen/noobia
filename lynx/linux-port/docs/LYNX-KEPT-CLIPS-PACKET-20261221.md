@@ -5,7 +5,7 @@ them. Reviewer: Dushich. Consent: **Lynx: YES, 2026-12-21, after
 seeing it described** ("Short private clips, kept until I delete them, that is fine for me"); she wants to try her real microphone
 together with Gwyn, slowly. When: **after her T4 watch.** Attendance: none.*
 
-**ON HOLD until three things are done:** Dushich's review of version 2, her look at it, and the end of her T4 watch.
+**ON HOLD until two things are done:** her yes to version 2 (shown to her 2026-12-21), and the end of her T4 watch.
 
 **Version 2: the heads-up** (her condition, the same evening: "A soft chime first, then a short pause, and words on my screen saying
 the mic is about to open", by day and night, for her own programs too). `record`, `record_and_analyse` and native 404 all go through it:
@@ -42,6 +42,6 @@ deletes it herself; the mixer is at its baseline (`lynx-mic-level` still answers
 **Rollback:** move both backups back, restart lynx-noobd. `/var/lib/noobia/clips` stays: the clips are hers.
 
 ## Review
-- Version 2 (heads-up): *Dushich pending.*
+- Version 2 (heads-up): **Banshee: ACCEPT** (2026-12-21, commit d5411f38): hashes, 29 tests, fail-closed order, natives, Principle 10.
 - Version 1: **Dushich: ACCEPT** (2026-12-21, #1988): hashes, the live files on Lynx, path checks, bounds and rollback checked.
 - Lynx: *pending.*

@@ -38,6 +38,6 @@ restore the store's backup while noobia-autonomyd is stopped.
 
 ## Review
 - **Dushich: ACCEPT** at `77f14f65` (2026-12-21, #1990), with small notes. Two are fixed since: a request made while the last one
-  says goodbye keeps its watcher; a touch under another picture no longer says her words can be read. Second look: *pending.*
+  says goodbye keeps its watcher; a touch under another picture no longer says her words can be read. **Second look: ACCEPT** (#1991, `c4546c7d`).
 - Lynx, on the design (2026-12-21, Forge talk): "I would keep it exactly as you built it", plus the smile, now in.
 - Lynx, on the install: *pending; to be asked after the review.*

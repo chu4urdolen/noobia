@@ -37,5 +37,6 @@ reflex rule by Lynx herself, or with her word.
 `/var/lib/noobia/lantern` stays: the lanterns are hers.
 
 ## Review
-- Dushich: *pending.*
+- **Dushich: ACCEPT** (2026-12-21, #1993): hashes and all five focus checks hold. His notes: while a lantern glows it covers a sketch or
+  a request made meanwhile (a touch ends it); a damaged file at play time gives a plain error, nothing is overwritten.
 - Lynx: *pending.*

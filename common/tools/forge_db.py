@@ -211,6 +211,20 @@ def note_ids(db: sqlite3.Connection) -> dict[str, int]:
     return {"max_note_id": max(live, archived), "max_archived_note_id": archived}
 
 
+def archived_note_ranges(db: sqlite3.Connection) -> str:
+    """Every archived note id, packed as ranges ("1-9,12,14-20"), so that Argus can compare exactly.
+
+    Notes are archived when their work is done, not in the order of their ids: neither the newest id
+    nor a count shows which ones he lacks."""
+    ranges: list[list[int]] = []
+    for (i,) in db.execute("SELECT id FROM project_notes_archive ORDER BY id"):
+        if ranges and i == ranges[-1][1] + 1:
+            ranges[-1][1] = i
+        else:
+            ranges.append([i, i])
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in ranges)
+
+
 def tag_map(db: sqlite3.Connection) -> dict[tuple[str, str], list[str]]:
     found: dict[tuple[str, str], list[str]] = {}
     for row in db.execute("SELECT source, key, tag FROM tag_links ORDER BY tag"):

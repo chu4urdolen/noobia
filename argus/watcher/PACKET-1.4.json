@@ -1,0 +1,15 @@
+{
+ "packet": "watcher-1.4",
+ "files": [
+  {
+   "path": "common/autonomy/senses/capture_gap.py",
+   "sha256": "4e182cb69c5409d9b1d30432ec705e2f816af7766649a07f68fd8b5d438e22c2",
+   "mode": "0644"
+  },
+  {
+   "path": "argus/watcher/capture_gap.json",
+   "sha256": "bf453246db0471f638346bd8bb91f9e8a243c76a9116933b93860fef5b1fee59",
+   "mode": "0644"
+  }
+ ]
+}

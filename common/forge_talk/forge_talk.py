@@ -1079,7 +1079,7 @@ def forge_note_ids() -> dict | None:
         sys.path.insert(0, str(NOOBIA / "common/tools"))
         import forge_db
         with closing(forge_db.connect()) as db:
-            ids = forge_db.note_ids(db)
+            ids = {**forge_db.note_ids(db), "archived_note_ids": forge_db.archived_note_ranges(db)}
     except Exception:  # noqa: BLE001  the push must go on; the field is then absent
         ids = None
     _FORGE_IDS.update(at=time.time(), ids=ids)

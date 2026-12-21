@@ -12,6 +12,8 @@
   "notes": {"db": "/noobia/argus/data/history.sqlite3",
             "sql": "SELECT max(CAST(source_id AS INTEGER)) FROM forge_records WHERE kind='note'",
             "pushed": "/home/argus/.local/state/noobia/forge-talk/presence.json",
-            "pushed_key": "forge.max_archived_note_id", "grace_h": 2},
+            "pushed_key": "forge.max_archived_note_id", "grace_h": 2,
+            "ids_sql": "SELECT DISTINCT CAST(source_id AS INTEGER) FROM forge_records WHERE kind='note'",
+            "pushed_ids_key": "forge.archived_note_ids"},
   "jobs": {"db": "/noobia/argus/data/jobs.sqlite3", "stuck_min": 30}
 }

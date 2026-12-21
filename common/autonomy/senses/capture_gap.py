@@ -2,7 +2,7 @@
 """Capture-gap sense: is a Noob's record keeping up? (Watcher stage 1.1, Argus first.)
 
 Read-only and local. It opens the configured SQLite databases read-only, reads the
-newest timestamp of each feed, compares the newest note it holds with the number
+newest timestamp of each feed, compares the notes it holds with the archived note ids
 Nexus pushes to the machine (it never asks), and looks at its job queue. It sends
 no packet and changes nothing but its own state and log.
 
@@ -78,19 +78,43 @@ def age_hours(stamp, now: float):
     return round((now - when.timestamp()) / 3600, 1)
 
 
-def pushed_value(path: str, key: str):
+def pushed_value(path: str, key: str, kind=int):
     """A value Nexus pushed into a local file, e.g. key 'forge.max_archived_note_id'."""
     try:
         value = json.loads(Path(path).read_text(encoding="utf-8"))
         for part in key.split("."):
             value = value[part]
-        return int(value)
+        return kind(value)
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
+def id_ranges(text) -> set[int]:
+    """The ids in "1-9,12,14-20" (forge_db.archived_note_ranges)."""
+    if not isinstance(text, str):
+        raise TypeError("ranges come as text")
+    ids: set[int] = set()
+    for part in filter(None, text.split(",")):
+        first, _, last = part.partition("-")
+        ids.update(range(int(first), int(last or first) + 1))
+    return ids
 
 
+def read_ids(db: str, sql: str):
+    """A set of ids from a database opened read-only; a missing database reads as None."""
+    if not Path(db).is_file():
+        return None
+    con = open_ro(db)
+    try:
+        con.execute("PRAGMA query_only = ON")
+        return {int(row[0]) for row in con.execute(sql)}
+    finally:
+        con.close()
+
+
+def some(ids: list[int]) -> str:
+    """Ids for one sense line: the first ten, and how many more there are."""
+    return ",".join(map(str, ids[:10])) + (f" and {len(ids) - 10} more" if len(ids) > 10 else "")
 
 
 class CaptureGap:
@@ -110,6 +134,12 @@ class CaptureGap:
         if notes:
             obs["notes"] = {"have": read_one(notes["db"], notes["sql"]),
                             "forge": pushed_value(notes["pushed"], notes["pushed_key"])}
+            if notes.get("ids_sql"):        # exact, both ways; without it, or before Nexus pushes ids: newest id only
+                archived = pushed_value(notes["pushed"], notes["pushed_ids_key"], id_ranges)
+                held = read_ids(notes["db"], notes["ids_sql"])
+                if archived and held is not None:
+                    obs["notes"].update(archived=len(archived), held=len(held),
+                                        missing=sorted(archived - held), extra=sorted(held - archived))
         jobs = c.get("jobs")
         if jobs:
             stuck = f"-{int(jobs.get('stuck_min', 30))} minutes"
@@ -154,7 +184,8 @@ class CaptureGap:
 
         notes = obs.get("notes")
         if notes and notes["have"] is not None and notes["forge"] is not None:
-            behind = notes["forge"] - notes["have"]
+            exact = "missing" in notes
+            behind = len(notes["missing"]) if exact else notes["forge"] - notes["have"]
             since = prev.get("behind_since") if behind > 0 else None
             if behind > 0 and since is None:
                 since = now
@@ -162,12 +193,23 @@ class CaptureGap:
             was = prev.get("notes_behind", False)
             is_behind = behind > 0 and now - since >= grace_s
             if is_behind and not was:
-                say("notes.behind", URGENT, f"{behind} archived Forge notes are not in the record yet",
+                say("notes.behind", URGENT, f"{behind} archived Forge notes are not in the record yet"
+                    + (f": {some(notes['missing'])}" if exact else ""),
                     have=notes["have"], forge=notes["forge"], behind=behind)
             elif was and behind <= 0:
                 say("notes.caught_up", ROUTINE, "the record holds every archived Forge note",
                     have=notes["have"], forge=notes["forge"])
             state.update(behind_since=since, notes_behind=is_behind if behind > 0 else False)
+            if exact:       # ahead: usually a note opened again after it was archived; said once, never an alarm
+                extra = notes["extra"]
+                since = prev.get("extra_since", now) if extra == prev.get("extra", []) else now
+                told = prev.get("extra_told", [])
+                if extra != told and now - since >= grace_s:
+                    if extra:
+                        say("notes.ahead", ROUTINE, f"the record holds {len(extra)} Forge notes that are not in the "
+                            f"archive now (opened again, perhaps): {some(extra)}", ahead=len(extra))
+                    told = extra
+                state.update(extra=extra, extra_since=since, extra_told=told)
 
         jobs = obs.get("jobs")
         if jobs:

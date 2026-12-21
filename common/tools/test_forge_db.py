@@ -331,6 +331,15 @@ class ForgeDbNoteIdsTest(ForgeDbTest):
         self.assertEqual((stats["max_note_id"], stats["max_archived_note_id"]), (2, 2))
 
 
+class ArchivedNoteRangesTest(unittest.TestCase):
+    def test_ids_are_packed_as_ranges(self):
+        db = forge_db.sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE project_notes_archive(id INTEGER PRIMARY KEY)")
+        self.assertEqual(forge_db.archived_note_ranges(db), "")
+        db.executemany("INSERT INTO project_notes_archive VALUES (?)", [(i,) for i in (7, 1, 2, 3, 9, 10)])
+        self.assertEqual(forge_db.archived_note_ranges(db), "1-3,7,9-10")
+
+
 class ForgeDbProjectSetTest(ForgeDbTest):
     """`project set` updates hardware readiness and description."""
 

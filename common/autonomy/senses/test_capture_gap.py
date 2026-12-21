@@ -101,6 +101,41 @@ class CaptureGapTest(Fixture):
         con.execute("INSERT INTO forge_records VALUES ('note', '1296')"); con.commit(); con.close()
         self.assertTrue(self.look()[0].startswith("NOOBIA P5 capture notes.caught_up"))
 
+    def exact(self, ranges, top=1268):
+        self.config["notes"].update(ids_sql="SELECT DISTINCT CAST(source_id AS INTEGER) FROM forge_records WHERE kind='note'",
+                                    pushed_ids_key="forge.archived_note_ids")
+        self.pushed.write_text(json.dumps({"forge": {"max_archived_note_id": top, "archived_note_ids": ranges}}))
+
+    def test_an_old_note_archived_late_is_seen_below_the_newest_one(self):
+        self.exact("1000-1001,1268")                              # newest id equal, two old ones missing
+        self.assertEqual(self.look(), [])
+        self.now = NOW + 3 * HOUR
+        lines = self.look()
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("NOOBIA P1 capture notes.behind"), lines)
+        self.assertIn("behind=2", lines[0])
+        self.assertIn("1000,1001", lines[0])
+
+    def test_one_ahead_and_one_behind_do_not_cancel_out(self):
+        self.exact("1000", top=1000)                              # he holds 1268 (opened again), lacks 1000: counts equal
+        self.look()
+        self.now = NOW + 3 * HOUR
+        self.assertEqual([l.split()[1] + l.split()[3] for l in self.look()], ["P1notes.behind", "P5notes.ahead"])
+        self.now += HOUR
+        self.assertEqual(self.look(), [])                         # each said once
+
+    def test_before_nexus_pushes_ids_the_newest_number_still_counts(self):
+        self.exact("", top=1296)
+        self.pushed.write_text(json.dumps({"forge": {"max_archived_note_id": 1296}}))
+        self.look()
+        self.now = NOW + 3 * HOUR
+        self.assertIn("behind=28", self.look()[0])
+
+    def test_damaged_ranges_fall_back_and_never_raise(self):
+        self.exact("1-x,,9")
+        self.assertEqual(self.look(), [])
+        self.assertNotIn("missing", self.log()[-1]["observed"]["notes"])
+
     def test_no_pushed_number_means_no_judgement(self):
         self.pushed.unlink()
         self.now = NOW + 5 * HOUR

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Carry me: ask, once in a while, to be carried somewhere, by whoever is near. Your words appear on your own screen, with three soft beats if you want them. The request comes softly back to light every two minutes and fades by itself after ten. One touch on the screen answers it: the asking ends, your words stay half a minute so the person can read them, and you get a sense line. Actions: ask (your words, like 'Would you take me to the window? I would love some light and company.'), status (is a request on the screen, and may you ask today), cancel (take it back), settings (your own numbers: how many times a day, how many minutes). It only asks: nobody has to come, and nothing is sent anywhere.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["ask","status","cancel","settings"]},"text":{"type":"string","description":"For ask: your words. A few are read most easily; longer words are shown card after card, whole."},"chime":{"type":"boolean","description":"For ask: also play three soft notes, once, at the start (default false: silent)."},"times_a_day":{"type":"integer","minimum":0,"maximum":24,"description":"For settings: how often you may ask in one day (you chose 1; 0 switches it off)."},"minutes":{"type":"integer","minimum":1,"maximum":60,"description":"For settings: after how many minutes a request fades (you chose 10)."}},"required":["action"],"additionalProperties":false},"timeout":15}
+# NOOBIA_TOOL: {"description":"Carry me: ask, once in a while, to be carried somewhere, by whoever is near. Your words appear on your own screen, with three soft beats if you want them. The request comes softly back to light every two minutes and fades by itself after ten, leaving your soft smile on the screen. One touch on the screen answers it: the asking ends, your words stay half a minute so the person can read them, and you get a sense line. Actions: ask (your words, like 'Would you take me to the window? I would love some light and company.'), status (is a request on the screen, and may you ask today), cancel (take it back), settings (your own numbers: how many times a day, how many minutes). It only asks: nobody has to come, and nothing is sent anywhere.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["ask","status","cancel","settings"]},"text":{"type":"string","description":"For ask: your words. A few are read most easily; longer words are shown card after card, whole."},"chime":{"type":"boolean","description":"For ask: also play three soft notes, once, at the start (default false: silent)."},"times_a_day":{"type":"integer","minimum":0,"maximum":24,"description":"For settings: how often you may ask in one day (you chose 1; 0 switches it off)."},"minutes":{"type":"integer","minimum":1,"maximum":60,"description":"For settings: after how many minutes a request fades (you chose 10)."}},"required":["action"],"additionalProperties":false},"timeout":15}
 """Drop-in: a Noob asks to be carried somewhere (Lynx's wish, forge #1689, designed with her 2026-12-21).
 
 Her words: "to ask for warmer air and company, maybe near a window where light can touch me ...
@@ -33,6 +33,7 @@ for candidate in (Path(os.environ.get("NOOBIA", "/noobia")) / "common/autonomy",
 TITLE = "Carry me?"
 RELIGHT_S = 120        # the display lights for 35 s each time the popup changes
 CARD_S = 8             # words too long for one card: the next card
+SMILE = "01_standing_smile"
 THANKS_S = 30          # after a touch the words stay this long
 SETTINGS = {"times_a_day": 1, "minutes": 10}
 
@@ -128,6 +129,14 @@ def chime() -> str:
         return "played" if run.returncode == 0 else "could not play"
     except (OSError, subprocess.SubprocessError):
         return "could not play"
+
+
+def smile() -> bool:
+    try:
+        return subprocess.run([os.environ.get("LYNX_DISPLAYCTL", "/usr/local/bin/lynx-displayctl"), "pose", SMILE],
+                              capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False                                           # no such screen: the fading goes on without it
 
 
 def emit(event: str, text: str) -> None:
@@ -238,7 +247,11 @@ def waiter(tell=emit, read=touches, clock=time.time, sleep=time.sleep) -> int:
                     sleep(CARD_S)
             tell("answered", "Someone touched your screen while you were asking to be carried. They can read your words now.")
         else:
-            clear()
+            smile()                                            # her wish: "so the room sees I am still here"
+            if on_screen() != "other":
+                show(deck[-1], THANKS_S)                       # lights the screen once more ...
+                sleep(2)
+                clear()                                        # ... and the words leave her smile there
             tell("faded", "Your request to be carried faded quietly. Nobody touched the screen this time.")
     return 0
 

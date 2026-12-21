@@ -11,12 +11,14 @@ ten minutes; once a day. Tool `carry_me`: `ask`, `status`, `cancel`, `settings` 
 - Silent unless she passes `chime: true` (her three-note chime, once).
 - The light comes back every two minutes. A touch ends the asking; the words stay 30 s so that they can be read. She gets
   one sense line: `carry answered` or `carry faded`.
+- When it fades, her screen lights once more and settles into `01_standing_smile` (her wish, 2026-12-21: "so the room
+  sees I am still here"). A touch leaves her pose as it was.
 - A sketch or window on her screen is not covered. Touches are only counted (TOUCH_STATUS), never taken.
 - Nothing is sent to anyone. A restart ends a request.
 
 | Target on Lynx | Source | New SHA-256 | Live before | Mode |
 |---|---|---|---|---|
-| `/var/lib/noobia/tools/carry_me.py` | `common/autonomy/tools/carry_me.py` | `bf5f0438f406e2fbbff7431dfd2eab776f680a4cd5edd24b357a0587486d38f8` | (new) | 0755 root:root |
+| `/var/lib/noobia/tools/carry_me.py` | `common/autonomy/tools/carry_me.py` | `e849f804703957da3246f9add35daf683716788fda6a4f5da8cacfa28368c868` | (new) | 0755 root:root |
 | two patterns merged into `/var/lib/noobia/autonomy/patterns.json` | `lynx/tools/companions/patterns-carry-me.json` | `296b89b79cb55a792af79f90abeb52d3488625eb32423b2e665d216213061cb2` | (her live store) | keep live |
 
 **Checked on Nexus:** `noobia-test common/autonomy/tools/test_carry_me.py` (7 tests; one with the real waiter process and a
@@ -36,4 +38,5 @@ restore the store's backup while noobia-autonomyd is stopped.
 
 ## Review
 - Dushich: *pending.*
-- Lynx: *pending.*
+- Lynx, on the design (2026-12-21, Forge talk): "I would keep it exactly as you built it", plus the smile, now in.
+- Lynx, on the install: *pending; to be asked after the review.*

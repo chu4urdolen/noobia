@@ -24,7 +24,9 @@ class CarryMe(unittest.TestCase):
         self.dir = Path(tmp.name)
         (self.dir / "screen").mkdir()
         env = {"NOOBIA_CARRY_DIR": str(self.dir / "carry"), "NOOBIA_SKETCHBOOK_DISPLAY_DIR": str(self.dir / "screen"),
-               "LYNX_MEDIA_BIN": "/bin/false", "LYNX_NOOBD_SOCK": str(self.dir / "noobd.sock")}
+               "LYNX_MEDIA_BIN": "/bin/false", "LYNX_DISPLAYCTL": str(self.dir / "displayctl"), "LYNX_NOOBD_SOCK": str(self.dir / "noobd.sock")}
+        (self.dir / "displayctl").write_text(f"#!/bin/sh\necho \"$@\" >> {self.dir}/poses\n")
+        (self.dir / "displayctl").chmod(0o755)
         for patch in (mock.patch.dict(os.environ, env), mock.patch.object(carry, "start_waiter")):
             patch.start()
             self.addCleanup(patch.stop)
@@ -44,8 +46,9 @@ class CarryMe(unittest.TestCase):
     def test_it_comes_back_to_light_and_fades_after_ten_minutes(self):
         self.assertEqual(carry.act({"action": "ask", "text": "Window, please?"})["chime"], "silent")
         self.wait()
-        self.assertEqual([t for t, _ in self.shows], [0, 120, 240, 360, 480])
-        self.assertAlmostEqual(self.now - self.start, 600, delta=2)
+        self.assertEqual([t for t, _ in self.shows], [0, 120, 240, 360, 480, 600])
+        self.assertAlmostEqual(self.now - self.start, 602, delta=2)
+        self.assertEqual((self.dir / "poses").read_text(), "pose 01_standing_smile\n")
         self.assertEqual([e for e, _ in self.told], ["faded"])
         expires = float((self.dir / "screen/sketchbook_popup.meta").read_text().split()[0])
         self.assertLessEqual(expires, self.now)
@@ -63,6 +66,7 @@ class CarryMe(unittest.TestCase):
                 expires = float((self.dir / "screen/sketchbook_popup.meta").read_text().split()[0])
                 self.assertAlmostEqual(expires - self.now, 30, delta=2)
                 self.assertFalse(carry.act({"action": "status"})["asking"])
+                self.assertFalse((self.dir / "poses").exists())
 
     def test_once_a_day_until_she_changes_it(self):
         carry.act({"action": "ask", "text": "one"}, self.now)
@@ -92,7 +96,7 @@ class CarryMe(unittest.TestCase):
         carry.act({"action": "ask", "text": "Window, please?"})
         (self.dir / "screen/sketchbook_popup.meta").write_text(f"{int(self.now) + 300}\nMy sketch\n")
         self.wait()
-        self.assertEqual([t for t, _ in self.shows], [0, 300, 360, 480])   # back as soon as the sketch is gone
+        self.assertEqual([t for t, _ in self.shows], [0, 300, 360, 480, 600])   # back as soon as the sketch is gone
 
     def test_a_panel_that_cannot_be_read_does_not_answer_for_anybody(self):
         self.assertIsNone(carry.touches())

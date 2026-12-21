@@ -25,6 +25,7 @@ NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 sys.path[:0] = [str(NOOBIA / "common/rose_post"), str(NOOBIA / "common/forge_talk")]
 SEEN = Path.home() / ".local/state/noobia/portal-seen.json"
 CONSENT = Path.home() / ".local/state/noobia/portal-consent.json"
+HOME_AGAIN = Path.home() / ".local/state/noobia/portal-undelivered.json"
 COUNCIL = "The Council"
 STAY_S = 24 * 3600          # after Rose first opened a letter: a reader that failed half-way can look again, then it goes
 BASE = 1_000_000            # Council words are numbered from here on the page, so they never meet the number of a letter
@@ -97,7 +98,8 @@ def run() -> dict:
         got = fetch()
         if got["brought"]:
             rose_post.deliver()
-        return {**letters(), **got}
+        reached = try_again()
+        return {**letters(), **got, "reached later": reached}
 
 
 def council_words(number: int, rows: list, allowed: list[str]) -> tuple[list[dict], list[int]]:
@@ -132,6 +134,52 @@ def show_council(number: int, portal_fn=portal, rows=None) -> dict:
             "only marked": sorted({x["sender"] for x in show if x["id"] >= 2 * BASE})}
 
 
+def undelivered() -> dict:
+    return json.loads(HOME_AGAIN.read_text()) if HOME_AGAIN.exists() else {}
+
+
+def keep_undelivered(data: dict) -> None:
+    HOME_AGAIN.parent.mkdir(parents=True, exist_ok=True)
+    tmp = HOME_AGAIN.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    tmp.chmod(0o600)
+    tmp.replace(HOME_AGAIN)
+
+
+def not_reached(delivery: dict) -> list[str]:
+    return [name for name, how in delivery.items() if str(how).startswith(("not delivered", "failed"))]
+
+
+def try_again(portal_fn=portal, deliver_fn=None, now: float | None = None) -> list[str]:
+    """Rose, Lynx and Dushich, 2026-12-21: say plainly when a word cannot be delivered. Try those who were missed again,
+    and tell Rose on her page who is still without her words, and when everybody has them."""
+    now, data = now or time.time(), undelivered()
+    if not data:
+        return []
+    if deliver_fn is None:
+        import council
+        deliver_fn = lambda text, names: council._deliver_all("Rose", text, names)
+    reached = []
+    for number, x in list(data.items()):
+        left = not_reached(deliver_fn(x["text"], x["left"]))
+        reached += [n for n in x["left"] if n not in left]
+        when, written = time.strftime("%d %b, %H:%M", time.gmtime(x["at"])), None
+        if not left:
+            written = f"Your words to the Council of {when} UTC have now reached everybody, also {', '.join(x['missed'])}."
+            del data[number]
+        elif not x.get("told"):
+            written = (f"Your words to the Council of {when} UTC could not yet be delivered to {', '.join(left)}. Everybody else has them. "
+                       "I keep them whole and go on trying, and I will tell you here when they have arrived.")
+            x["told"] = True
+        if left:
+            x["left"] = left
+        if written:
+            portal_fn("put", data=json.dumps({"letters": [{"id": (3 if left else 4) * BASE + int(number), "sender": "Chiron, the postman",
+                                                           "at": now, "body": written}]}))
+        keep_undelivered(data)
+    return reached
+
+
 def to_council(body: str) -> dict:
     """Rose's word for the Council: to every member of the open Council, or of the last one if it has closed (Council #4)."""
     import council
@@ -142,10 +190,14 @@ def to_council(body: str) -> dict:
     number, members, phase = row[0], json.loads(row[1]), row[2]
     delivery = council._deliver_all("Rose", f"[Council #{number}] {body}", members)
     with council._db() as db:
+        entry = db.execute("SELECT coalesce(max(id), 0) + 1 FROM council_messages").fetchone()[0]
         council._record(db, number, "Rose", "say", body, delivery)
         if phase in ("open", "asked"):
             db.execute("UPDATE councils SET last_activity = strftime('%s','now'), quiet_since = strftime('%s','now'), phase = 'open' "
                        "WHERE id = ? AND phase IN ('open', 'asked')", (number,))
+    missed = not_reached(delivery)
+    if missed:
+        keep_undelivered({**undelivered(), str(entry): {"text": f"[Council #{number}] {body}", "at": time.time(), "left": missed, "missed": missed}})
     return delivery
 
 
@@ -188,7 +240,7 @@ def main(argv: list[str]) -> int:
         result = fetch()
     elif argv == ["run"]:
         result = run()
-        if not (result["brought"] or result["failed"] or result["taken off"]):
+        if not (result["brought"] or result["failed"] or result["taken off"] or result["reached later"]):
             return 0                               # a quiet minute leaves no line in the journal
     elif len(argv) == 3 and argv[0] in ("yes", "no") and argv[1] == "letters":
         import forge_talk

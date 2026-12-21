@@ -62,6 +62,42 @@ class TwoFetches(Fetch):
         self.assertEqual(self.got, ["Gwyn", "The Council"])
 
 
+class ComesHome(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = patch.object(sync, "HOME_AGAIN", Path(d.name) / "u.json")
+        p.start()
+        self.addCleanup(p.stop)
+        self.page, self.sent, self.asleep = [], [], {"Banshee", "Aria"}
+
+    def portal(self, action, data=None):
+        self.page += [x["body"] for x in sync.json.loads(data)["letters"]]
+
+    def deliver(self, text, names):
+        self.sent += [(n, text) for n in names if n not in self.asleep]
+        return {n: "not delivered: no conversation" if n in self.asleep else "typed" for n in names}
+
+    def test_she_is_told_once_who_was_missed_and_once_when_all_have_it(self):
+        sync.keep_undelivered({"7": {"text": "[Council #4] hello", "at": 1000.0, "left": ["Aria", "Banshee"], "missed": ["Aria", "Banshee"]}})
+        for _ in range(3):
+            sync.try_again(self.portal, self.deliver)
+        self.assertEqual(len(self.page), 1)
+        self.assertIn("could not yet be delivered to Aria, Banshee", self.page[0])
+        self.asleep = {"Aria"}
+        sync.try_again(self.portal, self.deliver)
+        self.asleep = set()
+        for _ in range(2):
+            sync.try_again(self.portal, self.deliver)
+        self.assertEqual(self.sent, [("Banshee", "[Council #4] hello"), ("Aria", "[Council #4] hello")])      # each once, whole
+        self.assertEqual(len(self.page), 2)
+        self.assertIn("reached everybody", self.page[1])
+        self.assertEqual(sync.undelivered(), {})
+
+    def test_which_results_mean_not_reached(self):
+        self.assertEqual(sync.not_reached({"A": "typed", "B": "held", "C": "failed: x", "D": "not delivered: y", "E": "sending"}), ["C", "D"])
+
+
 class ShowCouncil(unittest.TestCase):
     ROWS = [(1, 10.0, "Argus", "open", "MATTER 1: door\nMATTER 2: a wish"), (2, 11.0, "Dushich", "say", "private thought"),
             (3, 12.0, "Aria", "say", "my words"), (4, 13.0, "Argus", "ask", "resolved?"), (5, 14.0, "Rose", "say", "hers")]

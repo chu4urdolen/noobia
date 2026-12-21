@@ -1,0 +1,29 @@
+{
+ "store": [
+  {
+   "id": "lantern-lit",
+   "match": {
+    "sense": "lantern",
+    "event": "lit"
+   },
+   "template": "{summary}",
+   "message": "Someone lit your lantern with a long touch.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P2 lantern lit cause=reflex | Someone lit your lantern 'the evening the air drifted' with a long touch."
+    ],
+    "must_not": [
+     "NOOBIA P1 touch hold dur_ms=2100 queued=0 dropped=0 | a long hold on the panel"
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "Somebody in the room lit the lantern she chose for a long touch.",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
+  }
+ ],
+ "archive": []
+}

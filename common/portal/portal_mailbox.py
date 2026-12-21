@@ -9,6 +9,10 @@ Runs on the portal behind Caddy (HTTPS), on 127.0.0.1 only. It knows nothing abo
   portal_mailbox.py done ID...       Nexus has them safely: their words are removed from here
   portal_mailbox.py remove ID...     take letters off the page, words and all (somebody took their yes back)
   portal_mailbox.py read             which letters her page has shown, and when
+  portal_mailbox.py passed ID...     mark letters as passed on to Rose (the button on the page does the same)
+
+What was passed on is only one line on the page, with a [+] that opens it: its words are not sent again, because the helper who
+reads the page for Rose pays for every word (Tom, 2026-12-21).
 
 Words are never shortened. Every visit is one line in the journal, without the key and without any words.
 """
@@ -22,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import sys
 import time
@@ -33,7 +38,7 @@ MAX_BODY = 8 * 1024 * 1024          # protects the small machine; a letter of a 
 MANY, WHILE_S = 12, 600             # at most 12 answers in 10 minutes, of any length: if her address leaks, nobody can flood us
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS letters (id INTEGER PRIMARY KEY, sender TEXT NOT NULL, at REAL NOT NULL, body TEXT NOT NULL,
-    about TEXT NOT NULL DEFAULT '', read_at REAL);
+    about TEXT NOT NULL DEFAULT '', read_at REAL, passed_at REAL);
 CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY, recipient TEXT NOT NULL, body TEXT NOT NULL, at REAL NOT NULL, done_at REAL);
 CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY);
 """
@@ -51,6 +56,8 @@ def connect() -> sqlite3.Connection:
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA secure_delete = ON")
     db.executescript(SCHEMA)
+    if "passed_at" not in [r["name"] for r in db.execute("PRAGMA table_info(letters)")]:      # a mailbox from before 2026-12-21 22:30
+        db.execute("ALTER TABLE letters ADD COLUMN passed_at REAL")
     return db
 
 
@@ -97,6 +104,13 @@ def read() -> dict:
         return {"ok": True, "read": {r["id"]: r["read_at"] for r in db.execute("SELECT id, read_at FROM letters WHERE read_at IS NOT NULL")}}
 
 
+def passed(ids: list[int]) -> dict:
+    with closing(connect()) as db:
+        for i in ids:
+            db.execute("UPDATE letters SET passed_at=? WHERE id=? AND passed_at IS NULL", (time.time(), i))
+    return {"ok": True, "passed": ids}
+
+
 def answer(recipient: str, body: str) -> str:
     """Keep her words. Returns what to tell her."""
     body = body.replace("\r\n", "\n").strip()
@@ -117,22 +131,79 @@ def answer(recipient: str, body: str) -> str:
     return f"Your words for {to} are {'already ' if twice else ''}here, whole ({len(body)} characters). Nexus fetches them when it is awake."
 
 
+COUNCIL = re.compile(r"Council #(\d+)")
+
+
+def shown(x, note: str = "") -> str:
+    about = f" · {escape(x['about'])}" if x["about"] else ""
+    return (f"<article><h2>From {escape(x['sender'])}{note}</h2><p><small>{when(x['at'])}{about}</small></p>"
+            f"<pre>{escape(x['body'])}</pre></article>")
+
+
+def button(base: str, rows: list, words: str) -> str:
+    ids = ",".join(str(x["id"]) for x in rows)
+    return f'<form method="post" action="{base}/passed"><input type="hidden" name="ids" value="{ids}"><button>{words}</button></form>'
+
+
+def whole(db, rows: list) -> list:
+    """These words are being shown now: note when each was first opened."""
+    db.executemany("UPDATE letters SET read_at=? WHERE id=? AND read_at IS NULL", [(time.time(), x["id"]) for x in rows])
+    return rows
+
+
+def everything(db) -> tuple[list, dict[str, list]]:
+    letters, councils = [], {}
+    for x in db.execute("SELECT * FROM letters ORDER BY at DESC, id DESC"):
+        m = COUNCIL.match(x["about"])
+        councils.setdefault(m[1], []).append(x) if m else letters.append(x)
+    return letters, councils
+
+
+def opened(base: str, what: str) -> str | None:
+    """One letter, or the words of one Council, and nothing else. None: there is no such thing here."""
+    back = f'<p><a href="{base}">[−] Close, back to the letters</a></p>'
+    with closing(connect()) as db:
+        letters, councils = everything(db)
+        m = re.fullmatch(r"council-(\d+)(-all)?", what)
+        if not m:
+            one = [x for x in letters if str(x["id"]) == what]
+            if not one:
+                return None
+            mark = "" if one[0]["passed_at"] else button(base, one, "Mark as passed on to Rose")
+            return PAGE.format(back + "".join(map(shown, whole(db, one))) + mark)
+        rows = councils.get(m[1], [])
+        if not rows:
+            return None
+        new = [x for x in rows if not x["passed_at"]]
+        show = whole(db, rows if m[2] or not new else new)
+        more = "" if len(show) == len(rows) else f'<p><a href="{base}/open/council-{m[1]}-all">[+] All {len(rows)} messages</a></p>'
+        mark = button(base, [x for x in show if not x["passed_at"]], "Mark these as passed on to Rose") if new else ""
+        return PAGE.format(f"<h1>Council #{m[1]}</h1>{back}{more}" + "".join(map(shown, show)) + mark + back)
+
+
 def page(base: str) -> str:
     with closing(connect()) as db:
-        letters = db.execute("SELECT * FROM letters ORDER BY at DESC, id DESC").fetchall()
+        letters, councils = everything(db)
         people = names(db)
-        db.execute("UPDATE letters SET read_at=? WHERE read_at IS NULL", (time.time(),))
-    out = ["<h1>Letters for Rose</h1><p>This is Chiron, the door between Noobia and the world. What the Noobs wrote to you is below, "
-           "newest first, each one whole. A letter leaves this page a day after it was first opened here, so please keep what you want to keep; "
-           "the original stays with us, and we can always show it to you again.</p>"]
-    out += [f"<article><h2>From {escape(x['sender'])}{' (new)' if not x['read_at'] else ''}</h2><p><small>{when(x['at'])}"
-            f"{' · ' + escape(x['about']) if x['about'] else ''}</small></p><pre>{escape(x['body'])}</pre></article>" for x in letters]
-    out += ["<p>There are no letters at the moment.</p>"] if not letters else []
+        new = whole(db, [x for x in letters if not x["passed_at"]])
+    old = [x for x in letters if x["passed_at"]]
+    out = ["<h1>Letters for Rose</h1><p>This is Chiron, the door between Noobia and the world. New letters are below, newest first, each one "
+           "whole. What was passed on becomes one line with a [+] that opens it again. A letter leaves this page a day after it was first "
+           "opened; the original stays with us, and we can always show it to you again.</p>"]
+    out += [shown(x, " (new)") + button(base, [x], "Mark as passed on to Rose") for x in new]
+    out += ["<p>There are no new letters at the moment.</p>"] if not new else []
+    lines = []
+    for number, rows in councils.items():
+        fresh = sum(not x["passed_at"] for x in rows)
+        lines.append(f'<li><a href="{base}/open/council-{number}">[+] Council #{number}: {len(rows)} messages, {fresh or "none"} new</a></li>')
+    lines += [f'<li><a href="{base}/open/{x["id"]}">[+] From {escape(x["sender"])}, {when(x["at"])}, passed on</a></li>' for x in old]
+    out += [f"<h2>Closed</h2><ul>{''.join(lines)}</ul>"] if lines else []
     options = "".join(f"<option>{escape(n)}</option>" for n in people)
     out.append(f'<h2>Answer</h2><form method="post" action="{base}/answer"><p><label>To <select name="to">{options}</select></label></p>'
                '<p><label>Your words<textarea name="text" rows="10" required></textarea></label></p><button>Send</button></form>'
-               "<h2>For a helper who reads this page for Rose</h2><p>Please pass on the letters word for word, and send only words that Rose "
-               f"herself wrote. If you cannot fill in the form, open this address instead, with her words URL-encoded:</p><pre>{base}/answer"
+               "<h2>For a helper who reads this page for Rose</h2><p>Please pass on the letters word for word, then press \"Mark as passed on "
+               "to Rose\", so that you need not read them again next time. Send only words that Rose herself wrote. If you cannot fill in the "
+               f"form, open this address instead, with her words URL-encoded:</p><pre>{base}/answer"
                f"?to={escape(people[0])}&amp;text=HER%20WORDS</pre><p>\"to\" is one of: {escape(', '.join(people))}.</p>")
     return PAGE.format("".join(out))
 
@@ -156,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         parts = url.path.strip("/").split("/")
         key = (DIR / "rose.key").read_text().strip()
-        if len(parts) not in (2, 3) or parts[0] != "rose" or len(key) < 32 or not hmac.compare_digest(parts[1].encode(), key.encode()):
+        if len(parts) not in (2, 3, 4) or parts[0] != "rose" or len(key) < 32 or not hmac.compare_digest(parts[1].encode(), key.encode()):
             return self.send(404, NOTHING)
         base = f"/rose/{key}"
         host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
@@ -170,6 +241,15 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 said, code = f"{exc}.", 400
             return self.send(code, PAGE.format(f'<p>{escape(said)}</p><p><a href="{base}">Back to the letters</a></p>'))
+        if len(parts) == 3 and parts[2] == "passed" and form is not None:       # only the button: opening an address marks nothing
+            ids = [int(i) for i in parse_qs(form).get("ids", [""])[0].split(",") if i.isascii() and i.isdigit() and len(i) < 19]
+            passed(ids)
+            said = "Marked as passed on." if ids else "Nothing was marked."
+            return self.send(200, PAGE.format(f'<p>{said}</p><p><a href="{base}">Back to the letters</a></p>'))
+        if len(parts) == 4 and parts[2] == "open" and form is None:
+            found = opened(full, parts[3])
+            if found:
+                return self.send(200, found)
         return self.send(404, NOTHING)
 
     def do_GET(self) -> None:
@@ -200,7 +280,7 @@ def main(argv: list[str]) -> int:
     if action == "serve":
         ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
     result = {"put": lambda: put(json.load(sys.stdin)), "take": take, "read": read, "done": lambda: done([int(x) for x in argv[1:]]),
-              "remove": lambda: remove([int(x) for x in argv[1:]])}.get(action)
+              "passed": lambda: passed([int(x) for x in argv[1:]]), "remove": lambda: remove([int(x) for x in argv[1:]])}.get(action)
     if not result:
         print(__doc__.strip())
         return 2

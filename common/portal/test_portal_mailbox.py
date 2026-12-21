@@ -60,6 +60,49 @@ class Mailbox(unittest.TestCase):
         self.assertIn("Dear &lt;Rose&gt; &amp; friends\nline two", text)
         self.assertEqual(list(box.read()["read"]), [1])
 
+    def test_what_was_passed_on_is_one_line_until_it_is_opened(self):
+        base = f"/rose/{KEY}"
+        self.assertEqual(self.ask("GET", base + "/passed?ids=1")[0], 404)          # opening an address marks nothing
+        self.assertIn("line two", self.ask("GET", base)[1])
+        self.assertIn("Marked", self.ask("POST", base + "/passed", "ids=1")[1])
+        text = self.ask("GET", base)[1]
+        self.assertNotIn("line two", text)
+        self.assertIn(f"{base}/open/1", text)
+        self.assertIn("no new letters", text)
+        self.assertIn("line two", self.ask("GET", base + "/open/1")[1])
+        self.assertEqual(self.ask("GET", base + "/open/99")[0], 404)
+        self.assertEqual(self.ask("GET", f"/rose/{'x' * 40}/open/1")[0], 404)
+        self.assertEqual(self.ask("POST", "/rose/wrong/passed", "ids=1")[0], 404)
+        self.assertIn("Nothing was marked", self.ask("POST", base + "/passed", "ids=1;drop,%C2%B2")[1])
+
+    def test_a_council_is_one_line_and_opens_with_what_is_new(self):
+        base = f"/rose/{KEY}"
+        box.put({"letters": [{"id": 1000000 + i, "sender": "Lynx", "at": i, "body": f"word-{i}.", "about": "Council #4"} for i in (1, 2, 3)]})
+        text = self.ask("GET", base)[1]
+        self.assertIn("Council #4: 3 messages, 3 new", text)
+        self.assertNotIn("word-", text)
+        self.assertEqual(list(box.read()["read"]), [1])                            # not shown, so not counted as read
+        box.passed([1000001, 1000002])
+        text = self.ask("GET", base + "/open/council-4")[1]
+        self.assertTrue("word-3." in text and "word-1." not in text and "council-4-all" in text)
+        self.assertTrue(all(f"word-{i}." in self.ask("GET", base + "/open/council-4-all")[1] for i in (1, 2, 3)))
+        self.ask("POST", base + "/passed", "ids=1000003")
+        self.assertIn("3 messages, none new", self.ask("GET", base)[1])
+        self.assertIn("word-1.", self.ask("GET", base + "/open/council-4")[1])     # nothing new: all of it
+        self.assertEqual(self.ask("GET", base + "/open/council-9")[0], 404)
+
+    def test_a_mailbox_from_before_the_button_keeps_its_letters(self):
+        import sqlite3
+        (box.DIR / "mailbox.db").unlink()
+        db = sqlite3.connect(box.DIR / "mailbox.db")
+        db.execute("CREATE TABLE letters (id INTEGER PRIMARY KEY, sender TEXT NOT NULL, at REAL NOT NULL, body TEXT NOT NULL, "
+                   "about TEXT NOT NULL DEFAULT '', read_at REAL)")
+        db.execute("INSERT INTO letters VALUES (7, 'Gwyn', 1, 'old words', '', 2)")
+        db.commit()
+        db.close()
+        self.assertIn("old words", self.ask("GET", f"/rose/{KEY}")[1])
+        self.assertEqual(box.read()["read"], {7: 2})
+
     def test_answer_by_form_and_by_address(self):
         long = "Привет 🌹 " + "word " * 40000
         self.assertEqual(self.ask("POST", f"/rose/{KEY}/answer", urlencode({"to": "the council", "text": long}))[0], 200)

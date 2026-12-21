@@ -47,5 +47,5 @@ Rollback: `packet_apply.py --state /noobia/argus/data/packets rollback watcher-1
 ## Review
 
 - Argus: YES on `50736b80`, the whole commit, Nexus side included (2026-12-21). He asked for 12 h instead of 2 and a
-  better sentence for "ahead"; his yes on the bytes with both: *pending.*
+  better sentence for "ahead"; **YES on those bytes**, `a6c354a3`, the whole change (2026-12-21).
 - Dushich: *pending.*

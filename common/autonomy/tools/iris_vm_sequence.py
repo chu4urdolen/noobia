@@ -28,6 +28,7 @@ MAX_VM_BYTES = 1024
 # Never includes destructive, credential, Wi-Fi/BLE config, GPIO, police-siren/strobe, or IR-transmit calls.
 SAFE_VM_NATIVE_IDS: dict[int, str] = {
     1: "TIME_NOW",
+    6: "SEQUENCE_STATUS",
     120: "MIC_LEVEL",
     121: "MIC_ABOVE",
     130: "LED_RGB",
@@ -41,9 +42,16 @@ SAFE_VM_NATIVE_IDS: dict[int, str] = {
     198: "LED_RED",
     199: "DISTANCE_MM",
     200: "BLUE_BLINK_SEQUENCE",
+    202: "ULTRASONIC_CHANGE_START",
+    206: "ULTRASONIC_CHANGE_POLL",
+    207: "LIGHT_CHANGE_START",
+    211: "LIGHT_CHANGE_POLL",
+    212: "MIC_RISE_START",
+    216: "MIC_RISE_POLL",
     223: "ENV_SNAPSHOT",
     224: "ENV_TEMPERATURE",
     225: "ENV_HUMIDITY",
+    269: "NEO_DISPLAY_START",
     273: "NEO_OLED_DRAW",
     274: "NEO_OLED_TEXT",
     275: "NEO_LED_SET",
@@ -62,7 +70,7 @@ DISALLOWED_NATIVE_HINTS: dict[int, str] = {
     105: "SD_DELETE",
     143: "VM_DELETE_SAVED",
     201: "POLICE_SEQUENCE",
-    210: "IR_TRANSMIT",
+    226: "IR_REPLAY",
     252: "IR_REPLAY_LAST",
 }
 

@@ -42,8 +42,23 @@ class IrisVmSequenceTest(unittest.TestCase):
         self.assertTrue(out["valid"])
         self.assertEqual(out["native_calls"], [{"id": 130, "name": "LED_RGB"}])
 
-        # SD_DELETE (105), POLICE_SEQUENCE (201), and IR_TRANSMIT (210) must all be refused
-        for bad_id, label in ((105, "SD_DELETE"), (201, "POLICE_SEQUENCE"), (210, "IR_TRANSMIT")):
+        # Built-in sensor detectors (start/poll), SEQUENCE_STATUS, and NEO_DISPLAY_START are allowed
+        det_src = "\n".join([
+            "SYS r0, 6",
+            "SYS r0, 202",
+            "SYS r0, 206",
+            "SYS r0, 207",
+            "SYS r0, 211",
+            "SYS r0, 212",
+            "SYS r0, 216",
+            "HALT",
+        ])
+        det_out = iris_vm_sequence.handle({"action": "validate", "hex_program": noob_vm_asm.assemble(det_src).hex()})
+        self.assertEqual([n["id"] for n in det_out["native_calls"]], [6, 202, 206, 207, 211, 212, 216])
+        self.assertIn(269, iris_vm_sequence.SAFE_VM_NATIVE_IDS)
+
+        # SD_DELETE (105), POLICE_SEQUENCE (201), and IR_REPLAY (226) must all be refused
+        for bad_id, label in ((105, "SD_DELETE"), (201, "POLICE_SEQUENCE"), (226, "IR_REPLAY")):
             bad_src = f"MOVI r1, 0\nSYS r0, {bad_id}, r1\nHALT\n"
             bad_prog = noob_vm_asm.assemble(bad_src)
             with self.assertRaisesRegex(iris_vm_sequence.SequenceError, label):

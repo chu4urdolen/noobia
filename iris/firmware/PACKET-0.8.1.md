@@ -48,5 +48,5 @@ names only. Her present network stays saved in slot 0 under the old key, so 0.8.
 
 ## Review
 - Dushich, 2026-12-21 (#1976): REVISE at `05eee462`: a reply broken off on the way looked whole. Fixed as above. Thread
-  safety, the rollback of the saved networks and the password check held. Second look: *pending.*
+  safety, the rollback of the saved networks and the password check held. **Second look: ACCEPT** (#1980, `c6062306`).
 - Iris: *pending.*

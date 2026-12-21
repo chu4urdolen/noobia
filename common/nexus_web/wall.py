@@ -34,6 +34,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 VITALS = NOOBIA / "common/vitals/vitals.py"
@@ -202,6 +203,43 @@ def iris_screen(row: dict, items: list[dict] | None) -> dict:
             lines.append(f"[{when}] Iris: {text}")      # her side only, never what others wrote to her
     return {"noob": "Iris", "kind": "words" if lines else "status", "text": "\n".join(lines + [state]),
             "updated": time.time()}
+
+
+# The cloud fallback's daily caps, as on the hub page (hub.html, refreshTokens): requests, or tokens. None: no cap.
+CLOUD_CAPS = (("groq", "Groq", "requests", 95), ("openrouter", "OpenRouter", "requests", 950),
+              ("openai", "OpenAI", "tokens", 2_400_000), ("deepseek", "DeepSeek", None, None))
+CLOUD_S = 10
+_cloud: tuple[float, dict] = (0.0, {})
+
+
+def cloud_rows(usage: dict) -> dict:
+    """Today's (UTC) use of the shared cloud fallback, one row per provider in the order it is tried."""
+    by = usage.get("by_provider") or {}
+    rows = []
+    for key, name, unit, cap in CLOUD_CAPS:
+        u = by.get(key) or {}
+        tokens, calls = int(u.get("tokens") or 0), int(u.get("calls") or 0)
+        used = calls if unit == "requests" else tokens
+        rows.append({"name": name, "tokens": tokens, "calls": calls, "cap": cap, "unit": unit,
+                     "used_pct": min(100, round(100 * used / cap)) if cap else None})
+    return {"available": True, "date": usage.get("date"), "rows": rows,
+            "noobs": [{"name": k.capitalize(), "tokens": int(v.get("tokens") or 0)}
+                      for k, v in sorted((usage.get("by_noob") or {}).items())]}
+
+
+def cloud_usage() -> dict:
+    """The shared token counter (Nexus:5057), asked at most every CLOUD_S seconds, also when it is down."""
+    global _cloud
+    if time.time() - _cloud[0] < CLOUD_S:
+        return _cloud[1]
+    url = os.environ.get("NOOBIA_TOKEN_COUNTER_URL", "http://127.0.0.1:5057")
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/v1/usage", timeout=1.5) as resp:
+            got = cloud_rows(json.load(resp))
+    except Exception as exc:  # noqa: BLE001  (the wall goes on without it, and says so)
+        got = {"available": False, "error": type(exc).__name__}
+    _cloud = (time.time(), got)
+    return got
 
 
 class Wall:
@@ -446,7 +484,7 @@ class Wall:
             pass
         host = self.host.current() if self.host else {}
         ups = self.ups.current() if self.ups else None
-        return {"time": time.time(), "page": int(PAGE.stat().st_mtime), "machines": machines, "screens": screens, "memories": memories, "tokens": tokens,
+        return {"time": time.time(), "page": int(PAGE.stat().st_mtime), "machines": machines, "screens": screens, "memories": memories, "tokens": tokens, "cloud": cloud_usage(),
                 "people": {"noobs": people.get("noobs") or [],
                            "services": [{k: u.get(k) for k in ("unit", "sub", "description")}
                                         for u in people.get("services") or []]},

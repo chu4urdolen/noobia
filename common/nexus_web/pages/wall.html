@@ -43,6 +43,7 @@
   .bar { height: 5px; background: #1e293b; border-radius: 3px; overflow: hidden; margin: 1px 0 3px; }
   .bar > i { display: block; height: 100%; }
   #tokens .row { display: grid; grid-template-columns: 58px 1fr 1fr; gap: 6px; align-items: center; margin-bottom: 2px; }
+  #tokens .crow { display: grid; grid-template-columns: 76px 1fr 88px; gap: 6px; align-items: center; } #tokens .crow > :last-child { text-align: right; }
   .machine .body { display: flex; flex-direction: column; }
   .machine canvas { width: 100%; flex: 1 1 auto; min-height: 30px; height: 0; display: block; margin: 1px 0 2px; }
   .kv { display: flex; flex-wrap: wrap; gap: 0 8px; }
@@ -222,7 +223,8 @@ function renderMachines() {
       `<div class="panel machine" style="flex:0.8 1 0"><div class="head"><b>RTX 5090</b><span class="dim" id="gpumodels"></span></div>
        <div class="body"><canvas id="gpucanvas"></canvas><div class="kv dim"><span style="color:var(--cyan)">util</span><span style="color:var(--warn)">power</span><span style="color:var(--pink)">vram</span><span class="dim">· last 4 min</span><span id="gpunow"></span></div>
        <div class="svc" id="others"></div></div></div>
-       <div class="panel" id="tokens" style="flex:0 0 auto"><div class="head">tokens left <span class="right dim">5-hour · weekly</span></div><div class="body" id="tokenbody"></div></div>`;
+       <div class="panel" id="tokens" style="flex:0 0 auto"><div class="head">tokens left <span class="right dim">5-hour · weekly</span></div><div class="body" id="tokenbody"></div>
+       <div class="head" style="border-top:1px solid var(--line)">cloud fallback <span class="right dim" id="cloudhead">used today</span></div><div class="body" id="cloudbody"></div></div>`;
     left.dataset.built = "1";
     left.querySelectorAll(".slot .svc").forEach(el => drift(el, 6));
   }
@@ -258,6 +260,14 @@ function renderMachines() {
     const cell = p => `<div><span style="color:${barColor(p)}">${p ?? "?"}%</span><div class="bar"><i style="width:${p ?? 0}%;background:${barColor(p)}"></i></div></div>`;
     return `<div class="row"><span style="color:${color(t.agent)}">${esc(t.agent)}</span>${cell(w["5-hour"])}${cell(w["weekly"])}</div>`;
   }).join("") || '<span class="dim">no token figures yet</span>');
+  // the fallback's bars fill up as they are used; the bars above empty (tokens left)
+  const cloud = data.cloud || {}, short = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n || 0);
+  const useColor = p => p >= 85 ? "var(--hot)" : p >= 60 ? "var(--warn)" : "var(--ok)";
+  setHTML($("cloudhead"), cloud.available ? "used today (UTC)" : "used today");
+  setHTML($("cloudbody"), !cloud.available ? '<span class="dim">token counter not answering</span>' : cloud.rows.map(r => `<div class="crow"><span>${esc(r.name)}</span>
+    <div class="bar">${r.used_pct == null ? "" : `<i style="width:${r.used_pct}%;background:${useColor(r.used_pct)}"></i>`}</div>
+    <span class="dim">${r.unit === "requests" ? `${r.calls}/${r.cap} calls` : r.cap ? `${short(r.tokens)}/${short(r.cap)}` : `${short(r.tokens)} paid`}</span></div>`).join("")
+    + `<div class="dim" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cloud.noobs.map(n => `${esc(n.name)} ${short(n.tokens)}`).join(" · ") || "not used today"}</div>`);
 }
 
 // ---- conversation, cycling through the Noobs -----------------------------------------------

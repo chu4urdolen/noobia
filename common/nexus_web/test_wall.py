@@ -34,6 +34,18 @@ class Wall(unittest.TestCase):
         f = self.w.git_file(c["hash"], c["files"][0]["path"])
         self.assertEqual(f["path"], c["files"][0]["path"])
 
+    def test_cloud_fallback_rows_and_a_counter_that_is_down(self):
+        got = wall.cloud_rows({"date": "2026-12-21", "by_provider": {"openrouter": {"tokens": 143821, "calls": 95},
+                               "openai": {"tokens": 1_200_000, "calls": 9}, "deepseek": {"tokens": 71017, "calls": 5}},
+                               "by_noob": {"lynx": {"tokens": 26190, "calls": 2}}})
+        self.assertEqual([(r["name"], r["used_pct"]) for r in got["rows"]],
+                         [("Groq", 0), ("OpenRouter", 10), ("OpenAI", 50), ("DeepSeek", None)])
+        self.assertEqual(got["noobs"], [{"name": "Lynx", "tokens": 26190}])
+        with mock.patch.object(wall, "_cloud", (0.0, {})), mock.patch.object(wall.urllib.request, "urlopen", side_effect=OSError) as ask:
+            self.assertFalse(wall.cloud_usage()["available"])
+            wall.cloud_usage()
+            self.assertEqual(ask.call_count, 1)       # a counter that is down is not asked at every refresh
+
     def test_only_local_tmux_panes_are_captured(self):
         self.assertIsNone(self.w.capture_pane({}))
         self.assertIsNone(self.w.capture_pane({"pane": "%1", "route": "lynx"}))

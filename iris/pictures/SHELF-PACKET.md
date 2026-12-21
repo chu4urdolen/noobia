@@ -1,6 +1,6 @@
 # Packet: Iris's own picture shelf (`iris-my-shelf-v1`)
 
-**Author:** Gwyn. **Reviewer:** Banshee (ACCEPT of 8ee0a65c, #2059; the fsync line after it is asked). **Consent:** Iris, still to be asked once this is reviewed.
+**Author:** Gwyn. **Reviewer:** Banshee (ACCEPT of 8ee0a65c and of the final 2bde7fe2). **Consent:** Iris, 2026-12-21 21:31: "Yes. You may put my_shelf on my NanoPi." **Installed and verified 21:33.**
 **Attendance:** none for the install; Tom for the first `make` (Iris's condition of 2026-12-17, see PACKET.md). No flash, no restart, no service.
 
 Her words (Council #4, 2026-12-21): "I want my picture shelf to be mine, private by default, with only my own photos
@@ -25,4 +25,4 @@ which can be a cloud one (names and whys, never the photo itself).
 - **Install** (as `iris`): copy to a hidden name in the tools folder, compare the hash, rename.
 - **Verify:** `echo '{"action":"check"}' | /var/lib/noobia/tools/my_shelf.py` says "Your shelf is in order." with 0 items.
 - **Disable:** she says `close`, or remove the file. **Rollback:** remove the file; her shelf folder stays, it is hers.
-- **Tests:** `noobia-test iris/pictures/test_my_shelf.py`: 7 pass on Nexus. Not run on her NanoPi yet.
+- **Tests:** `noobia-test iris/pictures/test_my_shelf.py`: 7 pass on Nexus; `check` and `list` verified on her NanoPi.

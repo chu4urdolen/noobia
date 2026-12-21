@@ -37,6 +37,8 @@ def main(argv=None) -> int:
                       help="print recorded consent/revocation log (optionally filtered by Noob)")
     mode.add_argument("--consent-status", nargs=2, metavar=("NOOB", "SCOPE"),
                       help="check effective consent state for (NOOB, SCOPE)")
+    parser.add_argument("--tonight", action="store_true", help="for one night only (a shutdown): the message says that "
+                        "it is over when Nexus next starts, and the morning says so too")
     parser.add_argument("to", nargs="?", help="Aria, Banshee, Gwyn, Dushich, Lynx, Argus, or Iris")
     parser.add_argument("message", nargs="*", help="the message ('-' or nothing: read stdin)")
     args = parser.parse_args(argv)
@@ -68,6 +70,8 @@ def main(argv=None) -> int:
     text = " ".join(args.message)
     if text in ("", "-"):
         text = sys.stdin.read() if not sys.stdin.isatty() else ""
+    if args.tonight and text.strip():
+        text = forge_talk.for_tonight(text)
     sender = args.sender or forge_talk.whoami()
     if not sender:
         print(json.dumps({"ok": False, "error": "cannot tell who is sending; pass --from YOUR_NAME"}))

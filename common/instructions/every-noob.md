@@ -208,7 +208,9 @@ an immediate shutdown. When Noob asks for both, finish the autonomous work
 first, then begin the wrap-up and shutdown sequence.
 
 **Any Noob may coordinate shutdown.** Whichever Noob receives the shutdown
-request (or volunteers for it) coordinates the sequence. Everyone reports to the
+request (or volunteers for it) coordinates the sequence. Send its messages with
+`forge-say --tonight`, so that they say themselves when the night is over; before
+any power-off, make sure the request is today's. Everyone reports to the
 coordinator when their work and journal are safely recorded, including any
 blocker or reason to stay on. Argus then completes the day's archive and notes
 gathering, including Forge notes and journal exports, verifies the capture, and

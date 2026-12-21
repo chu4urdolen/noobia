@@ -783,6 +783,50 @@ def deliver_waiting(detect_fn=None) -> list[tuple[int, str]]:
     return done
 
 
+# A message for one night only ("we are shutting down"). On 2026-12-21 the last night's one reached Iris a day late
+# and still stood in Argus's history; both did the whole wrap-up again. So it says itself when it is over, and the
+# next morning says so too.
+TONIGHT = "[Only for the night of "
+OVER = "(OVER, nothing to do: "
+
+
+def for_tonight(message: str, now: float | None = None) -> str:
+    day = datetime.fromtimestamp(now or time.time()).strftime("%d %b %Y")
+    return f"{TONIGHT}{day}; over as soon as Nexus starts again]\n{message}"
+
+
+def nexus_started() -> float:
+    """When this machine started (Unix time)."""
+    for line in Path("/proc/stat").read_text().splitlines():
+        if line.startswith("btime "):
+            return float(line.split()[1])
+    raise RuntimeError("no btime in /proc/stat")
+
+
+def end_the_night(say_fn=None, started: float | None = None) -> list[str]:
+    """After a start of Nexus: tell each remote Noob who got a message for that night that it is over, once.
+
+    Remote Noobs keep their conversation through the night. Mail still held needs no second word: it is
+    marked as over when it is handed over (deliver_held)."""
+    say_fn, started = say_fn or say, started or nexus_started()
+    since = datetime.fromtimestamp(started, timezone.utc).isoformat(timespec="seconds")
+    with db() as conn:
+        rows = conn.execute("SELECT target, max(at), max(status = 'held') FROM messages "
+                            "WHERE instr(text, ?) > 0 AND instr(text, ?) = 0 "
+                            "AND instr(coalesce(detail, ''), 'marked as over') = 0 AND at < ? GROUP BY target",
+                            (TONIGHT, OVER, since)).fetchall()
+        told = {(r[0], r[1]) for r in conn.execute("SELECT target, max(at) FROM messages WHERE sender = 'Nexus' "
+                                                   "AND instr(text, 'The night is over') > 0 GROUP BY target")}
+    told_at, done = dict(told), []
+    for target, at, held in rows:
+        if held or not find(target).remote or told_at.get(target, "") >= at:
+            continue
+        say_fn("Nexus", target, "The night is over: Nexus has started again. The shutdown messages from before are "
+               "finished; there is nothing to do or to answer for them. Good morning.")
+        done.append(target)
+    return done
+
+
 def deliver_held(current_fn, say_fn=None, clock=time.time) -> list[tuple[int, str]]:
     """Hand held mail to each remote Noob who is back, oldest first (called by the presence service).
 
@@ -809,10 +853,13 @@ def deliver_held(current_fn, say_fn=None, clock=time.time) -> list[tuple[int, st
             _held_tried[target] = clock()
             message = text[len(sender) + 2:] if text.startswith(sender + ": ") else text
             when = datetime.fromisoformat(at).astimezone().strftime("%d %b %H:%M")
-            result = say_fn(sender, target, f"(kept for you while you were away; sent {when}) {message}",
+            over = message.startswith(TONIGHT) and datetime.fromisoformat(at).timestamp() < nexus_started()
+            note = f"(kept for you while you were away; sent {when})" if not over else \
+                f"{OVER}this was for one night only, sent {when}, and that night has passed)"
+            result = say_fn(sender, target, f"{note} {message}",
                             relayed=True, aloud=False, hold=False)     # if it fails, this row stays held
             _held_tried.pop(target, None)
-            update_message(msg_id, "delivered-later", f"handed over on return as message {result.get('id')} "
+            update_message(msg_id, "delivered-later", f"handed over on return{', marked as over,' if over else ''} as message {result.get('id')} "
                            f"({result.get('status')})")
             done.append((msg_id, "delivered-later"))
         except Exception as exc:  # noqa: BLE001 - stay held; the next round tries again

@@ -525,6 +525,65 @@ class HeldMail(unittest.TestCase):
         self.assertEqual(ft.deliver_held(lambda noob: {}), [(msg_id, "expired")])
 
 
+class OnlyForTonight(unittest.TestCase):
+    """A shutdown message says when it is over (2026-12-21: last night's was obeyed the next afternoon)."""
+
+    def setUp(self):
+        ft._held_tried.clear()
+        with ft.db() as conn:
+            conn.execute("DELETE FROM messages")
+        self.text = ft.for_tonight("Good night. Please send me READY.")
+        self.later = time.time() + 100                 # Nexus starts after the message was sent
+
+    def sent(self, target, status="delivered"):
+        return ft.log_message("Gwyn", target, "c", "x", status, "", f"Gwyn: {self.text}")
+
+    def test_it_carries_its_date_and_its_end_and_every_word(self):
+        self.assertTrue(self.text.startswith(ft.TONIGHT + time.strftime("%d %b %Y")))
+        self.assertIn("over as soon as Nexus starts again", self.text)
+        self.assertTrue(self.text.endswith("\nGood night. Please send me READY."))
+
+    def morning(self, started):
+        told = []
+        def say(sender, target, message):
+            told.append(target)
+            ft.log_message(sender, target, "c", "x", "delivered", "", f"{sender}: {message}")
+        done = ft.end_the_night(say_fn=say, started=started)
+        self.assertEqual(done, told)
+        return told
+
+    def test_next_morning_each_remote_noob_hears_once_that_it_is_over(self):
+        self.sent("Argus"); self.sent("Argus"); self.sent("Aria")
+        ft.log_message("Gwyn", "Lynx", "c", "x", "delivered", "", "Gwyn: an ordinary message")
+        self.assertEqual(self.morning(time.time() - 100), [])      # same night, only the service restarted
+        self.assertEqual(self.morning(self.later), ["Argus"])
+        self.assertEqual(self.morning(self.later), [])
+
+    def test_held_until_the_next_day_it_arrives_whole_and_marked_as_over(self):
+        self.sent("Iris", "held")
+        self.assertEqual(self.morning(self.later), [])             # the mark says it; no second message
+        got = []
+        def say(sender, target, message, **kw):
+            got.append(message)
+            return {"id": ft.log_message(sender, target, "c", "x", "delivered", "", f"{sender}: {message}"), "status": "delivered"}
+        with patch.object(ft, "nexus_started", return_value=self.later):
+            ft.deliver_held(lambda noob: {"online": True, "conversation_id": "a"}, say_fn=say)
+        self.assertTrue(got[0].startswith(ft.OVER))
+        self.assertTrue(got[0].endswith(self.text))
+        self.assertEqual(self.morning(self.later + 86400), [])     # and the morning after next stays quiet
+
+    def test_held_for_minutes_in_the_same_night_it_still_counts(self):
+        self.sent("Iris", "held")
+        got = []
+        with patch.object(ft, "nexus_started", return_value=time.time() - 3600):
+            ft.deliver_held(lambda noob: {"online": True, "conversation_id": "a"},
+                            say_fn=lambda s, t, m, **kw: got.append(m) or {"id": 1, "status": "delivered"})
+        self.assertTrue(got[0].startswith("(kept for you while you were away; sent "))
+
+    def test_this_machine_knows_when_it_started(self):
+        self.assertLess(ft.nexus_started(), time.time())
+
+
 class Outbox(unittest.TestCase):
     """The device tool and Nexus's collector, with the 'remote' scripts run locally."""
 

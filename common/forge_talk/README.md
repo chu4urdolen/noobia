@@ -94,6 +94,13 @@ resumed. Changes are logged in `~/.local/state/noobia/forge-talk.db`
 - **Argus page chat**: one turn of `argus/tools/argus_web_chat.py` in the
   background (up to 3 min); his reply is only logged.
 
+### Only for tonight: shutdown messages
+
+`forge-say --tonight NAME "..."` (also with `--all`) is for a message that ends with the night, such as a shutdown. It
+starts with its date and "over as soon as Nexus starts again". When Nexus has started again, the presence service tells
+Argus, Lynx and Iris once that the night is over, if they had such a message; one that was still held arrives whole,
+marked `(OVER, nothing to do: ...)`. (On 2026-12-21 last night's message was obeyed the next afternoon, twice.)
+
 ### Held mail for Noobs who are away
 
 Lynx, Iris and Argus live on their own machines and are sometimes switched off, rebooting, or

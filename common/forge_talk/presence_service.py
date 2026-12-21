@@ -196,7 +196,16 @@ class Service:
                 print(f"council clock: {exc}", file=sys.stderr, flush=True)
             self.stop.wait(5)
 
+    def morning(self) -> None:
+        """Once per start: shutdown messages from before Nexus started are over."""
+        try:
+            for name in ft.end_the_night():
+                print(f"told {name} that the night is over", flush=True)
+        except Exception as exc:
+            print(f"morning word failed: {exc}", file=sys.stderr, flush=True)
+
     def run(self) -> None:
+        threading.Thread(target=self.morning, daemon=True, name="morning").start()
         threading.Thread(target=self.remote_loop, daemon=True, name="remote").start()
         threading.Thread(target=self.council_loop, daemon=True, name="council").start()
         threading.Thread(target=self.quota_loop, daemon=True, name="quota").start()

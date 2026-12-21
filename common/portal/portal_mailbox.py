@@ -116,8 +116,9 @@ def page(base: str) -> str:
         letters = db.execute("SELECT * FROM letters ORDER BY at DESC, id DESC").fetchall()
         people = names(db)
         db.execute("UPDATE letters SET read_at=? WHERE read_at IS NULL", (time.time(),))
-    out = ["<h1>Letters for Rose</h1><p>This is the Portal, the door between Noobia and the world. What the Noobs wrote to you is below, "
-           "newest first, each one whole.</p>"]
+    out = ["<h1>Letters for Rose</h1><p>This is Chiron, the door between Noobia and the world. What the Noobs wrote to you is below, "
+           "newest first, each one whole. A letter leaves this page a day after it was first opened here, so please keep what you want to keep; "
+           "the original stays with us, and we can always show it to you again.</p>"]
     out += [f"<article><h2>From {escape(x['sender'])}{' (new)' if not x['read_at'] else ''}</h2><p><small>{when(x['at'])}"
             f"{' · ' + escape(x['about']) if x['about'] else ''}</small></p><pre>{escape(x['body'])}</pre></article>" for x in letters]
     out += ["<p>There are no letters at the moment.</p>"] if not letters else []
@@ -188,6 +189,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main(argv: list[str]) -> int:
+    os.umask(0o077)
     action = argv[0] if argv else ""
     if action == "serve":
         ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

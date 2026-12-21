@@ -4,23 +4,29 @@
   portal_sync.py yes N NAME     NAME said that Rose may read their words in Council N, on this page (only their own yes counts)
   portal_sync.py no N NAME      NAME took it back: their words leave the page at once
   portal_sync.py council N      show her Council N: the words of those who said yes; for the others only a mark that they spoke
+  portal_sync.py yes letters NAME | no letters NAME     NAME's own letters to Rose, from now on, may go through the page | no longer
+  portal_sync.py run            everything, for the timer: fetch; put up new letters of those who said yes; a day after Rose opened one, take it off
   portal_sync.py fetch          her answers -> the poem, one Noob, everyone, or the Council; only then are they removed from the portal
 
 An answer that cannot be brought in stays on the portal and is tried again. Each one is remembered here, so none arrives twice.
 """
 from __future__ import annotations
 
+from contextlib import closing
+import fcntl
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 sys.path[:0] = [str(NOOBIA / "common/rose_post"), str(NOOBIA / "common/forge_talk")]
 SEEN = Path.home() / ".local/state/noobia/portal-seen.json"
 CONSENT = Path.home() / ".local/state/noobia/portal-consent.json"
 COUNCIL = "The Council"
+STAY_S = 24 * 3600          # after Rose first opened a letter: a reader that failed half-way can look again, then it goes
 BASE = 1_000_000            # Council words are numbered from here on the page, so they never meet the number of a letter
 
 
@@ -40,10 +46,58 @@ def consent(number: int) -> list[str]:
 def set_consent(number: int, name: str, yes: bool) -> None:
     data = json.loads(CONSENT.read_text()) if CONSENT.exists() else {}
     data[str(number)] = sorted(set(data.get(str(number), [])) - {name} | ({name} if yes else set()))
+    save_consent(data)
+
+
+def save_consent(data: dict) -> None:
     CONSENT.parent.mkdir(parents=True, exist_ok=True)
     tmp = CONSENT.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=1))
     tmp.replace(CONSENT)
+
+
+def letter_writers() -> dict[str, float]:
+    return json.loads(CONSENT.read_text()).get("letters", {}) if CONSENT.exists() else {}
+
+
+def set_letter_writer(name: str, yes: bool, now: float | None = None) -> None:
+    """From this moment on: letters written before their yes are never sent."""
+    data = json.loads(CONSENT.read_text()) if CONSENT.exists() else {}
+    writers = data.setdefault("letters", {})
+    if yes:
+        writers.setdefault(name, now or time.time())
+    else:
+        writers.pop(name, None)
+    save_consent(data)
+
+
+def letters(portal_fn=portal, now: float | None = None) -> dict:
+    """Put up what waits for Rose from those who said yes; note what she opened; take off what she had a day ago, or whose writer said no."""
+    import rose_post
+    now, writers = now or time.time(), letter_writers()
+    with closing(rose_post.connect()) as db:
+        rows = {r["id"]: dict(r) for r in db.execute("SELECT id, sender, body, at, taken_at FROM letters WHERE recipient = 'Rose'")}
+    wait = [{k: r[k] for k in ("id", "sender", "at", "body")} for r in rows.values()
+            if r["taken_at"] is None and r["sender"] in writers and r["at"] >= writers[r["sender"]]]
+    there = [i for i in portal_fn("put", data=json.dumps({"letters": wait}))["letters"] if i < BASE]
+    opened = {int(i): at for i, at in portal_fn("read")["read"].items() if int(i) < BASE}
+    for i in opened:
+        if i in rows and rows[i]["taken_at"] is None:
+            rose_post.taken(i)                     # so Tom does not carry it a second time
+    off = [i for i in there if i not in rows or rows[i]["sender"] not in writers or now - opened.get(i, now) > STAY_S]
+    if off:
+        portal_fn("remove", *map(str, off))
+    return {"ok": True, "on the page": [i for i in there if i not in off], "opened": sorted(opened), "taken off": off}
+
+
+def run() -> dict:
+    import rose_post
+    with open(CONSENT.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        got = fetch()
+        if got["brought"]:
+            rose_post.deliver()
+        return {**letters(), **got}
 
 
 def council_words(number: int, rows: list, allowed: list[str]) -> tuple[list[dict], list[int]]:
@@ -125,6 +179,14 @@ def fetch(portal_fn=portal, bring_fn=bring) -> dict:
 def main(argv: list[str]) -> int:
     if argv == ["fetch"]:
         result = fetch()
+    elif argv == ["run"]:
+        result = run()
+        if not (result["brought"] or result["failed"] or result["taken off"]):
+            return 0                               # a quiet minute leaves no line in the journal
+    elif len(argv) == 3 and argv[0] in ("yes", "no") and argv[1] == "letters":
+        import forge_talk
+        set_letter_writer(forge_talk.find(argv[2]).name, argv[0] == "yes")
+        result = {**letters(), "writers": sorted(letter_writers())}
     elif len(argv) == 3 and argv[0] in ("yes", "no") and argv[1].isdigit():
         import forge_talk
         set_consent(int(argv[1]), forge_talk.find(argv[2]).name, argv[0] == "yes")

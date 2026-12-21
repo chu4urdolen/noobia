@@ -25,7 +25,7 @@ sys.path[:0] = [str(NOOBIA / "common/forge_talk"), str(NOOBIA / "common/games")]
 DB = Path(os.environ.get("NOOBIA_ROSE_POST_DB", Path.home() / ".local/state/noobia/rose-letters.db"))
 EVERYONE, POEM = "Everyone", "The poem"
 MARK = re.compile(r"\[to rose\][ \t:]*", re.I)
-HOW = "\n\n[A letter; Tom carried it. If you want to answer her, send anybody a message that starts with [To Rose].]"
+HOW = "\n\n[A letter from Rose. If you want to answer her, send anybody a message that starts with [To Rose].]"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS letters (id INTEGER PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, body TEXT NOT NULL,
     at REAL NOT NULL, taken_at REAL, pending TEXT NOT NULL DEFAULT '[]');       -- pending: who has not received it yet

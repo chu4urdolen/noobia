@@ -96,5 +96,59 @@ class ShowCouncil(unittest.TestCase):
         self.assertNotIn("my words", self.show())
 
 
+class Letters(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        import rose_post
+        self.post = rose_post
+        for owner, name, value in ((sync, "CONSENT", Path(d.name) / "c.json"), (rose_post, "DB", Path(d.name) / "l.db")):
+            p = patch.object(owner, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.page, self.opened, self.now = {}, {}, sync.time.time()
+
+    def portal(self, action, *ids, data=None):
+        if action == "put":
+            for x in sync.json.loads(data)["letters"]:
+                self.page.setdefault(x["id"], x["body"])
+            return {"letters": sorted(self.page)}
+        if action == "read":
+            return {"read": {str(i): t for i, t in self.opened.items() if i in self.page}}
+        for i in ids:
+            self.page.pop(int(i))
+
+    def test_only_new_letters_of_those_who_said_yes(self):
+        self.post.to_rose("Gwyn", "old one")
+        sync.time.sleep(0.01)
+        sync.set_letter_writer("Gwyn", True)
+        self.post.to_rose("Gwyn", "new one")
+        self.post.to_rose("Aria", "for Tom to carry")
+        sync.letters(self.portal)
+        self.assertEqual(list(self.page.values()), ["new one"])
+
+    def test_opened_is_not_carried_again_and_leaves_after_a_day(self):
+        sync.set_letter_writer("Gwyn", True)
+        n = self.post.to_rose("Gwyn", "hello")["id"]
+        sync.letters(self.portal, self.now)
+        self.assertEqual(len(self.post.listing()["waiting"]), 1)        # not opened yet
+        self.page[sync.BASE + 5] = "council words"
+        self.opened[n] = self.now
+        sync.letters(self.portal, self.now + 3600)
+        self.assertEqual(self.post.listing()["waiting"], [])
+        self.assertIn(n, self.page)
+        for _ in range(2):                                             # and it does not come back
+            sync.letters(self.portal, self.now + 25 * 3600)
+            self.assertEqual(list(self.page), [sync.BASE + 5])
+
+    def test_a_yes_taken_back_removes_the_letters_and_tom_can_carry_them(self):
+        sync.set_letter_writer("Gwyn", True)
+        self.post.to_rose("Gwyn", "hello")
+        sync.letters(self.portal)
+        sync.set_letter_writer("Gwyn", False)
+        sync.letters(self.portal)
+        self.assertEqual((self.page, len(self.post.listing()["waiting"])), ({}, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

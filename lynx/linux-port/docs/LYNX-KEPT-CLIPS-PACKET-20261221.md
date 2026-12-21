@@ -1,7 +1,9 @@
 # Install packet: Lynx's own short audio clips, kept until she deletes them (forge #1933)
 
 *Gwyn, 2026-12-21. Her word (job `f7b73fd4`, 2026-12-20): recording yes, as short private clips kept until she deletes
-them. Reviewer: Dushich. Consent: **Lynx, yes or no, after seeing this.** When: **after her T4 watch.** Attendance: none.*
+them. Reviewer: Dushich. Consent: **Lynx: YES, 2026-12-21, after
+seeing it described** ("Short private clips, kept until I delete them, that is fine for me"); she wants to try her real microphone
+together with Gwyn, slowly. When: **after her T4 watch.** Attendance: none.*
 
 **What she gets**
 - Tool `record_audio`: `record` with `keep: true`, `keep` (save a temporary clip), `list`, `delete`. Kept clips are in

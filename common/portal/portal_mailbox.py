@@ -43,6 +43,8 @@ body{{font:1.05rem/1.6 Georgia,serif;max-width:44rem;margin:2rem auto;padding:0 
 article{{border-left:4px solid #d88a8a;padding:.2rem 1rem;margin:1.5rem 0}}pre{{font:inherit;white-space:pre-wrap;margin:.3rem 0}}
 textarea{{width:100%;box-sizing:border-box;font:inherit}}select,button{{font:inherit;padding:.3rem .8rem}}</style></head><body>{0}</body></html>"""
 
+NOTHING = "<!doctype html><title>404</title><p>Nothing here.</p>"      # what a stranger or a scanner sees: no name, no hint
+
 
 def connect() -> sqlite3.Connection:
     db = sqlite3.connect(DIR / "mailbox.db", timeout=15, isolation_level=None)
@@ -136,7 +138,7 @@ def page(base: str) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version, sys_version = "Portal", ""
+    server_version, sys_version = "web", ""
     timeout = 30
 
     def send(self, code: int, html: str) -> None:
@@ -155,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
         parts = url.path.strip("/").split("/")
         key = (DIR / "rose.key").read_text().strip()
         if len(parts) not in (2, 3) or parts[0] != "rose" or len(key) < 32 or not hmac.compare_digest(parts[1].encode(), key.encode()):
-            return self.send(404, PAGE.format("<p>Nothing here.</p>"))
+            return self.send(404, NOTHING)
         base = f"/rose/{key}"
         host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
         full = f"https://{host}{base}" if host else base
@@ -168,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 said, code = f"{exc}.", 400
             return self.send(code, PAGE.format(f'<p>{escape(said)}</p><p><a href="{base}">Back to the letters</a></p>'))
-        return self.send(404, PAGE.format("<p>Nothing here.</p>"))
+        return self.send(404, NOTHING)
 
     def do_GET(self) -> None:
         if self.command == "HEAD":                      # a look at the headers never reads or sends a letter

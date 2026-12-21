@@ -44,7 +44,7 @@ class Mailbox(unittest.TestCase):
         for path in ("/", "/rose", "/rose/", "/rose/" + "x" * 40, f"/rose/{KEY[:-1]}", f"/rose/{KEY}/../x", "/rose/%6b"):
             code, text = self.ask("GET", path)
             self.assertEqual(code, 404, path)
-            self.assertNotIn("Gwyn", text)
+            self.assertNotRegex(text, "(?i)gwyn|rose|letter|noobia|chiron|portal")      # a scanner learns nothing
         self.assertEqual(self.ask("POST", "/rose/wrong/answer", "to=Gwyn&text=x")[0], 404)
         self.assertEqual(box.take()["answers"], [])
 

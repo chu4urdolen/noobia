@@ -84,12 +84,14 @@ def main() -> int:
                     state = mirror.sync_locked(args.session_id)
                 except Exception:
                     pass
+            mirror.mark_ask_dispatched()
             thread_id, events = mirror.run_turn(prompt, state.get('thread_id'), mirror.HELPER_TURN_S)
             _, review_complete = mirror.review_reply(events)
             state['thread_id'] = None if review_complete else thread_id
             state['sent'] = state.get('events', state.get('sent', 0))
             mirror.save_state(args.session_id, state)
     else:
+        mirror.mark_ask_dispatched()
         thread_id, events = mirror.run_turn(prompt, None, mirror.HELPER_TURN_S)
     _, review_complete = mirror.review_reply(events)
     for event in events:

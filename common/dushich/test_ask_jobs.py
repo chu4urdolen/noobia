@@ -24,6 +24,22 @@ class AskJobs(unittest.TestCase):
         self.assertEqual((first["id"], first["status"]), (job, "working"))
         self.assertEqual(mcp.ask_wait(job, 20, self.dir), "finished")      # he was never stopped
 
+    def test_undispatched_ask_returns_early_and_remains_collectible(self):
+        job = mcp.ask_start(
+            [sys.executable, "-c", "import time; time.sleep(2); print('finished')"], self.dir
+        )
+        notice = json.loads(mcp.ask_wait(job, 20, self.dir, queue_notice_s=0))
+        self.assertEqual((notice["id"], notice["status"]), (job, "pending"))
+        self.assertEqual(mcp.ask_wait(job, 20, self.dir), "finished")
+
+    def test_dispatched_ask_uses_normal_wait(self):
+        job = mcp.ask_start(
+            [sys.executable, "-c", "import time; time.sleep(1); print('finished')"], self.dir
+        )
+        (self.dir / f"{job}.dispatched").touch()
+        self.assertEqual(mcp.ask_wait(job, 20, self.dir, queue_notice_s=0), "finished")
+        self.assertFalse((self.dir / f"{job}.dispatched").exists())
+
     def test_failure_is_reported(self):
         job = mcp.ask_start([sys.executable, "-c", "import sys; sys.exit('no conversation')"], self.dir)
         with self.assertRaisesRegex(ValueError, "no conversation"):

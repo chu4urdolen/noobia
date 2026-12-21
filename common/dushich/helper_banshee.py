@@ -218,6 +218,7 @@ def ask(conversation_id: str, question: str) -> str:
                   + (f'Cumulative conversation summary ({conversation_id}):\n{summary}\n\n'
                      if summary else '')
                   + 'Banshee says:\n' + question)
+        shared.mark_ask_dispatched()
         thread_id, events = shared.run_turn(prompt, state.get('thread_id'), shared.HELPER_TURN_S)
         answer, review_complete = shared.review_reply(events)
         state['thread_id'] = None if review_complete else thread_id

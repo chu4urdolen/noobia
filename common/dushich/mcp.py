@@ -46,7 +46,7 @@ def tools(name: str) -> list[dict]:
     return [
         {"name": "dushich_context_status", "description": f"Check this {name} session's local Dushich handoff context.",
          "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
-        {"name": "dushich_ask", "description": f"Talk to your linked Helper Dushich in plain sentences: a question, or any work (forge-db and atlas, investigation, coding, tests, reviews, chores). He knows this {name} conversation and has his full tools on Nexus (local GPU, no cloud tokens). Waits up to 10 minutes for his answer; if he is still working then, returns an id for dushich_ask_wait while he carries on.",
+        {"name": "dushich_ask", "description": f"Talk to your linked Helper Dushich in plain sentences: a question, or any work (forge-db and atlas, investigation, coding, tests, reviews, chores). He knows this {name} conversation and has his full tools on Nexus (local GPU, no cloud tokens). Waits up to 10 minutes for his answer, or returns an id earlier if the request has not reached the inference launcher. Use dushich_ask_wait to collect the result.",
          "inputSchema": {"type": "object", "properties": {"question": TEXT}, "required": ["question"], "additionalProperties": False}},
         {"name": "dushich_ask_wait", "description": "Wait up to 10 more minutes for a dushich_ask that was still working, and return his answer when he has finished.", "inputSchema": ID_ONLY},
         {"name": "dushich_start", "description": "Start a small coding task in Dushich's separate local-GPU Codex workspace. Supply an expected changed file and an independent test. Returns a handoff ID immediately.",
@@ -91,14 +91,20 @@ def run(command: list[str], timeout: int) -> str:
 
 ASK_JOBS = Path.home() / ".codex/dushich-bridge/asks"
 ASK_WAIT_S = 600          # Tom, 2026-12-12: the asker waits up to 10 minutes; Dushich himself is never cut off
+ASK_QUEUE_NOTICE_S = 120
 ASK_RUNNER = r"""
 import json, os, subprocess, sys
 folder, job, command = sys.argv[1], sys.argv[2], sys.argv[3:]
-run = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+env = dict(os.environ, NOOBIA_HELPER_ASK_DISPATCHED=os.path.join(folder, job + ".dispatched"))
+run = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env)
 tmp = os.path.join(folder, "." + job + ".tmp")
 with open(tmp, "w") as handle:
     json.dump({"rc": run.returncode, "out": run.stdout.strip(), "err": run.stderr.strip()[-2000:]}, handle)
 os.replace(tmp, os.path.join(folder, job + ".json"))
+try:
+    os.unlink(env["NOOBIA_HELPER_ASK_DISPATCHED"])
+except FileNotFoundError:
+    pass
 """
 
 
@@ -112,16 +118,30 @@ def ask_start(command: list[str], folder: Path = None) -> str:
     return job
 
 
-def ask_wait(job: str, wait_s: float = ASK_WAIT_S, folder: Path = None) -> str:
+def ask_wait(job: str, wait_s: float = ASK_WAIT_S, folder: Path = None,
+             *, queue_notice_s: float | None = None) -> str:
     folder = folder or ASK_JOBS
     if not re.fullmatch(r"[0-9T]+-[0-9a-f]{8}", job):
         raise ValueError("unknown dushich_ask id")
-    done, end = folder / f"{job}.json", time.monotonic() + wait_s
+    done = folder / f"{job}.json"
+    launched = folder / f"{job}.dispatched"
+    started = time.monotonic()
+    end = started + wait_s
     while not done.exists():
-        if time.monotonic() >= end:
+        now = time.monotonic()
+        if queue_notice_s is not None and now >= started + queue_notice_s and not launched.exists():
+            if done.exists():
+                break
+            return json.dumps({"id": job, "status": "pending",
+                               "next": "This request has not reached the inference launcher yet. "
+                                       "It remains active; call dushich_ask_wait with this id."})
+        if now >= end:
             return json.dumps({"id": job, "status": "working",
-                               "next": "Dushich is still working; call dushich_ask_wait with this id."})
-        time.sleep(2)
+                               "next": "No answer yet; call dushich_ask_wait with this id."})
+        deadline = end
+        if queue_notice_s is not None and now < started + queue_notice_s:
+            deadline = min(deadline, started + queue_notice_s)
+        time.sleep(min(2, deadline - now))
     result = json.loads(done.read_text())
     if result["rc"]:
         raise ValueError(result["err"] or result["out"] or "Dushich could not answer")
@@ -321,7 +341,8 @@ def call(backend, name: str, args: dict) -> str:
     if name == "dushich_context_status":
         return backend.context_status(args)
     if name == "dushich_ask":
-        return ask_wait(ask_start(backend.ask_command(text(args, "question"))))
+        return ask_wait(ask_start(backend.ask_command(text(args, "question"))),
+                        queue_notice_s=ASK_QUEUE_NOTICE_S)
     if name == "dushich_ask_wait":
         return ask_wait(text(args, "id", 100))
     if name in {"dushich_explore", "dushich_explore_wait"}:

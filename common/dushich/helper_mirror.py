@@ -186,6 +186,13 @@ HELPER_CAN = ("You are Helper Dushich, with your full tools and environment on N
               "Then tell them what you did.\n\n")
 
 
+def mark_ask_dispatched() -> None:
+    """Mark the direct ask just before invoking its inference launcher."""
+    marker = os.environ.get("NOOBIA_HELPER_ASK_DISPATCHED")
+    if marker:
+        Path(marker).touch()
+
+
 def run_turn(prompt: str, thread_id: str | None, timeout: int = 180) -> tuple[str, list[dict]]:
     try:
         return _run_turn(prompt, thread_id, timeout)

@@ -677,6 +677,8 @@ case ${1:-} in
     trap "rm -f \"$scratch\"" EXIT
     previous_size=-1
     still=0
+    unfinished=
+    id_hex=$(printf "NRP/1 %s " "$request_id" | xxd -p | tr -d "\n")
     # Long replies (CAPS, SELF_TEST) arrive in many small BLE chunks; on a weak
     # link they need more than 30 s. IRIS_BLE_REPLY_S overrides (default 30).
     wait_s=${IRIS_BLE_REPLY_S:-30}
@@ -688,9 +690,13 @@ case ${1:-} in
         "$scratch" | tr -d " \\r\\n")
       response=$(printf "%s" "$hex" | xxd -r -p 2>/dev/null || true)
       (( current_size == previous_size )) && still=$((still + 1)) || still=0
-      # Replies over 500 bytes come in parts (firmware 0.8.1): after a long piece, wait longer for the next.
-      (( ${#response} >= 480 )) && need=10 || need=1
-      if [[ $response == *"NRP/1 $request_id "* ]] && (( still >= need )); then
+      # A reply of 500 bytes or more comes in parts and ends with a newline (firmware 0.8.1).
+      # Without that end it is unfinished, however long nothing more has come.
+      from_id=${hex#*"$id_hex"}
+      from_id=${from_id%%4e52502f312030204556454e5420*}    # "NRP/1 0 EVENT ": the next message
+      unfinished=
+      (( (${#id_hex} + ${#from_id}) / 2 >= 500 )) && [[ ! $from_id =~ ^(..)*0a ]] && unfinished=1
+      if [[ $response == *"NRP/1 $request_id "* && -z $unfinished ]] && (( still >= 1 )); then
         response="NRP/1 $request_id ${response#*"NRP/1 $request_id "}"
         response=${response%%"NRP/1 0 EVENT "*}  # a sensor event may follow in the same BLE chunk
         printf "%s\n" "$response"
@@ -700,6 +706,7 @@ case ${1:-} in
       previous_size=$current_size
       sleep 0.1
     done
+    [[ -z $unfinished ]] || { echo "Iris's reply stopped on the way: only its first part arrived" >&2; exit 1; }
     echo "timed out waiting for Iris reply" >&2
     exit 1
     ;;

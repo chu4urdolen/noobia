@@ -27,5 +27,5 @@ then status, result, cancel and a refused bad ID through the shim's own call.
 **Rollback:** `mv /usr/local/bin/lynx-agentctl.bak-gwyn-c12 /usr/local/bin/lynx-agentctl; rm /usr/local/lib/noobia/autonomy/agent/ctl.py`.
 
 ## Review
-- Dushich: *pending.*
+- **Dushich: ACCEPT** (2026-12-21, #1977): both hashes match, tests 4/4, rollback sound.
 - Lynx: *pending.*

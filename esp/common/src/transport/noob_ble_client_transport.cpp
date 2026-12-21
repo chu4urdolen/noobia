@@ -1,5 +1,6 @@
 #if defined(ESP32) && !defined(NOOB_USE_NIMBLE)
 #include "transport/noob_ble_client_transport.h"
+#include "noob_ble_parts.h"
 #include <BLEDevice.h>
 #include <BLEScan.h>
 #include <Preferences.h>
@@ -113,12 +114,9 @@ bool BleClientTransport::receive(String &message) {
 }
 void BleClientTransport::send(const String &message) {
   maintainConnection();
-  // A GATT value holds at most 512 bytes: longer replies go in consecutive parts (Principle 11).
-  constexpr size_t PART = 500;
-  const size_t length = message.length();
-  for (size_t sent = 0; sent < length && connected(); sent += PART)
-    uplink_->writeValue(reinterpret_cast<uint8_t *>(const_cast<char *>(message.c_str())) + sent,
-                        min(PART, length - sent), true);
+  BleParts::send(message.c_str(), message.length(), [this](const uint8_t *bytes, size_t length) {
+    return connected() && uplink_->writeValue(const_cast<uint8_t *>(bytes), length, true);
+  });
 }
 bool BleClientTransport::connected() const {
   return client_ && client_->isConnected() && downlink_ && uplink_;

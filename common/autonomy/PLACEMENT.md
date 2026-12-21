@@ -89,7 +89,7 @@ Audit by Gwyn, 2026-12-12, of `lynx/senses/`. The target is a new
 | C8 | `senses/wifi/` | `iw` signal, `/sys/class/net/*/carrier` | the `lynx-status` read. **Written 2026-12-21:** `common/autonomy/senses/wifi.py`, proven read-only on Argus (wlan0 -39 dBm) |
 | C9 | `senses/power/` | thermal zones in `/sys/class/thermal` | battery and gauge (`lynx-status`). **Written 2026-12-21:** `common/autonomy/senses/thermal.py`, proven read-only on Argus (cpu-thermal 45.2 C) |
 | C10 | `senses/bluetooth/` | BlueZ discovery | none: `lynx-netintel` is only named in a comment. **Written 2026-12-21:** `common/autonomy/senses/bluetooth.py`, proven read-only on Argus (BlueZ answers, adapter powered) |
-| C11 | `tools/dns/lynx_dns_trial.sh`, `lynx-unbound-dot.conf` | A private unbound instance proves DoT sockets through `/proc` without changing the system resolver; the check uses POSIX shell and awk | trial state path, upstreams and ports move to `noob.json`; prove on Argus first. **Waits for Aria** (her DNS work, LNX-85) |
+| C11 | `tools/dns/lynx_dns_trial.sh`, `lynx-unbound-dot.conf` | `common/autonomy/dns/trial.py` starts a private Unbound instance and checks its DoT sockets through `/proc` | Trial state, upstreams and ports come from `noob.json`. The original Lynx proof packet keeps its pinned sources. |
 | C12 | `tools/agent/` shims and `lynx_agentctl.py` | The agent engine already lives in `common/autonomy/agent/`; its launcher and queue submit/status/result/cancel interface apply to every Noob | OpenRC service control, Lynx service names, paths and device tools. **Written 2026-12-21:** `common/autonomy/agent/ctl.py` (openrc or systemd, paths from the environment); a submitted prompt is read whole (her installed `lynx-agentctl` still cuts at 8001 characters; her shim comes with her packet). Not proven on Argus: he has no agent queue; Lynx switches in a packet |
 | C13 | `tools/config_snapshot/lynx_config_snapshot.py` | Named-path snapshots, hash diffs and restore drills work on any Linux host with Python | her path list, backup store and contact route move to configuration; prove on Argus first. **Written 2026-12-21:** `common/config_snapshot/` (`noobia-config-snapshot PROFILE`), proven on Argus (snapshot, diff, drill) and matching Lynx's 134 files read-only; her timer switches in a reviewed step |
 
@@ -98,6 +98,15 @@ hearing and cell (her phone hardware and modem).
 
 The rule-5 audit is complete. C11-C13 describe source placement; moving code
 and changing installed services remain separate, reviewed work.
+
+For C11, use a v2 `noob.json` with a `dns_trial` object. Set `state` to a
+private directory the operator owns, `listen_port` to a free high port
+(default 1053), and `upstreams` to objects with `address` and `tls_name`.
+`upstream_port` defaults to 853 and `duration` to 120 seconds. Run
+`python3 common/autonomy/dns/trial.py enable --config PATH` as an
+unprivileged user with Unbound, `unbound-checkconf` and `dig` available.
+Use `status` to check the trial or `disable` to end it early. The proof
+queries its loopback listener directly and leaves the system resolver alone.
 
 **Order.** A common sense is written once, proven first on Argus (his Watcher
 stage 1, `WATCHER-OF-NOOBIA.md`), then Lynx switches to it in a packet with

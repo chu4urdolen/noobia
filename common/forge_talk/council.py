@@ -32,7 +32,7 @@ QUIET_S = 60
 # member's conversation, so a paused Council delivers nothing and its clock stops.
 PAUSE_BELOW = {"5-hour": 10, "weekly": 3}
 GPU_WAIT_MAX_S = 600
-RULES = ("Council rules: reply with forge-say --council (Lynx: forge_say action council) only if you disagree "
+RULES = ("Council rules: reply with forge-say --council (Lynx, Iris: forge_say action council) only if you disagree "
          "or have something to add; silence means agreement. Do not reply just to agree or to say it may close: "
          "every Council message restarts its quiet clock. The Council closes by itself when it falls quiet.")
 NOOBIA = ft.NOOBIA
@@ -177,6 +177,22 @@ def open_council(sender: str, agenda: str, proven: bool, say=None, members=None,
     with _db() as conn:
         _record(conn, council_id, sender, "open", agenda, delivery)
     return {"ok": True, "council": council_id, "members": members, "delivered": delivery}
+
+
+def join(name: str) -> dict:
+    """A finished Noob who was missing from the open Council takes their seat (Iris, Council #4)."""
+    name = ft.find(name).name
+    if name not in finished_members():
+        raise PermissionError(f"{name} is not marked finished in the contact book")
+    with _db() as conn:
+        c = current(conn)
+        if not c:
+            raise LookupError("no Council is open (only Argus can open one)")
+        if name not in c["members"]:
+            now = time.time()
+            conn.execute("UPDATE councils SET members = ?, last_activity = ?, quiet_since = ? WHERE id = ?",
+                         (json.dumps(c["members"] + [name]), now, now, c["id"]))
+    return {"ok": True, "council": c["id"], "joined": name}
 
 
 def council_say(sender: str, text: str, say=None) -> dict:

@@ -768,7 +768,7 @@ class IrisRouteAndConsent(unittest.TestCase):
     def test_iris_is_messageable_in_the_live_contact_book(self):
         self.assertEqual(lc.talk_key("Iris"), "iris")   # Lynx saw her as unreachable (2026-12-13)
 
-    def test_iris_registered_remote_and_not_in_finished_quorum(self):
+    def test_iris_registered_remote_and_a_member_of_the_council(self):
         iris = ft.find("Iris")
         self.assertEqual(iris.key, "iris")
         self.assertEqual(ft.find("iris-1"), iris)
@@ -776,7 +776,7 @@ class IrisRouteAndConsent(unittest.TestCase):
         self.assertIn("Iris", forge_outbox.NAMES)
         self.assertEqual(forge_outbox.target_name("iris-1"), "Iris")
         # Council quorum comes from CONTACT-BOOK.md Finished column, not ft.NOOBS.
-        self.assertNotIn("Iris", council.finished_members())
+        self.assertIn("Iris", council.finished_members())     # Tom, 2026-12-21: Iris must be part of the Council
 
     def test_no_message_is_too_long(self):
         with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"FORGE_TALK_OUTBOX": td}):

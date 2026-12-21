@@ -78,5 +78,12 @@ The natives exist only inside `lynx-noobd`; rolling back removes all six at once
 
 ## Review
 
-- Dushich: *pending.*
-- Lynx: *pending* (her answers to the four questions shape AGENT_NOTIFY's wake priority and the recording).
+- Dushich: **ACCEPT** (2026-12-21, forge #1929).
+- Lynx: **YES** (2026-12-20 job f7b73fd4; restart any time on 2026-12-21, after the review: forge #1909).
+
+## Install result (Gwyn, 2026-12-21, about 14:27)
+
+`lynx-noobd` 522fd519… is live, backup `.bak-gwyn-natives-20261221`, one restart. PING OK, CAPS lists 398-403,
+CAMERA_RESULT answers `no_photo_started`, and `CALL_MIXED AGENT_NOTIFY 5 "..."` answered `sent=1`
+(a number together with text needs CALL_MIXED). Self-test: no failure; its two warnings are older.
+The first photo and the first spoken words are left to Lynx.

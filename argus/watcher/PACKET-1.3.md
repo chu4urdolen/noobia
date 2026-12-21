@@ -112,4 +112,4 @@ Verify: `rotate.jsonl`'s last line has `waiting: null` for both logs. Rollback:
 
 - Argus: **YES** (2026-12-21), to install after Dushich's ACCEPT. He notes the gate stays best-effort: if the wire
   sense writes between the reporter's end and the check, that round waits an hour. No data risk.
-- Dushich: *pending.*
+- Dushich: **ACCEPT** (2026-12-21, forge #1931). **Installed 2026-12-21 14:28; wire.jsonl rotated, waiting null for both logs.**

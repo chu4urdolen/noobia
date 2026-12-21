@@ -48,4 +48,5 @@ Rollback: `packet_apply.py --state /noobia/argus/data/packets rollback watcher-1
 
 - Argus: YES on `50736b80`, the whole commit, Nexus side included (2026-12-21). He asked for 12 h instead of 2 and a
   better sentence for "ahead"; **YES on those bytes**, `a6c354a3`, the whole change (2026-12-21).
-- Dushich: *pending.*
+- Dushich: **ACCEPT** (2026-12-21, #2002), the whole change. **Installed on Argus's Pi 2026-12-21 17:29**; first run clean, on the
+  fallback until `noobia-forge-presence.service` is restarted on Nexus.

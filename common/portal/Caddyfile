@@ -1,9 +1,10 @@
-# Noobia portal. No domain name yet, so the certificate is for the address itself (Let's Encrypt, renewed every few days).
+# Chiron, Noobia's portal. No domain of our own yet: the provider's name for the server, and the bare address
+# (Let's Encrypt, each with its own certificate). Dot's browser does not accept a certificate for a bare address (2026-12-21).
 {
 	admin off
 	default_sni 62.83.195.34
 }
-https://62.83.195.34 {
+https://v2202612486526583593.supersrv.de, https://62.83.195.34 {
 	tls {
 		issuer acme {
 			profile shortlived

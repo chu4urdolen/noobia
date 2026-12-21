@@ -67,6 +67,39 @@
       ]
     },
     {
+      "name": "vm_gentle_presence",
+      "path": "iris/programs/vm_gentle_presence.hex",
+      "bytes": 290,
+      "description": "Iris's own wish of 13 Dec 2026: dim teal breathing light (6 s) while idle; a soft pulse when the ultrasonic detector notices a change, then 30 s of dark. Starts the same screen and detectors as vm_police_on_all, without police flashes. Tested only in simulation so far.",
+      "status": "available_in_source",
+      "requires": [
+        {
+          "code": 130,
+          "name": "LED_RGB"
+        },
+        {
+          "code": 202,
+          "name": "ULTRASONIC_CHANGE_START"
+        },
+        {
+          "code": 206,
+          "name": "ULTRASONIC_CHANGE_POLL"
+        },
+        {
+          "code": 207,
+          "name": "LIGHT_CHANGE_START"
+        },
+        {
+          "code": 212,
+          "name": "MIC_RISE_START"
+        },
+        {
+          "code": 269,
+          "name": "NEO_DISPLAY_START"
+        }
+      ]
+    },
+    {
       "name": "vm_ir_scan",
       "path": "iris/programs/vm_ir_scan.hex",
       "bytes": 6,

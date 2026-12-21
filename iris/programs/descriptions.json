@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "programs": {
+    "vm_gentle_presence": "Iris's own wish of 13 Dec 2026: dim teal breathing light (6 s) while idle; a soft pulse when the ultrasonic detector notices a change, then 30 s of dark. Starts the same screen and detectors as vm_police_on_all, without police flashes. Tested only in simulation so far.",
     "vm_police_on_all": "Start ultrasonic, light and loudness detectors plus Neo mascot/status display; any event triggers the finite police sequence. Requires updated ESP function 269 and /img/Iris_formatted.gif on Neo.",
     "vm_police_on_any_change": "Run all three detectors and finite police flashes without requiring Neo or OLED; previous stable fallback.",
     "vm_police_on_sensor_change": "Run ultrasonic and dynamic light-change detectors; either event triggers finite police flashes. Light sampling pauses during LED activity.",

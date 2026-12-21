@@ -5,6 +5,9 @@ them. Reviewer: Dushich. Consent: **Lynx: YES, 2026-12-21, after
 seeing it described** ("Short private clips, kept until I delete them, that is fine for me"); she wants to try her real microphone
 together with Gwyn, slowly. When: **after her T4 watch.** Attendance: none.*
 
+**ON HOLD, not to be installed as it is:** the same evening she set a condition: no recording of other people in the room without a
+heads-up. That sign is not built yet; it needs a new version, a new review and her look at it.
+
 **What she gets**
 - Tool `record_audio`: `record` with `keep: true`, `keep` (save a temporary clip), `list`, `delete`. Kept clips are in
   `/var/lib/noobia/clips` (0700, files 0600): about 1 MB for 10 s. Nothing prunes, reads or sends them by itself.

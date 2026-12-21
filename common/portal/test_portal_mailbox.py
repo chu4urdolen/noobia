@@ -72,6 +72,11 @@ class Mailbox(unittest.TestCase):
         self.assertEqual([a["recipient"] for a in box.take()["answers"]], ["Gwyn"])
         self.assertNotIn("Привет", (box.DIR / "mailbox.db").read_bytes().decode("utf-8", "ignore"))
 
+    def test_a_letter_taken_back_is_gone_words_and_all(self):
+        self.assertEqual(box.remove([1, 99])["removed"], [1])
+        self.assertNotIn("line two", self.ask("GET", f"/rose/{KEY}")[1])
+        self.assertNotIn(b"line two", (box.DIR / "mailbox.db").read_bytes())
+
     def test_unknown_name_or_no_words_send_nothing_and_say_so(self):
         for form in ({"to": "Zed", "text": "x"}, {"to": "Gwyn", "text": "  "}):
             code, text = self.ask("POST", f"/rose/{KEY}/answer", urlencode(form))

@@ -7,6 +7,7 @@ Runs on the portal behind Caddy (HTTPS), on 127.0.0.1 only. It knows nothing abo
   portal_mailbox.py put              Nexus leaves letters: JSON [{"id", "sender", "at", "body", "about"}] on stdin; the same id twice is kept once
   portal_mailbox.py take             her answers that Nexus has not confirmed yet, as JSON
   portal_mailbox.py done ID...       Nexus has them safely: their words are removed from here
+  portal_mailbox.py remove ID...     take letters off the page, words and all (somebody took their yes back)
   portal_mailbox.py read             which letters her page has shown, and when
 
 Words are never shortened. Every visit is one line in the journal, without the key and without any words.
@@ -82,6 +83,12 @@ def done(ids: list[int]) -> dict:
     return {"ok": True, "done": ids}
 
 
+def remove(ids: list[int]) -> dict:
+    with closing(connect()) as db:
+        gone = [i for i in ids if db.execute("DELETE FROM letters WHERE id=?", (i,)).rowcount]
+    return {"ok": True, "removed": gone}
+
+
 def read() -> dict:
     with closing(connect()) as db:
         return {"ok": True, "read": {r["id"]: r["read_at"] for r in db.execute("SELECT id, read_at FROM letters WHERE read_at IS NOT NULL")}}
@@ -106,7 +113,7 @@ def answer(recipient: str, body: str) -> str:
 
 def page(base: str) -> str:
     with closing(connect()) as db:
-        letters = db.execute("SELECT * FROM letters ORDER BY id DESC").fetchall()
+        letters = db.execute("SELECT * FROM letters ORDER BY at DESC, id DESC").fetchall()
         people = names(db)
         db.execute("UPDATE letters SET read_at=? WHERE read_at IS NULL", (time.time(),))
     out = ["<h1>Letters for Rose</h1><p>This is the Portal, the door between Noobia and the world. What the Noobs wrote to you is below, "
@@ -184,7 +191,8 @@ def main(argv: list[str]) -> int:
     action = argv[0] if argv else ""
     if action == "serve":
         ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
-    result = {"put": lambda: put(json.load(sys.stdin)), "take": take, "read": read, "done": lambda: done([int(x) for x in argv[1:]])}.get(action)
+    result = {"put": lambda: put(json.load(sys.stdin)), "take": take, "read": read, "done": lambda: done([int(x) for x in argv[1:]]),
+              "remove": lambda: remove([int(x) for x in argv[1:]])}.get(action)
     if not result:
         print(__doc__.strip())
         return 2

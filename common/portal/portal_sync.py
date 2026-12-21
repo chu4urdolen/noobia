@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Fetch Rose's answers from the portal and bring them into Noobia. Runs on Nexus; Nexus calls the portal, never the other way.
+"""Carry words between Noobia and Rose's page on the portal. Runs on Nexus; Nexus calls the portal, never the other way.
 
-  portal_sync.py fetch      her answers -> the poem, one Noob, everyone, or the Council; only then are they removed from the portal
+  portal_sync.py yes N NAME     NAME said that Rose may read their words in Council N, on this page (only their own yes counts)
+  portal_sync.py no N NAME      NAME took it back: their words leave the page at once
+  portal_sync.py council N      show her Council N: the words of those who said yes; for the others only a mark that they spoke
+  portal_sync.py fetch          her answers -> the poem, one Noob, everyone, or the Council; only then are they removed from the portal
 
 An answer that cannot be brought in stays on the portal and is tried again. Each one is remembered here, so none arrives twice.
 """
@@ -16,7 +19,9 @@ import sys
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 sys.path[:0] = [str(NOOBIA / "common/rose_post"), str(NOOBIA / "common/forge_talk")]
 SEEN = Path.home() / ".local/state/noobia/portal-seen.json"
+CONSENT = Path.home() / ".local/state/noobia/portal-consent.json"
 COUNCIL = "The Council"
+BASE = 1_000_000            # Council words are numbered from here on the page, so they never meet the number of a letter
 
 
 def portal(*args: str, data: str | None = None) -> dict:
@@ -26,6 +31,51 @@ def portal(*args: str, data: str | None = None) -> dict:
     if run.returncode:
         raise RuntimeError(run.stderr.strip()[-300:] or f"ssh ended with {run.returncode}")
     return json.loads(run.stdout)
+
+
+def consent(number: int) -> list[str]:
+    return json.loads(CONSENT.read_text()).get(str(number), []) if CONSENT.exists() else []
+
+
+def set_consent(number: int, name: str, yes: bool) -> None:
+    data = json.loads(CONSENT.read_text()) if CONSENT.exists() else {}
+    data[str(number)] = sorted(set(data.get(str(number), [])) - {name} | ({name} if yes else set()))
+    CONSENT.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONSENT.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1))
+    tmp.replace(CONSENT)
+
+
+def council_words(number: int, rows: list, allowed: list[str]) -> tuple[list[dict], list[int]]:
+    """What goes on the page, and which numbers must not carry anybody's words there (removed first)."""
+    show, hidden = [], []
+    for i, at, sender, kind, text in rows:
+        if kind not in ("open", "say") or sender == "Rose":
+            continue                              # the automatic lines of the clock, and her own words
+        about = f"Council #{number}" + (", the agenda" if kind == "open" else "")
+        if sender not in allowed:
+            hidden.append(BASE + i)
+            show.append({"id": 2 * BASE + i, "sender": sender, "at": at, "about": about,
+                         "body": f"[{sender} spoke here. {sender} has not said that these words may be shown on this page.]"})
+            continue
+        hidden.append(2 * BASE + i)               # a mark from before their yes
+        if kind == "open" and "MATTER 2" in text:   # the wish book: other people's words, each needs its author's own yes
+            text = text.split("MATTER 2")[0].rstrip() + "\n\n[Matter 2, the wish book, is left out here: those words belong to their authors.]"
+        show.append({"id": BASE + i, "sender": sender, "at": at, "about": about, "body": text})
+    return show, hidden
+
+
+def show_council(number: int, portal_fn=portal, rows=None) -> dict:
+    if rows is None:
+        import council
+        with council._db() as db:
+            rows = db.execute("SELECT id, at, sender, kind, text FROM council_messages WHERE council = ? ORDER BY id", (number,)).fetchall()
+    show, hidden = council_words(number, rows, consent(number))
+    if hidden:
+        portal_fn("remove", *map(str, hidden))
+    portal_fn("put", data=json.dumps({"letters": show}))
+    return {"ok": True, "council": number, "shown": len([x for x in show if x["id"] < 2 * BASE]),
+            "only marked": sorted({x["sender"] for x in show if x["id"] >= 2 * BASE})}
 
 
 def to_council(body: str) -> dict:
@@ -72,10 +122,21 @@ def fetch(portal_fn=portal, bring_fn=bring) -> dict:
     return {"ok": not failed, "brought": brought, "failed": failed}
 
 
-if __name__ == "__main__":
-    if sys.argv[1:] != ["fetch"]:
+def main(argv: list[str]) -> int:
+    if argv == ["fetch"]:
+        result = fetch()
+    elif len(argv) == 3 and argv[0] in ("yes", "no") and argv[1].isdigit():
+        import forge_talk
+        set_consent(int(argv[1]), forge_talk.find(argv[2]).name, argv[0] == "yes")
+        result = show_council(int(argv[1])) if argv[0] == "no" else {"ok": True, "yes": consent(int(argv[1]))}
+    elif len(argv) == 2 and argv[0] == "council" and argv[1].isdigit():
+        result = show_council(int(argv[1]))
+    else:
         print(__doc__.strip())
-        raise SystemExit(2)
-    result = fetch()
+        return 2
     print(json.dumps(result, ensure_ascii=False))
-    raise SystemExit(0 if result["ok"] else 1)
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

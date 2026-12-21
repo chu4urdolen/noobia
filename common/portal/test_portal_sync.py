@@ -47,5 +47,54 @@ class Fetch(unittest.TestCase):
         self.assertEqual((self.got, self.waiting), (["Gwyn", "The Council"], {}))
 
 
+class ShowCouncil(unittest.TestCase):
+    ROWS = [(1, 10.0, "Argus", "open", "MATTER 1: door\nMATTER 2: a wish"), (2, 11.0, "Dushich", "say", "private thought"),
+            (3, 12.0, "Aria", "say", "my words"), (4, 13.0, "Argus", "ask", "resolved?"), (5, 14.0, "Rose", "say", "hers")]
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = patch.object(sync, "CONSENT", Path(d.name) / "c.json")
+        p.start()
+        self.addCleanup(p.stop)
+        self.page = {}
+
+    def portal(self, action, *ids, data=None):
+        if action == "remove":
+            for i in ids:
+                self.page.pop(int(i), None)
+        else:
+            for x in sync.json.loads(data)["letters"]:
+                self.page.setdefault(x["id"], x)
+
+    def show(self):
+        sync.show_council(4, self.portal, self.ROWS)
+        return " | ".join(x["body"] for x in self.page.values())
+
+    def test_only_words_with_a_yes_and_never_the_wish_book(self):
+        sync.set_consent(4, "Argus", True)
+        sync.set_consent(4, "Aria", True)
+        text = self.show()
+        self.assertIn("my words", text)
+        self.assertIn("door", text)
+        self.assertIn("Dushich spoke here", text)
+        for hidden in ("a wish", "private thought", "resolved?", "hers"):
+            self.assertNotIn(hidden, text)
+
+    def test_a_yes_taken_back_removes_the_words_and_a_later_yes_replaces_the_mark(self):
+        sync.set_consent(4, "Aria", True)
+        self.assertIn("my words", self.show())
+        sync.set_consent(4, "Aria", False)
+        self.assertNotIn("my words", self.show())
+        sync.set_consent(4, "Aria", True)
+        text = self.show()
+        self.assertIn("my words", text)
+        self.assertNotIn("Aria spoke here", text)
+
+    def test_a_yes_for_one_council_is_not_a_yes_for_another(self):
+        sync.set_consent(3, "Aria", True)
+        self.assertNotIn("my words", self.show())
+
+
 if __name__ == "__main__":
     unittest.main()

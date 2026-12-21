@@ -135,16 +135,45 @@ class GpuArbiterTest(unittest.TestCase):
         tl.join(timeout=3.0)
         self.assertEqual(order, ["high1", "high2", "low"])
 
-    def test_default_secondary_queue_runs_immediately_when_priority_empty(self):
+    def test_default_secondary_queue_waits_after_priority_not_after_low(self):
         arb = proxy.GpuArbiter()
-        self.assertEqual(arb.low_idle_wait_s, 0.0)
-        with arb.acquire("high"):
-            pass
+        self.assertEqual(arb.low_idle_wait_s, 0.5)
+
+        # Idle arbiter or back-to-back low turns incur zero grace delay.
         t0 = time.monotonic()
         with arb.acquire("low"):
-            waited = time.monotonic() - t0
             self.assertEqual(arb.status()["holder"], "low")
-        self.assertLess(waited, 0.1)
+        with arb.acquire("low"):
+            waited_after_low = time.monotonic() - t0
+            self.assertEqual(arb.status()["holder"], "low")
+        self.assertLess(waited_after_low, 0.1)
+
+        # After a Lynx turn, low waits the 0.5s quiet grace so multi-round tool turns stay seamless.
+        with arb.acquire("lynx"):
+            pass
+        t1 = time.monotonic()
+        with arb.acquire("low"):
+            waited_after_lynx = time.monotonic() - t1
+            self.assertEqual(arb.status()["holder"], "low")
+        self.assertGreaterEqual(waited_after_lynx, 0.45)
+
+    def test_lynx_arriving_during_default_post_lynx_grace_goes_first(self):
+        arb = proxy.GpuArbiter()
+        order: list[str] = []
+        with arb.acquire("lynx"):
+            order.append("lynx1")
+
+        def low():
+            with arb.acquire("low"):
+                order.append("low")
+
+        tl = threading.Thread(target=low)
+        tl.start()
+        time.sleep(0.1)  # low is inside the 0.5s post-Lynx quiet grace
+        with arb.acquire("lynx"):
+            order.append("lynx2")
+        tl.join(timeout=3.0)
+        self.assertEqual(order, ["lynx1", "lynx2", "low"])
 
     def test_ticket_preempts_secondary_and_redeems_without_waiting(self):
         arb = proxy.GpuArbiter(low_idle_wait_s=0.0)

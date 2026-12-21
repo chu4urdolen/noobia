@@ -34,7 +34,7 @@ KEY_FILE = Path("/home/aria/.config/noobia/gpt-oss-20b.api-key")
 ALLOWED_POST = {"/v1/chat/completions", "/v1/responses", "/v1/embeddings"}
 GPU_INFERENCE_PATHS = {"/v1/chat/completions", "/v1/responses", "/api/chat", "/api/generate"}
 MAX_BODY = 16 * 1024 * 1024
-LOW_PRIORITY_IDLE_WAIT_S = 0.0
+LOW_PRIORITY_IDLE_WAIT_S = 0.5
 DEFAULT_TICKET_TTL_S = 30.0
 CLIENT_DISCONNECT_POLL_S = 0.25
 
@@ -166,14 +166,19 @@ class GpuArbiter:
         self._high_waiting = 0
         self._low_waiting = 0
         self._last_free_at = self._clock() - self.low_idle_wait_s
+        self._last_priority_free_at = self._last_free_at
 
     def _expire_stale_ticket_locked(self) -> None:
         if self._ticket is not None and self._clock() >= self._ticket_expires:
+            prev_holder = self._holder
             self._busy = False
             self._holder = None
             self._ticket = None
             self._ticket_expires = 0.0
-            self._last_free_at = self._clock()
+            now = self._clock()
+            self._last_free_at = now
+            if prev_holder in ("lynx", "high"):
+                self._last_priority_free_at = now
             self._cond.notify_all()
 
     def _wait_for_slot_locked(self, priority: str) -> None:
@@ -215,7 +220,7 @@ class GpuArbiter:
                             break
                         timeout = max(0.01, self._ticket_expires - self._clock()) if self._ticket else None
                         self._cond.wait(timeout=timeout)
-                    remaining = self.low_idle_wait_s - (self._clock() - self._last_free_at)
+                    remaining = self.low_idle_wait_s - (self._clock() - self._last_priority_free_at)
                     if remaining <= 0:
                         break
                     self._cond.wait(timeout=remaining)
@@ -226,11 +231,15 @@ class GpuArbiter:
             self._slot_gen += 1
 
     def _release_locked(self) -> None:
+        prev_holder = self._holder
         self._busy = False
         self._holder = None
         self._ticket = None
         self._ticket_expires = 0.0
-        self._last_free_at = self._clock()
+        now = self._clock()
+        self._last_free_at = now
+        if prev_holder in ("lynx", "high"):
+            self._last_priority_free_at = now
         self._cond.notify_all()
 
     def reserve_ticket(self, priority: str = "high", ttl_s: float = DEFAULT_TICKET_TTL_S) -> str:

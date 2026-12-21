@@ -22,6 +22,7 @@ without any markup. Then, only as far as they exist: unfinished work, decisions 
 to look at (Forge note numbers, ledger dates). Answer with the handoff only and start no new work."""
 CODEX = Path.home() / ".local/bin/codex"
 FORGE_TALK_STATE = Path.home() / ".local/state/noobia/forge-talk"
+PROMISES = NOOBIA / "archive/promises"          # argus/PROMISES-LEDGER.md; the rest of the archive stays read-only
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 # Local Qwen serves one request at a time and can queue behind Lynx for many minutes, so a long
 # turn is normal. The bridge on Nexus (argus_bridge.py) waits a little longer than this.
@@ -108,15 +109,21 @@ def new_conversation():
         return {"closed": True, "n": number, "title": title, "handoff": bool(handoff), "problem": problem}
 
 
+def writable():
+    """Folders outside his workspace where Argus may write: his Forge outbox and his promises ledger."""
+    return [arg for folder in (FORGE_TALK_STATE, PROMISES) if folder.is_dir()
+            for arg in ("--add-dir", str(folder))]
+
+
 def run_turn(session, message):
     """One Codex turn; returns the session id and Argus's reply."""
     if session:
-        command = [str(CODEX), "exec", "-s", "workspace-write", "--add-dir", str(FORGE_TALK_STATE),
+        command = [str(CODEX), "exec", "-s", "workspace-write", *writable(),
                    "resume", "--json", "--skip-git-repo-check",
                    session, "-"]
     else:
         command = [str(CODEX), "exec", "--json", "--skip-git-repo-check", "-s", "workspace-write",
-                   "--add-dir", str(FORGE_TALK_STATE),
+                   *writable(),
                    "-c", 'approval_policy="never"', "-C", str(NOOBIA / "argus"), "-"]
     try:
         run = subprocess.run(command, input=message, text=True, capture_output=True,

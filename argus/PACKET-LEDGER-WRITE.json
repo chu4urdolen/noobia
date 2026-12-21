@@ -1,0 +1,10 @@
+{
+ "packet": "argus-ledger-write",
+ "files": [
+  {
+   "path": "argus/tools/argus_web_chat.py",
+   "sha256": "1cdda7195ca299094817d1ddf8aa1b47cbcff660b531355901e79e99d7c00e63",
+   "mode": "0664"
+  }
+ ]
+}

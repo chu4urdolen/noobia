@@ -105,3 +105,10 @@ written yet, and comes after this schema is settled.
 3. A promise to Tom counts: record promiser and promisee explicitly, with "tom" allowed.
    What is never recorded: a promise whose only source is a private journal entry without
    its author's permission (`source.permission`).
+
+## Writing to it
+
+Live since 2026-12-21 with its first two promises, both kept. Argus's page chat runs in a sandbox that could not write
+to `/noobia/archive`, so he could not add a line himself. `argus/PACKET-LEDGER-WRITE.json` opens
+`/noobia/archive/promises` to that chat, and nothing else of the archive (tried on his Pi with `codex sandbox`,
+2026-12-21: the ledger writable, `events/` still read-only). Append only; `packet-apply rollback argus-ledger-write` undoes it.

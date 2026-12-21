@@ -46,7 +46,8 @@ and removes them at exit. No connection is made to Chiron or Lynx. The
 inference listener in this test is a stand-in. The Forge listener, queue,
 credential checks, and deduplication code are real, with a stub for final
 Forge deliveries. Verify the final PASS line for blocked routes, wrong
-credentials, delivery and deduplication, boot opt-in, switch-off,
+credentials, rejection of Rose letters and letter-routing commands,
+delivery and deduplication, boot opt-in, switch-off,
 temporary link outage, a full relay interface reset (up to 60 seconds
 with active traffic), and access revocation.
 
@@ -107,8 +108,8 @@ Forge presence service if their configuration changed.
 | File | Mode | SHA-256 |
 | --- | --- | --- |
 | `chiron.nft` | 0664 | `a53e65203a8a7c7cb0cebd27bf4a03d92840fe6b616a42acaf9ed009136bd37c` |
-| `forge_lane.py` | 0664 | `1b9726c9d28ae946b04c7b4b6dc288856ff98ebf9ede40d6d311728f25d3cb72` |
+| `forge_lane.py` | 0664 | `f3aa8dcde9851e031e7eb8c55b5c307939a77ccaf6cacebd3a5832160deb94d9` |
 | `forge_pull.py` | 0664 | `5bcaf243916ce32f2e138139097e72a87d76004817e150fdf119a2871fc56ad8` |
 | `lark-door` | 0755 | `c810f70443a63c029f77fb91dc1e0d3b1416d44eaffc16baff293a89ed9248be` |
 | `peer.nft` | 0664 | `b7fdf0a30327dc4f0b2221e7778bc89fbf0bf45037e64c5bea98360425a9056b` |
-| `test_namespace.sh` | 0755 | `8cac231ff3095640fe65035d8f8cf836615cfde3ca9d322590692f7a4605364c` |
+| `test_namespace.sh` | 0755 | `88f507c60b2e6255470bd621bb10ffd37127c13f58890e788369138f3c369c71` |

@@ -67,7 +67,7 @@ def submit(item):
         raise ValueError("invalid outbox ID")
     if item.get("mode") != "say" or target not in (
         "Aria", "Banshee", "Gwyn", "Dushich", "Argus", "Iris"
-    ) or not isinstance(body, str) or not body.strip() or re.match(r"\s*\[to rose\]", body, re.I):
+    ) or not isinstance(body, str) or not body.strip() or re.match(r"\s*\[(?:to rose|my letters)\]", body, re.I):
         raise ValueError("only direct Forge messages to other residents use this lane")
     if type(created) not in (int, float) or not 0 < created <= time.time() + 60:
         raise ValueError("invalid creation time")

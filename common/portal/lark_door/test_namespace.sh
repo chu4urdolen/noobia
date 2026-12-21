@@ -174,9 +174,21 @@ for _ in range(2):
     forge_pull.pull(base, key, queue)
     assert not outgoing.exists()
 assert (scratch / "outbound").read_text().splitlines() == ["Lynx Gwyn lab message"]
-outgoing.write_text(json.dumps(dict(message, to="Rose")))
-forge_pull.pull(base, key, queue)
-assert outgoing.is_file()
+blocked = [
+    dict(message, to="Rose"),
+    dict(message, message="[To Rose] letter"),
+    dict(message, message="[My letters]"),
+    dict(message, message="[My letters] through Chiron"),
+    dict(message, message="  [mY LeTtErS] through Tom"),
+]
+for index, item in enumerate(blocked):
+    item["id"] = f"20261221T190000-{index:08x}"
+    pending = outgoing.with_name(item["id"] + ".json")
+    pending.write_text(json.dumps(item))
+    forge_pull.pull(base, key, queue)
+    assert pending.is_file()
+    pending.unlink()
+assert (scratch / "outbound").read_text().splitlines() == ["Lynx Gwyn lab message"]
 (scratch / "forge.key").unlink()
 try:
     forge_pull.pull(base, key, queue)
@@ -216,4 +228,4 @@ door "$lynx" lynx off
 door "$nexus" nexus off
 if ip -n "$lynx" route show | grep -q '10\.77\.'; then exit 1; fi
 if ip -n "$nexus" route show | grep -q '10\.77\.'; then exit 1; fi
-echo "PASS: authenticated Forge pull and ACK, credential revocation, inference route, blocked port, stranger packet, boot opt-in, switch-off, relay loss, WireGuard revocation and cleanup"
+echo "PASS: authenticated Forge pull and ACK, credential revocation, letter command rejection, inference route, blocked port, stranger packet, boot opt-in, switch-off, relay loss, WireGuard revocation and cleanup"

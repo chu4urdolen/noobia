@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -69,6 +70,59 @@ class AskJobs(unittest.TestCase):
 
     def test_unknown_place_never_costs_the_answer(self):
         self.assertEqual(mcp.ask_place("20260101T000000-00000000", self.dir), "")
+
+    def runner(self, job):
+        """A stand-in for the helper: waits its turn, claims the ask, then 'thinks'."""
+        return [sys.executable, "-c", "import sys,time; sys.path.insert(0, %r); import helper_mirror as h; time.sleep(1.5); "
+                "h.mark_ask_dispatched(); open(%r, 'w').close(); time.sleep(1); print('finished')"
+                % (str(Path(__file__).resolve().parent), str(self.dir / job))]
+
+    def until(self, path):
+        for _ in range(200):
+            if path.exists():
+                return
+            time.sleep(0.05)
+        self.fail(f"{path.name} never came")
+
+    def test_cancel_before_he_begins_means_he_never_begins(self):
+        job = mcp.ask_start(self.runner("began"), self.dir)
+        self.until(self.dir / f"{job}.pid")
+        self.assertEqual(json.loads(mcp.ask_cancel(job, self.dir))["status"], "cancelled")
+        self.assertEqual(json.loads(mcp.ask_wait(job, 20, self.dir))["status"], "cancelled")
+        self.until(self.dir / f"{job}.json")
+        self.assertFalse((self.dir / "began").exists())
+        with self.assertRaisesRegex(ValueError, "cancelled by the asker"):
+            mcp.ask_wait(job, 5, self.dir)
+
+    def test_once_begun_he_is_never_cut_off(self):
+        job = mcp.ask_start(self.runner("began"), self.dir)
+        self.until(self.dir / "began")
+        self.assertEqual(json.loads(mcp.ask_cancel(job, self.dir))["status"], "begun")
+        self.assertEqual(mcp.ask_wait(job, 20, self.dir), "finished")
+        self.assertEqual(json.loads(mcp.ask_cancel(job, self.dir))["status"], "finished")
+
+    def test_begin_and_cancel_can_never_both_win(self):
+        for n in range(200):
+            job, marker = f"20261221T000000-{n:08x}", self.dir / f"20261221T000000-{n:08x}.dispatched"
+            (self.dir / f"{job}.pid").write_text("0")
+            begun = []
+
+            def begin():
+                try:
+                    helper_mirror.mark_ask_dispatched()
+                    begun.append(True)
+                except SystemExit:
+                    begun.append(False)
+            with mock.patch.dict("os.environ", {"NOOBIA_HELPER_ASK_DISPATCHED": str(marker)}):
+                thread = threading.Thread(target=begin)
+                thread.start()
+                told = json.loads(mcp.ask_cancel(job, self.dir))["status"]
+                thread.join()
+            self.assertEqual((told, begun[0]), ("begun", True) if begun[0] else ("cancelled", False))
+
+    def test_cancel_of_an_unknown_ask_says_so(self):
+        with self.assertRaisesRegex(ValueError, "no unfinished"):
+            mcp.ask_cancel("20260101T000000-00000000", self.dir)
 
     def test_failure_is_reported(self):
         job = mcp.ask_start([sys.executable, "-c", "import sys; sys.exit('no conversation')"], self.dir)

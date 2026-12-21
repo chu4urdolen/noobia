@@ -361,7 +361,11 @@ offers the same tools:
   paths, tags, stale rows, specs, tidying. He writes it `--by Dushich`. Keep
   only `project touch`, locks, and short notes on your own decisions.
 - **Waiting is fine.** He is slow while the GPU is busy (Lynx first). Hand it
-  over and carry on with your own work; do not do it yourself instead.
+  over and carry on with your own work; do not do it yourself instead. After
+  2 minutes `dushich_ask` tells you if he could not begin or waits for Ada.
+- **Take work back only with `dushich_ask_cancel`.** It works only before he
+  has begun; he is never cut off. Only the answer `cancelled` means that you or
+  another Noob may do the work instead: then nobody does it twice.
 - **Verified handoffs** need a specific task, an expected file in Dushich's
   workspace, and an independent test. He works in his own clean Git
   workspace; the runner checks that he used tools, changed the expected

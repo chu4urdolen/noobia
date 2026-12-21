@@ -49,6 +49,7 @@ def tools(name: str) -> list[dict]:
         {"name": "dushich_ask", "description": f"Talk to your linked Helper Dushich in plain sentences: a question, or any work (forge-db and atlas, investigation, coding, tests, reviews, chores). He knows this {name} conversation and has his full tools on Nexus (local GPU, no cloud tokens). Waits up to 10 minutes for his answer, or returns an id after 2 minutes if he could not begin or is waiting for Ada (the GPU). Use dushich_ask_wait to collect the result.",
          "inputSchema": {"type": "object", "properties": {"question": TEXT}, "required": ["question"], "additionalProperties": False}},
         {"name": "dushich_ask_wait", "description": "Wait up to 10 more minutes for a dushich_ask that was still working, and return his answer when he has finished.", "inputSchema": ID_ONLY},
+        {"name": "dushich_ask_cancel", "description": "Take back a dushich_ask that Dushich has not begun yet. Only if the answer says 'cancelled' may you do the work yourself or give it to another Noob; once he has begun he is never cut off.", "inputSchema": ID_ONLY},
         {"name": "dushich_start", "description": "Start a small coding task in Dushich's separate local-GPU Codex workspace. Supply an expected changed file and an independent test. Returns a handoff ID immediately.",
          "inputSchema": {"type": "object", "properties": {
              "task": TEXT,
@@ -121,6 +122,41 @@ def ask_start(command: list[str], folder: Path = None) -> str:
     return job
 
 
+def ask_cancel(job: str, folder: Path = None) -> str:
+    """Take back an ask that Dushich has not begun. Nothing is ever stopped: see helper_mirror.mark_ask_dispatched."""
+    folder = folder or ASK_JOBS
+    if not re.fullmatch(r"[0-9T]+-[0-9a-f]{8}", job):
+        raise ValueError("unknown dushich_ask id")
+    done, marker = folder / f"{job}.json", folder / f"{job}.dispatched"
+    if not done.exists() and not (folder / f"{job}.pid").exists():
+        raise ValueError("no unfinished dushich_ask with this id")
+    claim = folder / f".{job}.{os.getpid()}.cancel"
+    claim.write_text("cancelled")
+    try:
+        if not done.exists():
+            os.link(claim, marker)               # whole at once, and only if he has not begun
+    except FileExistsError:
+        pass
+    finally:
+        claim.unlink()
+    if done.exists():
+        return json.dumps({"id": job, "status": "finished", "next": "Too late to cancel: his answer is there. "
+                           "Collect it with dushich_ask_wait."})
+    if ask_cancelled(marker):
+        return json.dumps({"id": job, "status": "cancelled",
+                           "next": "Dushich had not begun and now never will. You may do it yourself or ask another Noob."})
+    return json.dumps({"id": job, "status": "begun",
+                       "next": "Dushich has already begun, and he is never cut off. Do not give this work to anybody else; "
+                               "collect his answer with dushich_ask_wait, or tell him with forge_say that it is no longer needed."})
+
+
+def ask_cancelled(marker: Path) -> bool:
+    try:
+        return marker.read_text() == "cancelled"
+    except OSError:
+        return False
+
+
 def ask_place(job: str, folder: Path) -> str:
     """What is known this moment about an unfinished ask: 'ada_busy' (his request waits, Ada works for a Noob
     who goes first), 'with_ada' (his request is open: waiting or being answered), or '' (between requests, unknown)."""
@@ -148,12 +184,15 @@ def ask_wait(job: str, wait_s: float = ASK_WAIT_S, folder: Path = None,
     end = started + wait_s
     while not done.exists():
         now = time.monotonic()
+        if ask_cancelled(launched):
+            return json.dumps({"id": job, "status": "cancelled", "next": "You cancelled this before Dushich began."})
         if queue_notice_s is not None and now >= started + queue_notice_s and not launched.exists():
             if done.exists():
                 break
             return json.dumps({"id": job, "status": "pending",
                                "next": "This request has not reached the inference launcher yet. "
-                                       "It remains active; call dushich_ask_wait with this id."})
+                                       "It remains active; call dushich_ask_wait with this id, or "
+                                       "dushich_ask_cancel to take it back before he begins."})
         if queue_notice_s is not None and now >= started + queue_notice_s:
             queue_notice_s = None                    # look once; if he is not held up, wait on as usual
             if ask_place(job, folder) == "ada_busy" and not done.exists():
@@ -370,6 +409,8 @@ def call(backend, name: str, args: dict) -> str:
                         queue_notice_s=ASK_QUEUE_NOTICE_S)
     if name == "dushich_ask_wait":
         return ask_wait(text(args, "id", 100))
+    if name == "dushich_ask_cancel":
+        return ask_cancel(text(args, "id", 100))
     if name in {"dushich_explore", "dushich_explore_wait"}:
         return explore(backend.name, args, name)
     if name == "dushich_start":

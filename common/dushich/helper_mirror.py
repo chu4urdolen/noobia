@@ -187,10 +187,20 @@ HELPER_CAN = ("You are Helper Dushich, with your full tools and environment on N
 
 
 def mark_ask_dispatched() -> None:
-    """Mark the direct ask just before invoking its inference launcher."""
+    """Claim the direct ask just before invoking its inference launcher.
+
+    The asker's cancel (mcp.ask_cancel) claims the same file, and only one of the two can create it:
+    a cancelled ask never begins, and one that has begun is never cut off.
+    """
     marker = os.environ.get("NOOBIA_HELPER_ASK_DISPATCHED")
-    if marker:
-        Path(marker).touch()
+    if not marker:
+        return
+    try:
+        with open(marker, "x"):
+            pass
+    except FileExistsError:
+        if Path(marker).read_text() == "cancelled":
+            raise SystemExit("cancelled by the asker before Dushich began") from None
 
 
 def run_turn(prompt: str, thread_id: str | None, timeout: int = 180) -> tuple[str, list[dict]]:

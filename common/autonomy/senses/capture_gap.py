@@ -206,8 +206,8 @@ class CaptureGap:
                 told = prev.get("extra_told", [])
                 if extra != told and now - since >= grace_s:
                     if extra:
-                        say("notes.ahead", ROUTINE, f"the record holds {len(extra)} Forge notes that are not in the "
-                            f"archive now (opened again, perhaps): {some(extra)}", ahead=len(extra))
+                        say("notes.ahead", ROUTINE, "Forge notes in the record that are not in the archive "
+                            f"now (opened again, perhaps): {some(extra)}", ahead=len(extra))
                     told = extra
                 state.update(extra=extra, extra_since=since, extra_told=told)
 

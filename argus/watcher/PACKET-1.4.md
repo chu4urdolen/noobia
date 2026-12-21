@@ -14,7 +14,8 @@ for 1889 notes today), and the sense compares the two sets.
 
 ## What changes
 
-- **Behind** (`notes.behind`, P1, after the same 2 h grace): how many archived notes he lacks, and the first ten numbers.
+- **Behind** (`notes.behind`, P1, after 12 h: his record is collected in the evening, and an alarm that
+  always resolves by itself stops being believed): how many archived notes he lacks, and the first ten numbers.
 - **Ahead** (`notes.ahead`, new, P5, after the same grace, once per change): notes he holds that are not in the archive
   now. Usually opened again; never an alarm, and nothing is deleted.
 - **Fallback:** while Nexus pushes no ranges, or damaged ones, the highest number decides, as before.
@@ -24,15 +25,15 @@ for 1889 notes today), and the sense compares the two sets.
 
 | File | Live before | New |
 |---|---|---|
-| `common/autonomy/senses/capture_gap.py` | `7ac400d953dc135042a5050ff9871cf50d293dc00b5fc9c182e4bb689a103dde` | `4e182cb69c5409d9b1d30432ec705e2f816af7766649a07f68fd8b5d438e22c2` |
-| `argus/watcher/capture_gap.json` | `14e04ad65d5578549d9f330e262166b7e0615f048bccadc49cab0158e7bf6cdc` | `bf453246db0471f638346bd8bb91f9e8a243c76a9116933b93860fef5b1fee59` |
+| `common/autonomy/senses/capture_gap.py` | `7ac400d953dc135042a5050ff9871cf50d293dc00b5fc9c182e4bb689a103dde` | `ed34132c77f00afaa80ce0287d1ab08a4719cd8940f297277b75728c1aea46bb` |
+| `argus/watcher/capture_gap.json` | `14e04ad65d5578549d9f330e262166b7e0615f048bccadc49cab0158e7bf6cdc` | `46c161f949dcdeab0a6e7bb8fb8fb412aaa0d28e5fba8536c998ac88b5e3f33e` |
 
-On Nexus (Git, no packet): `forge_db.archived_note_ranges`, and `forge_talk.py` adds `forge.archived_note_ids` to the
+On Nexus (Git, no packet, but part of both reviews): `forge_db.archived_note_ranges`, and `forge_talk.py` adds `forge.archived_note_ids` to the
 presence file it already pushes. Live after a restart of the user unit `noobia-forge-presence.service`.
 
 ## Checked
 
-`test_capture_gap.py` 16 tests (4 new), `test_forge_talk.py` 96, `test_forge_db.py` 72. Dry run on his Pi against his
+`test_capture_gap.py` 16 tests (4 new), `test_forge_talk.py` 72, `test_forge_db.py` 96. Dry run on his Pi against his
 real index: only #1097 ahead, nothing behind; with three invented numbers added, P1 with `behind=3` and their numbers.
 
 ## Install, verify, rollback
@@ -45,5 +46,6 @@ Rollback: `packet_apply.py --state /noobia/argus/data/packets rollback watcher-1
 
 ## Review
 
-- Argus: *pending.*
+- Argus: YES on `50736b80`, the whole commit, Nexus side included (2026-12-21). He asked for 12 h instead of 2 and a
+  better sentence for "ahead"; his yes on the bytes with both: *pending.*
 - Dushich: *pending.*

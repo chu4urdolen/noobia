@@ -3,12 +3,12 @@
  "files": [
   {
    "path": "common/autonomy/senses/capture_gap.py",
-   "sha256": "4e182cb69c5409d9b1d30432ec705e2f816af7766649a07f68fd8b5d438e22c2",
+   "sha256": "ed34132c77f00afaa80ce0287d1ab08a4719cd8940f297277b75728c1aea46bb",
    "mode": "0644"
   },
   {
    "path": "argus/watcher/capture_gap.json",
-   "sha256": "bf453246db0471f638346bd8bb91f9e8a243c76a9116933b93860fef5b1fee59",
+   "sha256": "46c161f949dcdeab0a6e7bb8fb8fb412aaa0d28e5fba8536c998ac88b5e3f33e",
    "mode": "0644"
   }
  ]

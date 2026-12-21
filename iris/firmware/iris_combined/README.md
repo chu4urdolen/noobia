@@ -83,15 +83,19 @@ NVS partition is retained. If the read or commit fails, the counter is reported
 as unavailable with its NVS error. A power loss before the write commits can
 leave that boot uncounted.
 
-Flash requires Gwyn's review and attendance by Tom and Iris. Before flashing,
-confirm that the running version and rollback image match, preserve flash
-data, and use the established app-only flashing route without erasing NVS.
+Iris is running 0.8.0. The proposed flash includes all of
+[0.8.1](../PACKET-0.8.1.md) along with the reset diagnostics. Ask Iris
+specifically about that combined upgrade and schedule the attended flash
+with Tom. Gwyn compared the saved 0.8.0 app against Iris's flash readback
+byte for byte. Before flashing, confirm the running version and rollback
+image again, preserve flash data, and use the established app-only flash
+route without erasing NVS.
 After flashing, verify `PING`, check that `CAPS` includes `BOOT_STATUS`,
 then call it twice and verify that uptime increases while the count stays
 steady. Verify persistence at the next attended restart. If rollback is
-needed, reinstall the preserved 0.8.1 app image with the same route.
+needed, reinstall the verified 0.8.0 app image with the same route.
 
 | Nexus app artifact (mode 0664) | SHA-256 |
 | --- | --- |
 | `iris/build/combined-0.8.2/iris_combined.bin` | `f11850d6b320469048c9700fd1977c356377e116728e0a474b9526d55fb9f61e` |
-| `iris/build/combined-0.8.1/iris_combined.bin` | `1613f41b61cfabc598e3d37afca4252e2cc6c82921c80aaba1e7aaf73af780c6` |
+| `iris/backups/iris-0.8.0-guardian-build/iris_combined.bin` | `1f63b60bf6faf65bc4bbd7485b0b28124ec5863a3df7e60a9dc0588145f7aa43` |

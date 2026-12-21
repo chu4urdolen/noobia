@@ -56,9 +56,10 @@ def presence(base: Path) -> dict | None:
 
 def say(to: str, message: str, mode: str = "say") -> dict:
     base = home_dir()
-    name = target_name(to) if mode == "say" else "*"
+    letter = mode == "say" and (to or "").strip().lower() == "rose"      # a letter, not a conversation: common/rose_post
+    name = "Rose" if letter else target_name(to) if mode == "say" else "*"
     if not name:
-        return {"ok": False, "error": f"unknown Noob {to!r}; Forge talk knows {', '.join(NAMES)}"}
+        return {"ok": False, "error": f"unknown Noob {to!r}; Forge talk knows {', '.join(NAMES)}, and Rose by letter"}
     message = (message or "").strip()
     if not message:
         return {"ok": False, "error": "empty message"}
@@ -83,6 +84,10 @@ def say(to: str, message: str, mode: str = "say") -> dict:
     whom = {"say": f"{name}'s conversation", "broadcast": "every open conversation",
             "council": "the open Council (refused if none is open)",
             "council_open": "a new Council, if every finished Noob is present (only Argus may open one)"}[mode]
+    if letter:
+        return {"ok": True, "id": msg_id, "to": name, "mode": mode, "status": "queued",
+                "note": "Nexus picks your letter up within about 20 seconds; it goes to Rose the way you chose "
+                        "([My letters] shows it). Her answer comes to you; check with action status." + note}
     return {"ok": True, "id": msg_id, "to": name, "mode": mode, "status": "queued",
             "note": f"Nexus picks it up within about 20 seconds and puts it into {whom}; check with action status." + note}
 

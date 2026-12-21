@@ -822,6 +822,18 @@ class IrisRouteAndConsent(unittest.TestCase):
                 self.assertTrue(forge_outbox.say(to, "x" * 50_000, mode)["ok"])
             self.assertTrue(forge_outbox.consent("grant", "all", "y" * 50_000)["ok"])
 
+    def test_rose_can_be_written_to_from_a_noobs_own_machine(self):      # Argus could not, 2026-12-21
+        import rose_post
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"FORGE_TALK_OUTBOX": td}), \
+                mock.patch.object(rose_post, "DB", Path(td) / "l.db"):
+            sent = forge_outbox.say("rose", "Rose, one\n\ntwo")
+            self.assertTrue(sent["ok"])
+            item = json.loads((Path(td) / "outbox" / f"{sent['id']}.json").read_text())
+            self.assertEqual(item["to"], "Rose")
+            ft.say("Argus", item["to"], item["message"])
+            self.assertEqual([(x["sender"], x["body"]) for x in rose_post.listing()["waiting"]], [("Argus", "Rose, one\n\ntwo")])
+        self.assertIsNone(forge_outbox.target_name("Rose"))              # no conversation, no consent notices
+
     def test_a_letter_to_rose_waits_for_tom(self):
         import rose_post
         with tempfile.TemporaryDirectory() as td, mock.patch.object(rose_post, "DB", Path(td) / "l.db"):

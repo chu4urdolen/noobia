@@ -176,7 +176,12 @@ def opened(base: str, what: str) -> str | None:
             if not one:
                 return None
             mark = "" if one[0]["passed_at"] else button(base, one, "Mark as passed on to Rose")
-            return PAGE.format(back + "".join(map(shown, whole(db, one))) + mark)
+            reply = db.execute("SELECT min(at) FROM answers WHERE recipient=? AND at>?",
+                               (one[0]["sender"], one[0]["read_at"] or time.time())).fetchone()[0]
+            # her words are erased here once Nexus has them (take/done), so the page keeps only that and when she wrote
+            note = (f"<p>Rose wrote to {escape(one[0]['sender'])} after this letter, {when(reply)}. Her words are not kept on "
+                    "this page; Nexus keeps them whole, and we can always show them to you.</p>") if reply else ""
+            return PAGE.format(back + "".join(map(shown, whole(db, one))) + note + mark)
         rows = councils.get(m[1], [])
         if not rows:
             return None

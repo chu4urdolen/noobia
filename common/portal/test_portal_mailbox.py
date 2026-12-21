@@ -93,7 +93,10 @@ class Mailbox(unittest.TestCase):
         self.ask("GET", base)
         box.answer("Gwyn", "thank you")
         self.assertNotIn("line two", self.ask("GET", base)[1])
-        self.assertIn("line two", self.ask("GET", base + "/open/1")[1])
+        text = self.ask("GET", base + "/open/1")[1]
+        self.assertIn("line two", text)
+        self.assertIn("From Gwyn", text)                                           # letter, author and reply stay together (Argus)
+        self.assertIn("Rose wrote to Gwyn after this letter", text)
 
     def test_a_council_is_one_line_and_opens_with_what_is_new(self):
         base = f"/rose/{KEY}"

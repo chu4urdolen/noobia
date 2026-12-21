@@ -6,8 +6,10 @@ urgent lines at once, the rest in a digest that carries the raw lines, each with
 
 - Reads only what my log gained since the last delivered message (a cursor, kept by inode).
   An event named in `urgent` goes at once; the others wait at most `digest_s`.
-- Each line is sent raw and whole, never shortened (Principle 11), after its id: the first
-  12 characters of the SHA-256 of the raw line, so the receiver can cite it and I can find it.
+- Each line is sent raw and whole, never shortened (Principle 11), after its id: the first 12
+  hex characters of the SHA-256 of the line's raw bytes as they stand in my log, without the
+  newline. The id is a stable key: a line that arrives twice (a resend) is recorded once.
+- An event name that `urgent` does not list, also an unknown one, waits for the digest.
 - It travels as Forge talk from my own outbox, so Nexus proves who sent it. The cursor moves
   only when Nexus reports the message delivered or kept; a lost message is sent again, with the
   same ids. One message at a time is in flight.
@@ -43,7 +45,7 @@ def outbox():
     raise RuntimeError("the Forge talk outbox tool was not found on this machine")
 
 
-def new_lines(log: Path, cursor: dict) -> tuple[list[str], dict]:
+def new_lines(log: Path, cursor: dict) -> tuple[list[bytes], dict]:
     """Whole raw lines after the cursor, and the cursor after them. A half-written last line waits."""
     st = log.stat()
     same = cursor.get("inode") == st.st_ino and cursor.get("offset", 0) <= st.st_size
@@ -52,24 +54,24 @@ def new_lines(log: Path, cursor: dict) -> tuple[list[str], dict]:
         fh.seek(offset)
         data = fh.read()
     end = data.rfind(b"\n") + 1
-    lines = [raw.decode("utf-8", "replace") for raw in data[:end].split(b"\n") if raw.strip()]
+    lines = [raw for raw in data[:end].split(b"\n") if raw.strip()]
     return lines, {"inode": st.st_ino, "offset": offset + end}
 
 
-def line_id(raw: str) -> str:
-    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:12]
+def line_id(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()[:12]
 
 
-def event_of(raw: str) -> str:
+def event_of(raw: bytes) -> str:
     try:
         return str(json.loads(raw).get("event", ""))
     except (ValueError, AttributeError):
         return ""
 
 
-def compose(c: dict, lines: list[str], boot: str, urgent: bool) -> str:
+def compose(c: dict, lines: list[bytes], boot: str, urgent: bool) -> str:
     head = f"[{'urgent, ' if urgent else ''}sent by my machine] {c['about']} {len(lines)} line{'s' if len(lines) != 1 else ''}, raw, id first, sent in boot {boot}:"
-    return "\n".join([head] + [f"{line_id(raw)} {raw}" for raw in lines])
+    return "\n".join([head] + [f"{line_id(raw)} {raw.decode('utf-8', 'replace')}" for raw in lines])
 
 
 def run(c: dict, talk, now: float, boot: str, dry_run: bool = False) -> dict:

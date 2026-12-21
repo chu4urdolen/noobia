@@ -47,8 +47,16 @@ class ShareLines(unittest.TestCase):
         raw = self.add("config.changed", "x" * 5000)
         self.assertEqual(self.go(10)["result"], "waiting for the digest")
         self.assertEqual(self.go(1001)["result"], "sent")
-        self.assertIn(f"{sl.line_id(raw)} {raw}", self.talk.sent[0][1])       # whole, however long
+        self.assertIn(f"{sl.line_id(raw.encode())} {raw}", self.talk.sent[0][1])       # whole, however long
         self.assertNotIn('"old"', self.talk.sent[0][1])
+
+    def test_the_id_is_the_hash_of_the_raw_bytes(self):
+        import hashlib
+        raw = self.add("a.new.kind.of.event", "\u0439")
+        self.assertEqual(self.go(10)["result"], "waiting for the digest")     # unknown names are not urgent
+        self.go(1001)
+        last = self.log.read_bytes().rstrip(b"\n").split(b"\n")[-1]
+        self.assertIn(hashlib.sha256(last).hexdigest()[:12] + " " + raw, self.talk.sent[0][1])
 
     def test_urgent_goes_at_once_and_only_once(self):
         self.add("config.changed", "a")
@@ -68,7 +76,7 @@ class ShareLines(unittest.TestCase):
         self.talk.answers["m1"] = {"ok": False, "status": "failed", "detail": "too old"}
         got = self.go(600)
         self.assertEqual((got["result"], got["lines"], got["retry"]), ("sent", 2, "too old"))
-        self.assertTrue(self.talk.sent[1][1].endswith(f"{sl.line_id(first)} {first}\n{sl.line_id(later)} {later}"))
+        self.assertTrue(self.talk.sent[1][1].endswith(f"{sl.line_id(first.encode())} {first}\n{sl.line_id(later.encode())} {later}"))
 
     def test_refused_half_written_and_dry_run_move_nothing(self):
         self.add("security.integrity.changed", "b")

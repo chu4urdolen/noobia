@@ -13,7 +13,10 @@ from the machine that staged it. The stage folder must be pinned_sync's
 <packet>-<12 hex> folder, and the manifest's SHA-256 must start with those 12 characters
 (--allow-unpinned lifts this, for a local stage made by hand). --protect DIR (repeatable)
 refuses the whole packet, before its receipt, if any of its paths lands inside DIR, even
-through a symlinked folder. It runs as the files' owner and needs no root.
+through a symlinked folder. In addition it ALWAYS refuses any path that is inside a
+private folder - a `private` part of the path, reached directly or through a link, any
+Noob's, wherever it lives: a packet installs reviewed code, never private words. It runs
+as the files' owner and needs no root.
 
 The manifest format is the one pinned_sync uses: {"packet": NAME, "files": [{"path", "sha256", "mode"}]}.
 
@@ -106,11 +109,25 @@ def check_protected(root: Path, rel: str, protect) -> None:
             if where == guard or guard in where.parents or where == guard.resolve() or guard.resolve() in where.parents:
                 raise ValueError(f"{rel} is inside protected {guard}: refused")
 
+PRIVATE = "private"
+
+
+def private_guard(root: Path, rel: str) -> None:
+    """Refuse a destination that is inside a private folder, also through a link. (Wish 8,
+    Argus 12-12, for the installer: a link into a private folder is refused, so a packet
+    cannot reach private words even when the path is a symlink.)"""
+    if PRIVATE in Path(rel).parts:
+        raise ValueError(f"{rel} is inside a private folder: refused")
+    resolved = (root / rel).resolve()
+    if PRIVATE in resolved.parts:
+        raise ValueError(f"{rel} resolves into a private folder ({resolved}): refused")
+
 
 def install(raw: bytes, stage: Path, root: Path, state: Path, allow_unpinned: bool = False,
             protect=()) -> dict:
     manifest = load_manifest(raw)
     for item in manifest["files"]:                          # before anything else, even the receipt
+        private_guard(root, item["path"])
         check_protected(root, item["path"], protect)
     name = manifest["packet"]
     pinned = re.fullmatch(r"(.+)-([0-9a-f]{12})", stage.name)        # pinned_sync's <packet>-<digest> folder

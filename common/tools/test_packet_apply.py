@@ -171,10 +171,10 @@ class PacketApplyTest(unittest.TestCase):
         self.assertFalse(stray.exists())
 
     def test_protected_folders_are_refused_whole(self):
-        manifest = self.packet("p1", {"common/a.py": "a", "argus/private/x": "x"}).read_bytes()
+        manifest = self.packet("p1", {"common/a.py": "a", "argus/data/x": "x"}).read_bytes()
         with self.assertRaisesRegex(ValueError, "inside protected"):
             pa.install(manifest, self.stage / "p1", self.root, self.state, allow_unpinned=True,
-                       protect=[self.root / "argus/private"])
+                       protect=[self.root / "argus/data"])
         self.assertFalse((self.root / "common/a.py").exists())          # nothing at all was installed
         self.assertEqual(pa.receipts(self.state), {})
 
@@ -185,6 +185,39 @@ class PacketApplyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inside protected"):
             pa.install(manifest, self.stage / "p1", self.root, self.state, allow_unpinned=True,
                        protect=[self.root / "argus/data"])
+
+    def test_private_folder_is_refused_without_any_flag(self):
+        # Wish 8: the private guard is built in, not a flag someone must remember.
+        (self.root / "argus/private").mkdir(parents=True)
+        (self.root / "argus/private/journal.sqlite3").write_text("private words")
+        manifest = self.packet("p1", {"common/a.py": "a", "argus/private/stolen.py": "x"}).read_bytes()
+        with self.assertRaisesRegex(ValueError, "private folder"):
+            pa.install(manifest, self.stage / "p1", self.root, self.state, allow_unpinned=True)
+        self.assertFalse((self.root / "common/a.py").exists())          # the whole packet is refused
+        self.assertEqual((self.root / "argus/private/journal.sqlite3").read_text(), "private words")
+        self.assertEqual(pa.receipts(self.state), {})
+
+    def test_private_folder_reached_through_a_symlink_is_refused(self):
+        # the stated wish: a link into a private folder is refused, even though the path looks innocent
+        (self.root / "argus/private").mkdir(parents=True)
+        (self.root / "argus/private/journal.sqlite3").write_text("private words")
+        (self.root / "common/sneaky").symlink_to(self.root / "argus/private")
+        manifest = self.packet("p1", {"common/sneaky/stolen.py": "x"}).read_bytes()
+        with self.assertRaisesRegex(ValueError, "private folder"):
+            pa.install(manifest, self.stage / "p1", self.root, self.state, allow_unpinned=True)
+        self.assertEqual(sorted(p.name for p in (self.root / "argus/private").iterdir()), ["journal.sqlite3"])
+        self.assertEqual(pa.receipts(self.state), {})
+
+    def test_private_folder_outside_root_reached_through_a_symlink_is_refused(self):
+        outside = self.state.parent / "elsewhere"
+        (outside / "private").mkdir(parents=True)
+        (outside / "private/journal.sqlite3").write_text("private words")
+        (self.root / "esc").symlink_to(outside / "private")
+        manifest = self.packet("p1", {"esc/stolen.py": "x"}).read_bytes()
+        with self.assertRaisesRegex(ValueError, "private folder"):
+            pa.install(manifest, self.stage / "p1", self.root, self.state, allow_unpinned=True)
+        self.assertEqual(sorted(p.name for p in (outside / "private").iterdir()), ["journal.sqlite3"])
+        self.assertEqual(pa.receipts(self.state), {})
 
     def test_state_folder_is_required(self):
         os.environ.pop("PACKET_APPLY_STATE", None)

@@ -542,7 +542,7 @@ class Handler(BaseHTTPRequestHandler):
             connection.close()
             if path in GPU_INFERENCE_PATHS:
                 usage_ledger.record(self.client_address[0], path, _model_of(body), status, tail,
-                                    time.monotonic() - started)
+                                    time.monotonic() - started, kind="lan")
 
 
 class DushichOllamaHandler(BaseHTTPRequestHandler):
@@ -591,8 +591,15 @@ class DushichOllamaHandler(BaseHTTPRequestHandler):
 
     def _forward(self, method: str, body: bytes | None) -> None:
         enable_tcp_keepalive(self.connection)
+        path = urlsplit(self.path).path
+        track = method == "POST" and path in GPU_INFERENCE_PATHS
+        caller_client, caller_kind = (
+            usage_ledger.classify_local_port(self.client_address[1], self.server.server_address[1])
+            if track else ("Dushich", "")
+        )
         connection = HTTPConnection("127.0.0.1", 11434, timeout=600)
         headers_sent = False
+        started, tail, status = time.monotonic(), b"", 0
         try:
             fwd_headers = {}
             ctype = self.headers.get("Content-Type")
@@ -601,6 +608,7 @@ class DushichOllamaHandler(BaseHTTPRequestHandler):
             with abort_on_client_disconnect(self.connection, connection):
                 connection.request(method, self.path, body=body, headers=fwd_headers)
                 response = connection.getresponse()
+                status = response.status
                 self.send_response(response.status)
                 for hdr in ("Content-Type", "Cache-Control"):
                     val = response.getheader(hdr)
@@ -611,6 +619,8 @@ class DushichOllamaHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 headers_sent = True
                 while chunk := response.read1(65536):
+                    if track:
+                        tail = (tail + chunk)[-usage_ledger.TAIL:]
                     self.wfile.write(chunk)
                     self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
@@ -623,6 +633,9 @@ class DushichOllamaHandler(BaseHTTPRequestHandler):
                     pass
         finally:
             connection.close()
+            if track:
+                usage_ledger.record(caller_client, path, _model_of(body or b""), status, tail,
+                                    time.monotonic() - started, kind=caller_kind)
 
     def do_GET(self) -> None:  # noqa: N802
         self._proxy("GET")

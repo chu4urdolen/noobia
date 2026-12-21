@@ -1,6 +1,6 @@
 {
   "name": "lynx",
-  "about": "Lynx (Alpine, OpenRC). Same paths as lynx-config-snapshot (NA-70); its hourly timer still runs the Lynx tool until a reviewed switch.",
+  "about": "Lynx (Alpine, OpenRC). Same paths as the first lynx-config-snapshot (NA-70), which now calls this.",
   "ssh": "root@192.168.100.107",
   "port": 2222,
   "ssh_options": ["-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes", "-o", "GlobalKnownHostsFile=/dev/null",

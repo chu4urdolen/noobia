@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -63,6 +65,32 @@ class SnapshotTest(unittest.TestCase):
             import time; time.sleep(1.1)                          # names carry the second
         self.assertEqual(len(self.s.kept()), 2)
         self.assertEqual(res["changes_since_previous"]["changed"], [str(self.etc / "wifi.conf").lstrip("/")])
+
+    def test_diff_before_any_snapshot_fails_cleanly(self):
+        self.assertFalse(self.s.diff()["ok"])
+
+    def test_the_drill_notices_a_changed_archive(self):
+        self.s.snapshot()
+        kept = self.s.kept()[-1]
+        with tarfile.open(kept, "r:gz") as tar:
+            members = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+        name = str(self.etc / "noob.json").lstrip("/")
+        members[name] = b"tampered"
+        with tarfile.open(kept, "w:gz") as tar:
+            for key, data in members.items():
+                info = tarfile.TarInfo(key)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        drill = self.s.drill()
+        self.assertFalse(drill["ok"])
+        self.assertIn(f"hash mismatch {name}", drill["problems"])
+
+    def test_the_remote_script_only_reads_and_never_walks_a_tree(self):
+        for bad in ("os.walk", "rglob", "recursive=True", "shutil.rmtree", "os.system", "Popen", "reboot"):
+            self.assertNotIn(bad, cs.REMOTE)
+        # one command, only on systemd machines, and it only lists units
+        self.assertEqual(cs.REMOTE.count("subprocess.run("), 1)
+        self.assertIn('subprocess.run(["systemctl", "list-unit-files"', cs.REMOTE)
 
     def test_diff_and_drill(self):
         self.s.snapshot()

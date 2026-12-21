@@ -84,6 +84,8 @@ def load_senses():
         "security": load_optional("lynx_sense_security", "security/lynx_sense_security.py"),
         # Gwyn 2026-11-25, Rose's backlog (picked up from Banshee):
         "guard": load_optional("lynx_sense_guard", "security/lynx_sense_guard.py"),
+        # LNX-91: her security journal, raw and whole, to Argus (her terms; her own off switch)
+        "share": load_optional("lynx_share_security", "security/lynx_share_security.py"),
         "netwatch": load_optional("lynx_sense_netwatch", "netwatch/lynx_sense_netwatch.py"),
         "cell": load_optional("lynx_sense_cell", "cell/lynx_sense_cell.py"),
         "bluetooth": load_optional("lynx_sense_bluetooth", "bluetooth/lynx_sense_bluetooth.py"),
@@ -171,7 +173,7 @@ def run_loop(*args, **kwargs) -> int:
             last_fast = now
         if now - last_sample >= SAMPLE_EVERY_S:
             for name in ("wifi", "power", "nexus", "network", "telepathy", "security",
-                         "guard", "netwatch", "cell", "bluetooth"):
+                         "guard", "share", "netwatch", "cell", "bluetooth"):
                 if senses.get(name):
                     call(name, senses[name].run)
             last_sample = now

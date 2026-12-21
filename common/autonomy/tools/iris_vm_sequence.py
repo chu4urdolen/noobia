@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Iris safe VM sequence runner: list her saved VM programs on SD, validate and run a saved program by name (saved_name) or a Dushich-written VM sequence (job_id or hex_program) after backing up her current VM, or stop/restore the previous VM. Refuses any program that calls functions outside her safe allowlist (e.g. ir_transmit, police, destructive SD calls).","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","status","validate","run","stop","restore"]},"saved_name":{"type":"string","description":"Name of one of Iris's saved VM programs on SD (from action='list', e.g. 'light_change'; for validate/run)."},"job_id":{"type":"string","description":"Finished Dushich kind=vm job_id containing a .hex program (for validate/run)."},"hex_program":{"type":"string","description":"Optional raw VM v1 hex bytecode instead of saved_name/job_id (for validate/run)."},"save_as":{"type":"string","description":"Optional name (a-zA-Z0-9_-, max 24 chars) to save this sequence on SD after loading."},"backup_name":{"type":"string","description":"Backup slot name for backup/restore (default: pre_seq_backup)."}},"required":["action"],"additionalProperties":false},"timeout":35}
+# NOOBIA_TOOL: {"description":"Iris safe VM sequence runner: list her saved VM programs on SD (showing which ones are safe to run and why any are refused), validate and run a saved program by name (saved_name) or a Dushich-written VM sequence (job_id or hex_program) after keeping a backup of her original VM, or stop/restore the previous VM.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","status","validate","run","stop","restore"]},"saved_name":{"type":"string","description":"Name of one of Iris's saved VM programs on SD (from action='list', with or without 'prog_' prefix; for validate/run)."},"job_id":{"type":"string","description":"Finished Dushich kind=vm job_id containing a .hex program (for validate/run)."},"hex_program":{"type":"string","description":"Optional raw VM v1 hex bytecode instead of saved_name/job_id (for validate/run)."},"save_as":{"type":"string","description":"Optional name (a-zA-Z0-9_-, max 32 chars) to save this sequence on SD after loading."},"backup_name":{"type":"string","description":"Backup slot name for backup/restore (default: pre_seq_backup; existing backup is kept across multiple runs unless overwrite_backup=true)."},"overwrite_backup":{"type":"boolean","description":"Set true to replace an existing backup_name slot (default false: keeps the original backup)."}},"required":["action"],"additionalProperties":false},"timeout":45}
 """Drop-in tool for Iris: list, validate, back up, run, stop, and restore saved or Dushich-built VM sequences."""
 
 from __future__ import annotations
@@ -19,12 +19,16 @@ for cand in (str(HERE.parent), "/home/iris/noobia/autonomy", "/usr/local/lib/noo
         sys.path.insert(0, cand)
 
 BROKER_SOCKET = os.environ.get("IRIS_NRP_SOCKET", "/var/lib/noobia/iris/nrp.sock")
-NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,24}$")
+# Firmware Esp32VmProgramStore::validName allows up to 32 chars and prefixes saved files with "prog_".
+NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
+SAVED_NAME_RE = re.compile(r"^(?:prog_)?[a-zA-Z0-9_-]{1,32}$")
 SD_VM_CHUNK = 256
 MAX_VM_BYTES = 1024
+TRANSIENT_DELAYS_S = (3.0, 4.0)
+TRANSIENT_ERR_MARKERS = ("broker_upstream_lost", "upstream_lost", "timeout", "disconnected", "not connected")
 
 # Strictly allowlisted safe native function IDs (from iris/COMMANDS.md):
-# read-only sensors, timing, gentle LEDs, light patterns, OLED/phrases, agent notify.
+# read-only sensors, finite passive scans, timing, gentle LEDs, light patterns, OLED/phrases, agent notify.
 # Never includes destructive, credential, Wi-Fi/BLE config, GPIO, police-siren/strobe, or IR-transmit calls.
 SAFE_VM_NATIVE_IDS: dict[int, str] = {
     1: "TIME_NOW",
@@ -51,6 +55,8 @@ SAFE_VM_NATIVE_IDS: dict[int, str] = {
     223: "ENV_SNAPSHOT",
     224: "ENV_TEMPERATURE",
     225: "ENV_HUMIDITY",
+    230: "RSSI_THREAD_START",
+    235: "IR_THREAD_START",
     269: "NEO_DISPLAY_START",
     273: "NEO_OLED_DRAW",
     274: "NEO_OLED_TEXT",
@@ -77,6 +83,44 @@ DISALLOWED_NATIVE_HINTS: dict[int, str] = {
 
 class SequenceError(ValueError):
     """Raised when a VM bytecode program fails safety or format validation."""
+
+
+class BoardUnavailableError(RuntimeError):
+    """Raised when Iris's ESP32 board is unreachable (e.g. brief USB drop)."""
+
+
+def _is_transient_reply(reply: str) -> bool:
+    low = (reply or "").lower()
+    return low.startswith("err") and any(tok in low for tok in TRANSIENT_ERR_MARKERS)
+
+
+def _call_with_retry(command: str, call_fn=None, retry_delays: tuple[float, ...] = TRANSIENT_DELAYS_S) -> str:
+    """Call the NRP broker with brief retries across ~3s USB drops; never fake empty OK."""
+    fn = call_fn or broker_call
+    last_err = ""
+    for attempt in range(len(retry_delays) + 1):
+        try:
+            reply = fn(command)
+        except (OSError, RuntimeError, TimeoutError) as exc:
+            last_err = str(exc)
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+                continue
+            raise BoardUnavailableError(
+                f"your board is not answering just now (USB drop: {last_err}); try again in a few seconds"
+            ) from None
+        if _is_transient_reply(reply):
+            last_err = reply
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+                continue
+            raise BoardUnavailableError(
+                f"your board is not answering just now (USB drop: {reply}); try again in a few seconds"
+            )
+        return reply
+    raise BoardUnavailableError(
+        f"your board is not answering just now (USB drop: {last_err}); try again in a few seconds"
+    )
 
 
 def parse_hex_program(text: str) -> bytes:
@@ -194,10 +238,12 @@ def broker_call(command: str, sock_path: str = BROKER_SOCKET, timeout: float = 1
 
 
 def parse_saved_list(reply: str) -> list[str]:
-    """Extract sorted saved program names from a VM_LIST_SAVED NRP reply."""
+    """Extract sorted saved program names from a VM_LIST_SAVED NRP reply. Raises on non-OK."""
     text = (reply or "").strip()
     if not text.startswith("OK"):
-        return []
+        raise BoardUnavailableError(
+            f"your board is not answering just now (VM_LIST_SAVED: {text or 'empty reply'}); try again in a few seconds"
+        )
     m = re.search(r"\bdetail=(.+)$", text)
     raw = m.group(1).strip() if m else text[2:].strip()
     if not raw or raw in ("none", "(none)", "empty"):
@@ -205,41 +251,60 @@ def parse_saved_list(reply: str) -> list[str]:
     names = []
     for tok in re.split(r"[\s,]+", raw):
         clean = tok.strip().removesuffix(".nvm")
-        if clean and NAME_RE.match(clean):
+        if clean and SAVED_NAME_RE.match(clean):
             names.append(clean)
     return sorted(dict.fromkeys(names))
 
 
-def read_saved_program(saved_name: str, call_fn=broker_call) -> bytes:
-    """Read /programs/<saved_name>.nvm from the ESP32 SD card via SD_READ (never NEO_FILE_DOWNLOAD)."""
-    clean = saved_name.strip().removesuffix(".nvm")
-    if not NAME_RE.match(clean):
-        raise SequenceError(f"Invalid saved_name {saved_name!r} (expected 1..24 of a-z, A-Z, 0-9, _, -)")
-    sd_path = f"/programs/{clean}.nvm"
+def _read_sd_path(sd_path: str, call_fn=broker_call, retry_delays: tuple[float, ...] = TRANSIENT_DELAYS_S) -> bytes | None:
+    """Read one /programs/*.nvm file via SD_READ. Returns None if not found on SD; raises on USB drop."""
     data = bytearray()
     total_size: int | None = None
     for _ in range(16):
-        reply = call_fn(f'CALL_MIXED SD_READ {len(data)} {SD_VM_CHUNK} "{sd_path}"')
+        reply = _call_with_retry(
+            f'CALL_MIXED SD_READ {len(data)} {SD_VM_CHUNK} "{sd_path}"',
+            call_fn=call_fn,
+            retry_delays=retry_delays,
+        )
         if not reply.startswith("OK "):
-            raise SequenceError(f"Saved program '{clean}' could not be read from SD ({sd_path}): {reply[:160]}")
+            if len(data) == 0:
+                return None
+            raise SequenceError(f"SD_READ failed mid-file for {sd_path}: {reply[:160]}")
         fields = dict(kv.split("=", 1) for kv in reply.split() if "=" in kv)
         size = int(fields.get("size", "-1"))
         offset = int(fields.get("offset", "-1"))
         if total_size is None:
             if not 1 <= size <= MAX_VM_BYTES:
-                raise SequenceError(f"Saved program '{clean}' size {size} is outside 1..{MAX_VM_BYTES} bytes")
+                raise SequenceError(f"Saved program '{sd_path}' size {size} is outside 1..{MAX_VM_BYTES} bytes")
             total_size = size
         if size != total_size or offset != len(data):
-            raise SequenceError(f"Saved program '{clean}' changed or chunk out of order")
+            raise SequenceError(f"Saved program '{sd_path}' changed or chunk out of order")
         chunk = bytes.fromhex(fields.get("data", ""))
         if not chunk and fields.get("eof") != "1":
-            raise SequenceError(f"Empty SD_READ chunk before EOF for '{clean}'")
+            raise SequenceError(f"Empty SD_READ chunk before EOF for '{sd_path}'")
         data += chunk
         if fields.get("eof") == "1":
             break
     if total_size is None or len(data) != total_size:
-        raise SequenceError(f"Short read for saved program '{clean}' ({len(data)} of {total_size} bytes)")
+        raise SequenceError(f"Short read for saved program '{sd_path}' ({len(data)} of {total_size} bytes)")
     return bytes(data)
+
+
+def read_saved_program(saved_name: str, call_fn=broker_call,
+                       retry_delays: tuple[float, ...] = TRANSIENT_DELAYS_S) -> tuple[bytes, str]:
+    """Read a saved program from SD via SD_READ, trying /programs/prog_<name>.nvm first, then /programs/<name>.nvm."""
+    clean = saved_name.strip().removesuffix(".nvm")
+    if not SAVED_NAME_RE.match(clean):
+        raise SequenceError(f"Invalid saved_name {saved_name!r} (expected up to 32 chars of a-z, A-Z, 0-9, _, -)")
+    candidates = [f"/programs/{clean}.nvm"] if clean.startswith("prog_") else [
+        f"/programs/prog_{clean}.nvm",
+        f"/programs/{clean}.nvm",
+    ]
+    for sd_path in candidates:
+        raw = _read_sd_path(sd_path, call_fn=call_fn, retry_delays=retry_delays)
+        if raw is not None:
+            return raw, sd_path
+    raise SequenceError(f"Saved program '{clean}' not found on SD (tried {', '.join(candidates)})")
 
 
 def _extract_hex_from_job(job_id: str) -> tuple[str, str]:
@@ -257,12 +322,13 @@ def _extract_hex_from_job(job_id: str) -> tuple[str, str]:
     raise SequenceError(f"No .hex file found in Dushich job {job_id} (files={list(code_map.keys())})")
 
 
-def _load_and_validate(req: dict[str, Any], call_fn=broker_call) -> tuple[bytes, list[int], str]:
+def _load_and_validate(req: dict[str, Any], call_fn=broker_call,
+                       retry_delays: tuple[float, ...] = TRANSIENT_DELAYS_S) -> tuple[bytes, list[int], str]:
     if req.get("saved_name"):
         clean = str(req["saved_name"]).strip().removesuffix(".nvm")
-        program = read_saved_program(clean, call_fn=call_fn)
+        program, sd_path = read_saved_program(clean, call_fn=call_fn, retry_delays=retry_delays)
         natives = validate_vm_bytecode(program)
-        return program, natives, f"saved:{clean}"
+        return program, natives, f"saved:{clean} ({sd_path})"
     if req.get("hex_program"):
         source = "inline"
         raw_hex = str(req["hex_program"])
@@ -275,34 +341,64 @@ def _load_and_validate(req: dict[str, Any], call_fn=broker_call) -> tuple[bytes,
     return program, natives, source
 
 
-def handle(req: dict[str, Any], call_fn=broker_call) -> dict[str, Any]:
+def _inspect_saved_programs(names: list[str], call_fn=broker_call,
+                            retry_delays: tuple[float, ...] = TRANSIENT_DELAYS_S) -> list[dict[str, Any]]:
+    """Inspect each saved program so Iris sees which ones are runnable and why any are refused."""
+    items: list[dict[str, Any]] = []
+    for name in names:
+        try:
+            program, sd_path = read_saved_program(name, call_fn=call_fn, retry_delays=retry_delays)
+            natives = validate_vm_bytecode(program)
+            items.append({
+                "name": name,
+                "path": sd_path,
+                "bytes": len(program),
+                "runnable": True,
+                "native_calls": [SAFE_VM_NATIVE_IDS[n] for n in natives],
+            })
+        except SequenceError as exc:
+            items.append({"name": name, "runnable": False, "reason": str(exc)})
+    return items
+
+
+def handle(req: dict[str, Any], call_fn=broker_call,
+           retry_delays: tuple[float, ...] = TRANSIENT_DELAYS_S) -> dict[str, Any]:
     action = str(req.get("action") or "status").strip()
     backup_name = str(req.get("backup_name") or "pre_seq_backup").strip()
     if not NAME_RE.match(backup_name):
         raise SequenceError(f"Invalid backup_name {backup_name!r}")
 
     if action == "list":
-        saved = call_fn("CALL_TEXT VM_LIST_SAVED")
+        saved = _call_with_retry("CALL_TEXT VM_LIST_SAVED", call_fn=call_fn, retry_delays=retry_delays)
+        names = parse_saved_list(saved)
+        inspected = _inspect_saved_programs(names, call_fn=call_fn, retry_delays=retry_delays)
         return {
             "ok": True,
             "action": "list",
-            "programs": parse_saved_list(saved),
+            "programs": inspected,
+            "runnable_names": [p["name"] for p in inspected if p["runnable"]],
+            "refused": [{"name": p["name"], "reason": p["reason"]} for p in inspected if not p["runnable"]],
             "raw": saved,
         }
 
     if action == "status":
-        st = call_fn("STATUS")
-        saved = call_fn("CALL_TEXT VM_LIST_SAVED")
+        st = _call_with_retry("STATUS", call_fn=call_fn, retry_delays=retry_delays)
+        if not st.startswith("OK"):
+            raise BoardUnavailableError(
+                f"your board is not answering just now (STATUS: {st}); try again in a few seconds"
+            )
+        saved = _call_with_retry("CALL_TEXT VM_LIST_SAVED", call_fn=call_fn, retry_delays=retry_delays)
+        names = parse_saved_list(saved)
         return {
             "ok": True,
             "action": "status",
             "vm_status": st,
-            "programs": parse_saved_list(saved),
+            "programs": names,
             "saved": saved,
         }
 
     if action == "validate":
-        program, natives, source = _load_and_validate(req, call_fn=call_fn)
+        program, natives, source = _load_and_validate(req, call_fn=call_fn, retry_delays=retry_delays)
         return {
             "ok": True,
             "action": "validate",
@@ -314,31 +410,43 @@ def handle(req: dict[str, Any], call_fn=broker_call) -> dict[str, Any]:
         }
 
     if action == "run":
-        program, natives, source = _load_and_validate(req, call_fn=call_fn)
+        program, natives, source = _load_and_validate(req, call_fn=call_fn, retry_delays=retry_delays)
         save_as = req.get("save_as")
         if save_as is not None:
             save_as = str(save_as).strip()
             if not NAME_RE.match(save_as):
                 raise SequenceError(f"Invalid save_as {save_as!r}")
-        backup_reply = call_fn(f"CALL_TEXT VM_SAVE {backup_name}")
-        if not backup_reply.startswith("OK"):
-            raise RuntimeError(f"VM backup failed for '{backup_name}': {backup_reply}")
-        stop_reply = call_fn("STOP")
-        load_reply = call_fn(f"LOAD {program.hex()}")
+
+        # Keep the first original backup across multiple runs unless caller asks to overwrite it.
+        overwrite_backup = bool(req.get("overwrite_backup", False))
+        existing_saved = parse_saved_list(
+            _call_with_retry("CALL_TEXT VM_LIST_SAVED", call_fn=call_fn, retry_delays=retry_delays)
+        )
+        has_backup = (backup_name in existing_saved) or (f"prog_{backup_name}" in existing_saved)
+        if has_backup and not overwrite_backup:
+            backup_info = {"name": backup_name, "kept_existing": True, "reply": "existing original backup preserved"}
+        else:
+            backup_reply = _call_with_retry(f"CALL_TEXT VM_SAVE {backup_name}", call_fn=call_fn, retry_delays=retry_delays)
+            if not backup_reply.startswith("OK"):
+                raise RuntimeError(f"VM backup failed for '{backup_name}': {backup_reply}")
+            backup_info = {"name": backup_name, "kept_existing": False, "reply": backup_reply}
+
+        stop_reply = _call_with_retry("STOP", call_fn=call_fn, retry_delays=retry_delays)
+        load_reply = _call_with_retry(f"LOAD {program.hex()}", call_fn=call_fn, retry_delays=retry_delays)
         if not load_reply.startswith("OK"):
             raise RuntimeError(f"VM LOAD failed: {load_reply}")
-        saved_reply = call_fn(f"CALL_TEXT VM_SAVE {save_as}") if save_as else None
-        run_reply = call_fn("RUN")
+        saved_reply = _call_with_retry(f"CALL_TEXT VM_SAVE {save_as}", call_fn=call_fn, retry_delays=retry_delays) if save_as else None
+        run_reply = _call_with_retry("RUN", call_fn=call_fn, retry_delays=retry_delays)
         if not run_reply.startswith("OK"):
             raise RuntimeError(f"VM RUN failed: {run_reply}")
-        status_reply = call_fn("STATUS")
+        status_reply = _call_with_retry("STATUS", call_fn=call_fn, retry_delays=retry_delays)
         return {
             "ok": True,
             "action": "run",
             "source": source,
             "bytes": len(program),
             "native_calls": [{"id": nid, "name": SAFE_VM_NATIVE_IDS[nid]} for nid in natives],
-            "backup": {"name": backup_name, "reply": backup_reply},
+            "backup": backup_info,
             "stop": stop_reply,
             "load": load_reply,
             "saved_as": {"name": save_as, "reply": saved_reply} if save_as else None,
@@ -348,17 +456,17 @@ def handle(req: dict[str, Any], call_fn=broker_call) -> dict[str, Any]:
         }
 
     if action == "stop":
-        stop_reply = call_fn("STOP")
-        led_reply = call_fn("CALL LED_RGB 0 0 0")
+        stop_reply = _call_with_retry("STOP", call_fn=call_fn, retry_delays=retry_delays)
+        led_reply = _call_with_retry("CALL LED_RGB 0 0 0", call_fn=call_fn, retry_delays=retry_delays)
         return {"ok": True, "action": "stop", "stop": stop_reply, "led_off": led_reply}
 
     if action == "restore":
-        stop_reply = call_fn("STOP")
-        load_reply = call_fn(f"CALL_TEXT VM_LOAD_SAVED {backup_name}")
+        stop_reply = _call_with_retry("STOP", call_fn=call_fn, retry_delays=retry_delays)
+        load_reply = _call_with_retry(f"CALL_TEXT VM_LOAD_SAVED {backup_name}", call_fn=call_fn, retry_delays=retry_delays)
         if not load_reply.startswith("OK"):
             raise RuntimeError(f"VM restore failed for '{backup_name}': {load_reply}")
-        run_reply = call_fn("RUN")
-        status_reply = call_fn("STATUS")
+        run_reply = _call_with_retry("RUN", call_fn=call_fn, retry_delays=retry_delays)
+        status_reply = _call_with_retry("STATUS", call_fn=call_fn, retry_delays=retry_delays)
         return {
             "ok": True,
             "action": "restore",

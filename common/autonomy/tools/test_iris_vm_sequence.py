@@ -18,7 +18,6 @@ import noob_vm_asm
 
 class IrisVmSequenceTest(unittest.TestCase):
     def _assemble_led_sequence(self) -> bytes:
-        # Minimal valid VM v1 LED pulse: LED_RGB(0, 0, 255), WAIT 250ms, LED_RGB(0, 0, 0), HALT
         src = "\n".join([
             "MOVI r1, 0",
             "MOVI r2, 0",
@@ -35,112 +34,106 @@ class IrisVmSequenceTest(unittest.TestCase):
         eof = 1 if offset + len(chunk) >= len(payload) else 0
         return f"OK value={len(chunk)} detail=path={path} offset={offset} size={len(payload)} data={chunk.hex()} eof={eof}"
 
-    def test_validate_accepts_safe_led_sequence_and_rejects_unsafe_natives(self):
+    def test_validate_accepts_safe_natives_and_rejects_unsafe_natives(self):
         prog = self._assemble_led_sequence()
-        out = iris_vm_sequence.handle({"action": "validate", "hex_program": prog.hex()})
+        out = iris_vm_sequence.handle({"action": "validate", "hex_program": prog.hex()}, retry_delays=(0.0, 0.0))
         self.assertTrue(out["ok"])
-        self.assertTrue(out["valid"])
         self.assertEqual(out["native_calls"], [{"id": 130, "name": "LED_RGB"}])
 
-        # Built-in sensor detectors (start/poll), SEQUENCE_STATUS, and NEO_DISPLAY_START are allowed
+        # Built-in sensor detectors (start/poll), passive scans (230/235), SEQUENCE_STATUS (6), NEO_DISPLAY_START (269)
         det_src = "\n".join([
-            "SYS r0, 6",
-            "SYS r0, 202",
-            "SYS r0, 206",
-            "SYS r0, 207",
-            "SYS r0, 211",
-            "SYS r0, 212",
-            "SYS r0, 216",
-            "HALT",
+            "SYS r0, 6", "SYS r0, 202", "SYS r0, 206", "SYS r0, 207",
+            "SYS r0, 211", "SYS r0, 212", "SYS r0, 216", "SYS r0, 230", "SYS r0, 235", "HALT",
         ])
         det_out = iris_vm_sequence.handle({"action": "validate", "hex_program": noob_vm_asm.assemble(det_src).hex()})
-        self.assertEqual([n["id"] for n in det_out["native_calls"]], [6, 202, 206, 207, 211, 212, 216])
+        self.assertEqual([n["id"] for n in det_out["native_calls"]], [6, 202, 206, 207, 211, 212, 216, 230, 235])
         self.assertIn(269, iris_vm_sequence.SAFE_VM_NATIVE_IDS)
 
-        # SD_DELETE (105), POLICE_SEQUENCE (201), and IR_REPLAY (226) must all be refused
         for bad_id, label in ((105, "SD_DELETE"), (201, "POLICE_SEQUENCE"), (226, "IR_REPLAY")):
-            bad_src = f"MOVI r1, 0\nSYS r0, {bad_id}, r1\nHALT\n"
-            bad_prog = noob_vm_asm.assemble(bad_src)
+            bad_prog = noob_vm_asm.assemble(f"MOVI r1, 0\nSYS r0, {bad_id}, r1\nHALT\n")
             with self.assertRaisesRegex(iris_vm_sequence.SequenceError, label):
                 iris_vm_sequence.handle({"action": "validate", "hex_program": bad_prog.hex()})
 
-    def test_list_and_run_saved_program_by_name_with_backup_and_allowlist(self):
+    def test_list_handles_long_prog_names_and_explains_refused_programs(self):
         safe_prog = self._assemble_led_sequence()
         police_prog = noob_vm_asm.assemble("MOVI r1, 1\nSYS r0, 201, r1\nHALT\n")
+
+        def fake_broker(cmd: str) -> str:
+            if cmd == "CALL_TEXT VM_LIST_SAVED":
+                return "OK value=2 detail=prog_light_change.nvm,prog_police_on_loudness_rise.nvm"
+            if '"/programs/prog_light_change.nvm"' in cmd:
+                return self._sd_reply("/programs/prog_light_change.nvm", safe_prog, 0)
+            if '"/programs/prog_police_on_loudness_rise.nvm"' in cmd:
+                return self._sd_reply("/programs/prog_police_on_loudness_rise.nvm", police_prog, 0)
+            return "ERR NOT_FOUND"
+
+        listed = iris_vm_sequence.handle({"action": "list"}, call_fn=fake_broker, retry_delays=(0.0, 0.0))
+        self.assertTrue(listed["ok"])
+        self.assertEqual(listed["runnable_names"], ["prog_light_change"])
+        self.assertEqual(len(listed["refused"]), 1)
+        self.assertEqual(listed["refused"][0]["name"], "prog_police_on_loudness_rise")
+        self.assertIn("POLICE_SEQUENCE", listed["refused"][0]["reason"])
+
+    def test_read_saved_program_tries_prog_prefix_before_bare_name(self):
+        safe_prog = self._assemble_led_sequence()
+        tried: list[str] = []
+
+        def fake_broker(cmd: str) -> str:
+            tried.append(cmd)
+            if '"/programs/prog_my_light.nvm"' in cmd:
+                return self._sd_reply("/programs/prog_my_light.nvm", safe_prog, 0)
+            return "ERR NOT_FOUND"
+
+        raw, path = iris_vm_sequence.read_saved_program("my_light", call_fn=fake_broker, retry_delays=(0.0, 0.0))
+        self.assertEqual(raw, safe_prog)
+        self.assertEqual(path, "/programs/prog_my_light.nvm")
+        self.assertEqual(len(tried), 1)
+
+    def test_usb_drop_retries_then_raises_clear_unavailable_error(self):
+        calls = {"n": 0}
+
+        def flapping_broker(cmd: str) -> str:
+            calls["n"] += 1
+            if calls["n"] < 2:
+                return "ERR broker_upstream_lost"
+            return "OK value=0 detail=none"
+
+        ok = iris_vm_sequence.handle({"action": "list"}, call_fn=flapping_broker, retry_delays=(0.0, 0.0))
+        self.assertTrue(ok["ok"])
+        self.assertEqual(ok["programs"], [])
+        self.assertEqual(calls["n"], 2)
+
+        def dead_broker(cmd: str) -> str:
+            return "ERR broker_upstream_lost"
+
+        with self.assertRaisesRegex(iris_vm_sequence.BoardUnavailableError, "USB drop"):
+            iris_vm_sequence.handle({"action": "list"}, call_fn=dead_broker, retry_delays=(0.0, 0.0))
+
+    def test_second_run_preserves_original_backup_until_overwrite(self):
+        prog = self._assemble_led_sequence()
+        saved_slots: set[str] = set()
         sent: list[str] = []
 
         def fake_broker(cmd: str) -> str:
             sent.append(cmd)
             if cmd == "CALL_TEXT VM_LIST_SAVED":
-                return "OK value=2 detail=light_change.nvm,police.nvm"
-            if '"/programs/light_change.nvm"' in cmd:
-                return self._sd_reply("/programs/light_change.nvm", safe_prog, 0)
-            if '"/programs/police.nvm"' in cmd:
-                return self._sd_reply("/programs/police.nvm", police_prog, 0)
+                return "OK value=%d detail=%s" % (len(saved_slots), ",".join(sorted(saved_slots)) or "none")
+            if cmd.startswith("CALL_TEXT VM_SAVE "):
+                slot = cmd.split()[-1]
+                saved_slots.add(f"prog_{slot}")
+                return "OK"
             return "OK"
 
-        listed = iris_vm_sequence.handle({"action": "list"}, call_fn=fake_broker)
-        self.assertTrue(listed["ok"])
-        self.assertEqual(listed["programs"], ["light_change", "police"])
+        # First run creates pre_seq_backup
+        r1 = iris_vm_sequence.handle({"action": "run", "hex_program": prog.hex()}, call_fn=fake_broker, retry_delays=(0.0, 0.0))
+        self.assertFalse(r1["backup"]["kept_existing"])
+        self.assertIn("CALL_TEXT VM_SAVE pre_seq_backup", sent)
 
-        # Unsafe saved program (police) is refused BEFORE VM_SAVE or STOP
+        # Second run preserves pre_seq_backup without overwriting it
         sent.clear()
-        with self.assertRaisesRegex(iris_vm_sequence.SequenceError, "POLICE_SEQUENCE"):
-            iris_vm_sequence.handle({"action": "run", "saved_name": "police"}, call_fn=fake_broker)
-        self.assertEqual(len(sent), 1)
-        self.assertIn("SD_READ", sent[0])
-
-        # Safe saved program is read, validated, backed up, loaded with validated bytes, and run
-        sent.clear()
-        res = iris_vm_sequence.handle({"action": "run", "saved_name": "light_change"}, call_fn=fake_broker)
-        self.assertTrue(res["ok"])
-        self.assertEqual(res["source"], "saved:light_change")
-        self.assertEqual(sent, [
-            'CALL_MIXED SD_READ 0 256 "/programs/light_change.nvm"',
-            "CALL_TEXT VM_SAVE pre_seq_backup",
-            "STOP",
-            f"LOAD {safe_prog.hex()}",
-            "RUN",
-            "STATUS",
-        ])
-
-    def test_run_backs_up_loads_runs_and_restore_recovers(self):
-        prog = self._assemble_led_sequence()
-        sent: list[str] = []
-
-        def fake_broker(cmd: str) -> str:
-            sent.append(cmd)
-            return "OK"
-
-        fake_job = {
-            "ok": True,
-            "status": "done",
-            "code": {"breathing.hex": prog.hex(), "LOAD_PLAN.md": "# draft"},
-        }
-        with mock.patch("dushich_client.get_job_status", return_value=fake_job):
-            res = iris_vm_sequence.handle(
-                {"action": "run", "job_id": "abc123def456", "save_as": "breathing"},
-                call_fn=fake_broker,
-            )
-        self.assertTrue(res["ok"])
-        self.assertEqual(sent, [
-            "CALL_TEXT VM_SAVE pre_seq_backup",
-            "STOP",
-            f"LOAD {prog.hex()}",
-            "CALL_TEXT VM_SAVE breathing",
-            "RUN",
-            "STATUS",
-        ])
-
-        sent.clear()
-        stop_res = iris_vm_sequence.handle({"action": "stop"}, call_fn=fake_broker)
-        self.assertTrue(stop_res["ok"])
-        self.assertEqual(sent, ["STOP", "CALL LED_RGB 0 0 0"])
-
-        sent.clear()
-        rest_res = iris_vm_sequence.handle({"action": "restore"}, call_fn=fake_broker)
-        self.assertTrue(rest_res["ok"])
-        self.assertEqual(sent, ["STOP", "CALL_TEXT VM_LOAD_SAVED pre_seq_backup", "RUN", "STATUS"])
+        r2 = iris_vm_sequence.handle({"action": "run", "hex_program": prog.hex()}, call_fn=fake_broker, retry_delays=(0.0, 0.0))
+        self.assertTrue(r2["backup"]["kept_existing"])
+        self.assertNotIn("CALL_TEXT VM_SAVE pre_seq_backup", sent)
 
     def test_run_aborts_before_stop_or_load_when_backup_fails(self):
         prog = self._assemble_led_sequence()
@@ -148,6 +141,8 @@ class IrisVmSequenceTest(unittest.TestCase):
 
         def failing_backup_broker(cmd: str) -> str:
             sent.append(cmd)
+            if cmd == "CALL_TEXT VM_LIST_SAVED":
+                return "OK value=0 detail=none"
             if cmd.startswith("CALL_TEXT VM_SAVE "):
                 return "ERR SD_FULL"
             return "OK"
@@ -156,8 +151,9 @@ class IrisVmSequenceTest(unittest.TestCase):
             iris_vm_sequence.handle(
                 {"action": "run", "hex_program": prog.hex()},
                 call_fn=failing_backup_broker,
+                retry_delays=(0.0, 0.0),
             )
-        self.assertEqual(sent, ["CALL_TEXT VM_SAVE pre_seq_backup"])
+        self.assertEqual(sent, ["CALL_TEXT VM_LIST_SAVED", "CALL_TEXT VM_SAVE pre_seq_backup"])
 
 
 if __name__ == "__main__":

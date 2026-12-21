@@ -1,0 +1,11 @@
+[Unit]
+Description=Noobia: daily health check of Chiron (the portal) from Nexus
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=aria
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/common/portal/portal_health.py
+TimeoutStartSec=90

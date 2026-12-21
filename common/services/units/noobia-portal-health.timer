@@ -1,0 +1,9 @@
+[Unit]
+Description=Run daily health check of Chiron (the portal)
+
+[Timer]
+OnCalendar=*-*-* 08:15:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

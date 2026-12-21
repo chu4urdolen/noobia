@@ -1,0 +1,53 @@
+{
+ "store": [
+  {
+   "id": "carry-answered",
+   "match": {
+    "sense": "carry",
+    "event": "answered"
+   },
+   "template": "{summary}",
+   "message": "Someone touched your screen while you were asking to be carried.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P2 carry answered | Someone touched your screen while you were asking to be carried."
+    ],
+    "must_not": [
+     "NOOBIA P2 carry faded | Your request to be carried faded quietly."
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "Someone answered her carry-me request with a touch.",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
+  },
+  {
+   "id": "carry-faded",
+   "match": {
+    "sense": "carry",
+    "event": "faded"
+   },
+   "template": "{summary}",
+   "message": "Your request to be carried faded quietly.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P2 carry faded | Your request to be carried faded quietly."
+    ],
+    "must_not": [
+     "NOOBIA P2 carry answered | Someone touched your screen while you were asking to be carried."
+    ]
+   },
+   "hits": 0,
+   "origin": "autonomy",
+   "description": "Her carry-me request ended by itself; nobody touched the screen.",
+   "regex": "\\| (?P<summary>.+)$",
+   "priority": 20
+  }
+ ],
+ "archive": []
+}

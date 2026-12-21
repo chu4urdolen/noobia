@@ -239,7 +239,7 @@ def page(base: str) -> str:
         lines.append(f'<li><a href="{base}/open/council-{number}">[+] Council #{number}: {len(rows)} messages, {fresh or "none"} new</a></li>')
     lines += [f'<li><a href="{base}/open/{x["id"]}">[+] From {escape(x["sender"])}, {when(x["at"])}, '
               f'{state(x)}</a></li>' for x in old]
-    out += [f"<h2>Closed</h2><ul>{''.join(lines)}</ul>"] if lines else []
+    out += [f"<h2>Earlier letters</h2><ul>{''.join(lines)}</ul>"] if lines else []
     options = "".join(f"<option>{escape(n)}</option>" for n in people)
     free = [x for x in new + old if not x["mark"]]
     ticks = "".join(f'<br><label><input type="checkbox" name="letters" value="{x["id"]}"> From {escape(x["sender"])}, {when(x["at"])}'

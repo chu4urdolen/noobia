@@ -4,15 +4,28 @@
 	admin off
 	default_sni 62.83.195.34
 }
-https://v2202612486526583593.supersrv.de, https://62.83.195.34 {
+(portal) {
+	request_body {
+		max_size 8MB
+	}
+	reverse_proxy 127.0.0.1:8090
+}
+# The name: an ordinary certificate (90 days), so a failed renewal leaves weeks to notice it.
+https://v2202612486526583593.supersrv.de {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	import portal
+}
+# The bare address: Let's Encrypt gives these only for about 6 days.
+https://62.83.195.34 {
 	tls {
 		issuer acme {
 			profile shortlived
 			disable_http_challenge
 		}
 	}
-	request_body {
-		max_size 8MB
-	}
-	reverse_proxy 127.0.0.1:8090
+	import portal
 }

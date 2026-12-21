@@ -91,8 +91,25 @@ class AskJobs(unittest.TestCase):
         self.assertEqual(json.loads(mcp.ask_wait(job, 20, self.dir))["status"], "cancelled")
         self.until(self.dir / f"{job}.json")
         self.assertFalse((self.dir / "began").exists())
-        with self.assertRaisesRegex(ValueError, "cancelled by the asker"):
-            mcp.ask_wait(job, 5, self.dir)
+        for _ in range(100):                                     # and it stays so when the runner has tidied up
+            if not (self.dir / f"{job}.dispatched").exists():
+                break
+            time.sleep(0.05)
+        self.assertFalse((self.dir / f"{job}.dispatched").exists())
+        self.assertEqual(json.loads(mcp.ask_wait(job, 5, self.dir))["status"], "cancelled")
+        self.assertEqual(json.loads(mcp.ask_cancel(job, self.dir))["status"], "cancelled")
+
+    def test_cancel_wins_even_if_the_runner_ends_at_once(self):
+        job = "20261221T000001-0000000a"
+        (self.dir / f"{job}.pid").write_text("0")
+        link = mcp.os.link
+
+        def link_and_runner_ends(source, target):
+            link(source, target)
+            (self.dir / f"{job}.json").write_text(json.dumps({"cancelled": True, "rc": 1, "out": "", "err": "x"}))
+            target.unlink()
+        with mock.patch.object(mcp.os, "link", link_and_runner_ends):
+            self.assertEqual(json.loads(mcp.ask_cancel(job, self.dir))["status"], "cancelled")
 
     def test_once_begun_he_is_never_cut_off(self):
         job = mcp.ask_start(self.runner("began"), self.dir)

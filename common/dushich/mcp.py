@@ -101,8 +101,13 @@ with open(os.path.join(folder, job + ".pid"), "w") as handle:
     handle.write(str(os.getpid()))
 run = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env)
 tmp = os.path.join(folder, "." + job + ".tmp")
+try:
+    with open(env["NOOBIA_HELPER_ASK_DISPATCHED"]) as handle:
+        cancelled = handle.read() == "cancelled"
+except FileNotFoundError:
+    cancelled = False
 with open(tmp, "w") as handle:
-    json.dump({"rc": run.returncode, "out": run.stdout.strip(), "err": run.stderr.strip()[-2000:]}, handle)
+    json.dump({"cancelled": cancelled, "rc": run.returncode, "out": run.stdout.strip(), "err": run.stderr.strip()[-2000:]}, handle)
 os.replace(tmp, os.path.join(folder, job + ".json"))
 for left in (env["NOOBIA_HELPER_ASK_DISPATCHED"], os.path.join(folder, job + ".pid")):
     try:
@@ -139,12 +144,13 @@ def ask_cancel(job: str, folder: Path = None) -> str:
         pass
     finally:
         claim.unlink()
-    if done.exists():
+    if done.exists() and not json.loads(done.read_text()).get("cancelled"):
         return json.dumps({"id": job, "status": "finished", "next": "Too late to cancel: his answer is there. "
                            "Collect it with dushich_ask_wait."})
-    if ask_cancelled(marker):
+    if done.exists() or ask_cancelled(marker):   # the runner keeps the cancellation in his result
         return json.dumps({"id": job, "status": "cancelled",
-                           "next": "Dushich had not begun and now never will. You may do it yourself or ask another Noob."})
+                           "next": "Dushich had not begun and now never will. You may do it yourself or ask another Noob; when "
+                                   "somebody takes it over, a forge-db note says who asked, who does it and who answers for it."})
     return json.dumps({"id": job, "status": "begun",
                        "next": "Dushich has already begun, and he is never cut off. Do not give this work to anybody else; "
                                "collect his answer with dushich_ask_wait, or tell him with forge_say that it is no longer needed."})
@@ -180,12 +186,13 @@ def ask_wait(job: str, wait_s: float = ASK_WAIT_S, folder: Path = None,
         raise ValueError("unknown dushich_ask id")
     done = folder / f"{job}.json"
     launched = folder / f"{job}.dispatched"
+    cancelled = json.dumps({"id": job, "status": "cancelled", "next": "You cancelled this before Dushich began."})
     started = time.monotonic()
     end = started + wait_s
     while not done.exists():
         now = time.monotonic()
         if ask_cancelled(launched):
-            return json.dumps({"id": job, "status": "cancelled", "next": "You cancelled this before Dushich began."})
+            return cancelled
         if queue_notice_s is not None and now >= started + queue_notice_s and not launched.exists():
             if done.exists():
                 break
@@ -207,6 +214,8 @@ def ask_wait(job: str, wait_s: float = ASK_WAIT_S, folder: Path = None,
             deadline = min(deadline, started + queue_notice_s)
         time.sleep(min(2, deadline - now))
     result = json.loads(done.read_text())
+    if result.get("cancelled"):
+        return cancelled
     if result["rc"]:
         raise ValueError(result["err"] or result["out"] or "Dushich could not answer")
     return result["out"]

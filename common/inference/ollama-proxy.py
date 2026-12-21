@@ -658,6 +658,24 @@ def warm_model() -> None:
     raise RuntimeError("Ollama model could not be warmed")
 
 
+def serve_lark_door(port: int) -> None:
+    address = ("10.77.241.3", port)
+    reported_error = False
+    while True:
+        try:
+            server = ThreadingHTTPServer(address, Handler)
+        except OSError as error:
+            if not reported_error:
+                print(f"Lark Door inference bind failed, retrying: {error}", file=sys.stderr, flush=True)
+                reported_error = True
+            time.sleep(5)
+        else:
+            with server:
+                print(f"Lark Door inference listening on {address[0]}:{port}", flush=True)
+                server.serve_forever()
+            return
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8080)
@@ -669,13 +687,13 @@ def main() -> None:
     args = parser.parse_args()
     warm_model()
     hosts = ["127.0.0.1"] if args.loopback_only else ["127.0.0.1", "192.168.100.106"]
-    if args.lark_door:
-        hosts.append("10.77.241.3")
     servers = [ThreadingHTTPServer((host, args.port), Handler) for host in hosts]
     if args.dushich_port > 0:
         servers.append(ThreadingHTTPServer(("127.0.0.1", args.dushich_port), DushichOllamaHandler))
     for server in servers[1:]:
         threading.Thread(target=server.serve_forever, daemon=True).start()
+    if args.lark_door:
+        threading.Thread(target=serve_lark_door, args=(args.port,), daemon=True).start()
     servers[0].serve_forever()
 
 

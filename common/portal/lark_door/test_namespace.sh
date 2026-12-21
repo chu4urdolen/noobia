@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run as root under a private mount namespace: sudo -n unshare -m --propagation private -- ./test_namespace.sh
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 
 src=$(cd "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d)
@@ -120,8 +121,8 @@ run "$nexus" python3 -m http.server 8080 --bind 10.77.241.3 --directory "$scratc
 run "$nexus" python3 -m http.server 9080 --bind 10.77.241.3 --directory "$scratch/nexus/state" >/dev/null 2>&1 &
 inference() { run "$lynx" curl -fsS --noproxy '*' --max-time 2 http://10.77.241.3:8080/ >/dev/null 2>&1; }
 expect_inference() {
-    local attempts=${1:-10}
-    for ((attempt=0; attempt<attempts; attempt++)); do
+    local deadline=$((SECONDS + ${1:-30}))
+    while ((SECONDS < deadline)); do
         if inference; then return; fi
         sleep 1
     done
@@ -202,6 +203,13 @@ ip -n "$chiron" link set bridge down
 expect_failure inference
 ip -n "$chiron" link set bridge up
 expect_inference
+relay_config=/etc/wireguard/chiron/lark-carrier.conf
+run "$chiron" wg-quick down "$relay_config"
+expect_failure inference
+run "$chiron" wg-quick up "$relay_config"
+relay_up=$SECONDS
+expect_inference 60
+echo "Full relay reset recovered in $((SECONDS - relay_up)) s with traffic"
 run "$nexus" wg set lark-inner peer "$(cat "$scratch/lynx-inner.pub")" remove
 expect_failure inference
 door "$lynx" lynx off

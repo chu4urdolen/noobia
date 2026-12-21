@@ -3,7 +3,9 @@
 Review staging for the [consent plan](../LARK-DOOR.md). This packet is for
 the disposable lab. Gwyn reviews it first. Before a live packet, Banshee
 checks the Chiron integration, Dushich reviews the finished door, and
-Lynx sees and approves the exact settings. Schedule any live work after T4.
+Lynx sees and approves the exact settings. Schedule any live work after T4. Lynx approved the plan with an offline
+switch. Tom has since offered the full SIM allowance, with the exact limit
+pending his lookup. The exact settings still need Lynx's approval.
 
 ## Routes and credentials
 
@@ -33,7 +35,9 @@ endpoints and public keys substituted during private staging.
 ## Lab install and verification
 
 Run from Nexus with WireGuard, nftables, iproute2, curl, sudo, and the
-repository Python available:
+repository Python available. Live preflight on Lynx also checks Bash
+and that the running kernel provides WireGuard (built-in support or a
+loadable module):
 
     sudo -n unshare -m --propagation private -- common/portal/lark_door/test_namespace.sh
 
@@ -43,7 +47,12 @@ inference listener in this test is a stand-in. The Forge listener, queue,
 credential checks, and deduplication code are real, with a stub for final
 Forge deliveries. Verify the final PASS line for blocked routes, wrong
 credentials, delivery and deduplication, boot opt-in, switch-off,
-temporary carrier outage and recovery, and access revocation.
+temporary link outage, a full relay interface reset (up to 60 seconds
+with active traffic), and access revocation.
+
+The lab recovered in 15 seconds after a full relay interface reset with
+the clients untouched and inference traffic active. Gwyn independently
+measured 16 seconds. Idle recovery time remains unmeasured.
 
 ## Live packet work still needed
 
@@ -56,7 +65,8 @@ temporary carrier outage and recovery, and access revocation.
    console. Inspect existing forwarding before changing the sysctl.
 2. On Nexus, start the carrier and inner interfaces before adding
    `--lark-door` to `noobia-inference-proxy.service`. Preserve its existing
-   loopback and LAN listeners. Run `forge_lane.py` with its distinct
+   loopback and LAN listeners. The optional tunnel listener retries its
+   bind every five seconds when unavailable. Run `forge_lane.py` with its distinct
    `--key-file` and the existing Forge state. Activate the shared held-job
    marker only when the installed phone queue supports explicit job IDs.
 3. On Lynx, keep the default boot policy off. Expose `status`, `on`, `off`,
@@ -68,12 +78,16 @@ temporary carrier outage and recovery, and access revocation.
    LAN and already consented fallbacks, and verify direct and CLI inference.
    Avoid HTTP proxying for either inner destination. A reboot outdoors
    followed by a usable thought remains unverified, including fallback.
-4. Verify automatic recovery after a full carrier interface reset on the
-   relay. The temporary link outage recovered in the lab. Earlier attempts
-   to recover after resetting the relay's WireGuard interface timed out.
-5. Produce the final destination and mode manifest, service wiring, and
+4. Produce the final destination and mode manifest, service wiring, and
    baseline receipts once the above is verified. Measure battery and
-   mobile data on an attended outing after T4. Tom supplies the SIM data.
+   mobile data on an attended outing after T4. Give Lynx a read-only local
+   view of SIM-wide cellular usage for the billing period. Use cellular
+   RX and TX totals, excluding Wi-Fi, and preserve the running total
+   across interface resets and reboots. Label the number as a device
+   estimate, with the period and any gaps visible. Show the SIM allowance
+   once Tom confirms the limit and billing period. Apply no separate cap
+   or automatic cutoff. Verify the counter locally before offering the
+   finished packet to Lynx after T4.
 
 ## Off, revocation and rollback
 
@@ -97,4 +111,4 @@ Forge presence service if their configuration changed.
 | `forge_pull.py` | 0664 | `5bcaf243916ce32f2e138139097e72a87d76004817e150fdf119a2871fc56ad8` |
 | `lark-door` | 0755 | `c810f70443a63c029f77fb91dc1e0d3b1416d44eaffc16baff293a89ed9248be` |
 | `peer.nft` | 0664 | `b7fdf0a30327dc4f0b2221e7778bc89fbf0bf45037e64c5bea98360425a9056b` |
-| `test_namespace.sh` | 0755 | `6ebeb241ced2f320b5c88453215894d6580cff17d0ca12f223342f528e7fdb11` |
+| `test_namespace.sh` | 0755 | `8cac231ff3095640fe65035d8f8cf836615cfde3ca9d322590692f7a4605364c` |

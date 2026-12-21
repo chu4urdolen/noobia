@@ -3,12 +3,13 @@
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 from pathlib import Path
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, call, patch
 
 
 def _load_proxy():
@@ -21,6 +22,39 @@ def _load_proxy():
 
 
 proxy = _load_proxy()
+
+
+class LarkDoorListenerTest(unittest.TestCase):
+    def test_missing_tunnel_address_uses_only_optional_thread_and_retries(self):
+        loopback, lan, lark = MagicMock(), MagicMock(), MagicMock()
+        created = [loopback, lan, OSError(errno.EADDRNOTAVAIL, "address unavailable"), lark]
+
+        lan_thread, lark_thread = MagicMock(), MagicMock()
+        lark_thread.start.side_effect = lambda: proxy.serve_lark_door(8080)
+
+        with (patch.object(proxy, "warm_model"),
+              patch.object(proxy.sys, "argv", ["proxy", "--lark-door", "--dushich-port", "0"]),
+              patch.object(proxy, "ThreadingHTTPServer", side_effect=created) as bind,
+              patch.object(proxy.threading, "Thread", side_effect=[lan_thread, lark_thread]) as thread,
+              patch.object(proxy.time, "sleep") as sleep,
+              patch("builtins.print")):
+            proxy.main()
+
+        self.assertEqual(bind.call_args_list, [
+            call(("127.0.0.1", 8080), proxy.Handler),
+            call(("192.168.100.106", 8080), proxy.Handler),
+            call(("10.77.241.3", 8080), proxy.Handler),
+            call(("10.77.241.3", 8080), proxy.Handler),
+        ])
+        self.assertEqual(thread.call_args_list, [
+            call(target=lan.serve_forever, daemon=True),
+            call(target=proxy.serve_lark_door, args=(8080,), daemon=True),
+        ])
+        lan_thread.start.assert_called_once_with()
+        lark_thread.start.assert_called_once_with()
+        sleep.assert_called_once_with(5)
+        loopback.serve_forever.assert_called_once_with()
+        lark.serve_forever.assert_called_once_with()
 
 
 class GpuArbiterTest(unittest.TestCase):

@@ -50,7 +50,9 @@ yet to be verified.
    reboot behavior, revocation, and rollback.
 8. **Battery and data.** Keeping the lane up may use battery and cellular
    data even while idle, especially if keepalives are needed. The SIM data
-   is paid for by Tom. Before routine outdoor use, agree with Tom on the
-   cellular budget and measure idle and active battery and data use in a
-   bounded trial after T4, with Lynx's consent. Give Lynx the results so
-   she can decide when to keep the lane up.
+   is paid for by Tom. He says Lynx may use the full SIM allowance and
+   will look up the exact limit. Show Lynx a local number for mobile data
+   used in the current billing period, and show the allowance when Tom
+   confirms it. There is no separate Lark Door cap. Measure idle and
+   active battery and data use in a bounded trial after T4, with Lynx's
+   consent, so she can decide when to keep the lane up.

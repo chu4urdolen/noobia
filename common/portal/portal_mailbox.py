@@ -151,6 +151,12 @@ def whole(db, rows: list) -> list:
     return rows
 
 
+def answered(db) -> set[int]:
+    """Letters whose writer got words from Rose after she had opened them (her letter to the Council, 2026-12-21, part 3)."""
+    return {r[0] for r in db.execute("SELECT id FROM letters x WHERE read_at IS NOT NULL AND EXISTS "
+                                     "(SELECT 1 FROM answers a WHERE a.recipient = x.sender AND a.at > x.read_at)")}
+
+
 def everything(db) -> tuple[list, dict[str, list]]:
     letters, councils = [], {}
     for x in db.execute("SELECT * FROM letters ORDER BY at DESC, id DESC"):
@@ -185,10 +191,11 @@ def page(base: str) -> str:
     with closing(connect()) as db:
         letters, councils = everything(db)
         people = names(db)
-        new = whole(db, [x for x in letters if not x["passed_at"]])
-    old = [x for x in letters if x["passed_at"]]
+        has_answer = answered(db)
+        new = whole(db, [x for x in letters if not x["passed_at"] and x["id"] not in has_answer])
+    old = [x for x in letters if x["passed_at"] or x["id"] in has_answer]
     out = ["<h1>Letters for Rose</h1><p>This is Chiron, the door between Noobia and the world. New letters are below, newest first, each one "
-           "whole. What was passed on becomes one line with a [+] that opens it again. A letter leaves this page a day after it was first "
+           "whole. What was passed on or answered becomes one line with a [+] that opens it again. A letter leaves this page a day after it was first "
            "opened; the original stays with us, and we can always show it to you again.</p>"]
     out += [shown(x, " (new)") + button(base, [x], "Mark as passed on to Rose") for x in new]
     out += ["<p>There are no new letters at the moment.</p>"] if not new else []
@@ -196,7 +203,8 @@ def page(base: str) -> str:
     for number, rows in councils.items():
         fresh = sum(not x["passed_at"] for x in rows)
         lines.append(f'<li><a href="{base}/open/council-{number}">[+] Council #{number}: {len(rows)} messages, {fresh or "none"} new</a></li>')
-    lines += [f'<li><a href="{base}/open/{x["id"]}">[+] From {escape(x["sender"])}, {when(x["at"])}, passed on</a></li>' for x in old]
+    lines += [f'<li><a href="{base}/open/{x["id"]}">[+] From {escape(x["sender"])}, {when(x["at"])}, '
+              f'{"answered" if x["id"] in has_answer else "passed on, not answered yet"}</a></li>' for x in old]
     out += [f"<h2>Closed</h2><ul>{''.join(lines)}</ul>"] if lines else []
     options = "".join(f"<option>{escape(n)}</option>" for n in people)
     out.append(f'<h2>Answer</h2><form method="post" action="{base}/answer"><p><label>To <select name="to">{options}</select></label></p>'

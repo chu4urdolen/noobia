@@ -75,6 +75,26 @@ class Mailbox(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/rose/wrong/passed", "ids=1")[0], 404)
         self.assertIn("Nothing was marked", self.ask("POST", base + "/passed", "ids=1;drop,%C2%B2")[1])
 
+    def test_unanswered_letters_are_marked_until_she_writes_to_that_person(self):
+        base = f"/rose/{KEY}"
+        box.put({"letters": [{"id": 2, "sender": "Iris", "at": 5, "body": "from iris"}]})
+        box.answer("Gwyn", "written before she opened anything")
+        self.assertIn("line two", self.ask("GET", base)[1])                        # so it is still new
+        box.passed([1, 2])
+        self.assertEqual(self.ask("GET", base)[1].count("passed on, not answered yet"), 2)
+        box.answer("Everyone", "good evening all")                                 # a word to all answers nobody's letter
+        self.assertEqual(self.ask("GET", base)[1].count("not answered yet"), 2)
+        box.answer("Gwyn", "dear Gwyn")
+        text = self.ask("GET", base)[1]
+        self.assertEqual((text.count(", answered</a>"), text.count("not answered yet")), (1, 1))
+
+    def test_an_answered_letter_closes_even_without_the_button(self):
+        base = f"/rose/{KEY}"
+        self.ask("GET", base)
+        box.answer("Gwyn", "thank you")
+        self.assertNotIn("line two", self.ask("GET", base)[1])
+        self.assertIn("line two", self.ask("GET", base + "/open/1")[1])
+
     def test_a_council_is_one_line_and_opens_with_what_is_new(self):
         base = f"/rose/{KEY}"
         box.put({"letters": [{"id": 1000000 + i, "sender": "Lynx", "at": i, "body": f"word-{i}.", "about": "Council #4"} for i in (1, 2, 3)]})

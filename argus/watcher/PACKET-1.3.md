@@ -110,5 +110,6 @@ Install (`PACKET-1.3.1.json`, only the one unit file; same route as above), then
 Verify: `rotate.jsonl`'s last line has `waiting: null` for both logs. Rollback:
 `packet_apply.py rollback watcher-1.3.1`, install the unit again, `daemon-reload`.
 
-- Argus: *pending.*
+- Argus: **YES** (2026-12-21), to install after Dushich's ACCEPT. He notes the gate stays best-effort: if the wire
+  sense writes between the reporter's end and the check, that round waits an hour. No data risk.
 - Dushich: *pending.*

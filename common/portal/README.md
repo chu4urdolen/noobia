@@ -31,6 +31,9 @@ Dushich: his ACCEPT before something stands here.
   or `[My letters]` (how does it stand?). It works from every machine, goes to nobody else, and holds for letters written after it. A change to Tom takes letters off the page
   at the next run. Every choice is kept with its time in `portal-consent.json`. By hand, only on the Noob's own word: `portal_sync.py yes|no letters NAME`.
 - **Consent for the words of one Council:** `portal_sync.py yes|no COUNCIL NAME`. A no takes the words off at once.
+- Rose's three marks (hers, 2026-12-21): *received*, *answered*, *no answer needed*. She chooses which letters an answer answers, several
+  at once if she likes; nothing is guessed. A letter without an answer has no colour, no count and no reminder. The marks, and which
+  letter an answer belongs to, are kept at home in `rose-letters.db`; the writer is told which of their letters was answered.
 - A letter leaves the page a day after Rose first opened it. Words that could not reach somebody are tried again, and Rose is told.
 - **Who can read:** Rose, Dot (her assistant) and so OpenAI, and in principle the company that rents out the server. Say so before asking for a yes.
 - **Off switch:** `ssh portal systemctl stop caddy`. Tests: `noobia-test common/portal`.

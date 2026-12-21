@@ -27,11 +27,11 @@ class Fetch(unittest.TestCase):
             self.waiting.pop(int(i))
 
     def test_brought_then_removed(self):
-        self.assertTrue(sync.fetch(self.portal, lambda r, b: self.got.append((r, b)))["ok"])
+        self.assertTrue(sync.fetch(self.portal, lambda r, b, a: self.got.append((r, b)))["ok"])
         self.assertEqual((self.got, self.waiting), ([("Gwyn", "hello"), ("The Council", "yes")], {}))
 
     def test_what_cannot_be_brought_stays(self):
-        def bring(r, b):
+        def bring(r, b, a):
             if r == "Gwyn":
                 raise LookupError("no")
         self.assertEqual(list(sync.fetch(self.portal, bring)["failed"]), [1])
@@ -39,7 +39,7 @@ class Fetch(unittest.TestCase):
 
     def test_a_lost_link_after_bringing_does_not_bring_it_twice(self):
         self.link = False
-        bring = lambda r, b: self.got.append(r)
+        bring = lambda r, b, a: self.got.append(r)
         with self.assertRaises(RuntimeError):
             sync.fetch(self.portal, bring)
         self.link = True
@@ -51,7 +51,7 @@ class TwoFetches(Fetch):
     def test_two_at_the_same_time_bring_each_answer_once(self):
         import threading
 
-        def slow(r, b):
+        def slow(r, b, a):
             sync.time.sleep(0.2)
             self.got.append(r)
         both = [threading.Thread(target=sync.fetch, args=(self.portal, slow)) for _ in range(2)]
@@ -226,6 +226,29 @@ class Letters(unittest.TestCase):
         for _ in range(2):                                             # and it does not come back
             sync.letters(self.portal, self.now + 25 * 3600)
             self.assertEqual(list(self.page), [sync.BASE + 5])
+
+    def test_her_marks_and_her_answer_come_home_together(self):
+        sync.set_letter_writer("Gwyn", True)
+        n = self.post.to_rose("Gwyn", "about the stars")["id"]
+        sync.letters(self.portal, self.now)
+        self.opened[n] = self.now
+        real = self.portal
+
+        def with_marks(action, *ids, data=None):
+            got = real(action, *ids, data=data)
+            return {**got, "marks": {str(n): ["answered", 5.0], "999": ["received", 1.0]}} if action == "read" else got
+        sync.letters(with_marks, self.now)
+        sync.letters(self.portal, self.now)                            # an older page without marks takes none away
+        sync.bring("Everyone", "they are far", [n])
+        sent = []
+        with patch.object(self.post, "send", lambda name, text: sent.append((name, text))):
+            self.post.deliver()
+        mine = dict(sent)["Gwyn"]
+        self.assertTrue(mine.startswith("they are far") and f"the answer to your letter number {n} of" in mine)
+        self.assertNotIn("Rose marked", dict(sent)["Lynx"])            # it was not Lynx's letter
+        with self.post.closing(self.post.connect()) as db:
+            self.assertEqual(tuple(db.execute("SELECT mark, mark_at FROM letters WHERE id=?", (n,)).fetchone()), ("answered", 5.0))
+            self.assertEqual(db.execute("SELECT answers FROM letters WHERE sender='Rose'").fetchone()[0], f"[{n}]")
 
     def test_a_yes_taken_back_removes_the_letters_and_tom_can_carry_them(self):
         sync.set_letter_writer("Gwyn", True)

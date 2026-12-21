@@ -112,7 +112,9 @@ def letters(portal_fn=portal, now: float | None = None) -> dict:
     wait = [{k: r[k] for k in ("id", "sender", "at", "body")} for r in rows.values()
             if r["taken_at"] is None and r["sender"] in writers and r["at"] >= writers[r["sender"]]]
     there = [i for i in portal_fn("put", data=json.dumps({"letters": wait}))["letters"] if i < BASE]
-    opened = {int(i): at for i, at in portal_fn("read")["read"].items() if int(i) < BASE}
+    seen = portal_fn("read")
+    opened = {int(i): at for i, at in seen["read"].items() if int(i) < BASE}
+    rose_post.marked({int(i): (mark, at) for i, (mark, at) in seen.get("marks", {}).items() if int(i) in rows})
     for i in opened:
         if i in rows and rows[i]["taken_at"] is None:
             rose_post.taken(i)                     # so Tom does not carry it a second time
@@ -232,11 +234,11 @@ def to_council(body: str) -> dict:
     return delivery
 
 
-def bring(recipient: str, body: str) -> object:
+def bring(recipient: str, body: str, answers: list[int] = ()) -> object:
     import rose_post
     if recipient == COUNCIL:
         return to_council(body)
-    return rose_post.from_rose(recipient, body)
+    return rose_post.from_rose(recipient, body, answers)
 
 
 def fetch(portal_fn=portal, bring_fn=bring) -> dict:
@@ -253,7 +255,7 @@ def fetch_alone(portal_fn, bring_fn) -> dict:
     for a in portal_fn("take")["answers"]:
         if a["id"] not in seen:
             try:
-                bring_fn(a["recipient"], a["body"])
+                bring_fn(a["recipient"], a["body"], a.get("letters", []))
             except Exception as exc:  # noqa: BLE001  it stays on the portal; next time
                 failed[a["id"]] = f"{type(exc).__name__}: {exc}"
                 continue

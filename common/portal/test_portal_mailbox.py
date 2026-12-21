@@ -75,28 +75,54 @@ class Mailbox(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/rose/wrong/passed", "ids=1")[0], 404)
         self.assertIn("Nothing was marked", self.ask("POST", base + "/passed", "ids=1;drop,%C2%B2")[1])
 
-    def test_unanswered_letters_are_marked_until_she_writes_to_that_person(self):
+    def test_her_three_marks_and_nothing_is_guessed(self):
         base = f"/rose/{KEY}"
-        box.put({"letters": [{"id": 2, "sender": "Iris", "at": 5, "body": "from iris"}]})
-        box.answer("Gwyn", "written before she opened anything")
-        self.assertIn("line two", self.ask("GET", base)[1])                        # so it is still new
-        box.passed([1, 2])
-        self.assertEqual(self.ask("GET", base)[1].count("passed on, not answered yet"), 2)
-        box.answer("Everyone", "good evening all")                                 # a word to all answers nobody's letter
-        self.assertEqual(self.ask("GET", base)[1].count("not answered yet"), 2)
-        box.answer("Gwyn", "dear Gwyn")
-        text = self.ask("GET", base)[1]
-        self.assertEqual((text.count(", answered</a>"), text.count("not answered yet")), (1, 1))
-
-    def test_an_answered_letter_closes_even_without_the_button(self):
-        base = f"/rose/{KEY}"
+        box.put({"letters": [{"id": 2, "sender": "Iris", "at": 5, "body": "from iris"}, {"id": 3, "sender": "Gwyn", "at": 6, "body": "the stars"}]})
         self.ask("GET", base)
-        box.answer("Gwyn", "thank you")
-        self.assertNotIn("line two", self.ask("GET", base)[1])
+        self.ask("POST", base + "/passed", "ids=1,2,3")
+        self.ask("POST", base + "/answer", urlencode({"to": "Gwyn", "text": "about Ada only"}))
+        self.assertEqual(self.ask("GET", base)[1].count(", received</a>"), 3)      # writing to somebody answers no letter by itself
+        said = self.ask("POST", base + "/answer", urlencode([("to", "Gwyn"), ("text", "both"), ("letters", "1"), ("letters", "3"), ("letters", "77")]))[1]
+        self.assertIn("2 marked as answered", said)
+        self.assertEqual([a["letters"] for a in box.take()["answers"]], [[], [1, 3]])
+        self.assertIn("Marked as no answer needed", self.ask("POST", base + "/mark", urlencode({"ids": "2", "as": "no answer needed"}))[1])
+        text = self.ask("GET", base)[1]
+        self.assertEqual((text.count(", answered</a>"), text.count(", no answer needed</a>"), text.count('type="checkbox"')), (2, 1, 0))
+        self.assertEqual({i: m for i, (m, at) in box.read()["marks"].items()}, {1: "answered", 2: "no answer needed", 3: "answered"})
         text = self.ask("GET", base + "/open/1")[1]
-        self.assertIn("line two", text)
-        self.assertIn("From Gwyn", text)                                           # letter, author and reply stay together (Argus)
-        self.assertIn("Rose wrote to Gwyn after this letter", text)
+        self.assertTrue("line two" in text and "From Gwyn" in text and "Answered, " in text)
+        self.ask("POST", base + "/mark", "ids=1&as=")
+        self.assertEqual(box.read()["marks"][1][0], "received")
+        self.assertIn('value="1"> From Gwyn', self.ask("GET", base)[1])
+
+    def test_marks_need_the_key_a_button_and_a_known_word(self):
+        base = f"/rose/{KEY}"
+        self.assertEqual(self.ask("POST", "/rose/wrong/mark", "ids=1&as=answered")[0], 404)
+        self.assertEqual(self.ask("GET", base + "/mark?ids=1&as=answered")[0], 404)
+        for form in ("ids=1&as=<b>", "ids=1", "as=answered", "ids=99&as=answered"):
+            self.assertIn("Nothing was marked", self.ask("POST", base + "/mark", form)[1])
+        self.assertEqual(box.read()["marks"], {})
+
+    def test_the_helper_can_name_the_letters_in_the_address(self):
+        address = f"/rose/{KEY}/answer?" + urlencode({"to": "Gwyn", "text": "yes", "letters": "1, 5"})
+        self.assertIn("1 marked as answered", self.ask("GET", address)[1])
+        self.assertIn("already", self.ask("GET", address)[1])
+        self.assertEqual([a["letters"] for a in box.take()["answers"]], [[1]])
+
+    def test_what_was_closed_before_the_marks_stays_closed_as_received(self):
+        import sqlite3
+        (box.DIR / "mailbox.db").unlink()
+        db = sqlite3.connect(box.DIR / "mailbox.db")
+        db.executescript("""CREATE TABLE letters (id INTEGER PRIMARY KEY, sender TEXT NOT NULL, at REAL NOT NULL, body TEXT NOT NULL,
+                about TEXT NOT NULL DEFAULT '', read_at REAL, passed_at REAL);
+            CREATE TABLE answers (id INTEGER PRIMARY KEY, recipient TEXT NOT NULL, body TEXT NOT NULL, at REAL NOT NULL, done_at REAL);
+            INSERT INTO letters VALUES (20,'Gwyn',1,'closed-one','',2,NULL),(21,'Iris',1,'open-one','',2,NULL);
+            INSERT INTO answers VALUES (1,'Gwyn','',3,4);""")
+        db.commit()
+        db.close()
+        text = self.ask("GET", f"/rose/{KEY}")[1]
+        self.assertTrue("closed-one" not in text and "open-one" in text)
+        self.assertEqual({i: m for i, (m, at) in box.read()["marks"].items()}, {20: "received"})
 
     def test_a_council_is_one_line_and_opens_with_what_is_new(self):
         base = f"/rose/{KEY}"

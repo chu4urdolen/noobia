@@ -8,10 +8,12 @@ Runs on the portal behind Caddy (HTTPS), on 127.0.0.1 only. It knows nothing abo
   portal_mailbox.py take             her answers that Nexus has not confirmed yet, as JSON
   portal_mailbox.py done ID...       Nexus has them safely: their words are removed from here
   portal_mailbox.py remove ID...     take letters off the page, words and all (somebody took their yes back)
-  portal_mailbox.py read             which letters her page has shown, and when
-  portal_mailbox.py passed ID...     mark letters as passed on to Rose (the button on the page does the same)
+  portal_mailbox.py read             which letters her page has shown, and when, and her marks
+  portal_mailbox.py passed ID...     mark letters as received (the button on the page does the same)
 
-What was passed on is only one line on the page, with a [+] that opens it: its words are not sent again, because the helper who
+Her marks (Rose, 2026-12-21): received, answered, no answer needed. She alone sets them, and she chooses which letters an answer
+answers; nothing is guessed. A letter without an answer simply grows old: no colour, no count, no reminder.
+What was received is only one line on the page, with a [+] that opens it: its words are not sent again, because the helper who
 reads the page for Rose pays for every word (Tom, 2026-12-21).
 
 Words are never shortened. Every visit is one line in the journal, without the key and without any words.
@@ -38,10 +40,12 @@ MAX_BODY = 8 * 1024 * 1024          # protects the small machine; a letter of a 
 MANY, WHILE_S = 12, 600             # at most 12 answers in 10 minutes, of any length: if her address leaks, nobody can flood us
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS letters (id INTEGER PRIMARY KEY, sender TEXT NOT NULL, at REAL NOT NULL, body TEXT NOT NULL,
-    about TEXT NOT NULL DEFAULT '', read_at REAL, passed_at REAL);
-CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY, recipient TEXT NOT NULL, body TEXT NOT NULL, at REAL NOT NULL, done_at REAL);
+    about TEXT NOT NULL DEFAULT '', read_at REAL, passed_at REAL, mark TEXT NOT NULL DEFAULT '', mark_at REAL);     -- mark: see MARKS
+CREATE TABLE IF NOT EXISTS answers (id INTEGER PRIMARY KEY, recipient TEXT NOT NULL, body TEXT NOT NULL, at REAL NOT NULL, done_at REAL,
+    letters TEXT NOT NULL DEFAULT '[]');                                                                            -- which ones it answers
 CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY);
 """
+ANSWERED, NO_ANSWER = MARKS = ("answered", "no answer needed")
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width"><title>Rose's letters</title><style>
 body{{font:1.05rem/1.6 Georgia,serif;max-width:44rem;margin:2rem auto;padding:0 1rem;background:#fff8ee;color:#3a2f2a}}
@@ -58,6 +62,15 @@ def connect() -> sqlite3.Connection:
     db.executescript(SCHEMA)
     if "passed_at" not in [r["name"] for r in db.execute("PRAGMA table_info(letters)")]:      # a mailbox from before 2026-12-21 22:30
         db.execute("ALTER TABLE letters ADD COLUMN passed_at REAL")
+    if "mark" not in [r["name"] for r in db.execute("PRAGMA table_info(letters)")]:           # and from before her marks
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("ALTER TABLE letters ADD COLUMN mark TEXT NOT NULL DEFAULT ''")
+        db.execute("ALTER TABLE letters ADD COLUMN mark_at REAL")
+        if "letters" not in [r["name"] for r in db.execute("PRAGMA table_info(answers)")]:
+            db.execute("ALTER TABLE answers ADD COLUMN letters TEXT NOT NULL DEFAULT '[]'")
+        db.execute("UPDATE letters SET passed_at = read_at WHERE passed_at IS NULL AND about = '' AND read_at IS NOT NULL "    # what was
+                   "AND EXISTS (SELECT 1 FROM answers a WHERE a.recipient = sender AND a.at > read_at)")   # closed stays closed: received
+        db.execute("COMMIT")
     return db
 
 
@@ -82,8 +95,8 @@ def put(data: dict) -> dict:
 
 def take() -> dict:
     with closing(connect()) as db:
-        return {"ok": True, "answers": [dict(r) for r in
-                                        db.execute("SELECT id, recipient, body, at FROM answers WHERE done_at IS NULL ORDER BY id")]}
+        return {"ok": True, "answers": [{**dict(r), "letters": json.loads(r["letters"])} for r in
+                                        db.execute("SELECT id, recipient, body, at, letters FROM answers WHERE done_at IS NULL ORDER BY id")]}
 
 
 def done(ids: list[int]) -> dict:
@@ -101,7 +114,9 @@ def remove(ids: list[int]) -> dict:
 
 def read() -> dict:
     with closing(connect()) as db:
-        return {"ok": True, "read": {r["id"]: r["read_at"] for r in db.execute("SELECT id, read_at FROM letters WHERE read_at IS NOT NULL")}}
+        rows = db.execute("SELECT * FROM letters WHERE read_at IS NOT NULL").fetchall()
+    return {"ok": True, "read": {r["id"]: r["read_at"] for r in rows},
+            "marks": {r["id"]: [state(r), r["mark_at"] or r["passed_at"]] for r in rows if state(r) and not r["about"]}}
 
 
 def passed(ids: list[int]) -> dict:
@@ -111,8 +126,20 @@ def passed(ids: list[int]) -> dict:
     return {"ok": True, "passed": ids}
 
 
-def answer(recipient: str, body: str) -> str:
-    """Keep her words. Returns what to tell her."""
+def state(x) -> str:
+    return x["mark"] or ("received" if x["passed_at"] else "")
+
+
+def set_mark(ids: list[int], mark: str) -> int:
+    """One of MARKS, or '' to take it back. Returns how many letters it is true for."""
+    now = time.time()
+    with closing(connect()) as db:
+        return sum(db.execute("UPDATE letters SET mark=?, mark_at=?, passed_at=coalesce(passed_at, ?), read_at=coalesce(read_at, ?) "
+                              "WHERE id=? AND about=''", (mark, now, now, now, i)).rowcount for i in ids)
+
+
+def answer(recipient: str, body: str, letters: list[int] = ()) -> str:
+    """Keep her words, and which letters she chose as answered by them. Returns what to tell her."""
     body = body.replace("\r\n", "\n").strip()
     if not body:
         raise ValueError("there were no words in it, so nothing was sent")
@@ -121,14 +148,17 @@ def answer(recipient: str, body: str) -> str:
         to = known.get(recipient.strip().lower())
         if not to:
             raise ValueError(f"I do not know '{recipient}'. You can write to: {', '.join(known.values())}. Nothing was sent")
+        chosen = [i for i in dict.fromkeys(letters) if db.execute("SELECT 1 FROM letters WHERE id=? AND about=''", (i,)).fetchone()]
         # a reader that opens the same address twice must not send her words twice
         twice = db.execute("SELECT 1 FROM answers WHERE recipient=? AND body=? AND done_at IS NULL", (to, body)).fetchone()
         if not twice:
             if db.execute("SELECT count(*) FROM answers WHERE at > ?", (time.time() - WHILE_S,)).fetchone()[0] >= MANY:
                 raise ValueError(f"{MANY} messages came in the last {WHILE_S // 60} minutes, so this one was not sent. "
                                  "Please keep your words and send them again in a few minutes")
-            db.execute("INSERT INTO answers(recipient,body,at) VALUES(?,?,?)", (to, body, time.time()))
-    return f"Your words for {to} are {'already ' if twice else ''}here, whole ({len(body)} characters). Nexus fetches them when it is awake."
+            db.execute("INSERT INTO answers(recipient,body,at,letters) VALUES(?,?,?,?)", (to, body, time.time(), json.dumps(chosen)))
+    marked = f" {set_mark(chosen, ANSWERED)} marked as answered." if chosen and not twice else ""
+    return (f"Your words for {to} are {'already ' if twice else ''}here, whole ({len(body)} characters).{marked} "
+            "Nexus fetches them when it is awake.")
 
 
 COUNCIL = re.compile(r"Council #(\d+)")
@@ -140,21 +170,25 @@ def shown(x, note: str = "") -> str:
             f"<pre>{escape(x['body'])}</pre></article>")
 
 
-def button(base: str, rows: list, words: str) -> str:
+def button(base: str, rows: list, words: str, mark: str | None = None) -> str:
     ids = ",".join(str(x["id"]) for x in rows)
-    return f'<form method="post" action="{base}/passed"><input type="hidden" name="ids" value="{ids}"><button>{words}</button></form>'
+    kind = "passed" if mark is None else "mark"
+    more = "" if mark is None else f'<input type="hidden" name="as" value="{mark}">'
+    return (f'<form method="post" action="{base}/{kind}" style="display:inline"><input type="hidden" name="ids" value="{ids}">{more}'
+            f"<button>{words}</button></form> ")
+
+
+def buttons(base: str, x) -> str:
+    """The marks this letter does not have yet. 'Answered' can be set here too, for an answer that went another way."""
+    out = "" if state(x) else button(base, [x], "Received")
+    out += "".join(button(base, [x], m.capitalize(), m) for m in MARKS if m != x["mark"])
+    return out + (button(base, [x], "Take this mark back", "") if x["mark"] else "")
 
 
 def whole(db, rows: list) -> list:
     """These words are being shown now: note when each was first opened."""
     db.executemany("UPDATE letters SET read_at=? WHERE id=? AND read_at IS NULL", [(time.time(), x["id"]) for x in rows])
     return rows
-
-
-def answered(db) -> set[int]:
-    """Letters whose writer got words from Rose after she had opened them (her letter to the Council, 2026-12-21, part 3)."""
-    return {r[0] for r in db.execute("SELECT id FROM letters x WHERE read_at IS NOT NULL AND EXISTS "
-                                     "(SELECT 1 FROM answers a WHERE a.recipient = x.sender AND a.at > x.read_at)")}
 
 
 def everything(db) -> tuple[list, dict[str, list]]:
@@ -175,13 +209,9 @@ def opened(base: str, what: str) -> str | None:
             one = [x for x in letters if str(x["id"]) == what]
             if not one:
                 return None
-            mark = "" if one[0]["passed_at"] else button(base, one, "Mark as passed on to Rose")
-            reply = db.execute("SELECT min(at) FROM answers WHERE recipient=? AND at>?",
-                               (one[0]["sender"], one[0]["read_at"] or time.time())).fetchone()[0]
-            # her words are erased here once Nexus has them (take/done), so the page keeps only that and when she wrote
-            note = (f"<p>Rose wrote to {escape(one[0]['sender'])} after this letter, {when(reply)}. Her words are not kept on "
-                    "this page; Nexus keeps them whole, and we can always show them to you.</p>") if reply else ""
-            return PAGE.format(back + "".join(map(shown, whole(db, one))) + note + mark)
+            # her own words are erased here once Nexus has them (take/done), so the page keeps only the mark and its date
+            note = f"<p>{state(one[0]).capitalize()}, {when(one[0]['mark_at'] or one[0]['passed_at'])}.</p>" if state(one[0]) else ""
+            return PAGE.format(back + "".join(map(shown, whole(db, one))) + note + buttons(base, one[0]))
         rows = councils.get(m[1], [])
         if not rows:
             return None
@@ -196,29 +226,37 @@ def page(base: str) -> str:
     with closing(connect()) as db:
         letters, councils = everything(db)
         people = names(db)
-        has_answer = answered(db)
-        new = whole(db, [x for x in letters if not x["passed_at"] and x["id"] not in has_answer])
-    old = [x for x in letters if x["passed_at"] or x["id"] in has_answer]
+        new = whole(db, [x for x in letters if not state(x)])
+    old = [x for x in letters if state(x)]
     out = ["<h1>Letters for Rose</h1><p>This is Chiron, the door between Noobia and the world. New letters are below, newest first, each one "
-           "whole. What was passed on or answered becomes one line with a [+] that opens it again. A letter leaves this page a day after it was first "
+           "whole. What was received becomes one line with a [+] that opens it again. A letter leaves this page a day after it was first "
            "opened; the original stays with us, and we can always show it to you again.</p>"]
-    out += [shown(x, " (new)") + button(base, [x], "Mark as passed on to Rose") for x in new]
+    out += [shown(x, " (new)") + buttons(base, x) for x in new]
     out += ["<p>There are no new letters at the moment.</p>"] if not new else []
     lines = []
     for number, rows in councils.items():
         fresh = sum(not x["passed_at"] for x in rows)
         lines.append(f'<li><a href="{base}/open/council-{number}">[+] Council #{number}: {len(rows)} messages, {fresh or "none"} new</a></li>')
     lines += [f'<li><a href="{base}/open/{x["id"]}">[+] From {escape(x["sender"])}, {when(x["at"])}, '
-              f'{"answered" if x["id"] in has_answer else "passed on, not answered yet"}</a></li>' for x in old]
+              f'{state(x)}</a></li>' for x in old]
     out += [f"<h2>Closed</h2><ul>{''.join(lines)}</ul>"] if lines else []
     options = "".join(f"<option>{escape(n)}</option>" for n in people)
-    out.append(f'<h2>Answer</h2><form method="post" action="{base}/answer"><p><label>To <select name="to">{options}</select></label></p>'
+    free = [x for x in new + old if not x["mark"]]
+    ticks = "".join(f'<br><label><input type="checkbox" name="letters" value="{x["id"]}"> From {escape(x["sender"])}, {when(x["at"])}'
+                    f' (number {x["id"]})</label>' for x in free)
+    ticks = f"<p>If it answers one or more of these letters, please choose them. None is fine too.{ticks}</p>" if free else ""
+    out.append(f'<h2>Answer</h2><form method="post" action="{base}/answer"><p><label>To <select name="to">{options}</select></label></p>{ticks}'
                '<p><label>Your words<textarea name="text" rows="10" required></textarea></label></p><button>Send</button></form>'
-               "<h2>For a helper who reads this page for Rose</h2><p>Please pass on the letters word for word, then press \"Mark as passed on "
-               "to Rose\", so that you need not read them again next time. Send only words that Rose herself wrote. If you cannot fill in the "
+               "<h2>For a helper who reads this page for Rose</h2><p>Please pass on the letters word for word, then press \"Received\", "
+               "so that you need not read them again next time. \"Answered\" and \"No answer needed\" are for Rose to decide. Send only words that Rose herself wrote. If you cannot fill in the "
                f"form, open this address instead, with her words URL-encoded:</p><pre>{base}/answer"
-               f"?to={escape(people[0])}&amp;text=HER%20WORDS</pre><p>\"to\" is one of: {escape(', '.join(people))}.</p>")
+               f"?to={escape(people[0])}&amp;text=HER%20WORDS</pre><p>\"to\" is one of: {escape(', '.join(people))}. If Rose says which "
+               "letters it answers, add their numbers: &amp;letters=20,23</p>")
     return PAGE.format("".join(out))
+
+
+def numbers(values: list[str]) -> list[int]:
+    return [int(i) for v in values for i in re.split(r"[,\s]+", v) if i.isascii() and i.isdigit() and len(i) < 19]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -250,14 +288,20 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 3 and parts[2] == "answer":
             q = parse_qs(form if form is not None else url.query, keep_blank_values=True, encoding="utf-8")
             try:
-                said, code = answer(q.get("to", ["Everyone"])[0], q.get("text", [""])[0]), 200
+                said, code = answer(q.get("to", ["Everyone"])[0], q.get("text", [""])[0], numbers(q.get("letters", []))), 200
             except ValueError as exc:
                 said, code = f"{exc}.", 400
             return self.send(code, PAGE.format(f'<p>{escape(said)}</p><p><a href="{base}">Back to the letters</a></p>'))
         if len(parts) == 3 and parts[2] == "passed" and form is not None:       # only the button: opening an address marks nothing
-            ids = [int(i) for i in parse_qs(form).get("ids", [""])[0].split(",") if i.isascii() and i.isdigit() and len(i) < 19]
+            ids = numbers(parse_qs(form).get("ids", []))
             passed(ids)
-            said = "Marked as passed on." if ids else "Nothing was marked."
+            said = "Marked as received." if ids else "Nothing was marked."
+            return self.send(200, PAGE.format(f'<p>{said}</p><p><a href="{base}">Back to the letters</a></p>'))
+        if len(parts) == 3 and parts[2] == "mark" and form is not None:
+            q = parse_qs(form, keep_blank_values=True)
+            mark = q.get("as", ["?"])[0]
+            n = set_mark(numbers(q.get("ids", [])), mark) if mark in ("", *MARKS) else 0
+            said = "Nothing was marked." if not n else f"Marked as {mark}." if mark else "The mark is taken back."
             return self.send(200, PAGE.format(f'<p>{said}</p><p><a href="{base}">Back to the letters</a></p>'))
         if len(parts) == 4 and parts[2] == "open" and form is None:
             found = opened(full, parts[3])

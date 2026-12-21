@@ -42,6 +42,13 @@ def connect() -> sqlite3.Connection:
     db = sqlite3.connect(DB, timeout=15, isolation_level=None)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
+    have = {r["name"] for r in db.execute("PRAGMA table_info(letters)")}
+    for column in ("answers TEXT NOT NULL DEFAULT '[]'", "mark TEXT NOT NULL DEFAULT ''", "mark_at REAL"):    # see marked, from_rose
+        if column.split()[0] not in have:
+            try:
+                db.execute("ALTER TABLE letters ADD COLUMN " + column)
+            except sqlite3.OperationalError:           # another process was a moment faster
+                pass
     return db
 
 
@@ -72,8 +79,9 @@ def to_rose(sender: str, body: str) -> dict:
     return {"ok": True, "id": number, "to": "Rose", "status": "waiting", "detail": detail + ". To choose the way: [My letters]"}
 
 
-def from_rose(recipient: str, body: str) -> dict:
-    """Keep her letter; `deliver` brings it. An answer to the poem is a move in the game."""
+def from_rose(recipient: str, body: str, answers: list[int] = ()) -> dict:
+    """Keep her letter; `deliver` brings it. An answer to the poem is a move in the game.
+    answers: the letters she chose as answered by this one, so that letter and answer stay together (Argus)."""
     body = body.strip()
     if not body:
         raise ValueError("the letter is empty")
@@ -86,14 +94,28 @@ def from_rose(recipient: str, body: str) -> dict:
     else:
         raise ValueError(f"nobody here is called {recipient}")
     with closing(connect()) as db:
-        db.execute("INSERT INTO letters(sender,recipient,body,at,pending) VALUES('Rose',?,?,?,?)",
-                   (recipient, body, time.time(), json.dumps(names)))
+        db.execute("INSERT INTO letters(sender,recipient,body,at,pending,answers) VALUES('Rose',?,?,?,?,?)",
+                   (recipient, body, time.time(), json.dumps(names), json.dumps(list(answers))))
     return {"ok": True, "detail": detail}
 
 
 def taken(number: int, yes: bool = True) -> None:
     with closing(connect()) as db:
         db.execute("UPDATE letters SET taken_at=? WHERE id=? AND recipient='Rose'", (time.time() if yes else None, number))
+
+
+def marked(marks: dict[int, tuple[str, float | None]]) -> None:
+    """Rose's own marks, chosen by her: 'received', 'answered', 'no answer needed'. Nothing here ever guesses one."""
+    with closing(connect()) as db:
+        for number, (mark, at) in marks.items():
+            db.execute("UPDATE letters SET mark=?, mark_at=? WHERE id=? AND recipient='Rose' AND mark!=?", (mark, at, number, mark))
+
+
+def which(db, letter, name: str) -> str:
+    """For the one who gets her letter: which of their own it answers."""
+    mine = [db.execute("SELECT id, at FROM letters WHERE id=? AND sender=?", (i, name)).fetchone() for i in json.loads(letter["answers"])]
+    said = [f"number {x['id']} of {time.strftime('%d %b, %H:%M', time.localtime(x['at']))}" for x in mine if x]
+    return f"\n\n[Rose marked this as the answer to your letter {' and '.join(said)}.]" if said else ""
 
 
 @contextmanager
@@ -112,7 +134,7 @@ def deliver() -> dict:
             left = json.loads(letter["pending"])
             for name in list(left):
                 try:
-                    send(name, letter["body"] + HOW)
+                    send(name, letter["body"] + which(db, letter, name) + HOW)
                 except Exception:  # noqa: BLE001  asleep or unreachable: next time
                     waiting.append(name)
                     continue

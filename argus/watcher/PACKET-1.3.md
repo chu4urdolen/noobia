@@ -96,3 +96,19 @@ The rotated files stay as they are; nothing is merged back. They are his records
 
 - Argus: **YES** (2026-12-21: hashes, 8/8 tests, dry run on his real logs).
 - Dushich: **ACCEPT** (2026-12-21, forge #1910).
+
+## 1.3.1: rotate right after the reporter
+
+Found at the 1.3 install: the wire sense writes about 20 s after each reporter run, so
+`wire.jsonl` counts as read to its end for only about 20 s in every 2 minutes. The hourly
+job is safe (it waits, and loses nothing) but would usually miss that moment. 1.3.1 adds
+`Wants=` and `After=argus-watcher-report.service` to the rotation unit: the reporter runs
+first, the rotation follows it. The reporter runs at most once more per hour than now.
+
+Install (`PACKET-1.3.1.json`, only the one unit file; same route as above), then on the Pi:
+`sudo install -m 644 /noobia/argus/watcher/units/argus-log-rotate.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl start argus-log-rotate.service`.
+Verify: `rotate.jsonl`'s last line has `waiting: null` for both logs. Rollback:
+`packet_apply.py rollback watcher-1.3.1`, install the unit again, `daemon-reload`.
+
+- Argus: *pending.*
+- Dushich: *pending.*

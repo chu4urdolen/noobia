@@ -1,0 +1,10 @@
+{
+ "packet": "watcher-1.3.1",
+ "files": [
+  {
+   "path": "argus/watcher/units/argus-log-rotate.service",
+   "sha256": "28e1dd8c7dd28eb7090a534519eda6acf2760dfa5fa4b1cdf44b1efa1c447cc5",
+   "mode": "0644"
+  }
+ ]
+}

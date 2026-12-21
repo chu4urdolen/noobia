@@ -1,5 +1,9 @@
 [Unit]
 Description=Keep Argus's Watcher logs to 14 days or 32 MiB each, whichever comes first (Watcher 1.3)
+# Run his reporter first and wait for it: a log rotates only when it is read to its end, and the wire sense writes
+# about 20 s after each reporter run, so on its own clock this job would nearly always find an unread line.
+Wants=argus-watcher-report.service
+After=argus-watcher-report.service
 
 [Service]
 Type=oneshot

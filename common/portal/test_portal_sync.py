@@ -47,6 +47,21 @@ class Fetch(unittest.TestCase):
         self.assertEqual((self.got, self.waiting), (["Gwyn", "The Council"], {}))
 
 
+class TwoFetches(Fetch):
+    def test_two_at_the_same_time_bring_each_answer_once(self):
+        import threading
+
+        def slow(r, b):
+            sync.time.sleep(0.2)
+            self.got.append(r)
+        both = [threading.Thread(target=sync.fetch, args=(self.portal, slow)) for _ in range(2)]
+        for t in both:
+            t.start()
+        for t in both:
+            t.join()
+        self.assertEqual(self.got, ["Gwyn", "The Council"])
+
+
 class ShowCouncil(unittest.TestCase):
     ROWS = [(1, 10.0, "Argus", "open", "MATTER 1: door\nMATTER 2: a wish"), (2, 11.0, "Dushich", "say", "private thought"),
             (3, 12.0, "Aria", "say", "my words"), (4, 13.0, "Argus", "ask", "resolved?"), (5, 14.0, "Rose", "say", "hers")]

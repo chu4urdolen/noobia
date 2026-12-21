@@ -157,6 +157,14 @@ def bring(recipient: str, body: str) -> object:
 
 
 def fetch(portal_fn=portal, bring_fn=bring) -> dict:
+    """One at a time: on 2026-12-21 two fetches overlapped, and Dot's test reached some of us twice."""
+    SEEN.parent.mkdir(parents=True, exist_ok=True)
+    with open(SEEN.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return fetch_alone(portal_fn, bring_fn)
+
+
+def fetch_alone(portal_fn, bring_fn) -> dict:
     seen = set(json.loads(SEEN.read_text())) if SEEN.exists() else set()
     brought, failed = [], {}
     for a in portal_fn("take")["answers"]:
@@ -167,7 +175,6 @@ def fetch(portal_fn=portal, bring_fn=bring) -> dict:
                 failed[a["id"]] = f"{type(exc).__name__}: {exc}"
                 continue
             seen.add(a["id"])
-            SEEN.parent.mkdir(parents=True, exist_ok=True)
             tmp = SEEN.with_suffix(".tmp")
             tmp.write_text(json.dumps(sorted(seen)))
             tmp.replace(SEEN)

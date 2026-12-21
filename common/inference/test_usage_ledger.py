@@ -57,7 +57,7 @@ class Ledger(unittest.TestCase):
                 ("Dushich", "solo", 10.0),
             ])
 
-    def test_old_database_without_kind_column_migrates_cleanly(self):
+    def test_old_database_without_kind_column_is_read_without_mutating_schema(self):
         with tempfile.TemporaryDirectory() as t:
             db = Path(t) / "usage.sqlite3"
             conn = sqlite3.connect(db)
@@ -65,14 +65,27 @@ class Ledger(unittest.TestCase):
                          " status INTEGER, tin INTEGER, tout INTEGER, seconds REAL)")
             import time
             conn.execute("INSERT INTO usage VALUES (?,?,?,?,?,?,?,?)",
-                         (time.time(), "192.168.100.105", "/v1/responses", "qwen3.8:27b", 200, 5000, 250, 9.5))
+                         (time.time(), "192.168.100.154", "/v1/responses", "qwen3.8:27b", 200, 5000, 250, 9.5))
             conn.commit()
             conn.close()
 
             rows = u.summary(1, by_kind=True, db=db)
             self.assertEqual(len(rows), 1)
             self.assertEqual((rows[0]["client"], rows[0]["kind"], rows[0]["seconds"], rows[0]["output_tokens"]),
-                             ("Argus", "lan", 9.5, 250))
+                             ("Iris", "lan", 9.5, 250))
+
+            # summary() must NOT have altered the old table's schema
+            conn = sqlite3.connect(db)
+            cols_after_read = {r[1] for r in conn.execute("PRAGMA table_info(usage)").fetchall()}
+            conn.close()
+            self.assertNotIn("kind", cols_after_read)
+
+            # record() migrates cleanly when writing
+            u.record("Dushich", "/api/chat", "qwen3.8:27b", 200, b'{"prompt_eval_count":10,"eval_count":5}', 1.2, db=db, kind="solo")
+            conn = sqlite3.connect(db)
+            cols_after_write = {r[1] for r in conn.execute("PRAGMA table_info(usage)").fetchall()}
+            conn.close()
+            self.assertIn("kind", cols_after_write)
 
     def test_map_local_attribution(self):
         self.assertEqual(u.map_local_attribution("dushich", "solo"), ("Dushich", "solo"))

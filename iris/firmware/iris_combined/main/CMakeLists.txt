@@ -10,7 +10,7 @@ idf_component_register(
                  "${CMAKE_CURRENT_LIST_DIR}/../../iris_noob"
                  "${CMAKE_CURRENT_LIST_DIR}/../../iris_noob/src"
     REQUIRES espressif__arduino-esp32 espressif__esp32-camera
-             espressif__network_provisioning h2zero__esp-nimble-cpp idf_usb_net)
+             espressif__network_provisioning h2zero__esp-nimble-cpp idf_usb_net esp_timer nvs_flash)
 
 # Arduino CLI builds these existing sources without IDF's warning-as-error
 # policy. Keep diagnostics visible while migrating rather than editing shared

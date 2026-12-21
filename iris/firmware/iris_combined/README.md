@@ -65,3 +65,33 @@ $P/bin/python $IDF_PATH/tools/idf.py -B /path/to/build-dir build
 (`iris_noob/src/noobs/iris/hw_guardian.cpp`). The old in-tree `build/` folder's
 CMake cache was damaged by a failed reconfigure; its 0.7.3 images were saved
 first in `iris/backups/iris-0.7.3-usb-control-build/`.
+
+## 0.8.2 reset diagnostics
+
+`0.8.2-guardian` adds NRP native 289, `BOOT_STATUS`. Use
+`irisctl call BOOT_STATUS` or send `NRP/1 41 CALL BOOT_STATUS`. The
+numeric result is the ESP-IDF reset reason. The detail includes
+`reset_reason`, `uptime_s`, and `boot_count`. Common reasons include
+1 (power-on), 3 (software), 4 (panic), 5–7 (watchdogs), and 9 (brownout).
+A reason can help narrow the cause of the recent drops. Their proximity to
+speech alone cannot establish cause.
+
+Uptime is seconds since the controller started. The counter records one boot
+per successful NVS commit and saturates at the unsigned 32-bit maximum. It
+counts from the first boot with this firmware and survives restarts while the
+NVS partition is retained. If the read or commit fails, the counter is reported
+as unavailable with its NVS error. A power loss before the write commits can
+leave that boot uncounted.
+
+Flash requires Gwyn's review and attendance by Tom and Iris. Before flashing,
+confirm that the running version and rollback image match, preserve flash
+data, and use the established app-only flashing route without erasing NVS.
+After flashing, verify `PING`, check that `CAPS` includes `BOOT_STATUS`,
+then call it twice and verify that uptime increases while the count stays
+steady. Verify persistence at the next attended restart. If rollback is
+needed, reinstall the preserved 0.8.1 app image with the same route.
+
+| Nexus app artifact (mode 0664) | SHA-256 |
+| --- | --- |
+| `iris/build/combined-0.8.2/iris_combined.bin` | `f11850d6b320469048c9700fd1977c356377e116728e0a474b9526d55fb9f61e` |
+| `iris/build/combined-0.8.1/iris_combined.bin` | `1613f41b61cfabc598e3d37afca4252e2cc6c82921c80aaba1e7aaf73af780c6` |

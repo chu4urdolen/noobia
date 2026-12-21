@@ -1,0 +1,17 @@
+# Noobia portal. No domain name yet, so the certificate is for the address itself (Let's Encrypt, renewed every few days).
+{
+	admin off
+	default_sni 62.83.195.34
+}
+https://62.83.195.34 {
+	tls {
+		issuer acme {
+			profile shortlived
+			disable_http_challenge
+		}
+	}
+	request_body {
+		max_size 8MB
+	}
+	reverse_proxy 127.0.0.1:8090
+}

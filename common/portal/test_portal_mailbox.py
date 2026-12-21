@@ -1,0 +1,93 @@
+"""The portal's mailbox: only her key opens it, words stay whole, nothing is sent twice, nothing is lost before Nexus confirms."""
+import http.client
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlencode
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import portal_mailbox as box
+
+KEY = "k" * 40
+
+
+class Mailbox(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = patch.object(box, "DIR", Path(d.name))
+        p.start()
+        self.addCleanup(p.stop)
+        (box.DIR / "rose.key").write_text(KEY + "\n")
+        box.put({"names": ["Everyone", "Gwyn", "The Council"],
+                 "letters": [{"id": 1, "sender": "Gwyn", "at": 1797870000, "body": "Dear <Rose> & friends\nline two"}]})
+        self.server = box.ThreadingHTTPServer(("127.0.0.1", 0), box.Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        q = patch("builtins.print")
+        self.printed = q.start()
+        self.addCleanup(q.stop)
+
+    def ask(self, method, path, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        self.addCleanup(c.close)
+        c.request(method, path, body, {"Host": "h"})
+        r = c.getresponse()
+        return r.status, r.read().decode()
+
+    def test_only_her_key_opens_it(self):
+        for path in ("/", "/rose", "/rose/", "/rose/" + "x" * 40, f"/rose/{KEY[:-1]}", f"/rose/{KEY}/../x", "/rose/%6b"):
+            code, text = self.ask("GET", path)
+            self.assertEqual(code, 404, path)
+            self.assertNotIn("Gwyn", text)
+        self.assertEqual(self.ask("POST", "/rose/wrong/answer", "to=Gwyn&text=x")[0], 404)
+        self.assertEqual(box.take()["answers"], [])
+
+    def test_a_short_or_empty_key_opens_nothing(self):
+        (box.DIR / "rose.key").write_text("")
+        self.assertEqual(self.ask("GET", "/rose/")[0], 404)
+
+    def test_she_reads_the_letter_whole_and_safe(self):
+        self.assertEqual(self.ask("HEAD", f"/rose/{KEY}")[0], 200)
+        self.assertEqual(box.read()["read"], {})
+        code, text = self.ask("GET", f"/rose/{KEY}")
+        self.assertEqual(code, 200)
+        self.assertIn("Dear &lt;Rose&gt; &amp; friends\nline two", text)
+        self.assertEqual(list(box.read()["read"]), [1])
+
+    def test_answer_by_form_and_by_address(self):
+        long = "Привет 🌹 " + "word " * 40000
+        self.assertEqual(self.ask("POST", f"/rose/{KEY}/answer", urlencode({"to": "the council", "text": long}))[0], 200)
+        address = f"/rose/{KEY}/answer?" + urlencode({"to": "Gwyn", "text": "Hello & good evening"})
+        self.assertEqual([self.ask("GET", address)[0] for _ in range(2)], [200, 200])
+        got = box.take()["answers"]
+        self.assertEqual([(a["recipient"], a["body"]) for a in got], [("The Council", long.strip()), ("Gwyn", "Hello & good evening")])
+        self.assertEqual(len(box.take()["answers"]), 2)            # stays until Nexus confirms
+        box.done([got[0]["id"]])
+        self.assertEqual([a["recipient"] for a in box.take()["answers"]], ["Gwyn"])
+        self.assertNotIn("Привет", (box.DIR / "mailbox.db").read_bytes().decode("utf-8", "ignore"))
+
+    def test_unknown_name_or_no_words_send_nothing_and_say_so(self):
+        for form in ({"to": "Zed", "text": "x"}, {"to": "Gwyn", "text": "  "}):
+            code, text = self.ask("POST", f"/rose/{KEY}/answer", urlencode(form))
+            self.assertEqual(code, 400)
+            self.assertRegex(text, "(?i)nothing was sent")
+        self.assertEqual(box.take()["answers"], [])
+
+    def test_the_same_letter_twice_is_kept_once_and_the_log_has_no_key_or_words(self):
+        box.put({"letters": [{"id": 1, "sender": "Gwyn", "at": 1, "body": "changed"}]})
+        self.assertIn("line two", self.ask("GET", f"/rose/{KEY}")[1])
+        self.ask("GET", f"/rose/{KEY}/answer?to=Gwyn&text=secretword")
+        log = " ".join(str(c) for c in self.printed.call_args_list)
+        self.assertIn("GET rose 200", log)
+        self.assertNotIn(KEY, log)
+        self.assertNotIn("secretword", log)
+
+
+if __name__ == "__main__":
+    unittest.main()

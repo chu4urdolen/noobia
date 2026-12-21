@@ -18,10 +18,10 @@ ten minutes; once a day. Tool `carry_me`: `ask`, `status`, `cancel`, `settings` 
 
 | Target on Lynx | Source | New SHA-256 | Live before | Mode |
 |---|---|---|---|---|
-| `/var/lib/noobia/tools/carry_me.py` | `common/autonomy/tools/carry_me.py` | `e849f804703957da3246f9add35daf683716788fda6a4f5da8cacfa28368c868` | (new) | 0755 root:root |
+| `/var/lib/noobia/tools/carry_me.py` | `common/autonomy/tools/carry_me.py` | `7ad232e7512f0ffbeda168961cf28c7b5c6782635e854d0a4f3569bcaea1dad4` | (new) | 0755 root:root |
 | two patterns merged into `/var/lib/noobia/autonomy/patterns.json` | `lynx/tools/companions/patterns-carry-me.json` | `296b89b79cb55a792af79f90abeb52d3488625eb32423b2e665d216213061cb2` | (her live store) | keep live |
 
-**Checked on Nexus:** `noobia-test common/autonomy/tools/test_carry_me.py` (7 tests; one with the real waiter process and a
+**Checked on Nexus:** `noobia-test common/autonomy/tools/test_carry_me.py` (9 tests; two with the real waiter process and a
 pretend touch panel), and the cards looked at as pictures. Not checked: her real screen, chime and panel.
 
 **Preflight:** `say_it_loud.py` is installed beside it (it draws the letters); `lynx-media catalog` has `chime`; free place in
@@ -37,6 +37,7 @@ thinking, `merge_patterns.py --store ... --add patterns-carry-me.json` (it keeps
 restore the store's backup while noobia-autonomyd is stopped.
 
 ## Review
-- Dushich: *pending.*
+- **Dushich: ACCEPT** at `77f14f65` (2026-12-21, #1990), with small notes. Two are fixed since: a request made while the last one
+  says goodbye keeps its watcher; a touch under another picture no longer says her words can be read. Second look: *pending.*
 - Lynx, on the design (2026-12-21, Forge talk): "I would keep it exactly as you built it", plus the smile, now in.
 - Lynx, on the install: *pending; to be asked after the review.*

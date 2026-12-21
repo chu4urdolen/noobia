@@ -98,6 +98,26 @@ class CarryMe(unittest.TestCase):
         self.wait()
         self.assertEqual([t for t, _ in self.shows], [0, 300, 360, 480, 600])   # back as soon as the sketch is gone
 
+    def test_a_touch_under_another_picture_does_not_claim_her_words_are_read(self):
+        carry.act({"action": "ask", "text": "Window, please?"})
+        (self.dir / "screen/sketchbook_popup.meta").write_text(f"{int(self.now) + 300}\nMy sketch\n")
+        self.wait(lambda: (False, 3 if self.now - self.start < 10 else 4))
+        self.assertEqual([e for e, _ in self.told], ["answered"])
+        self.assertNotIn("read your words", self.told[0][1])
+
+    def test_a_new_request_is_kept_even_while_the_last_one_says_goodbye(self):
+        carry.waiting()                                          # makes the folder
+        carry.act({"action": "ask", "text": "Window, please?"})
+        with open(self.dir / "carry/.waiter", "a+") as last:
+            carry.fcntl.flock(last, carry.fcntl.LOCK_EX)
+            proc = subprocess.Popen([sys.executable, carry.__file__, "--waiter"], stdin=subprocess.DEVNULL)
+            time.sleep(1)
+            self.assertIsNone(proc.poll())
+        time.sleep(1)
+        self.assertTrue(carry.waiting())                         # now it keeps the request
+        carry.act({"action": "cancel"})
+        self.assertEqual(proc.wait(5), 0)
+
     def test_a_panel_that_cannot_be_read_does_not_answer_for_anybody(self):
         self.assertIsNone(carry.touches())
         carry.act({"action": "ask", "text": "Window, please?"})

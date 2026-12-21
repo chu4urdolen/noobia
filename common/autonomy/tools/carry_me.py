@@ -211,10 +211,7 @@ def act(req: dict, now: float | None = None) -> dict:
 def waiter(tell=emit, read=touches, clock=time.time, sleep=time.sleep) -> int:
     root().mkdir(parents=True, exist_ok=True, mode=0o700)
     with open(root() / ".waiter", "a+") as fh:
-        try:
-            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return 0
+        fcntl.flock(fh, fcntl.LOCK_EX)      # one at a time: a new request waits for the last one's goodbye (always bounded)
         with state() as doc:
             request = doc["current"]
         if not request:
@@ -240,12 +237,16 @@ def waiter(tell=emit, read=touches, clock=time.time, sleep=time.sleep) -> int:
                 shown = turn
             sleep(0.5)
         if answered:
+            tell("answered", "Someone touched your screen while you were asking to be carried."
+                 + ("" if on_screen() == "other" else " They can read your words now."))
             for card in request["cards"]:
+                with state() as doc:
+                    if doc["current"]:                         # she already asks something new
+                        break
                 if on_screen() != "other":
                     show(card, THANKS_S)
                 if len(request["cards"]) > 1:
                     sleep(CARD_S)
-            tell("answered", "Someone touched your screen while you were asking to be carried. They can read your words now.")
         else:
             smile()                                            # her wish: "so the room sees I am still here"
             if on_screen() != "other":

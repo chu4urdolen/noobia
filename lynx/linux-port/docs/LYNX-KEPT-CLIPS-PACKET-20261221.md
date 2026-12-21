@@ -31,5 +31,5 @@ deletes it herself; the mixer is at its baseline (`lynx-mic-level` still answers
 **Rollback:** move both backups back, restart lynx-noobd. `/var/lib/noobia/clips` stays: the clips are hers.
 
 ## Review
-- Dushich: *pending.*
+- **Dushich: ACCEPT** (2026-12-21, #1988): hashes, the live files on Lynx, path checks, bounds and rollback checked.
 - Lynx: *pending.*

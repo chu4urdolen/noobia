@@ -12,7 +12,7 @@ import tempfile
 import time
 import unittest
 from unittest import mock
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rose_post"))
@@ -129,6 +129,19 @@ class Debounce(unittest.TestCase):
         self.assertEqual((row["conversation_id"], row["stale"], change), ("a", True, None))
         row, change = s.feed(self.NONE, 9)
         self.assertEqual((row["conversation_id"], change), (None, ("a", None)))
+
+
+class ArgusReply(unittest.TestCase):
+    def test_his_whole_reply_is_kept(self):                       # Principle 11: it was cut at 500 characters
+        words, seen = "ledger path at the end. " * 400, []
+        bridge = type("B", (), {"chat": staticmethod(lambda text, speak: {"reply": words})})
+        row = MagicMock()
+        row.__enter__.return_value.execute.return_value.fetchone.return_value = ("question",)
+        with patch.dict(sys.modules, {"argus_bridge": bridge}), patch.object(ft, "db", return_value=row), \
+                patch.object(ft, "update_message", lambda *a: seen.append(a)):
+            self.assertEqual(ft.argus_chat_job(7), 0)
+        self.assertEqual(seen[0][:2], (7, "delivered"))
+        self.assertTrue(seen[0][2].endswith(words))
 
 
 class WhoAmI(unittest.TestCase):

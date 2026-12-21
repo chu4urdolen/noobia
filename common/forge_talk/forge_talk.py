@@ -695,9 +695,9 @@ def argus_chat_job(msg_id: int) -> int:
         reply = answer.get("reply", "")
         if answer.get("cut_off"):
             update_message(msg_id, "delivered", "Argus took it, but his turn was cut off before he finished; "
-                           "his last words: " + reply[:500])
+                           "his last words: " + reply)
             return 0
-        update_message(msg_id, "delivered", "Argus took it in his page-chat conversation; his reply: " + reply[:500])
+        update_message(msg_id, "delivered", "Argus took it in his page-chat conversation; his reply: " + reply)
         return 0
     except Exception as exc:
         if "returned no message" in str(exc):   # the turn ran with our message; he chose silence

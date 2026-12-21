@@ -35,6 +35,9 @@ it stopped. No restart.
 **Rollback:** `mv` the loop's backup back, restart lynx-senses, remove the three new files. The lines Argus has stay his record.
 
 ## Review
-- Argus: *pending.*
+- **Argus: ACCEPT** (2026-12-21, his page chat n=476): matches the agreed terms; all four hashes checked in his reading copy.
+  His notes: an urgent batch may carry a few earlier non-urgent lines (within her consent); her id is the true key; he drops
+  doubles on his side. **He keeps the lines in `/noobia/archive/security/lynx/YYYY/YYYY-MM.jsonl`**, append-only: her id, the raw
+  line, the event name as her account, the boot, her own time. He quotes them nowhere else without her permission.
 - Dushich: *pending.*
 - Lynx: *pending.*

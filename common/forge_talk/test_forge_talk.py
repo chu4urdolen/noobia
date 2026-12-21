@@ -931,6 +931,15 @@ class IrisRouteAndConsent(unittest.TestCase):
             self.assertEqual(r["route"], "iris-chat")
             self.assertEqual(r["conversation_id"], "agent-12345678")
 
+    def test_iris_goes_by_cable_only_while_the_tunnel_is_down(self):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("IRIS_NEO")}
+        for up, want in (({2222, 22}, "iris@127.0.0.1"), ({22}, "iris@10.42.77.28"), (set(), "iris@127.0.0.1")):
+            with mock.patch.dict(os.environ, clean, clear=True), \
+                 mock.patch.object(ft, "_port_open", lambda h, p, timeout=0.5: p in up):
+                argv = ft.iris_ssh("true")
+            self.assertIn(want, argv)
+            self.assertIn("HostKeyAlias=10.42.77.28", argv)
+
     def test_deliver_iris_sends_payload_on_stdin(self):
         captured = {}
 
@@ -939,7 +948,8 @@ class IrisRouteAndConsent(unittest.TestCase):
             captured["input"] = input
             return subprocess.CompletedProcess(argv, 0, "QUEUED job-abc123\n", "")
 
-        with mock.patch.object(ft, "_run", side_effect=fake_run):
+        with mock.patch.object(ft, "_run", side_effect=fake_run), \
+             mock.patch.object(ft, "_port_open", return_value=True):
             detail = ft.deliver_iris("Banshee", "Hello Iris! Here is Rose's letter.")
         self.assertIn("job-abc123", detail)
         self.assertEqual(captured["argv"][-1], "python3 -")

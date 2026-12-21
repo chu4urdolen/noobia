@@ -25,6 +25,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -221,12 +222,27 @@ def keep_iris_link() -> str:
     return "started"
 
 
+IRIS_CABLE = "10.42.77.28"
+
+
+def _port_open(host: str, port: int, timeout: float = 0.5) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 def iris_ssh(command: str) -> list[str]:
     """Pinned SSH to Iris-1's NanoPi Neo host (production: reverse SSH tunnel 127.0.0.1:2222
     over Iris's ESP32 USB Wi-Fi NAT, pinned via HostKeyAlias=10.42.77.28; ETH 10.42.77.28:22
-    is debug/rescue only via IRIS_NEO_HOST / IRIS_NEO_PORT)."""
+    is debug/rescue only via IRIS_NEO_HOST / IRIS_NEO_PORT, or by itself while the tunnel is
+    down and the cable is in: each restart of her ESP32 closes the tunnel for a minute or more)."""
     host = os.environ.get("IRIS_NEO_HOST", "iris@127.0.0.1")
     port = os.environ.get("IRIS_NEO_PORT", "2222")
+    if not {"IRIS_NEO_HOST", "IRIS_NEO_PORT"} & set(os.environ) and not _port_open("127.0.0.1", 2222) \
+            and _port_open(IRIS_CABLE, 22):
+        host, port = f"iris@{IRIS_CABLE}", "22"
     alias = os.environ.get("IRIS_NEO_HOST_KEY_ALIAS", "10.42.77.28")
     key = os.environ.get("IRIS_NEO_SSH_KEY", str(HOME / ".ssh/noobia_neo"))
     argv = [

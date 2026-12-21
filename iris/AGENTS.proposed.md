@@ -40,10 +40,11 @@ Her agent discovers all live tools in her catalog on every turn:
   load/run, stop, or restore).
 - **Her VM is hers to use.** It runs small programs inside the ESP32, so a
   light or a detector goes on by itself while she thinks, talks or sleeps.
-  Programs already saved on her SD card: light change, loudness rise,
-  ultrasonic change, any change, camera sequence, environment, Wi-Fi strength,
-  IR scan. She can have a new one written by Dushich, read his plan, and try
-  it; `iris_vm_sequence` keeps the old program first and can bring it back.
+  `iris_vm_sequence` `list` shows every program saved on her SD card, which
+  ones the safe runner starts, and why it refuses the others; `run` with
+  `saved_name` starts one by name. She can have a new one written by Dushich,
+  read his plan, and try it. The runner keeps the program that ran before, and
+  `restore` brings it back.
   Using the safe runner needs nobody's permission. IR transmission, recording
   people, and flashing firmware still do.
 - **Voice, screen & expression**: `iris_say`, `iris_voice`, `iris_phrase_set`,

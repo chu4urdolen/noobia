@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, urlsplit
 DIR = Path(os.environ.get("PORTAL_DIR", "/var/lib/portal"))
 PORT = int(os.environ.get("PORTAL_PORT", "8090"))
 MAX_BODY = 8 * 1024 * 1024          # protects the small machine; a letter of a million words still fits
+MANY, WHILE_S = 12, 600             # at most 12 answers in 10 minutes, of any length: if her address leaks, nobody can flood us
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS letters (id INTEGER PRIMARY KEY, sender TEXT NOT NULL, at REAL NOT NULL, body TEXT NOT NULL,
     about TEXT NOT NULL DEFAULT '', read_at REAL);
@@ -107,6 +108,9 @@ def answer(recipient: str, body: str) -> str:
         # a reader that opens the same address twice must not send her words twice
         twice = db.execute("SELECT 1 FROM answers WHERE recipient=? AND body=? AND done_at IS NULL", (to, body)).fetchone()
         if not twice:
+            if db.execute("SELECT count(*) FROM answers WHERE at > ?", (time.time() - WHILE_S,)).fetchone()[0] >= MANY:
+                raise ValueError(f"{MANY} messages came in the last {WHILE_S // 60} minutes, so this one was not sent. "
+                                 "Please keep your words and send them again in a few minutes")
             db.execute("INSERT INTO answers(recipient,body,at) VALUES(?,?,?)", (to, body, time.time()))
     return f"Your words for {to} are {'already ' if twice else ''}here, whole ({len(body)} characters). Nexus fetches them when it is awake."
 

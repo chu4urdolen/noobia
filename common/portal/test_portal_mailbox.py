@@ -77,6 +77,16 @@ class Mailbox(unittest.TestCase):
         self.assertNotIn("line two", self.ask("GET", f"/rose/{KEY}")[1])
         self.assertNotIn(b"line two", (box.DIR / "mailbox.db").read_bytes())
 
+    def test_a_flood_stops_says_so_and_passes(self):
+        send = lambda i: self.ask("POST", f"/rose/{KEY}/answer", urlencode({"to": "Gwyn", "text": f"word {i}"}))
+        self.assertEqual({send(i)[0] for i in range(box.MANY)}, {200})
+        code, text = send(99)
+        self.assertEqual(code, 400)
+        self.assertIn("was not sent", text)
+        self.assertEqual(len(box.take()["answers"]), box.MANY)
+        with patch.object(box.time, "time", return_value=box.time.time() + box.WHILE_S + 1):
+            self.assertEqual(send(99)[0], 200)
+
     def test_unknown_name_or_no_words_send_nothing_and_say_so(self):
         for form in ({"to": "Zed", "text": "x"}, {"to": "Gwyn", "text": "  "}):
             code, text = self.ask("POST", f"/rose/{KEY}/answer", urlencode(form))

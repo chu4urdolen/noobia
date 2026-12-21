@@ -2,12 +2,12 @@
 """Daily health check for Chiron (Noobia's Portal), run from Nexus over `ssh portal`.
 
 Checks:
-  1. Core services active (portal-mailbox, caddy, nftables)
-  2. Public HTTPS returns 404 on '/' with no Noobia/Chiron/Rose/Gwyn hints
+  1. Core services active (portal-mailbox, caddy, nftables table + enabled)
+  2. Direct public HTTPS returns 404 on '/' (no redirect following) with no Noobia/Chiron/Rose/Gwyn hints
   3. Caddy TLS certificate remaining lifetime (warns below 48 h)
-  4. Pending apt updates and /var/run/reboot-required
+  4. Pending apt updates and /var/run/reboot-required (probe failure -> unknown + warn)
   5. Disk usage on /
-  6. Count of SSH failed logins in the last 24 h (count only, never IPs)
+  6. Count of SSH failed logins in the last 24 h (count only, never IPs; probe failure -> unknown + warn)
 
 Usage:
   portal_health.py [--json] [--host portal] [--url https://...]
@@ -29,42 +29,58 @@ DISK_WARN_PCT = 85
 HINT_RE = re.compile(r"(?i)gwyn|rose|letter|noobia|chiron|portal")
 
 REMOTE_PROBE = r"""
-import json, os, shutil, subprocess
+import json, shutil, subprocess
 from pathlib import Path
 
 def out(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-    return r.returncode, r.stdout.strip()
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    except Exception as exc:
+        return -1, "", f"{type(exc).__name__}: {exc}"
 
+probe_errors = []
 services = {}
 for svc in ("portal-mailbox", "caddy"):
-    rc, txt = out(["systemctl", "is-active", svc])
+    rc, txt, _ = out(["systemctl", "is-active", svc])
     services[svc] = txt or f"exit:{rc}"
-rc_tbl, _ = out(["nft", "list", "table", "inet", "noobia"])
-rc_en, en_txt = out(["systemctl", "is-enabled", "nftables"])
+rc_tbl, _, _ = out(["nft", "list", "table", "inet", "noobia"])
+rc_en, en_txt, _ = out(["systemctl", "is-enabled", "nftables"])
 services["nftables"] = "active" if (rc_tbl == 0 and en_txt == "enabled") else f"table:{rc_tbl},enabled:{en_txt or rc_en}"
 
 certs = {}
 caddy_dir = Path("/var/lib/caddy/.local/share/caddy/certificates")
 if caddy_dir.is_dir():
     for crt in sorted(caddy_dir.rglob("*.crt")):
-        rc, txt = out(["openssl", "x509", "-in", str(crt), "-noout", "-enddate"])
+        rc, txt, err = out(["openssl", "x509", "-in", str(crt), "-noout", "-enddate"])
         if rc == 0 and "=" in txt:
             certs[crt.stem] = txt.split("=", 1)[1].strip()
+        else:
+            certs[crt.stem] = ""
+            probe_errors.append(f"openssl failed for {crt.stem}: {err or rc}")
 
-rc, upg = out(["apt-get", "-s", "-o", "Debug::NoLocking=true", "upgrade"])
-updates = sum(1 for line in upg.splitlines() if line.startswith("Inst "))
-sec_updates = sum(1 for line in upg.splitlines() if line.startswith("Inst ") and "security" in line.lower())
+rc_apt, upg, err_apt = out(["apt-get", "-s", "-o", "Debug::NoLocking=true", "upgrade"])
+if rc_apt == 0:
+    updates = sum(1 for line in upg.splitlines() if line.startswith("Inst "))
+    sec_updates = sum(1 for line in upg.splitlines() if line.startswith("Inst ") and "security" in line.lower())
+else:
+    updates = None
+    sec_updates = None
+    probe_errors.append(f"apt-get upgrade probe failed: {err_apt or rc_apt}")
 
 du = shutil.disk_usage("/")
 disk_pct = round(100.0 * (du.total - du.free) / du.total, 1) if du.total else 0.0
 disk_free_gb = round(du.free / (1024 ** 3), 2)
 
-rc, ssh_log = out(["journalctl", "-u", "ssh", "--since", "24 hours ago", "--no-pager", "-q"])
-ssh_failed = sum(
-    1 for line in ssh_log.splitlines()
-    if any(tok in line for tok in ("Failed password", "Invalid user", "Disconnected from authenticating user", "maximum authentication attempts"))
-)
+rc_ssh, ssh_log, err_ssh = out(["journalctl", "-u", "ssh", "--since", "24 hours ago", "--no-pager", "-q"])
+if rc_ssh == 0:
+    ssh_failed = sum(
+        1 for line in ssh_log.splitlines()
+        if any(tok in line for tok in ("Failed password", "Invalid user", "Disconnected from authenticating user", "maximum authentication attempts"))
+    )
+else:
+    ssh_failed = None
+    probe_errors.append(f"ssh journalctl probe failed: {err_ssh or rc_ssh}")
 
 caddy_hosts = []
 cf = Path("/etc/caddy/Caddyfile")
@@ -87,8 +103,14 @@ print(json.dumps({
     "disk_free_gb": disk_free_gb,
     "ssh_failed_24h": ssh_failed,
     "caddy_hosts": caddy_hosts,
+    "probe_errors": probe_errors,
 }))
 """
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def parse_openssl_date(text: str) -> datetime:
@@ -118,12 +140,14 @@ def evaluate_certs(certs_enddate: dict[str, str], now: datetime | None = None) -
     return out, warnings
 
 
-def check_stranger_https(url: str, timeout: float = 10.0) -> dict:
-    """Verify HTTPS root returns 404 with no Noobia/Chiron/Rose hints."""
+def check_stranger_https(url: str, timeout: float = 10.0, opener=None) -> dict:
+    """Verify direct public HTTPS root returns 404 without following redirects and with no Noobia hints."""
     req = urllib.request.Request(url.rstrip("/") + "/", headers={"User-Agent": "noobia-portal-health/1"})
-    ctx = ssl.create_default_context()
+    if opener is None:
+        ctx = ssl.create_default_context()
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx), _NoRedirect())
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             code, body = resp.status, resp.read(4096).decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         code, body = exc.code, exc.read(4096).decode("utf-8", "replace")
@@ -151,7 +175,7 @@ def check_health(
     now: datetime | None = None,
 ) -> dict:
     raw = (probe_fn or run_remote_probe)(host)
-    warnings: list[str] = []
+    warnings: list[str] = list(raw.get("probe_errors") or [])
 
     for svc, state in raw.get("services", {}).items():
         if state != "active":
@@ -162,8 +186,20 @@ def check_health(
 
     if raw.get("disk_used_pct", 0) >= DISK_WARN_PCT:
         warnings.append(f"disk used {raw['disk_used_pct']}% ({raw.get('disk_free_gb')} GB free)")
-    if raw.get("security_updates", 0) > 0:
-        warnings.append(f"{raw['security_updates']} pending security updates")
+
+    updates = raw.get("updates")
+    sec_updates = raw.get("security_updates")
+    if updates is None or sec_updates is None:
+        if not any("apt-get" in w for w in warnings):
+            warnings.append("apt update count unknown (probe error)")
+    elif sec_updates > 0:
+        warnings.append(f"{sec_updates} pending security updates")
+
+    ssh_failed = raw.get("ssh_failed_24h")
+    if ssh_failed is None:
+        if not any("ssh journalctl" in w for w in warnings):
+            warnings.append("ssh failed login count unknown (probe error)")
+
     if raw.get("reboot_required"):
         warnings.append("reboot required on Chiron (manual, never automatic)")
 
@@ -187,12 +223,12 @@ def check_health(
         "services": raw.get("services", {}),
         "https": https_result,
         "certs": certs,
-        "updates": raw.get("updates", 0),
-        "security_updates": raw.get("security_updates", 0),
+        "updates": updates,
+        "security_updates": sec_updates,
         "reboot_required": bool(raw.get("reboot_required")),
         "disk_used_pct": raw.get("disk_used_pct", 0.0),
         "disk_free_gb": raw.get("disk_free_gb", 0.0),
-        "ssh_failed_24h": raw.get("ssh_failed_24h", 0),
+        "ssh_failed_24h": ssh_failed,
         "warnings": warnings,
     }
 
@@ -206,14 +242,17 @@ def format_report(report: dict) -> str:
     ) or "none"
     https = report.get("https") or {}
     https_s = f"{https.get('code', 'err')} (clean={not https.get('leaks_hint', True)})" if https else "none"
+    upd_s = "unknown" if report["updates"] is None else str(report["updates"])
+    sec_s = "unknown" if report["security_updates"] is None else str(report["security_updates"])
+    ssh_s = "unknown" if report["ssh_failed_24h"] is None else f"{report['ssh_failed_24h']} failed logins in last 24h"
     lines = [
         f"Chiron health [{status}] host={report['host']}",
         f"  services: {svcs}",
         f"  https:    {https_s} ({https.get('url', '-')})",
         f"  certs:    {certs}",
         f"  disk:     {report['disk_used_pct']}% used ({report['disk_free_gb']} GB free)",
-        f"  updates:  {report['updates']} total, {report['security_updates']} security, reboot_required={report['reboot_required']}",
-        f"  ssh_fail: {report['ssh_failed_24h']} failed logins in last 24h",
+        f"  updates:  {upd_s} total, {sec_s} security, reboot_required={report['reboot_required']}",
+        f"  ssh_fail: {ssh_s}",
     ]
     for w in report["warnings"]:
         lines.append(f"  WARN: {w}")

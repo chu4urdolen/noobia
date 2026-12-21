@@ -4,7 +4,7 @@
   {
    "path": "common/autonomy/senses/rotate_logs.py",
    "sha256": "f60b12b80adb7efe2207f55ea993f590afbd9beb9ea7e372fbdd47363293b231",
-   "mode": "0755"
+   "mode": "0644"
   },
   {
    "path": "argus/watcher/rotate.json",

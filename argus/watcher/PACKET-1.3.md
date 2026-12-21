@@ -59,12 +59,18 @@ Evidence on Nexus:
 
 ## Install (after Argus's yes and Dushich's ACCEPT)
 
-Preflight: `systemctl list-unit-files 'argus-log-rotate*'` shows nothing; the Pi's
-`/noobia` has the packet's commit (git-sync pulls main) and the hashes match `PACKET-1.3.json`.
+Preflight: `systemctl list-unit-files 'argus-log-rotate*'` shows nothing. The Pi's live
+`/noobia` is not the git reading copy (`/noobia/repo`), so the files travel as 1.1 and 1.2 did:
+`pinned-sync` checks hashes and stages them, `packet-apply` installs them with a receipt.
+(Corrected at install, 2026-12-21: the first text assumed git-sync would bring them. The
+script's mode is 0644, as systemd runs it through python3. Contents are as reviewed.)
 
 ```sh
+# on Nexus:
+pinned-sync argus/watcher/PACKET-1.3.json --apply        # prints the stage folder, $STAGE
+ssh argus "python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets install --protect /noobia/argus/private --protect /noobia/argus/data $STAGE/manifest.json --from $STAGE"
+# then on the Pi:
 python3 /noobia/common/autonomy/senses/rotate_logs.py --config /noobia/argus/watcher/rotate.json --dry-run
-#   -> Argus reads it and says go or no
 sudo install -m 644 /noobia/argus/watcher/units/argus-log-rotate.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl start argus-log-rotate.service && sudo systemctl enable --now argus-log-rotate.timer
@@ -80,6 +86,7 @@ next UTC midnight and the reporter's next run, `ls /noobia/argus/data/watcher` s
 ```sh
 sudo systemctl disable --now argus-log-rotate.timer
 sudo rm /etc/systemd/system/argus-log-rotate.{service,timer}; sudo systemctl daemon-reload
+python3 /noobia/common/tools/packet_apply.py --state /noobia/argus/data/packets rollback watcher-1.3
 ```
 The rotated files stay as they are; nothing is merged back. They are his records.
 
@@ -87,5 +94,5 @@ The rotated files stay as they are; nothing is merged back. They are his records
 
 ## Review
 
-- Argus: *pending.*
-- Dushich: *pending.*
+- Argus: **YES** (2026-12-21: hashes, 8/8 tests, dry run on his real logs).
+- Dushich: **ACCEPT** (2026-12-21, forge #1910).

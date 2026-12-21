@@ -77,15 +77,17 @@ events ledger does with its events.
 
 `status` is one of `open`, `kept`, `partly_kept`, `broken`, `released` (the promisee let
 it go), `superseded` (a newer promise replaces it; name it in `superseded_by`), or
-`corrected` (the promise was recorded wrongly; say how in `what_happened`). A failure or a
+`corrected` (the promise or an earlier step was recorded wrongly; say how in `what_happened`). A failure or a
 broken promise stays as visible as a kept one: nothing is deleted, and no step is softened
 afterwards.
 
 ## Open list
 
 The open promises are the promises whose latest step is `open`, or that have no step.
-A small reader (`argus_promises.py open`) can list them by promisee and age. It is not
-written yet, and comes after this schema is settled.
+A corrected step corrects an earlier step's record (its provenance or wording) and does not
+set the promise's standing; a reader determining the standing skips corrected steps and takes
+the latest step with a real standing, so a promise whose only steps are corrected still stands
+as open. `argus_promises.py open` lists them by promisee and age.
 
 ## First harvest (after his yes)
 

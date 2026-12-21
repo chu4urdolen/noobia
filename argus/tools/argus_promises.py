@@ -134,7 +134,9 @@ def harvest():
 
 def list_open_promises():
     """Read /noobia/archive/promises/YYYY/YYYY-MM.jsonl and list promises whose
-    latest step is 'open' or that have no step, grouped by promisee and age."""
+    standing is 'open' or that have no real step yet, grouped by promisee and age.
+    A 'corrected' step fixes an earlier step's record and is not a standing, so it is
+    skipped when the standing is found (a promise with only a corrected step stays open)."""
     import pathlib
     root = pathlib.Path(PROMISES_ROOT)
     if not root.exists():
@@ -165,6 +167,10 @@ def list_open_promises():
                     all_promises[pid] = rec
                     promise_age[pid] = age_key
                 elif rec.get("record") == "step":
+                    # A "corrected" step fixes an earlier step's record (e.g. provenance);
+                    # it is not a standing of the promise, so it never sets the standing.
+                    if rec.get("status") == "corrected":
+                        continue
                     cur = latest_step.get(pid)
                     if cur is None or rec.get("recorded_at", "") > cur[0]:
                         latest_step[pid] = (rec.get("recorded_at", ""), rec.get("status", "open"))

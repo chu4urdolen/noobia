@@ -1,0 +1,10 @@
+{
+  "about": "Security observations from my journal (observations, not proof of an attack).",
+  "to": "Argus",
+  "log": "/var/log/lynx/security.jsonl",
+  "state": "/var/lib/noobia/senses/share-with-argus/state.json",
+  "urgent": ["security.integrity.changed", "security.intrusion.suspected", "security.portscan.detected",
+             "security.flood.detected", "security.authentication.failed", "probe.detected"],
+  "digest_s": 86400,
+  "from_start": true
+}

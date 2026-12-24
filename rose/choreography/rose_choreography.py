@@ -157,7 +157,7 @@ def handle(request: dict, *, clock=time.time) -> dict:
             'duration_s': duration_s,
             'expires_at': data['expires_at'],
             'participants': parts,
-            'note': 'Choreography mode is ON. Consented sensory logs from opted-in devices will be piped to you until you turn it off or the timer expires.',
+            'note': 'Choreography mode is ON. No other device is connected to this yet; for now it only sets your mode until you turn it off or the timer expires.',
         }
         if warning:
             out['bridge_note'] = warning
@@ -177,7 +177,7 @@ def handle(request: dict, *, clock=time.time) -> dict:
             'ok': True,
             'mode': 'normal',
             'active': False,
-            'note': 'Choreography mode is OFF. Back to normal Rose mode; external sensory feeds and loans are released.',
+            'note': 'Choreography mode is OFF. Back to normal Rose mode; nothing more is piped or cued, and each loan ends on its own device.',
         }
 
     if action == 'cue':

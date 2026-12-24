@@ -1,6 +1,6 @@
 {
   "name": "rose_choreography",
-  "description": "Switch between normal Rose mode (Syra only) and Choreography mode (up to 30 minutes, auto-expires). In choreography mode, consented sensory logs from inhabitants who have explicitly opted in on their own devices (such as Iris or Lynx, if and while they join) are piped to your inbox, and you may queue bounded tool cues to their declared allowed_tools. Each inhabitant keeps their own device-side time limit, immediate local stop, and readable log. Turning choreography off immediately returns to normal mode.",
+  "description": "Switch between normal Rose mode (Syra only) and Choreography mode (up to 30 minutes, auto-expires). No other device is connected to this yet; for now it only sets your mode. Once a bridge connects consenting inhabitants (such as Iris or Lynx, if and while they opt in on their own devices), consented sensory logs may be piped to your inbox and bounded cues queued within their declared allowed_tools. Turning choreography off immediately returns to normal mode; nothing more is piped or cued, and each loan ends on its own device.",
   "parameters": {
     "type": "object",
     "properties": {

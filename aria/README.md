@@ -236,11 +236,11 @@ Noob confirmed both the direct light test and the subsequent spoken animation.
 The same controller files are also installed under `/noobia/aria` on Syra,
 with their own ARM64 environment and Rose's existing private Hue configuration.
 
-Noob paired a T34/Tuya plug to the 1F6C network. Nexus reaches it with
-protocol 3.5. Its address may change (`.3`, then `.155` after it was paired
-again on 2026-12-24): `smartplug.py` knows the plug by its device ID and key,
-looks for it when it is not at the known address, and keeps the new address.
-This was verified through its UDP identity broadcast and TCP port 6668.
+Tom paired the T34/Tuya plug again on 2026-12-24. Nexus verified protocol
+3.5 status over MTEL-4064 at `.155` after the move from `.3` on 1F6C.
+`smartplug.py` finds the plug by device ID when the cached address fails,
+checks its local key with a status read and saves the new address.
+See the [routing decision](WAKE-PACKET.md#nexus-route-decision).
 The Bluetooth address seen earlier ends in `77`; the plug's Wi-Fi MAC is
 `20:f1:b2:3c:44:76`, consistent with the same module, though Bluetooth control
 has not been attempted. The local key was fetched on 2026-12-24 and is in the
@@ -250,7 +250,7 @@ and ON work from Nexus. The plug also measures power: about 8 W with Syra awake.
 **The plug powers Syra.** Nexus blocks OFF and toggle, including the former
 override. The Nexus controller routes deliberate ON through the shared sleep
 policy. The old timer is retired. A requested OS shutdown leaves mains connected.
-Automatic wake is held pending independent halt evidence and Tom's decision.
+Automatic wake is held pending independent halt evidence and review.
 The previously installed copy on Syra predates this policy.
 
 ```sh
@@ -277,7 +277,7 @@ recover them. Shelly authentication is not implemented in this initial tool.
 
 The controller reads the relay state before toggling and verifies it afterward.
 It never falls back to another device. Shelly on/off/toggle behavior and failure
-detection passed against a local simulated relay; Kasa and Tuya library APIs
-were inspected, but no real plug test has been possible yet. There is no
+detection passed against a local simulated relay; the Kasa library API
+was inspected. The live Tuya checks are described above. There is no
 automatic plug action or startup service. Dependencies are isolated in `.venv`
 and recorded in `requirements.txt`.

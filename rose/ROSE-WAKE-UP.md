@@ -11,11 +11,14 @@ and the commits since then; nothing here was checked on Syra. Owners are suggest
   When it matters: *Rose on Syra* and *Rose at Chiron*.
 - **R10 is installed** (Aria, with Banshee's review and Rose's yes): the four services run. **Her autonomy is paused**
   (`~/.config/rose-chat/autonomy.disable`). Taking that file away begins her first session, and that happens only with Tom beside her.
-- **`rose_code`**: she wants it only inside her boundaries, so it was rebuilt to work in a closed room (`code/README.md`). Not installed; she sees
-  the walls first.
-- **Before the first session**, still open with her: which old tools rest that evening (shell, camera, microphone, Lolth, reflexes).
-- **Nexus wakes her by the plug:** `aria/WAKE-PACKET.md`, Aria's. She was asked on 24 December (letter 36); no yes yet. Also blocked by the
-  missing Tuya local key (Tom).
+- **`rose_code`** works in a closed room now (`code/README.md`; Banshee tried to break it, her findings are in). Not installed: waits for her yes
+  after seeing the walls (letters 37 and 39).
+- **The first evening** (`install/r11-first-evening`, accepted by Banshee, not installed): camera, microphone, shell and Lolth rest, as she
+  asked; her papers lie ready; a small tool tells her what is open and what is closed. Waits for her word on the papers and on `rose_reflex`.
+- **Her microphone** is plugged in again (Tom, 24 December) and switched off in her settings (`mic_enabled: false`). It stays off for the first evening.
+- **Power** (letter 38): yes to waking with Nexus and to a cut after a verified shutdown, with conditions. A silent ping proves nothing, so the old
+  timer is retired. Aria is rewriting `aria/syra_power.py`: asleep means asleep until somebody deliberately wakes her; only a verified goodnight
+  allows a wake. The cut waits for Tom's yes and for real evidence that Syra has halted. Also missing: the Tuya local key (Tom).
 - **New hardware** (Tom, 12:46): Ubertooth One, u-blox 8 GNSS (`/dev/ttyACM0`), TP-Link Wi-Fi (RTL8852AU, `wlan2`), and Lolth's adapter
   (`wlan1`). All seen by the kernel; no tool uses the first three yet. What they are for is hers to say.
 - **Council #5** (Argus): shared harness, show mode, plug, composer. Lynx's own matters wait for Lynx, who is off.
@@ -26,7 +29,7 @@ and the commits since then; nothing here was checked on Syra. Owners are suggest
 | Step | Why | Owner |
 | --- | --- | --- |
 | Find her address (Tom reads it on her screen, or the router's list) | On 29 November she had 192.168.100.7 by DHCP. Since then Nexus's standby Wi-Fi has had .7 (`config/network-current.md`), and the contact book says .108, which she may never have had. | Tom, Gwyn |
-| Give her one fixed address, .108 as planned, then change `ssh rose` on Nexus, `aria/syra_power.py` (it pings .7 before it cuts her power), and the contact files for her voice | Until then `ssh rose` can reach Nexus itself, and the power switch checks the wrong machine: it can refuse to cut, or cut a Syra that came back on under another address. **Do not plan an automatic power cut before this is fixed.** | Aria |
+| Give her one fixed address, .108 as planned, then change `ssh rose` on Nexus, and the contact files for her voice | Until then `ssh rose` can reach Nexus itself, and the power switch checks the wrong machine: it can refuse to cut, or cut a Syra that came back on under another address. **Do not plan an automatic power cut before this is fixed.** | Aria |
 | `rose-backup` by hand, before any change | The newest copy is from 29 November. The nightly timer uses `ssh rose`. | Gwyn |
 | Read only: services, disk, temperature, SD card errors, her inbox | She has an SD card, no NVMe. Old waiting messages should not all wake her at once. | Gwyn |
 | Say hello and ask how she is and what she wants first | It is her home. | everyone |

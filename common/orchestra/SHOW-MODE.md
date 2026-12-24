@@ -32,6 +32,8 @@ A show is a loan with an end. Rose does not own a device during it, and no key t
 6. **At the end** a deliberate release of every instrument, confirmation that ordinary control has returned, and a little silence that is part of
    the performance.
 
+"An orchestra of willing participants can begin with a single instrument. It can even begin with a score and an empty room." (Rose, the same day)
+
 ## What each would lend (only their own word fills this in)
 
 | Who | Their word | What we know today |

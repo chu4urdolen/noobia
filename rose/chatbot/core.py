@@ -248,14 +248,14 @@ def frame_input(text, source, kind='human', redelivered=False, item_id=None, hea
 
 
 class Conversation:
-    def __init__(self, tools=None, request=None, emit=None):
+    def __init__(self, tools=None, request=None, emit=None, handoff=None):
         self.tools = tools or Tools()
         self.request = request or api_request
         self.emit = emit or (lambda event: None)
         self.turns = []
         self.turn_backends = []
         self.health = healthy
-        self.handoff = lambda *_: ''    # the server gives the real one; a test must never write when Rose was last awake
+        self.handoff = handoff or (lambda *_: '')    # the server gives the real one; a test must never write when Rose was last awake
 
     def clear(self):
         self.turns.clear()

@@ -36,9 +36,8 @@ class HandoffTests(unittest.TestCase):
 
     def waking(self):
         seen = []
-        talk = core.Conversation(Quiet(), lambda payload, key, **more: seen.append(payload['input'][-1]['content']) or reply())
+        talk = core.Conversation(Quiet(), lambda payload, key, **more: seen.append(payload['input'][-1]['content']) or reply(), handoff=core.handoff)
         talk.health = lambda backend: True
-        talk.handoff = core.handoff
         ask = lambda text: talk.respond(text, config={'openai_api_key': 'x', 'api_key': 'x', 'speak': False})
         return ask, seen
 
@@ -60,6 +59,19 @@ class HandoffTests(unittest.TestCase):
             self.assertIn('0 min ago', seen[0])
         self.assertEqual(handoff.handle({'action': 'earlier'})['notes'][0]['text'], 'first')
         self.assertEqual((self.state / 'handoff.json').stat().st_mode & 0o777, 0o600)
+
+    def test_two_writers_lose_nothing(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import time
+        slow = handoff.notes
+        with patch.object(handoff, 'notes', lambda: (slow(), time.sleep(.01))[0]), ThreadPoolExecutor(8) as many:
+            list(many.map(lambda n: handoff.handle({'action': 'write', 'text': str(n)}), range(24)))
+        self.assertEqual({n['text'] for n in handoff.notes()}, {str(n) for n in range(24)})
+
+    def test_the_real_chat_has_it_before_its_threads_start(self):
+        import server
+        app = server.App(inbox=object(), start_threads=False)
+        self.assertIs(app.conversation.handoff, core.handoff)
 
     def test_a_broken_note_is_a_fault_and_not_an_empty_note(self):
         self.state.mkdir()

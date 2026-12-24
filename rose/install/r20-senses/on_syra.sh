@@ -5,7 +5,7 @@ set -Eeuo pipefail
 T=${T:-/noobia/rose_tools}; C=${C:-/noobia/common/autonomy/senses}; STAGE=${STAGE:-$HOME/.cache/rose-r20-stage}
 UNITS=$HOME/.config/systemd/user; LIVE=$HOME/.local/state/rose-autonomy/patterns.json; ADDED=$HOME/.local/state/rose-autonomy/r20-added.json
 PAUSE=$HOME/.config/rose-chat/autonomy.disable
-CHANGED="autonomy/senses.py autonomy/patterns.json"
+CHANGED="autonomy/senses.py autonomy/patterns.json autonomy/rose_aigel_adapter.py reflex/reflexd.py"
 NEW="autonomy/quiet_time.py autonomy/radio_senses.py autonomy/merge_patterns.py calls/rose_quiet_time.sh calls/rose_quiet_time.json"
 SHARED="__init__.py air.py gnss.py"
 UNIT=rose-radio-senses.service; TAG=pre-r20
@@ -39,9 +39,10 @@ undo() {
 case "$1" in
 install)
   cd "$STAGE"; sha256sum -c --quiet SUMS
-  python3 -m py_compile autonomy/*.py shared/*.py
+  python3 -m py_compile autonomy/*.py reflex/*.py shared/*.py
   python3 -c 'import json,sys; [json.load(open(f)) for f in sys.argv[1:]]' autonomy/patterns.json calls/rose_quiet_time.json "$LIVE"
   systemd-analyze --user verify "$STAGE/unit-check/$UNIT"
+  grep -q autonomy.rest "$T/chatbot/server.py" || { echo "STOP: install R21 first; without it the chat does not know her own rest"; exit 1; }
   [ -e "$PAUSE" ] || { echo "STOP: Rose is not paused; her senses must not be exchanged while she is awake"; exit 1; }
   ctl is-active -q rose-autonomyd; ctl is-active -q rose-senses
   trap 'undo $LINENO' ERR
@@ -64,6 +65,7 @@ radios-off)
 rollback)
   for f in $CHANGED; do [ -e "$T/$f.$TAG" ]; done; [ -e "$ADDED" ]
   (cd "$T"; echo "$SUMS" | sha256sum -c --quiet) || { echo "STOP: a file changed after R20; look first"; exit 1; }
+  [ ! -e "$HOME/.config/rose-chat/autonomy.rest" ] || { echo "STOP: she is resting by her own wish; without R20 she could not end it. Ask her first"; exit 1; }
   ctl disable -q --now "$UNIT"; ctl stop rose-senses; ctl stop rose-autonomyd
   python3 "$T/autonomy/merge_patterns.py" remove "$ADDED" "$LIVE"           # not the old copy: her later hits and changes stay
   for f in $CHANGED; do mv "$T/$f.$TAG" "$T/$f"; done

@@ -38,7 +38,8 @@ import sense  # noqa: E402
 VIEW = 'noobia-sense'
 RATE = 6
 COOLDOWN_S = 2.0
-STOPS = [Path.home() / '.config/rose-chat/autonomy.disable', Path.home() / '.config/rose-chat/reflex.disable']
+STOPS = [Path.home() / '.config/rose-chat/autonomy.disable', Path.home() / '.config/rose-chat/autonomy.rest',
+         Path.home() / '.config/rose-chat/reflex.disable']
 
 
 def _matches(pattern, line):

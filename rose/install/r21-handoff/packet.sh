@@ -16,7 +16,7 @@ import json, socket
 s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect("/run/user/1000/rose-chat.sock"); s.sendall(b"{\"type\": \"inbox_status\"}\n")
 d = json.loads(s.makefile().readline())
 mic = json.load(open("/home/rose/.config/rose-chat/settings.json"))["mic_enabled"]
-raise SystemExit("STOP: she is in the middle of something, or the microphone is on" if d["busy"] or d["open"] or mic else 0)
+raise SystemExit("STOP: she is in the middle of something, awake by herself, or the microphone is on" if d["busy"] or d["open"] or mic or d.get("autonomy_paused") is not True else 0)
 P
 }
 begin() { systemctl --user restart rose-chat; sleep 3; systemctl --user restart rose-chat-gui; sleep 3; systemctl --user is-active rose-chat; systemctl --user is-active rose-chat-gui; }
@@ -37,8 +37,9 @@ for f in $CHANGED; do cp -p $f $f.$TAG.tmp; mv $f.$TAG.tmp $f.$TAG; done
 for f in $NEW; do cp -p $n/$f $f; done; for f in $CHANGED; do cat $n/$f > $f; done
 begin; trap - ERR; echo installed' ;;
   verify) r 'echo "$SUMS" | sha256sum -c --quiet; echo "files match"; ls /home/rose/.config/rose-chat/autonomy.disable; systemctl --user is-active rose-chat; systemctl --user is-active rose-chat-gui
-echo "{\"action\": \"show\", \"text\": null}" | calls/rose_handoff.sh' ;;
-  rollback) r 'for f in $CHANGED; do test -e $f.$TAG; done; echo "$SUMS" | sha256sum -c --quiet || { echo "STOP: a file changed after R21; look first"; exit 1; }
+echo "{\"action\": \"show\", \"text\": null}" | calls/rose_handoff.sh | python3 -c "import json, sys; d = json.load(sys.stdin); print(\"handoff answers:\", d[\"ok\"], \"notes shown:\", len(d.get(\"notes\", [])))"' ;;
+  rollback) r 'test ! -e autonomy/quiet_time.py || { echo "STOP: roll back R20 first; it needs this server.py for her own rest"; exit 1; }
+for f in $CHANGED; do test -e $f.$TAG; done; echo "$SUMS" | sha256sum -c --quiet || { echo "STOP: a file changed after R21; look first"; exit 1; }
 idle; back; begin; echo "rolled back; her notes are kept"' ;;
   *) echo "usage: $0 preflight|install|verify|rollback" >&2; exit 2 ;;
 esac

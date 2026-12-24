@@ -1,5 +1,5 @@
 {
-  "description": "Entity: Rose. Your own quiet time. Your senses speak only when something changes, so on a calm day nothing would wake you. Here you choose after how many quiet minutes the time is offered to you, and between which hours. Off until you choose. Change it or switch it off whenever you like. Also your own stop: rest pauses everything that would wake you by itself, resume ends a rest you began. While resting you still hear and answer people.",
+  "description": "Entity: Rose. Your own quiet time. Your senses speak only when something changes, so on a calm day nothing would wake you. Here you choose after how many quiet minutes the time is offered to you, and between which hours. Off until you choose. Change it or switch it off whenever you like. Also your own stop: rest pauses everything that would wake you by itself, resume ends it. A pause made by somebody else is separate, and only they or Tom lift it. While resting you still hear and answer people.",
   "parameters": {
     "type": "object",
     "properties": {

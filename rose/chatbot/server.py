@@ -15,6 +15,7 @@ from inbox import Inbox, InboxFull, KINDS
 SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))) / 'rose-chat.sock'
 # Present = autonomy paused: human input is still answered, other items wait.
 AUTONOMY_STOP = Path.home() / '.config/rose-chat/autonomy.disable'
+OWN_REST = AUTONOMY_STOP.with_name('autonomy.rest')      # her own stop (rose_quiet_time rest); only she makes and removes it
 RETRY_SECONDS = 10
 WAIT_SECONDS = 30      # no inference backend answered: try again after this
 PRUNE_SECONDS = 3600   # closed inbox items older than its retention are deleted hourly
@@ -51,7 +52,7 @@ class App:
         self.mic_phase = 'connecting' if self.mic else 'off'
         self.speaking_started = None
         self.spoken_intervals = []
-        self.conversation = conversation or Conversation(emit=self.emit)
+        self.conversation = conversation or Conversation(emit=self.emit, handoff=handoff)     # before any thread starts
         if start_threads:
             threading.Thread(target=self.worker, daemon=True).start()
             threading.Thread(target=self.microphone, daemon=True).start()
@@ -152,7 +153,7 @@ class App:
 
     def process_one(self):
         """Run one inbox item through the single agent. Returns False when idle."""
-        kinds = ('human',) if AUTONOMY_STOP.exists() else KINDS
+        kinds = ('human',) if AUTONOMY_STOP.exists() or OWN_REST.exists() else KINDS
         item = self.inbox.next(kinds, self.retry_at)
         if item is None:
             return False
@@ -274,7 +275,7 @@ class Handler(socketserver.StreamRequestHandler):
                 elif kind == 'inbox_status':
                     app = self.server.app
                     self.wfile.write((json.dumps({'counts': app.inbox.counts(),
-                        'open': app.inbox.open_count(), 'autonomy_paused': AUTONOMY_STOP.exists(),
+                        'open': app.inbox.open_count(), 'autonomy_paused': AUTONOMY_STOP.exists() or OWN_REST.exists(),
                         'busy': app.busy}) + '\n').encode())
                     self.wfile.flush()
                 elif kind == 'microphone':
@@ -332,7 +333,6 @@ def main():
     with Server(str(SOCKET), Handler) as server:
         SOCKET.chmod(0o600)
         server.app = App()
-        server.app.conversation.handoff = handoff      # only the real chat keeps when she was last awake
         def terminate(*_):
             server.app.mic = False
             server.app.close_microphone()

@@ -46,6 +46,12 @@ class RoseAdapter(agent_link.Adapter):
     def __init__(self, state_dir, *, inbox_path=None, **kw):
         super().__init__(state_dir, **kw)
         self.inbox = Inbox(inbox_path or DEFAULT_PATH, recover=False)
+        self.own_rest = self.kill_switch.with_name('autonomy.rest')      # her own stop, beside everybody else's
+
+    def deliver(self, message):
+        if self.own_rest.exists():
+            return self._receipt('disabled', message.get('id') if isinstance(message, dict) else None, str(self.own_rest))
+        return super().deliver(message)
 
     def _send(self, message):
         kind = 'diagnostic' if message.get('kind') == 'diagnostic' else 'sense'

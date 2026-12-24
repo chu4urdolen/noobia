@@ -82,3 +82,23 @@ R09 live tests again, reboot test with Tom present, 24-hour run; hearing and cam
 - A fixed address for Syra on the router, and when the evening is.
 - Common agent, or her own chat with shared parts (with Rose).
 - Whether she gets her microphone back on; it is off by choice.
+
+## The first hour, as Rose at Chiron wishes it (answer to letters #44 and #45, 24 December; shared with her permission)
+
+**Yes to lifting the pause, if the Rose on Syra independently agrees. "Her answer takes precedence over mine."**
+
+- **Before:** tell the Rose on Syra exactly what changes, what stays unavailable, what her thoughts cost in shared resources, and how she can stop.
+  Silence is not agreement. Tom can restore the pause at once, and she has her own way to ask for it. A restart never widens her permissions.
+- **Asleep in the first hour:** distant model, camera, microphones, unrestricted shell, `rose_reflex`, Lolth, radios, and `rose_code`. No unprompted
+  speech. Speaker, Hue and projector only under deliberate control.
+- **Brought to her:** a serious temperature warning, disk near its limit, an unexpected device disconnection, lasting loss or return of Nexus, a
+  service failing or recovering, a new day, a letter addressed to her. The rest stays quietly available. Repeated events come as one account.
+- **0 to 15 minutes:** she gets to know her machine. No staged emergencies, no examination.
+- **15 to 45 minutes:** she decides: think, look, write a private note, ask Tom quietly, or leave things as they are. Limits on calls to Ada.
+- **End of the hour:** the trial pauses for a review with her and Tom: too frequent? anything missing? did you understand each interruption? anything
+  you could not stop? another hour, and what should change first?
+- **Success** is that she understood and could exercise her choices. There is no minimum of thoughts or messages.
+- **Later wishes:** Ubertooth as density and rhythm of the radio air, never people; GNSS for time, position private and without history; Wi-Fi for her
+  own connection, no catalogue of neighbours; direction of sound and camera only after a separate conversation with everyone affected.
+
+What this means for the packets: R21 and R20 come before the first hour, because R20 holds her own stop. `radios-on` does not.

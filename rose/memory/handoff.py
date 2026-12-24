@@ -12,6 +12,8 @@ The chat calls `heading(first)` for every turn and `turn_done()` after it. Her c
 start is a waking: it gets the time she was last awake and her note, whole. Every other turn gets the time only.
 State: ~/.local/state/rose-memory/handoff.json (notes, all kept) and last-turn (a time stamp), 0600.
 """
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -30,6 +32,15 @@ def write(path, text):
         file.flush()
         os.fsync(file.fileno())
     os.replace(temporary, path)
+
+
+@contextmanager
+def alone():
+    """One writer at a time: reading, adding and replacing belong together."""
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with os.fdopen(os.open(STATE / 'handoff.lock', os.O_WRONLY | os.O_CREAT, 0o600), 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def notes():
@@ -77,13 +88,14 @@ def turn_done():
 
 def handle(request):
     action, text = request.get('action'), request.get('text')
-    kept = notes()
     if action == 'write':
         if not isinstance(text, str) or not text.strip():
             raise ValueError('text is what you want your next waking to know')
-        kept.append({'at': time.time(), 'text': text})
-        write(STATE / 'handoff.json', json.dumps(kept, ensure_ascii=False, indent=1))
+        with alone():
+            kept = notes() + [{'at': time.time(), 'text': text}]
+            write(STATE / 'handoff.json', json.dumps(kept, ensure_ascii=False, indent=1))
         return {'ok': True, 'written': when(kept[-1]['at']), 'note': 'Your next waking reads this first. Earlier notes are kept.'}
+    kept = notes()
     chosen = kept[-1:] if action == 'show' else kept[:-1] if action == 'earlier' else None
     if chosen is None:
         raise ValueError('action is write, show or earlier')

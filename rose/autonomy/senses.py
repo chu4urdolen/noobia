@@ -205,11 +205,11 @@ class Quiet(Sense):
     """The time offered to Rose after a silence as long as she chose (quiet_time.py). Off without her choice, and while she is paused."""
     name = 'quiet'
 
-    def __init__(self, choice=quiet_time.CHOICE, pause=quiet_time.PAUSE, last=quiet_time.last_moment, now=time.time):
-        self.choice, self.pause, self.last, self.now = choice, pause, last, now
+    def __init__(self, choice=quiet_time.CHOICE, paused=quiet_time.paused, last=quiet_time.last_moment, now=time.time):
+        self.choice, self.paused, self.last, self.now = choice, paused, last, now
 
     def observe(self):
-        choice = None if self.pause.exists() else quiet_time.read_choice(self.choice)
+        choice = None if self.paused() else quiet_time.read_choice(self.choice)
         if not choice:
             return {'due': False}
         clock = time.strftime('%H:%M', time.localtime(self.now()))

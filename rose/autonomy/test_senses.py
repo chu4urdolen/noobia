@@ -121,7 +121,7 @@ class QuietTests(unittest.TestCase):
             d = Path(td)
             noon = time.mktime((2026, 12, 24, 12, 0, 0, 0, 0, -1))
             clock = {'now': noon, 'last': noon - 95 * 60}
-            quiet = senses.Quiet(d / 'q.json', d / 'pause', lambda: clock['last'], lambda: clock['now'])
+            quiet = senses.Quiet(d / 'q.json', (d / 'pause').exists, lambda: clock['last'], lambda: clock['now'])
             self.assertEqual(quiet.observe(), {'due': False})
             (d / 'q.json').write_text('{"minutes": 90, "from": "09:00", "to": "22:00"}')
             (d / 'pause').touch()
@@ -137,22 +137,27 @@ class QuietTests(unittest.TestCase):
     def test_her_own_stop_and_only_her_own(self):
         import contextlib, io
         from unittest.mock import patch
-        with tempfile.TemporaryDirectory() as td, patch.object(quiet_time, 'PAUSE', Path(td) / 'autonomy.disable'):
+        with tempfile.TemporaryDirectory() as td, patch.object(quiet_time, 'CONFIG', Path(td)), \
+                patch.object(quiet_time, 'PAUSE', Path(td) / 'autonomy.disable'), patch.object(quiet_time, 'REST', Path(td) / 'autonomy.rest'):
             def ask(action):
                 out = io.StringIO()
                 with patch('sys.stdin', io.StringIO(json.dumps({'action': action}))), contextlib.redirect_stdout(out):
                     quiet_time.main()
-                return json.loads(out.getvalue())
-            self.assertEqual(ask('rest')['autonomy_paused'], 'by Rose')
-            self.assertEqual(ask('resume')['autonomy_paused'], False)
+                return json.loads(out.getvalue())['autonomy_paused_by']
+            self.assertEqual(ask('rest'), ['you'])
+            self.assertEqual(ask('resume'), [])
             ask('rest')
-            quiet_time.PAUSE.touch()                                 # a maintainer takes over her rest, the way everybody pauses her
-            self.assertEqual(ask('show')['autonomy_paused'], 'by somebody else')
-            self.assertFalse(ask('resume')['ok'])
-            quiet_time.PAUSE.write_text('')                          # Tom's or ours, as it stands today
-            self.assertEqual(ask('rest')['autonomy_paused'], 'by somebody else')
-            self.assertFalse(ask('resume')['ok'])
+            unlink = Path.unlink
+            def meanwhile(path, **more):                    # somebody pauses her in the middle of her resume (Aria's case)
+                quiet_time.PAUSE.touch()
+                unlink(path, **more)
+            with patch.object(Path, 'unlink', meanwhile):
+                self.assertEqual(ask('resume'), ['somebody else'])
             self.assertTrue(quiet_time.PAUSE.exists())
+            before = quiet_time.PAUSE.stat().st_mtime_ns
+            self.assertEqual(ask('rest'), ['you', 'somebody else'])
+            self.assertEqual(ask('resume'), ['somebody else'])
+            self.assertEqual(quiet_time.PAUSE.stat().st_mtime_ns, before)
 
     def test_hours_may_cross_midnight(self):
         inside = [t for t in ('21:00', '23:00', '01:00', '03:00') if quiet_time.within(t, '22:00', '02:00')]

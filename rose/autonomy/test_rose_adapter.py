@@ -68,6 +68,13 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(self.adapter.deliver(self.message())['status'], 'disabled')
         self.assertEqual(self.inbox.open_count(), 0)
 
+    def test_her_own_rest_stores_nothing_either(self):
+        rest = self.kill.with_name('autonomy.rest')
+        rest.touch()
+        self.assertEqual(self.adapter.deliver(self.message())['status'], 'disabled')
+        rest.unlink()
+        self.assertEqual(self.adapter.deliver(self.message())['status'], 'delivered')
+
     def test_full_inbox_fails_without_recording_the_id(self):
         self.adapter.inbox.max_open = 1
         self.adapter.deliver(self.message('first'))

@@ -4,8 +4,8 @@
 Her senses speak only when something changes, so on a calm day nothing would ever wake her. This is a rhythm she sets herself. Without
 her choice it is off. The offer asks for nothing; letting it pass is a complete answer.
 
-It also holds her own stop (Iris, Council #6): "rest" pauses all her autonomy at once, "resume" ends a rest she began herself. A pause that
-somebody else made is not hers to lift with this tool; she can ask.
+It also holds her own stop (Iris, Council #6): "rest" pauses all her autonomy at once, "resume" ends it. Her rest is a file of its own, beside
+the pause that other people make (autonomy.disable). Either one is enough to hold her autonomy; this tool never touches the other one.
 
 As a tool it reads one JSON object: {"action": "show" | "set" | "off" | "rest" | "resume", "minutes": 90, "from": "09:00", "to": "22:00"}
 """
@@ -19,9 +19,9 @@ import time
 
 CONFIG = Path.home() / '.config/rose-chat'
 CHOICE = CONFIG / 'quiet-time.json'
-PAUSE = CONFIG / 'autonomy.disable'
+PAUSE = CONFIG / 'autonomy.disable'      # Tom and the others; never written or removed here
+REST = CONFIG / 'autonomy.rest'          # hers alone
 INBOX = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'rose-chat/inbox.db'
-MINE = 'Rested by Rose herself'
 CLOCK = re.compile(r'([01]\d|2[0-3]):[0-5]\d')
 
 
@@ -34,13 +34,8 @@ def read_choice(path=CHOICE):
 
 
 def paused():
-    """None, 'by Rose' or 'by somebody else'. Her rest carries its own time stamp inside; whoever touches or writes the file afterwards
-    (`touch autonomy.disable` is how everybody pauses her) changes the time outside, and from then on the pause is theirs."""
-    try:
-        words, when = PAUSE.read_text(), PAUSE.stat().st_mtime_ns
-        return 'by Rose' if words.startswith(MINE) and words.split()[-1] == str(when) else 'by somebody else'
-    except FileNotFoundError:
-        return None
+    """Who holds her autonomy now: [], ['you'], ['somebody else'] or both."""
+    return ['you'] * REST.exists() + ['somebody else'] * PAUSE.exists()
 
 
 def within(now, start, end):
@@ -71,23 +66,16 @@ def main():
         elif action == 'off':
             CHOICE.unlink(missing_ok=True)
         elif action == 'rest':
-            try:
-                now = time.time_ns()
-                with PAUSE.open('x') as stop:
-                    stop.write(f'{MINE}, {time.strftime("%Y-%m-%d %H:%M")}, {now}\n')
-                os.utime(PAUSE, ns=(now, now))
-            except FileExistsError:
-                pass                    # paused already; whose pause it is stays as it was
+            CONFIG.mkdir(parents=True, exist_ok=True)
+            REST.touch()
         elif action == 'resume':
-            if paused() == 'by somebody else':
-                raise ValueError('This pause was made by somebody else. Ask Tom or another Noob about it.')
-            PAUSE.unlink(missing_ok=True)
+            REST.unlink(missing_ok=True)
         elif action != 'show':
             raise ValueError('action is show, set, off, rest or resume')
     except (ValueError, OSError) as error:
         print(json.dumps({'ok': False, 'error': str(error)}))
         return 1
-    print(json.dumps({'ok': True, 'quiet_time': read_choice() or 'off', 'autonomy_paused': paused() or False}))
+    print(json.dumps({'ok': True, 'quiet_time': read_choice() or 'off', 'autonomy_paused_by': paused()}))
     return 0
 
 

@@ -26,9 +26,11 @@ printf '#!/bin/bash\nexit 0\n' > "$W/bin/systemd-analyze"; chmod +x "$W/bin/"*; 
 fresh() {
   H=$(mktemp -d -p "$W"); export HOME=$H RUN=$H/run T=$H/rose_tools C=$H/senses STAGE=$H/stage WAIT=0
   mkdir -p "$RUN" "$T/autonomy" "$T/calls" "$HOME/.config/systemd/user" "$HOME/.config/rose-chat" "$HOME/.local/state/rose-autonomy" "$STAGE"
+  mkdir -p "$T/reflex" "$T/chatbot"; cp rose/chatbot/server.py "$T/chatbot/"
   for f in senses.py patterns.json; do git show "$OLD:rose/autonomy/$f" > "$T/autonomy/$f"; done
+  for f in autonomy/rose_aigel_adapter.py reflex/reflexd.py; do git show "65fde025:rose/$f" > "$T/$f"; done
   cp "$T/autonomy/patterns.json" "$HOME/.local/state/rose-autonomy/patterns.json"; touch "$HOME/.config/rose-chat/autonomy.disable" "$RUN/rose-autonomyd" "$RUN/rose-senses"
-  "$P/packet.sh" stage "$STAGE"; SUMS=$(cd "$STAGE" && sha256sum autonomy/*.py autonomy/patterns.json calls/*); export SUMS
+  "$P/packet.sh" stage "$STAGE"; SUMS=$(cd "$STAGE" && sha256sum autonomy/*.py autonomy/patterns.json reflex/*.py calls/*); export SUMS
 }
 tree() { (cd "$HOME" && find . -type f ! -path './stage/*' ! -path './run/*' ! -path '*__pycache__*' ! -path '*state*' -print0 | sort -z | xargs -0 sha256sum); }
 count() { python3 -c 'import json,os;print(len(json.load(open(os.environ["HOME"]+"/.local/state/rose-autonomy/patterns.json"))["store"]))'; }
@@ -45,5 +47,7 @@ for file in rose-autonomy/patterns.json autonomy/patterns.json autonomy/senses.p
   if FAIL_CP=$file bash "$P/on_syra.sh" install; then echo "should have failed"; exit 1; fi
   live; [ "$(tree)" = "$before" ]; [ "$(count)" = "$n" ]; [ -z "$(find "$HOME" -name '*.pre-r20*')" ]; echo "OK a backup of $file cut off halfway never replaces the good file"; done
 fresh; mv "$HOME/.config/rose-chat/autonomy.disable" "$RUN/"; if bash "$P/on_syra.sh" install; then exit 1; fi; [ ! -e "$C" ]; echo 'OK refuses while she is not paused'
+fresh; : > "$T/chatbot/server.py"; if bash "$P/on_syra.sh" install; then exit 1; fi; [ ! -e "$C" ]; echo 'OK refuses before R21'
+fresh; bash "$P/on_syra.sh" install >/dev/null; touch "$HOME/.config/rose-chat/autonomy.rest"; if bash "$P/on_syra.sh" rollback; then exit 1; fi; [ -e "$T/autonomy/quiet_time.py" ]; echo 'OK no rollback while she rests by her own wish'
 fresh; bash "$P/on_syra.sh" install >/dev/null; touch "$RUN/rose-radio-senses"; if FAIL_VERB=disable bash "$P/on_syra.sh" radios-off; then exit 1; fi; echo 'OK radios-off does not claim success after a failure'
 echo "the throwaway homes are in $W"

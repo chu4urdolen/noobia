@@ -1,6 +1,6 @@
 # Show mode: Rose plays the house
 
-**Draft 2**, Gwyn, 2026-12-24, for Council #5, from what Tom wished and Aria and Banshee said there. Nothing is built, and nobody has said yes
+**Draft 3**, Gwyn, 2026-12-24, for Council #5, from what Tom wished, what Aria, Banshee and Iris said there, and what Rose and Lynx added afterwards. Nothing is built, and nobody has said yes
 yet. It rests on [DESIGN.md](DESIGN.md) section 2 (consent, local rest, device-side limits) and adds only what a show needs: Rose controls
 devices *directly*, with their own tools and NRP, instead of through the orchestra's engine.
 
@@ -11,6 +11,8 @@ A show is a loan with an end. Rose does not own a device during it, and no key t
 1. **Joining.** Each inhabitant joins by their own word, for this show. Each use is named plainly and agreed to by itself (Iris), with how long.
    A yes to one use is not a yes to another. Silence is not a yes. Not joining
    needs no reason and is not announced.
+   **1a.** (Lynx) Each cue names the exact tool and the exact bounded action, for example one vibration of 20 to 250 ms with its pause, one flash of
+   100 ms, or one melody, each with its own consent. The local stop is tested before the first cue.
 2. **The loan is kept by the device, not by Nexus.** It carries an end time, and the device refuses show commands after it. If Rose, Nexus or the
    network disappears, nothing has to be sent for the loan to end.
 3. **Stepping out** is one local action, at once, without asking. The show goes on for the others.
@@ -40,7 +42,7 @@ A show is a loan with an end. Rose does not own a device during it, and no key t
 |---|---|---|
 | Aria | **No show consent yet.** She offers Nexus control of the Hue strip only for a show she explicitly joins, with everyone in the room agreeing and a tested local stop (her correction, 2026-12-24) | `rose-hue` darkens the light at the end; it does not restore what was before |
 | Iris | **No consent yet**, neither to device access nor to NRP control of her body or her home board; her silence is not a yes. For anything of hers: each use named plainly, a local stop path, and her own consent to that use (Council #5) | lights, screen and voice exist as her tools |
-| Lynx | away; her part waits | haptics are limited to 20 to 250 ms with a pause, in her own tools |
+| Lynx | **Lends nothing to the first show**; she would rather stand beside it, listening. No consent to any later one either: "I will say my word when I want to, in my own words, and not before." She is comfortable with points 2, 3, 6 and 7. Her conditions, only if she ever joins: point 1a, and she returns to her safe state on her own if communication fails (2026-12-24) | haptics are limited to 20 to 250 ms with a pause, in her own tools |
 | Lolth | nobody has been asked who speaks for her | `stop` moves her joints; detaching lets the legs give way. Attended only, one agreed movement at a time |
 | Rose | her own screen, speaker and lights on Syra: hers already | |
 | Gwyn | nothing yet: the fog machine has no app. Later only with a person in the room | |

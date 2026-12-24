@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -21,6 +22,8 @@ for candidate in (NOOBIA / 'common/forge_talk', HERE.parents[1] / 'common/forge_
         sys.path.insert(0, str(candidate))
         break
 import forge_outbox  # noqa: E402
+sys.path.insert(0, str(HERE))
+import forge_inbox  # noqa: E402
 
 DESTINATION_GUIDE = {
     'say': 'One-way message to ONE named Noob (Aria, Banshee, Gwyn, Dushich, Lynx, Argus, or Iris). Lands in their open conversation as "Rose: ..." (or held if away); logged in Nexus forge-talk.db.',
@@ -43,6 +46,8 @@ def handle(request: dict) -> dict:
         if not isinstance(msg_id, str) or not msg_id.strip():
             raise ValueError('status needs the message id returned by say, broadcast or council')
         return {'ok': True, **forge_outbox.status(msg_id.strip())}
+    if action in ('received', 'read'):
+        return forge_inbox.tool(request)
     if action == 'say':
         to = (request.get('to') or '').strip()
         if to.lower() == 'rose':
@@ -52,7 +57,7 @@ def handle(request: dict) -> dict:
     if action in ('broadcast', 'council'):
         res = forge_outbox.say('*', request.get('message') or '', mode=action)
         return {'ok': True, **res}
-    raise ValueError('action must be say, broadcast, council, who or status')
+    raise ValueError('action must be say, broadcast, council, received, read, who or status')
 
 
 def main() -> int:
@@ -61,7 +66,7 @@ def main() -> int:
         out = handle(request)
         print(json.dumps(out, ensure_ascii=False))
         return 0 if out.get('ok') else 1
-    except (OSError, ValueError, LookupError, PermissionError) as exc:
+    except (OSError, ValueError, LookupError, sqlite3.Error) as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False))
         return 1
 

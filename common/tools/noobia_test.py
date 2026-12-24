@@ -30,7 +30,8 @@ import time
 
 NOOBIA = Path(os.environ.get("NOOBIA", "/noobia")).resolve()
 RUNTIMES = {"system": Path("/usr/bin/python3"),
-            **{name: NOOBIA / f"common/runtime/{name}-venv/bin/python" for name in ("forge", "vision", "web", "composer")}}
+            **{name: NOOBIA / f"common/runtime/{name}-venv/bin/python" for name in ("forge", "vision", "web", "composer")},
+            "speech": NOOBIA / "speech_to_text/.venv-py314/bin/python"}
 NOT_OURS = re.compile(r"(^|/)(artifacts|sources|node_modules|workspace|private)/")
 MISSING = re.compile(r"No module named '?([\w.]+)")
 

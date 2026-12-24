@@ -63,6 +63,30 @@ def ago(seconds):
     return f'{minutes // 60} h {minutes % 60} min ago' if minutes < 2880 else f'{minutes // 1440} days ago'
 
 
+SHOWN = []       # Forge messages in the turn that is running; told once it is done
+
+
+def forge():
+    folder = str(Path(__file__).resolve().parent.parent / 'forge_talk')
+    if folder not in sys.path:
+        sys.path.append(folder)
+    import forge_inbox
+    return forge_inbox
+
+
+def from_the_others():
+    """What other Noobs have said to her since the last turn (rose/forge_talk/forge_inbox.py), or ''."""
+    SHOWN.clear()
+    try:
+        text, shown = forge().arrived()
+        SHOWN.extend(shown)
+        return text
+    except ImportError:
+        return ''
+    except Exception:
+        return 'Messages from other Noobs could not be read. That is a fault; it does not mean nobody wrote.'
+
+
 def heading(first, now=None):
     now = time.time() if now is None else now
     lines = [f'Now: {when(now)}' + ('.' if SYNCED.exists() else
@@ -79,10 +103,13 @@ def heading(first, now=None):
                          'There is no handoff note from an earlier waking.')
         except (OSError, ValueError, LookupError, TypeError):
             lines.append('Your handoff note could not be read. That is a fault, not an empty note.')
-    return '\n'.join(lines)
+    return '\n'.join(lines + [text for text in [from_the_others()] if text])
 
 
 def turn_done():
+    if SHOWN:
+        forge().told(SHOWN)
+        SHOWN.clear()
     write(STATE / 'last-turn', repr(time.time()))
 
 

@@ -249,6 +249,19 @@ def frame_input(text, source, kind='human', redelivered=False, item_id=None, hea
 
 LONG_SPEECH = 6000      # characters, about seven minutes of talking; more than this is summarised
 PIECE = 60000           # characters summarised at once
+SPOKEN = 1500           # characters said in one call of her voice, about two minutes; a longer answer is said in parts, one after another
+RECENT = 60000          # characters of conversation in front of her; always at least the last 8 turns
+
+
+def spoken_parts(text, room=SPOKEN):
+    """The whole text in parts that end with a sentence, or at least with a word."""
+    parts = []
+    while len(text) > room:
+        ends = [m.end() for m in re.finditer(r'[.!?…]["”’)]*\s+|\n+', text[:room])]
+        cut = ends[-1] if ends else text.rfind(' ', 0, room) + 1 or room
+        parts.append(text[:cut])
+        text = text[cut:]
+    return [part for part in parts + [text] if part.strip()]
 
 
 def last_sentences(text, count=2, longest=2000):
@@ -261,7 +274,7 @@ def last_sentences(text, count=2, longest=2000):
 
 
 class Conversation:
-    def __init__(self, tools=None, request=None, emit=None, handoff=None, go_on=None):
+    def __init__(self, tools=None, request=None, emit=None, handoff=None, go_on=None, kept_in=None):
         self.tools = tools or Tools()
         self.request = request or api_request
         self.emit = emit or (lambda event: None)
@@ -271,6 +284,41 @@ class Conversation:
         self.handoff = handoff or (lambda *_: '')    # the server gives the real one; a test must never write when Rose was last awake
 
         self.go_on = go_on or (lambda: True)         # asked before every call in a turn nobody asked for
+        self.kept_in = kept_in                       # the file that carries the conversation over a restart (Tom, 24 December 2026)
+        self.woken = True                            # until the first turn after a start is done
+        self.remembered = False
+        if kept_in:
+            self.remember()
+
+    def remember(self):
+        try:
+            kept = json.loads(self.kept_in.read_text())
+            turns, sources = kept['turns'], kept['backends']
+            if not (len(turns) == len(sources) and all(type(s) is str for s in sources)
+                    and all(type(t) is list and t and all(type(i) is dict for i in t) for t in turns)):
+                raise ValueError('not a conversation')
+            self.turns, self.turn_backends, self.remembered = turns, sources, bool(turns)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError):      # never overwritten: somebody may still be able to read it
+            try:
+                self.kept_in.replace(self.kept_in.with_name(f'{self.kept_in.name}.unreadable-{int(time.time())}'))
+            except OSError:
+                pass
+
+    def save(self):
+        if not self.kept_in:
+            return
+        try:
+            self.kept_in.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            new = self.kept_in.with_name(self.kept_in.name + '.new')
+            with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as file:
+                json.dump({'turns': self.turns, 'backends': self.turn_backends}, file, ensure_ascii=False)
+                file.flush()
+                os.fsync(file.fileno())
+            new.replace(self.kept_in)
+        except (OSError, ValueError, TypeError) as exc:         # it must not stop her from answering, but it is said
+            self.emit({'type': 'error', 'text': f'This conversation could not be kept for a restart: {type(exc).__name__}'})
 
     def reachable(self):
         return any(self.health(b) for b in backends(settings()) if b['key'])
@@ -279,15 +327,26 @@ class Conversation:
         self.turns.append(turn)
         self.turn_backends.append(backend['name'])
         self.handoff('turn_done')
-        self.turns, self.turn_backends = self.turns[-8:], self.turn_backends[-8:]
+        self.woken = False
+        count = room = 0
+        for past in reversed(self.turns):
+            room += len(json.dumps(past, ensure_ascii=False))
+            if count >= 8 and room > RECENT:
+                break
+            count += 1
+        self.turns, self.turn_backends = self.turns[-count:], self.turn_backends[-count:]
+        self.save()
 
     def clear(self):
         self.turns.clear()
         self.turn_backends.clear()
+        self.remembered = False
+        self.woken = True
+        self.save()
 
     def history_for(self, backend_name):
         items = []
-        for turn, source in zip(self.turns[-8:], self.turn_backends[-8:]):
+        for turn, source in zip(self.turns, self.turn_backends):
             items += turn if source == backend_name else portable(turn)
         return items
 
@@ -302,7 +361,7 @@ class Conversation:
         began = time.monotonic()
         self.emit({'type': 'input', 'source': source, 'text': text, 'kind': kind,
                    'item': item_id, 'redelivered': redelivered})
-        heading = self.handoff('heading', not self.turns)
+        heading = self.handoff('heading', self.woken, None, self.remembered)
         persona_path = Path(__file__).with_name('agent.md')
         persona = persona_path.read_text() if persona_path.exists() else 'You are Rose of Noobia.'
         memory = life_story()
@@ -428,7 +487,10 @@ class Conversation:
             # Rose decides herself, by calling rose_speech, whether to be heard.
             if kind == 'human' and config.get('speak', True) and not self.tools.cancelled.is_set():
                 self.emit({'type': 'state', 'text': 'Speaking with lights…'})
-                result = self.tools.run('rose_speech', {'text': answer})
-                self.emit({'type': 'tool', 'name': 'rose_speech', 'state': 'finished', 'result': result})
+                for part in spoken_parts(answer):
+                    result = self.tools.run('rose_speech', {'text': part})
+                    self.emit({'type': 'tool', 'name': 'rose_speech', 'state': 'finished', 'result': result})
+                    if not result.get('ok') or self.tools.cancelled.is_set():
+                        break
             return answer
         raise RuntimeError('Tool turn limit reached')

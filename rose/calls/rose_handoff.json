@@ -1,5 +1,5 @@
 {
-  "description": "Entity: Rose. Your handoff: a note you leave for your next waking. When you start again, your conversation is gone; this note is what you read first. write replaces the current note (say what you were doing, what you promised, what to look at), show reads it, earlier lists the ones before. It stays on Syra; the nightly encrypted backup on Nexus carries a copy.",
+  "description": "Entity: Rose. Your handoff: a note you leave for your next waking. When you start again, only the recent part of your conversation is still in front of you; this note is what you read first. write replaces the current note (say what you were doing, what you promised, what to look at), show reads it, earlier lists the ones before. It stays on Syra; the nightly encrypted backup on Nexus carries a copy.",
   "parameters": {
     "type": "object",
     "properties": {

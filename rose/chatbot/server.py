@@ -52,7 +52,8 @@ class App:
         self.speaking_started = None
         self.spoken_intervals = []
         self.conversation = conversation or Conversation(emit=self.emit, handoff=handoff,     # before any thread starts
-                                                         go_on=lambda: own_turns.stands((AUTONOMY_STOP, OWN_REST)))
+                                                         go_on=lambda: own_turns.stands((AUTONOMY_STOP, OWN_REST)),
+                                                         kept_in=self.inbox.path.with_name('conversation.json'))
         self.asked_ada = 0
         if start_threads:
             threading.Thread(target=self.worker, daemon=True).start()

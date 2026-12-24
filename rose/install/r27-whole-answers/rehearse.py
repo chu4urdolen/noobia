@@ -39,6 +39,10 @@ def main():
         for name in git('ls-tree', '--name-only', OLD, 'rose/chatbot/', 'speech_to_text/').decode().split():
             if name.endswith('.py'):
                 (noobia / name.replace('rose/', 'rose_tools/')).write_bytes(git('show', f'{OLD}:{name}'))
+        for name in ('rose/chatbot/agent.md', 'rose/memory/handoff.py', 'rose/calls/rose_handoff.json'):
+            place = noobia / name.replace('rose/', 'rose_tools/')
+            place.parent.mkdir(parents=True, exist_ok=True)
+            place.write_bytes(git('show', f'{OLD}:{name}'))
         (tools / 'chatbot/.venv/bin/python').symlink_to(sys.executable)
         ears = noobia / 'speech_to_text/.venv/bin/python'
         ears.write_text(f'#!/bin/sh\nexec {ROOT}/speech_to_text/.venv-py314/bin/python "$@"\n')

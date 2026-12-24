@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
@@ -70,7 +71,7 @@ class HandoffTests(unittest.TestCase):
 
     def test_the_real_chat_has_it_before_its_threads_start(self):
         import server
-        app = server.App(inbox=object(), start_threads=False)
+        app = server.App(inbox=SimpleNamespace(path=self.state / 'inbox.db'), start_threads=False)
         self.assertIs(app.conversation.handoff, core.handoff)
 
     def test_a_broken_note_is_a_fault_and_not_an_empty_note(self):
@@ -86,6 +87,8 @@ class HandoffTests(unittest.TestCase):
             self.assertIn('Do not rely on it', handoff.heading(False))
         handoff.turn_done()
         self.assertIn('one of the two times is wrong', handoff.heading(True, now=1000))
+        self.assertIn('is not in front of you', handoff.heading(True))
+        self.assertIn('conversation is still in front of you', handoff.heading(True, remembered=True))
 
     def test_she_answers_even_without_it(self):
         with patch.object(handoff, 'heading', side_effect=OSError):

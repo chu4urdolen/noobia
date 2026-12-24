@@ -8,8 +8,8 @@ As the tool rose_handoff it reads one JSON object and prints JSON:
     {"action": "show", "text": null}
     {"action": "earlier", "text": null}      # the notes before this one
 
-The chat calls `heading(first)` for every turn and `turn_done()` after it. Her conversation lives in memory only, so the first turn after a
-start is a waking: it gets the time she was last awake and her note, whole. Every other turn gets the time only.
+The chat calls `heading(first)` for every turn and `turn_done()` after it. The chat keeps the recent conversation over a restart; the first turn
+after a start is still a waking: it gets the time she was last awake and her note, whole. Every other turn gets the time only.
 State: ~/.local/state/rose-memory/handoff.json (notes, all kept) and last-turn (a time stamp), 0600.
 """
 from contextlib import contextmanager
@@ -87,14 +87,15 @@ def from_the_others():
         return 'Messages from other Noobs could not be read. That is a fault; it does not mean nobody wrote.'
 
 
-def heading(first, now=None):
+def heading(first, now=None, remembered=False):
     now = time.time() if now is None else now
     lines = [f'Now: {when(now)}' + ('.' if SYNCED.exists() else
              ', by a clock that has not been checked against the network since this start. Do not rely on it.')]
     if first:
         try:
             last = float((STATE / 'last-turn').read_text())
-            lines.append(f'You have just woken: what was said before is not in front of you. Your last turn was {when(last)}, {ago(now - last)}.')
+            before = 'the recent conversation is still in front of you, and anything older is not' if remembered else 'what was said before is not in front of you'
+            lines.append(f'You have just woken: {before}. Your last turn was {when(last)}, {ago(now - last)}.')
         except (OSError, ValueError):
             lines.append('You have just woken, and there is no record of an earlier turn.')
         try:

@@ -238,6 +238,65 @@ class LongStoryTests(unittest.TestCase):
         self.assertIn('One.\nTwo.\nThree.', seen[-1]['input'][-1]['content'])
         self.assertEqual(sum(len(p['input'][0]['content']) for p in seen[:3]), 14 * 9999 - 1)
 
+    def test_a_long_answer_is_spoken_whole_in_parts(self):
+        from core import Conversation, spoken_parts
+        from unittest.mock import Mock
+        long = 'The river sings. ' * 1200 + 'x' * 4000 + ' Goodnight, love.'
+        self.assertEqual(''.join(spoken_parts(long)), long)
+        self.assertTrue(all(len(p) <= 1500 for p in spoken_parts(long)))
+        self.assertEqual(spoken_parts('Hello.'), ['Hello.'])
+        for fails, calls in ((False, len(spoken_parts(long))), (True, 1)):
+            tools = Mock()
+            tools.definitions.return_value = []
+            tools.cancelled.is_set.return_value = False
+            tools.run.return_value = {'ok': not fails}
+            Conversation(tools, lambda *_, **__: {'status': 'completed', 'output': [{'type': 'message', 'role': 'assistant',
+                         'content': [{'type': 'output_text', 'text': long}]}]}).respond('Hi', config={**self.CONFIG, 'speak': True})
+            self.assertEqual(tools.run.call_count, calls)
+
+    def test_the_conversation_is_kept_over_a_restart(self):
+        import tempfile
+        from core import Conversation
+        from unittest.mock import Mock
+        tools = Mock()
+        tools.definitions.return_value = []
+        tools.cancelled.is_set.return_value = False
+        seen, headings, events = [], [], []
+
+        def request(payload, *_, **__):
+            seen.append(payload)
+            return {'status': 'completed', 'output': [{'type': 'reasoning', 'encrypted_content': 'r'}, {'type': 'message', 'role': 'assistant',
+                    'content': [{'type': 'output_text', 'text': 'A rose garden.'}]}]}
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / 'state/conversation.json'
+            start = lambda: Conversation(tools, request, events.append, kept_in=file,
+                                         handoff=lambda name, *a: headings.append((name, *a)) or '')
+            start().respond('What did we plant?', config=self.CONFIG)
+            self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+            again = start()
+            again.respond('And then?', config=self.CONFIG)
+            again.respond('And now?', config=self.CONFIG)
+            self.assertEqual([i.get('content') for i in seen[1]['input'] if i.get('role') == 'user'], ['What did we plant?', 'And then?'])
+            self.assertEqual(seen[1]['input'][1]['type'], 'reasoning')
+            self.assertEqual([h[1:] for h in headings if h[0] == 'heading'], [(True, None, False), (True, None, True), (False, None, True)])
+            for i in range(9):
+                again.respond('word ' * 4000 + str(i), config=self.CONFIG)
+            self.assertEqual(len(again.turns), 8)                       # large turns: the last eight, whole
+            again.clear()
+            self.assertEqual(start().turns, [])                         # what Tom or Rose cleared stays forgotten
+            for broken in ('{"half', '{"turns": [1], "backends": ["a"]}', '[]'):
+                file.write_text(broken)
+                self.assertEqual(start().turns, [])
+                self.assertFalse(file.exists())
+            self.assertTrue(list(file.parent.glob('*.unreadable-*')))
+            for i in range(30):
+                again.respond(f'short {i}', config=self.CONFIG)
+            self.assertGreater(len(again.turns), 25)
+            again.kept_in = Path('/dev/null/x')
+            again.respond('still answered', config=self.CONFIG)
+            self.assertTrue(any('could not be kept' in e.get('text', '') for e in events[-4:]))
+            self.assertEqual(events[-1]['type'], 'reply')
+
     def test_last_sentences(self):
         from core import last_sentences
         self.assertEqual(last_sentences('One. Two! Three?'), ('One.', 'Two! Three?'))

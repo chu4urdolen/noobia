@@ -24,6 +24,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -217,13 +218,22 @@ class Reflexes:
 def run_script(script, event_id, line, dry_run=False, timeout=5.0):
     env = {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': str(Path.home()), 'LANG': 'C.UTF-8',
            'REFLEX_EVENT_ID': event_id, 'REFLEX_LINE': line, 'REFLEX_DRY_RUN': '1' if dry_run else '0',
+           'NOOBIA_EVENT_ID': event_id, 'NOOBIA_EVENT': line[:2000], 'NOOBIA_CAUSE': 'reflex',
            'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')}
     try:
-        done = subprocess.run(['/bin/sh', str(script), event_id, line], capture_output=True, text=True,
-                              timeout=timeout, env=env, cwd=str(Path(script).parent), start_new_session=True)
-        return {'exit_code': done.returncode, 'output': (done.stdout + done.stderr).strip()[:1000]}
-    except subprocess.TimeoutExpired:
-        return {'exit_code': 124, 'output': f'stopped after {timeout:g} s'}
+        proc = subprocess.Popen(['/bin/sh', str(script), event_id, line], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                env=env, cwd=str(Path(script).parent), start_new_session=True)
+        try:
+            out, _ = proc.communicate(timeout=timeout)
+            return {'exit_code': proc.returncode, 'output': (out or '').strip()[:1000]}
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+            return {'exit_code': 124, 'output': f'stopped after {timeout:g} s'}
     except OSError as exc:
         return {'exit_code': 126, 'output': str(exc)}
 

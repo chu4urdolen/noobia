@@ -125,17 +125,17 @@ class FakeJournal:
 
 
 class RunnerTests(Base):
-    def runner(self, entries, stops=()):
+    def runner(self, entries, stops=(), **kw):
         self.emitted = []
         journal = FakeJournal(entries)
         r = reflexd.Runner(self.r, journal, emit=lambda p, s, e, fields=None, text='': self.emitted.append(
-            (p, s, e, fields, text)), stops=list(stops))
+            (p, s, e, fields, text)), stops=list(stops), **kw)
         return r, journal
 
     def test_fires_once_per_event_without_any_model(self):
         """Backlog R08 acceptance: create, fire deterministically, modify, remove."""
         self.create()
-        runner, journal = self.runner([('c1', ATTACHED), ('c2', DETACHED), ('c3', ATTACHED)])
+        runner, journal = self.runner([('c1', ATTACHED), ('c2', DETACHED), ('c3', ATTACHED)], cooldown_s=0)
         fired = runner.step()
         self.assertEqual([f['exit_code'] for f in fired], [0, 0])
         self.assertEqual(len(self.marker.read_text().splitlines()), 2)
@@ -171,10 +171,46 @@ class RunnerTests(Base):
 
     def test_rate_limit(self):
         self.create()
-        runner, _ = self.runner([(f'c{i}', ATTACHED) for i in range(10)])
+        runner, _ = self.runner([(f'c{i}', ATTACHED) for i in range(10)], cooldown_s=0)
         fired = runner.step()
         self.assertEqual(len(fired), reflexd.RATE)
         self.assertEqual([e[2] for e in self.emitted].count('rate_limited'), 1)
+
+    def test_cooldown_holds_back_rapid_repeats(self):
+        self.create()
+        now = [1000.0]
+        runner, journal = self.runner([('c1', ATTACHED), ('c2', ATTACHED)], clock=lambda: now[0])
+        self.assertEqual(len(runner.step()), 1)
+        now[0] += reflexd.COOLDOWN_S + 0.1
+        journal.batches.append([('c3', ATTACHED)])
+        self.assertEqual(len(runner.step()), 1)
+
+    def test_bad_regex_does_not_stop_other_rules(self):
+        self.create()
+        with self.r.engine._get_connection() as conn:
+            cur = conn.execute(
+                "INSERT INTO reflexes (pattern, script_path, enabled, author, version, description, created_at, updated_at) "
+                "VALUES ('([', '/bin/true', 1, 'rose', 1, 'bad', 0, 0)")
+            conn.execute("INSERT INTO rose_names (name, version, rule_id, created_at) VALUES ('bad-re', 1, ?, 0)", (cur.lastrowid,))
+        runner, _ = self.runner([('c1', ATTACHED)])
+        fired = runner.step()
+        self.assertEqual([f['name'] for f in fired], ['door-glow'])
+
+    def test_run_script_sets_noobia_cause_closes_stdin_and_tags_echo(self):
+        autonomy = Path(os.environ.get('NOOBIA', '/noobia')) / 'common/autonomy'
+        self.create(body=f'cat; echo "cause=$NOOBIA_CAUSE id=$NOOBIA_EVENT_ID"; '
+                         f'NOOBIA_VIEWS_SINK=null python3 -c "import sys; sys.path.insert(0, {str(autonomy)!r}); '
+                         'import sense; print(sense.emit(1, \'usb\', \'device.attached\', fields={\'device\': \'x\'}))"')
+        runner, _ = self.runner([('c1', ATTACHED)])
+        fired = runner.step()
+        self.assertEqual(fired[0]['exit_code'], 0)
+        self.assertIn('cause=reflex', fired[0]['output'])
+        self.assertIn(f"id={fired[0]['event']}", fired[0]['output'])
+        emitted_line = fired[0]['output'].splitlines()[-1]
+        self.assertIn('cause=reflex', emitted_line)
+        # Re-feeding that emitted line to reflexd must not re-trigger the reflex
+        runner2, _ = self.runner([('c2', emitted_line)], cooldown_s=0)
+        self.assertEqual(runner2.step(), [])
 
     def test_stop_file_drops_lines_without_replay(self):
         self.create()

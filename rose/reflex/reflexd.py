@@ -37,7 +37,15 @@ import sense  # noqa: E402
 
 VIEW = 'noobia-sense'
 RATE = 6
+COOLDOWN_S = 2.0
 STOPS = [Path.home() / '.config/rose-chat/autonomy.disable', Path.home() / '.config/rose-chat/reflex.disable']
+
+
+def _matches(pattern, line):
+    try:
+        return re.search(pattern, line) is not None
+    except re.error:
+        return False  # one bad rule must not stop the others
 
 
 class Journal:
@@ -100,9 +108,11 @@ class Journal:
 
 
 class Runner:
-    def __init__(self, reflexes, journal, emit=sense.emit, clock=time.time, stops=STOPS):
+    def __init__(self, reflexes, journal, emit=sense.emit, clock=time.time, stops=STOPS, cooldown_s=COOLDOWN_S):
         self.reflexes, self.journal, self.emit, self.clock, self.stops = reflexes, journal, emit, clock, stops
+        self.cooldown_s = cooldown_s
         self.limited = {}
+        self.last_fired = {}
 
     def stopped(self):
         return any(p.exists() for p in self.stops)
@@ -138,7 +148,7 @@ class Runner:
                 if 'cause=reflex' not in line:
                     event_id = hashlib.sha256(cursor.encode()).hexdigest()[:24]
                     for rule_id, pattern, script, name, version in rules:
-                        if re.search(pattern, line):
+                        if _matches(pattern, line):
                             fired += self.fire(rule_id, script, name, version, event_id, line)
                 self.journal.advance(cursor)
         elif entries:
@@ -148,14 +158,18 @@ class Runner:
         return fired
 
     def fire(self, rule_id, script, name, version, event_id, line):
+        now = self.clock()
+        if now - self.last_fired.get(rule_id, -1e9) < self.cooldown_s:
+            return []
         if self.recent_runs(rule_id) >= RATE:
-            if self.limited.get(rule_id, 0) < self.clock() - 60:
-                self.limited[rule_id] = self.clock()
+            if self.limited.get(rule_id, 0) < now - 60:
+                self.limited[rule_id] = now
                 self.emit(1, 'reflex', 'rate_limited', fields={'name': name, 'cause': 'reflex'},
                           text=f'reflex {name} fired {RATE} times in a minute and is held back')
             return []
         if not self.claim(rule_id, event_id):
             return []
+        self.last_fired[rule_id] = now
         done = run_script(script, event_id, line)
         with self.reflexes.engine._get_connection() as conn:
             conn.execute('UPDATE reflex_executions SET exit_code = ?, output = ? WHERE reflex_id = ? AND event_id = ?',

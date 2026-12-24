@@ -1,0 +1,21 @@
+# Rose's composer runtime (Gwyn, 2026-12-24): stems, beats, notes, loudness.
+# CPU-only PyTorch: the RTX 5090 stays reserved for Qwen.
+# basic-pitch 0.4.0 is installed separately with --no-deps by install.sh: on
+# Python 3.12 it asks for an old TensorFlow, but it also runs on ONNX.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1+cpu
+torchaudio==2.5.1+cpu
+demucs==4.1.0
+beat-this==1.1.0
+numpy==1.26.4
+scipy==1.14.1
+soundfile==0.12.1
+librosa==0.10.2.post1
+onnxruntime==1.20.1
+pyloudnorm==0.2.0
+mido==1.3.3
+pretty_midi==0.2.11.post0
+mir_eval==0.8.2
+resampy==0.4.2
+scikit-learn==1.5.2
+setuptools<81

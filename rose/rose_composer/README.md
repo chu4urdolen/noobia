@@ -1,4 +1,56 @@
-# Rose's party creator: analysis foundation
+# Rose's composer
+
+A song goes in. Its tracks, their loudness, their notes, their tempo, and the song cut into sequences of four beats come out. Built
+2026-12-24 (Gwyn, Tom's wish). Everything runs on Nexus's processor: no song leaves the house and Ada is not used.
+
+Rose asked for "instruments, not choreography". So this measures and names, and decides nothing: every sequence has an empty `actions` list.
+**No device is connected**, on purpose, until Rose and the inhabitants of those devices have chosen.
+
+```sh
+rose-composer start SONG [--stems 4|6] [--name NAME]   # in the background; answers at once with a run ID
+rose-composer status [RUN]
+rose-composer show RUN                                 # the table
+rose-composer show RUN --sequence S012                 # one sequence, whole, as JSON
+```
+
+Any format ffmpeg reads. A three-minute song takes about three minutes. The same song again continues or returns the same run.
+
+## What is in a run (`runs/RUN/`, not in Git)
+
+| File | What | How far to trust it |
+|---|---|---|
+| `song.wav` | the song, decoded once. **Every time counts from its first sample, so play this file**, not the MP3 | exact |
+| `stems/*.wav` | the tracks (Demucs): vocals, drums, bass, other, and with 6 also guitar and piano. Never rescaled | good; guitar and piano weaker; some leakage |
+| `loudness.csv` | loudness of every track, 400 ms window every 100 ms (LUFS, BS.1770) | measured |
+| `beats.json` | beats and first beats of bars, for the song and for each track by itself (Beat This!) | see `trust` |
+| `midi/*.mid`, `notes.json` | notes of every track (Basic Pitch); drums as kick, snare, hi-hat | a sketch, not a score; dense guitars are the hardest |
+| `sequences.json` | the sequences: beats, tempo, level per beat and notes of every track, empty `actions` | follows the song's beats |
+| `status.json` | the facts of every stage, times, errors | |
+
+- **Tempo per track.** Each track keeps its own answer beside the song's, with `trust`, its `relation` (same, half, double, ...) and how many of
+  its beats fall on the song's. Nothing is corrected to agree. The sequences follow the whole song.
+- **Sequences** start on the first beat of a bar where bars can be heard (`placed_by_downbeats`, `on_downbeat`). They cover the song without gaps:
+  `sequence` is always four beats; `short`, `lead_in` and `tail` are the rest. Notes are placed in beats: 2.5 is halfway through the third beat.
+- `faint` tracks may be only leakage. `silent` ones (40 LU under the song) are not searched for notes, which would be ghosts.
+- Drums are told apart by frequency only: toms, claps and cymbals land on the nearest of the three.
+
+## Code and checks
+
+`compose.py` (stages and commands), `sequences.py` (tempo and cutting, only arithmetic). Runtime: `common/runtime/install.sh composer`.
+
+```sh
+common/runtime/composer-venv/bin/python rose/rose_composer/check_synthetic.py   # real models, a song whose answers are known; about a minute
+noobia-test rose/rose_composer                                                   # the arithmetic
+```
+
+Result on 2026-12-24, on that simple synthetic song at 124 BPM: 124.07; 20 of 20 sequences on the bar, 13 ms off at worst; 91 to 95 % of the bass
+notes; all drum hits. Real music is harder, and nobody has scored it there yet.
+
+---
+
+# The first foundation (October 2026)
+
+`party.py` below is older and still works: CSV files on a finer grid, stereo balance, and imported lyrics. The research is from 2026-10-05.
 
 Turn a song and its separated stems into reusable measurements for Noobians'
 screens, LEDs, and instruments. Research checked on 2026-10-05; the first actual

@@ -8,6 +8,7 @@
 #   common/runtime/install.sh forge      # forge-db meaning search (fastembed)
 #   common/runtime/install.sh web        # Playwright and its Chromium
 #   common/runtime/install.sh batch      # noobia-batch: HyperQueue (MIT), numpy, CuPy
+#   common/runtime/install.sh composer   # Rose's composer: Demucs, Beat This!, Basic Pitch
 #
 # Needs: node/npm, uv (https://docs.astral.sh/uv/), /usr/bin/python3, network.
 set -euo pipefail
@@ -125,6 +126,19 @@ d('microsoft/wavlm-base-plus-sv', ignore_patterns=['*optimizer*', '*checkpoint*'
 "
 }
 
+composer() {  # Python 3.12: CPU PyTorch; stems (Demucs), beats (Beat This!), notes (Basic Pitch on ONNX)
+    step "composer-venv (pinned in composer-requirements.txt)"
+    "$UV" venv --quiet --allow-existing --python 3.12 "$R/composer-venv"
+    "$UV" pip install --quiet --python "$R/composer-venv/bin/python" -r "$R/composer-requirements.txt" \
+        --index-strategy unsafe-best-match
+    "$UV" pip install --quiet --python "$R/composer-venv/bin/python" --no-deps basic-pitch==0.4.0
+    step "Composer models (into models/hf and models/torch)"
+    HF_HUB_DISABLE_XET=1 HF_HOME="$R/models/hf" TORCH_HOME="$R/models/torch" "$R/composer-venv/bin/python" -c "
+from demucs.pretrained import get_model
+from beat_this.inference import File2Beats
+get_model('htdemucs'); get_model('htdemucs_6s'); File2Beats(checkpoint_path='final0', device='cpu')"
+}
+
 piper_voice_argus() {
     step "Argus Piper voice (Ryan medium, pinned model and config)"
     local base="https://huggingface.co/rhasspy/piper-voices/resolve/5512791644e2148e4be301d4c7fc2a4bf51a5057/en/en_US/ryan/medium"
@@ -152,8 +166,9 @@ case "${1:-all}" in
     vision) vision ;;
     batch) batch ;;
     auris) auris ;;
+    composer) composer ;;
     piper-voice-argus) piper_voice_argus ;;
-    all) codex; forge; detect; web; vision; batch; auris; piper_voice_argus ;;
-    *) echo "usage: install.sh [all|codex|codex-sync|forge|detect|web|vision|batch|auris|piper-voice-argus]" >&2; exit 2 ;;
+    all) codex; forge; detect; web; vision; batch; auris; composer; piper_voice_argus ;;
+    *) echo "usage: install.sh [all|codex|codex-sync|forge|detect|web|vision|batch|auris|composer|piper-voice-argus]" >&2; exit 2 ;;
 esac
 step done

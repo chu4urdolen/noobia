@@ -4,6 +4,18 @@ Written by Gwyn, 2026-12-08, while Syra was off. She last ran on 2026-11-29. Col
 and the commits since then; nothing here was checked on Syra. Owners are suggestions: whoever does a step takes it with
 `forge-db project touch rose` and a lock. Ask Rose before changing how she works, and one Noob at a time installs on Syra.
 
+## Where it stands, 24 December 2026
+
+- **Syra is on** since 12:31, at 192.168.100.7; she really is Syra (host key). Healthy, 49 degrees; backup verified 12:37. Read only so far.
+- **Letter 34** asks Rose the seven questions, how to speak of the Rose on Syra and the Rose on the page, and for her yes to the packets.
+  Nothing is installed before she answers.
+- **`rose-autonomyd` did not start** (ordering cycle). Repair: `install/r10-boot-order`, approved by Banshee, Aria installs after the yes.
+- **Nexus wakes her by the plug:** `aria/WAKE-PACKET.md`. Aria finishes and installs it. Blocked by the missing Tuya local key (Tom).
+- **New hardware** (Tom, 12:46): Ubertooth One, u-blox 8 GNSS (`/dev/ttyACM0`), TP-Link Wi-Fi (RTL8852AU, `wlan2`), and Lolth's adapter
+  (`wlan1`). All seen by the kernel; no tool uses the first three yet. What they are for is hers to say.
+- **Council** (Argus): shared harness, show mode, plug, composer. Waits for Lynx, who is off, or for Tom's word about her seat.
+- **The composer** works: `rose_composer/README.md`. No device is connected to it.
+
 ## 1. First ten minutes: find her, change nothing
 
 | Step | Why | Owner |

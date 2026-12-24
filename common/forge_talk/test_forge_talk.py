@@ -689,6 +689,34 @@ class Outbox(unittest.TestCase):
         return subprocess.run([sys.executable, "-", base64.b64encode(json.dumps(arg).encode()).decode()],
                               input=script, capture_output=True, text=True, timeout=10)
 
+    def test_syra_outgoing_only(self):
+        service = ps.Service()
+        service.rows = {"gwyn": {"noob": "Gwyn", "online": True, "conversation_id": "c"}}
+        with patch.object(ft, "_run") as run:
+            ft._remote(ft.ROSE_OUTBOX, ft.OUTBOX_COLLECT, {})
+            self.assertEqual(run.call_args.args[0], ft.syra_ssh("python3 -"))
+        with patch.object(ft, "_remote", self.local_remote), patch.object(ft, "say", return_value={
+                "ok": True, "to": "Gwyn", "status": "delivered"}) as send:
+            service.machines["syra"] = {"online": None}
+            service.outbox(ft.ROSE_OUTBOX)
+            self.assertIsNone(forge_outbox.presence(Path(self.dir)))
+            service.machines["syra"] = {"online": True}
+            service.outbox(ft.ROSE_OUTBOX)
+            view = forge_outbox.presence(Path(self.dir))
+            self.assertEqual(view["me"], "Rose")
+            self.assertNotIn("rose", view["noobs"])
+            self.assertFalse(Path(self.dir, "shared").exists())
+            send.assert_not_called()
+            queued = forge_outbox.say("Gwyn", "Hello")
+            service.outbox(ft.ROSE_OUTBOX)
+            service.outbox(ft.ROSE_OUTBOX)
+            send.assert_called_once_with("Rose", "Gwyn", "Hello")
+            self.assertEqual(forge_outbox.status(queued["id"])["status"], "delivered")
+            with patch.object(council, "open_council") as opening:
+                item = dict(id="20261224T170000-ace00001", mode="council_open", created=time.time())
+                self.assertEqual(ft.dispatch_outbox(ft.ROSE_OUTBOX, [item])[item["id"]]["status"], "refused")
+                opening.assert_not_called()
+
     def test_round_trip_once(self):
         rows = {"gwyn": {"noob": "Gwyn", "online": True, "conversation_id": "c"},
                 "banshee": {"noob": "Banshee", "online": True, "conversation_id": None, "detail": "empty"}}

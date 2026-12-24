@@ -40,7 +40,7 @@ RESUME_MAX_AGE_S = 120.0
 
 
 # Syra has a boot, even when Rose has chosen no conversation. Keep machines
-# outside ft.NOOBS, which also grants sender identity and polls outboxes.
+# outside ft.NOOBS. Her outgoing mailbox is separate from an open chat.
 def syra_presence() -> dict:
     try:
         run = subprocess.run(ft.syra_ssh("cat /proc/sys/kernel/random/boot_id"),
@@ -168,13 +168,16 @@ class Service:
             for noob in ft.NOOBS.values():
                 if noob.remote and not self.stop.is_set():
                     self.outbox(noob)
+            if not self.stop.is_set():
+                self.outbox(ft.ROSE_OUTBOX)
             self.stop.wait(REMOTE_S)
 
     def outbox(self, noob: ft.Noob) -> None:
-        """Lynx and Argus send by outbox: collect it while they are reachable."""
+        """Collect outgoing mail while the sending machine is reachable."""
         with self.lock:
             rows = dict(self.rows)
-        if not (rows.get(noob.key) or {}).get("online"):
+            machine = self.machines.get("syra") if noob == ft.ROSE_OUTBOX else rows.get(noob.key)
+        if not (machine or {}).get("online"):
             return
         try:
             for result in ft.collect_outbox(noob, rows, contacts=self.contacts):

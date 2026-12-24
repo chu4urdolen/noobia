@@ -195,8 +195,13 @@ def lynx_ssh(command: str) -> list[str]:
     return argv
 
 
+# Sender only. Registering her in NOOBS would also probe a conversation on
+# Syra and change who can receive messages and take a Council seat.
+ROSE_OUTBOX = Noob("rose", "Rose", "syra")
+
+
 def syra_ssh(command: str) -> list[str]:
-    """Only for machine checks. Rose's letters take their own route."""
+    """Boot checks and the outgoing Forge mailbox. Rose's letters take their own route."""
     return ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5",
             "rose", 'test "$(hostname)" = syra && ' + command]
 
@@ -1217,6 +1222,8 @@ def _remote(noob: Noob, script: str, arg) -> subprocess.CompletedProcess:
         argv = lynx_ssh("python3 -")
     elif noob.kind == "iris":
         argv = iris_ssh("python3 -")
+    elif noob == ROSE_OUTBOX:
+        argv = syra_ssh("python3 -")
     else:
         argv = ARGUS_SSH + ["python3", "-"]
     return _run(argv, timeout=25, input=program)
@@ -1281,7 +1288,7 @@ def presence_snapshot(noob: Noob, rows: dict, contacts: dict | None = None, shar
 def collect_outbox(noob: Noob, rows: dict, deliver=None, contacts: dict | None = None) -> list[dict]:
     """Push the presence view to a remote Noob, collect its outbox, deliver as that Noob, write results."""
     deliver = deliver or say
-    shared = shared_files()
+    shared = {} if noob == ROSE_OUTBOX else shared_files()
     run = _remote(noob, OUTBOX_COLLECT, presence_snapshot(noob, rows, contacts, shared))
     m = re.search(r"^OUTBOX (.*)$", run.stdout, re.M)
     if run.returncode or not m:
@@ -1329,6 +1336,8 @@ def _dispatch_outbox(noob: Noob, items: list[dict], deliver) -> dict:
         else:
             try:
                 mode = str(item.get("mode") or "say")
+                if noob == ROSE_OUTBOX and mode not in ("say", "broadcast", "council"):
+                    raise ValueError("Rose's outbox offers say, broadcast and council")
                 if mode == "say":
                     result = deliver(noob.name, str(item.get("to", "")), str(item.get("message", "")))
                     result = {"id": msg_id, **{k: result.get(k) for k in ("ok", "to", "status", "detail", "conversation_id")}}

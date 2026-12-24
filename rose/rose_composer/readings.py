@@ -15,6 +15,8 @@ from pathlib import Path
 import re
 import statistics
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 
@@ -44,16 +46,35 @@ def runs() -> list[dict]:
     return out
 
 
-def audio(run: str) -> bytes:
-    """The song for a browser. Opus keeps the first sample in its place, so its times are those of song.wav."""
+VERSIONS = {"played": "all.mid", "straight": "all-quantised.mid"}
+
+
+def render(midi: Path, folder: Path) -> tuple[Path, list[str]]:
+    """The notes on simple synthesised instruments, and the ffmpeg words that bring them to full level without bending anything."""
+    wav = folder / "notes.wav"
+    done = subprocess.run([sys.executable, str(Path(__file__).with_name("play_notes.py")), str(midi), str(wav)], capture_output=True, text=True, timeout=240)
+    if done.returncode:
+        raise RuntimeError("the notes could not be played: " + done.stderr.strip()[-200:])
+    heard = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(wav), "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True, timeout=120)
+    peak = re.search(r"max_volume: (-?[\d.]+) dB", heard.stderr)
+    return wav, ["-af", f"volume={-1.5 - float(peak[1]):.1f}dB"] if peak else []
+
+
+def audio(run: str, version: str = "") -> bytes:
+    """The song for a browser, or its notes: as `played`, or `straight` (on the grid). Opus keeps the first sample in its place, so all three share
+    the times of song.wav."""
     path = folder(run)
-    small = path / "listen.ogg"
-    with encoding:
-        if not small.exists():
+    midi = path / "midi" / VERSIONS[version] if version else None
+    if midi and not midi.is_file():
+        raise LookupError(f"{run} has no such notes")
+    small = path / (f"listen-{version}.ogg" if version else "listen.ogg")
+    with encoding, tempfile.TemporaryDirectory(dir=path) as work:
+        if not small.exists() or midi and small.stat().st_mtime < midi.stat().st_mtime:
             seconds = json.loads((path / "status.json").read_text())["facts"]["decode"]["duration_s"]
             rate = int(min(128_000, max(24_000, AUDIO_BYTES * 8 / seconds * 0.93)))
-            part = path / "listen.part.ogg"
-            done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path / "song.wav"), "-c:a", "libopus", "-vbr", "off", "-b:a", str(rate),
+            part = Path(work) / "part.ogg"
+            wav, level = render(midi, Path(work)) if midi else (path / "song.wav", [])
+            done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), *level, "-t", str(seconds), "-c:a", "libopus", "-vbr", "off", "-b:a", str(rate),
                                    str(part)], capture_output=True, text=True, timeout=240)
             if done.returncode:
                 raise RuntimeError("ffmpeg: " + done.stderr.strip()[-200:])
@@ -156,5 +177,5 @@ def whole(run: str) -> dict:
     return {"run": run, "credit": credit.read_text().strip() if credit.exists() else "", "duration_s": facts["decode"]["duration_s"], "loudness": loud,
             "notes": {k: [[round(n["start_s"], 3), round(n["end_s"], 3), n["pitch"], n["velocity"]] for n in v] for k, v in notes.items() if v and k != "drums"},
             "machine": {"beats_s": mix["beats_s"], "downbeats_s": mix["downbeats_s"], "bpm": facts["tempo"]["mix"]["bpm"], "trust": facts["tempo"]["mix"]["trust"],
-                        "metre": facts["sequences"]["metre"], "uncertain": uncertain(mix["beats_s"], facts["decode"]["duration_s"])},
+                        "metre": facts["sequences"]["metre"], "grid": facts["sequences"].get("grid"), "uncertain": uncertain(mix["beats_s"], facts["decode"]["duration_s"])},
             "readings": readings(run)}

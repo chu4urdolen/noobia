@@ -88,6 +88,25 @@ class Readings(unittest.TestCase):
         self.assertEqual(ask("/no-song")[0], 404)
         self.assertEqual(len(os.listdir(self.run_ / "readings")), 1)
 
+    def test_notes_as_played_and_straightened_are_two_sounds_on_one_clock(self):
+        (self.run_ / "midi").mkdir()
+        head = b"MThd" + (6).to_bytes(4, "big") + bytes([0, 0, 0, 1, 1, 224])                 # 480 ticks a beat, 120 beats a minute
+        for name, wait in (("all", 0x87_00), ("all-quantised", 0x87_40)):                      # the note starts at 896 or 960 ticks
+            track = wait.to_bytes(2, "big") + bytes([0x90, 69, 100, 0x83, 0x60, 0x80, 69, 0, 0, 0xFF, 0x2F, 0])
+            (self.run_ / "midi" / f"{name}.mid").write_bytes(head + b"MTrk" + len(track).to_bytes(4, "big") + track)
+        starts = []
+        for version in ("played", "straight"):
+            sound = readings.audio(self.run_.name, version)
+            raw = readings.subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-f", "s16le", "-ac", "1", "-ar", "8000", "-"], input=sound, capture_output=True).stdout
+            loud = [abs(int.from_bytes(raw[i:i + 2], "little", signed=True)) for i in range(0, len(raw), 2)]
+            starts.append(next(i for i, v in enumerate(loud) if v > 1500) / 8000)
+        self.assertAlmostEqual(starts[0], 0.933, delta=0.03)
+        self.assertAlmostEqual(starts[1], 1.0, delta=0.03)
+        self.assertEqual([p.name for p in self.run_.iterdir() if p.is_dir()], ["midi"])
+        with self.assertRaises(LookupError):
+            (self.run_ / "midi/all.mid").unlink()
+            readings.audio(self.run_.name, "played")
+
 
 if __name__ == "__main__":
     unittest.main()

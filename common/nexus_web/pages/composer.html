@@ -43,7 +43,9 @@
       <button id="first">First of a bar <kbd>B</kbd></button>
       <button id="undo">Take the last back <kbd>⌫</kbd></button>
       <label>Click along with <select id="click"></select></label>
+      <label>Hear <select id="version"><option value="">the song itself</option><option value="played">its notes, as they were played</option><option value="straight">its notes, straightened</option></select></label>
     </div>
+    <p class="sub" id="about" role="status" hidden></p>
     <p class="sub">Press play and tap where <em>you</em> feel the beat. <kbd>←</kbd> <kbd>→</kbd> go five seconds; tapping again over a passage replaces your unsaved taps there. Nothing is sent until you keep it.</p>
     <div class="controls">
       <label>Your name <input id="name" autocomplete="off"></label>
@@ -67,7 +69,7 @@ function el(tag, attrs, ...children) {
 }
 const clock = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 const run = (location.pathname.match(/^\/composer\/([a-z0-9-]+)/) || [])[1];
-let song = null, sound = null, buffer = null, source = null, from = 0, began = 0, taps = [], clicks = [], nextClick = 0;
+let song = null, sound = null, buffer = null, version = "", level = null, source = null, from = 0, began = 0, taps = [], clicks = [], nextClick = 0;
 
 async function get(path) {
   const answer = await fetch(path);
@@ -95,7 +97,7 @@ function play() {
   sound.resume();
   source = sound.createBufferSource();
   source.buffer = buffer;
-  source.connect(sound.destination);
+  source.connect(level);
   began = sound.currentTime + 0.06;
   source.start(began, from);
   const mine = source;
@@ -116,6 +118,37 @@ function stop() {
 }
 function go(t) { const on = !!source; stop(); from = Math.max(0, Math.min(song.duration_s - 0.05, t)); if (on) play(); }
 function label() { $("play").textContent = source ? "Pause" : "Play"; }
+
+// ---- the song, its notes as played, its notes straightened: same moment, same loudness, so that only the feel differs
+const versions = {};                    // name -> { buffer, loud }
+async function load(name) {
+  if (versions[name]) return versions[name];
+  const file = await fetch(`/api/v1/composer/${run}/audio${name && "/" + name}`);
+  if (!file.ok) throw new Error((await file.json()).error);
+  const b = await sound.decodeAudioData(await file.arrayBuffer()), d = b.getChannelData(0);
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 7) sum += d[i] * d[i];
+  return versions[name] = { buffer: b, loud: Math.sqrt(sum / (d.length / 7)) || 1 };
+}
+async function hear(name) {
+  const about = $("about"), pick = $("version");
+  pick.disabled = true; about.hidden = false; about.className = "sub"; about.textContent = "Playing the notes for you takes a few seconds the first time…";
+  try {
+    const chosen = await load(name);
+    if (name) await load("");
+    const on = !!source;
+    stop();
+    version = name; buffer = chosen.buffer;
+    level.gain.value = Math.min(...Object.values(versions).map(v => v.loud)) / chosen.loud;
+    if (on) play();
+    about.hidden = !name;
+    about.textContent = "These are the notes the machine wrote down, on plain synthesised instruments: no singing, no real players. "
+      + (name === "straight" ? `Each note is moved to the nearest 1/${song.machine.grid ? song.machine.grid.divisions_per_beat : 4} of a beat, as the machine heard the beat` + (song.machine.grid && song.machine.grid.clear ? ". " : ", though no even grid really fits this song: what you miss here is its own feel. ")
+                             : "Each note keeps the moment at which it was played. ") + "Taps count only while the song itself is playing.";
+  } catch (e) { about.className = "error"; about.textContent = "Not available: " + e.message; }
+  pick.value = version; pick.disabled = false;
+  for (const id of ["tap", "first"]) $(id).disabled = version !== "";
+}
 
 function clickBeats() {
   const which = $("click").value;
@@ -142,7 +175,7 @@ setInterval(() => {                     // schedule a little ahead, on the audio
 // ---- tapping
 let passage = [];                       // the taps of this run through a passage; earlier taps lying under it give way
 function tap(first) {
-  if (!source) return;
+  if (!source || version) return;       // a reading is of the song, not of its notes
   const t = now(), last = passage[passage.length - 1];
   const goingOn = last !== undefined && t > last && t - last < 6;
   if (!goingOn) passage = [];
@@ -267,6 +300,7 @@ $("keep").addEventListener("click", async () => {
 });
 $("play").addEventListener("click", e => { source ? stop() : play(); e.target.blur(); });
 $("undo").addEventListener("click", e => { undo(); e.target.blur(); });
+$("version").addEventListener("change", e => { hear(e.target.value); e.target.blur(); });
 $("click").addEventListener("change", e => { nextClick = now(); e.target.blur(); });
 
 (async () => {
@@ -282,9 +316,8 @@ $("click").addEventListener("change", e => { nextClick = now(); e.target.blur();
     $("credit").textContent = song.credit;
     showReadings(); draw();
     sound = new AudioContext();
-    const file = await fetch(`/api/v1/composer/${run}/audio`);
-    if (!file.ok) throw new Error((await file.json()).error);
-    buffer = await sound.decodeAudioData(await file.arrayBuffer());
+    level = sound.createGain(); level.connect(sound.destination);
+    buffer = (await load("")).buffer;
     $("play").disabled = false; label();
   } catch (e) { const box = song ? $("said") : $("list"); box.textContent = "Not available: " + e.message; box.className = "error"; if (song) $("play").textContent = "No sound"; }
 })();

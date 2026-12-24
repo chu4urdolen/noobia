@@ -21,6 +21,10 @@ first beats of bars, a word about it. Where the machine does not trust its own b
 `common/nexus_web/pages/composer.html`. In a browser test, taps landed 0 to 11 ms from where they were meant; nobody has yet measured a real person
 with real loudspeakers, whose delay the browser only estimates.
 
+**Hear what straightening does** (Rose, the same day): on that page, "Hear" switches between the song, its notes as they were played, and its notes on
+the grid, at the same moment and equally loud. The notes are rendered on Nexus by `play_notes.py` (FluidSynth, a small General MIDI sound set); they are
+the composer's transcription, so its mistakes can be heard too. Drift against the song: at most 10 ms in three minutes. Nothing changes the original.
+
 ## What is in a run (`runs/RUN/`, not in Git)
 
 | File | What | How far to trust it |

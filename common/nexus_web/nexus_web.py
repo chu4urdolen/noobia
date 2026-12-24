@@ -312,13 +312,13 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
             if re.fullmatch(r"/composer(/[a-z0-9-]{1,120})?/?", path):
                 self._reply(200, read_page("composer.html"), "text/html; charset=utf-8")
                 return
-            song = re.fullmatch(r"/api/v1/composer(?:/([a-z0-9-]{1,120})(/audio)?)?", path)
+            song = re.fullmatch(r"/api/v1/composer(?:/([a-z0-9-]{1,120})(/audio(?:/played|/straight)?)?)?", path)
             if song:
                 try:
                     if not song.group(1):
                         self._json(200, {"runs": readings.runs()})
                     elif song.group(2):
-                        self._reply(200, readings.audio(song.group(1)), "audio/ogg")
+                        self._reply(200, readings.audio(song.group(1), song.group(2)[len("/audio/"):]), "audio/ogg")
                     else:
                         self._json(200, readings.whole(song.group(1)))
                 except LookupError as exc:

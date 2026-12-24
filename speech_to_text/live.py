@@ -9,6 +9,7 @@ import re
 import statistics
 import builtins
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -104,6 +105,13 @@ def main(speed_test=False):
     if args.duration:
         command += ['-d', str(args.duration)]
     recorder = subprocess.Popen(command, stdout=subprocess.PIPE)
+    finishing = threading.Event()
+
+    def finish(*_):
+        # Close the microphone now, but still decode what was already said.
+        finishing.set()
+        recorder.terminate()
+    signal.signal(signal.SIGUSR1, finish)
 
     def capture():
         phrase = []
@@ -119,6 +127,9 @@ def main(speed_test=False):
             while not stop.is_set():
                 raw = recorder.stdout.read(32000)  # half a second, stereo
                 if not raw:
+                    break
+                raw = raw[:len(raw) // 4 * 4]
+                if len(raw) < 4096:       # the last crumb after the microphone closed
                     break
                 audio = np.frombuffer(raw, dtype='<i2').reshape(-1, 2)[:, args.channel].astype(np.float32) / 32768
                 speech = bool(get_speech_timestamps(audio, vad_options))
@@ -141,7 +152,7 @@ def main(speed_test=False):
                 preroll.append(audio)
             if phrase and not stop.is_set():
                 enqueue()
-            if not stop.is_set() and recorder.wait() != 0:
+            if not stop.is_set() and recorder.wait() != 0 and not finishing.is_set():
                 raise RuntimeError('Audio capture failed; check device availability.')
         except Exception as exc:
             errors.append(exc)

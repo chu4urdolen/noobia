@@ -67,11 +67,13 @@ async def serve(args):
         except (ConnectionError, BrokenPipeError):
             pass
         finally:
-            clients.discard(writer)
-            writer.close()
             async with lock:
-                if not clients:
-                    await capture.stop()
+                if not clients - {writer}:
+                    await capture.drain()   # a client that closed only its sending side still reads the last words
+                clients.discard(writer)
+                writer.close()
+                if clients:
+                    capture.start()         # somebody subscribed meanwhile
 
     stopped = asyncio.Event()
     loop = asyncio.get_running_loop()

@@ -140,13 +140,18 @@ class ChatTests(unittest.TestCase):
                 worker.join()
         self.assertEqual(off, [True])           # said once, when it was switched off (Tom, 2026-12-24: it looked stuck)
 
-    def test_when_the_microphone_is_off_the_screen_is_told_so(self):
-        from server import App
+    def test_stop_understands_the_last_words_and_says_what_was_not_sent(self):
+        from server import App, SpeechBuffer
         app = App.__new__(App)
-        app.mic_phase, said = 'starting', []
+        app.mic, app.finishing, app.speech_buffer, said = False, True, SpeechBuffer(), []
         app.emit = said.append
+        app.speech_buffer.add('Good morning')
         app.microphone_off()
-        self.assertEqual((app.mic_phase, said[0]['type'], said[0]['phase']), ('off', 'microphone_state', 'off'))
+        self.assertEqual((said[-1]['phase'], app.speech_buffer.phrases), ('finishing', ['Good morning']))
+        app.finishing = False
+        app.microphone_off()
+        self.assertIn('1 phrase dropped', said[-2]['text'])
+        self.assertEqual((said[-1]['phase'], app.speech_buffer.phrases), ('off', []))
 
     def test_delayed_self_speech_is_filtered_before_love_trigger(self):
         from unittest.mock import Mock
@@ -155,6 +160,7 @@ class ChatTests(unittest.TestCase):
         app.speaking_started = None
         app.spoken_intervals = [(100, 110.5)]
         app.speech_buffer = SpeechBuffer()
+        app.mic = True
         app.emit = Mock()
         app.submit = Mock()
         # Recognition arrives after playback, but audio overlaps our own voice.

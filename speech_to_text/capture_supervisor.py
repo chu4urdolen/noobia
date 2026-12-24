@@ -14,6 +14,7 @@ class Capture:
         self.health_timeout = health_timeout
         self.task = None
         self.process = None
+        self.draining = False
 
     def status(self, phase, message):
         self.broadcast({'type': 'status', 'phase': phase, 'message': message})
@@ -44,6 +45,16 @@ class Capture:
                 await self.task
             self.task = None
 
+    async def drain(self, seconds=20):
+        """The last listener left: the microphone closes at once, but what was already said is still decoded and sent."""
+        if self.process is not None and self.process.returncode is None and self.task:
+            self.draining = True
+            with suppress(ProcessLookupError):
+                self.process.send_signal(signal.SIGUSR1)
+            await asyncio.wait({self.task}, timeout=seconds)
+            self.draining = False
+        await self.stop()
+
     async def supervise(self):
         try:
             while True:
@@ -65,6 +76,8 @@ class Capture:
                             self.status('listening', 'Microphone connected · English')
                         self.broadcast(event)
                     await self.process.wait()
+                    if self.draining:
+                        return
                 except (OSError, asyncio.TimeoutError):
                     pass
                 finally:

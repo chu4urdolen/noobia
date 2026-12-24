@@ -32,7 +32,8 @@ does not trigger it. The GUI shows phrases as they accumulate. Hearing continues
 while the model thinks. Transcripts whose estimated capture interval overlaps
 Rose's own spoken output are discarded to prevent feedback; overlapping human
 speech may also be discarded because there is no speaker separation. Stopping
-or restarting microphone input clears its unsent batch. Batches are limited to
+closes the microphone at once; what was already said is still understood (a few seconds) and sent if
+it held “love”. Otherwise the unsent batch is cleared, and the screen says so. Batches are limited to
 8,000 characters; the microphone stops and displays an error if that fills up.
 This is a local transcript gate, not speaker identification/authentication.
 Stop cancels pending work and terminates tool

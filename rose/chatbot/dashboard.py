@@ -315,8 +315,6 @@ class Window(Gtk.Window):
                 self.mic.handler_block(self.mic_handler)
                 self.mic.set_active(event['mic'])
                 self.mic.set_label(MIC_ON if event['mic'] else MIC_OFF)
-                if not event['mic']:
-                    self.mic_status.set_text('Microphone off · she hears nothing')
                 self.mic.handler_unblock(self.mic_handler)
             if event['text'] == 'Conversation cleared':
                 for buffer in (self.inputs.get_buffer(), self.speech.get_buffer(), self.tools_buffer):

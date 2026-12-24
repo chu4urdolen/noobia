@@ -46,6 +46,8 @@ class App:
         self.mic = settings().get('mic_enabled', True)
         self.speech_buffer = SpeechBuffer()
         self.mic_connection = None
+        self.finishing = False
+        self.hardware_seen = None
         self.mic_phase = 'connecting' if self.mic else 'off'
         self.speaking_started = None
         self.spoken_intervals = []
@@ -63,6 +65,7 @@ class App:
                 value = json.loads(path.read_text())
                 value.pop('checked_at', None)
                 if value != previous:
+                    self.hardware_seen = value
                     self.emit({'type': 'hardware', **value})
                     previous = value
             except (OSError, ValueError):
@@ -99,13 +102,22 @@ class App:
         return self.inbox.put(text, source, kind)
 
     def close_microphone(self):
+        """The microphone closes now. What was already said is still understood, and sent if it held the word."""
         if self.mic_connection:
+            self.finishing = True
             try:
-                self.mic_connection.shutdown(socket.SHUT_RDWR)
+                self.mic_connection.shutdown(socket.SHUT_WR)
             except OSError:
-                pass
+                self.finishing = False
 
     def microphone_off(self):
+        if self.finishing:
+            self.mic_phase = 'finishing'
+            self.emit({'type': 'microphone_state', 'phase': 'finishing', 'text': 'Microphone off · understanding your last words…'})
+            return
+        unsent, self.speech_buffer = len(self.speech_buffer.phrases), SpeechBuffer()
+        if unsent:
+            self.emit({'type': 'state', 'text': f'Not sent, I heard no “love” · {unsent} phrase{"s" * (unsent > 1)} dropped', 'mic': self.mic})
         self.mic_phase = 'off'
         self.emit({'type': 'microphone_state', 'phase': 'off', 'text': 'Microphone off · she hears nothing'})
 
@@ -125,7 +137,7 @@ class App:
         if batch is not None:
             self.submit(batch, 'microphone')
         else:
-            self.emit({'type': 'state', 'text': 'Gathering speech · ' + str(len(self.speech_buffer.phrases)) + ' phrases · say “love” to send', 'mic': True})
+            self.emit({'type': 'state', 'text': 'Gathering speech · ' + str(len(self.speech_buffer.phrases)) + ' phrases · say “love” to send', 'mic': self.mic})
         return True
 
     def worker(self):
@@ -190,7 +202,7 @@ class App:
                     self.mic_connection = connection
                     self.emit({'type': 'state', 'text': 'Gathering speech · say “love” to send · English', 'mic': self.mic})
                     pending = b''
-                    while self.mic:
+                    while self.mic or self.finishing:
                         try:
                             data = connection.recv(65536)
                         except socket.timeout:
@@ -201,10 +213,10 @@ class App:
                         while b'\n' in pending:
                             line, pending = pending.split(b'\n', 1)
                             event = json.loads(line)
-                            if event.get('type') == 'transcript' and self.mic:
+                            if event.get('type') == 'transcript':
                                 self.accept_transcript(event)
                             elif not self.mic:
-                                break           # switched off meanwhile: a late event must not make it look on
+                                continue        # switched off meanwhile: a late event must not make it look on
                             elif event.get('type') == 'status' and event.get('phase'):
                                 self.mic_phase = event['phase']
                                 self.emit({'type': 'microphone_state', 'phase': self.mic_phase, 'text': event['message']})
@@ -226,6 +238,10 @@ class App:
                 time.sleep(1)
             finally:
                 self.mic_connection = None
+                if self.finishing:
+                    self.finishing = False
+                    if not self.mic:
+                        self.microphone_off()
 
 
 class Handler(socketserver.StreamRequestHandler):
@@ -246,6 +262,10 @@ class Handler(socketserver.StreamRequestHandler):
                     with self.server.app.lock:
                         self.server.app.clients.add(self.request)
                     self.server.app.emit({'type': 'state', 'text': 'Connected', 'mic': self.server.app.mic})
+                    if not self.server.app.mic and not self.server.app.finishing:
+                        self.server.app.emit({'type': 'microphone_state', 'phase': 'off', 'text': 'Microphone off · she hears nothing'})
+                    if self.server.app.hardware_seen:
+                        self.server.app.emit({'type': 'hardware', **self.server.app.hardware_seen})
                 elif kind == 'submit':
                     item_kind = command.get('kind', 'human')
                     if item_kind not in KINDS:
@@ -259,14 +279,12 @@ class Handler(socketserver.StreamRequestHandler):
                     self.wfile.flush()
                 elif kind == 'microphone':
                     self.server.app.mic = command.get('enabled') is True
-                    unsent = len(self.server.app.speech_buffer.phrases)
                     config = settings()
                     config['mic_enabled'] = self.server.app.mic
                     save_settings(config)
-                    self.server.app.speech_buffer = SpeechBuffer()
-                    self.server.app.close_microphone()
-                    self.server.app.emit({'type': 'state', 'text': 'Microphone enabled' if self.server.app.mic else 'Microphone stopped' +
-                        (f' · {unsent} unsent phrases dropped' if unsent else ''), 'mic': self.server.app.mic})
+                    if not self.server.app.mic:
+                        self.server.app.close_microphone()
+                    self.server.app.emit({'type': 'state', 'text': 'Microphone enabled' if self.server.app.mic else 'Microphone stopped', 'mic': self.server.app.mic})
                     if not self.server.app.mic:
                         self.server.app.microphone_off()
                 elif kind == 'microphone_status':

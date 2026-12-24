@@ -100,14 +100,14 @@ class HelpfulErrorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "letters.sqlite3"
             with self.assertRaisesRegex(ValueError, "no letters yet"):
-                letters_db.read(path, 1)
+                L.read(path, 1)
             for title in ("Snow", "Fog"):
-                letters_db.write(path, "Words.", title=title)
+                L.write(path, "Words.", title=title)
             for number in (7, None):
                 with self.assertRaisesRegex(ValueError, "you have 2 letters: number 1, 2"):
-                    letters_db.read(path, number)
+                    L.read(path, number)
             with self.assertRaisesRegex(ValueError, "letter 2 has 1 part; part is a number from 1 to 1"):
-                letters_db.read(path, 2, 5)
+                L.read(path, 2, 5)
 
 
 if __name__ == "__main__":

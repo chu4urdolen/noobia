@@ -41,7 +41,8 @@ def handle(request: dict, path: Path | None = None) -> dict:
     action = request.get('action')
     if action == 'add':
         res = journal_db.add(path, request.get('text'), request.get('date'))
-        return {'ok': True, **res, 'note': 'Kept privately on Syra. Nobody was told.'}
+        return {'ok': True, **res,
+                'note': 'Kept on Syra (0600); nobody was told. Nightly encrypted rose-backup copies ~/.local/state/rose-* to Nexus for recovery (Tom and maintainers hold the backup key).'}
     if action == 'list':
         if not path.is_file():
             if request.get('date') is not None:

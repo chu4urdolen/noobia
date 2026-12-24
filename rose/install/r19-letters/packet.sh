@@ -1,7 +1,7 @@
 #!/bin/bash
-# Install packet R18 for Rose on Syra: Rose's private letters (rose_letters + shared letters_db.py).
+# Install packet R19 for Rose on Syra: Rose's private letters (rose_letters + shared letters_db.py).
 # Requires journal_db.py (installed by R17). No service restart, no sudo, never touches autonomy.disable.
-#   rose/install/r18-letters/packet.sh preflight|install|verify|rollback
+#   rose/install/r19-letters/packet.sh preflight|install|verify|rollback
 set -eu
 cd "${NOOBIA:-/noobia}"
 NEW="common/autonomy/letters_db.py rose_tools/letters/rose_letters.py rose_tools/letters/test_rose_letters.py rose_tools/calls/rose_letters.sh rose_tools/calls/rose_letters.json"
@@ -14,7 +14,7 @@ preflight() {
   r "set -eu
      test \$(hostname) = syra
      for f in $NEW; do test ! -e \$f; done
-     echo 'syra: ready for R18 (rose_letters)'"
+     echo 'syra: ready for R19 (rose_letters)'"
 }
 
 install_() {
@@ -41,7 +41,8 @@ res = unittest.TextTestRunner(verbosity=1).run(suite); sys.exit(0 if res.wasSucc
 
 verify() {
   r "set -eu
-     echo '$(sums)' | sha256sum -c --quiet && echo 'files match'
+     echo '$(sums)' | sha256sum -c --quiet
+     echo 'files match'
      echo '{\"action\":\"list\",\"number\":null,\"text\":null,\"to\":null,\"from\":null,\"title\":null,\"part\":null,\"sure\":null}' | rose_tools/calls/rose_letters.sh
      rose_tools/chatbot/.venv/bin/python - <<'P'
 import sys; sys.path.insert(0, '/noobia/rose_tools/chatbot')
@@ -56,7 +57,7 @@ rollback() {
   r "set -eu
      rm -f $NEW
      rmdir rose_tools/letters 2>/dev/null || true
-     echo 'rolled back R18; ~/.local/state/rose-journal/letters.sqlite3 kept'"
+     echo 'rolled back R19; ~/.local/state/rose-journal/letters.sqlite3 kept'"
 }
 
 case "${1:-}" in preflight|verify|rollback) "$1" ;; install) install_ ;; *) echo "usage: $0 preflight|install|verify|rollback" >&2; exit 2 ;; esac

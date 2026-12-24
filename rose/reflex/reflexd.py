@@ -159,7 +159,7 @@ class Runner:
 
     def fire(self, rule_id, script, name, version, event_id, line):
         now = self.clock()
-        if now - self.last_fired.get(rule_id, -1e9) < self.cooldown_s:
+        if 0 <= now - self.last_fired.get(rule_id, -1e9) < self.cooldown_s:
             return []
         if self.recent_runs(rule_id) >= RATE:
             if self.limited.get(rule_id, 0) < now - 60:

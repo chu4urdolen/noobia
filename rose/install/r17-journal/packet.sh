@@ -39,7 +39,8 @@ res = unittest.TextTestRunner(verbosity=1).run(suite); sys.exit(0 if res.wasSucc
 
 verify() {
   r "set -eu
-     echo '$(sums)' | sha256sum -c --quiet && echo 'files match'
+     echo '$(sums)' | sha256sum -c --quiet
+     echo 'files match'
      echo '{\"action\":\"list\",\"text\":null,\"date\":null,\"ids\":null}' | rose_tools/calls/rose_journal.sh
      rose_tools/chatbot/.venv/bin/python - <<'P'
 import sys; sys.path.insert(0, '/noobia/rose_tools/chatbot')

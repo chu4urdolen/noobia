@@ -198,10 +198,13 @@ class RunnerTests(Base):
 
     def test_run_script_sets_noobia_cause_closes_stdin_and_tags_echo(self):
         autonomy = Path(os.environ.get('NOOBIA', '/noobia')) / 'common/autonomy'
-        self.create(body=f'cat; echo "cause=$NOOBIA_CAUSE id=$NOOBIA_EVENT_ID"; '
-                         f'NOOBIA_VIEWS_SINK=null python3 -c "import sys; sys.path.insert(0, {str(autonomy)!r}); '
-                         'import sense; print(sense.emit(1, \'usb\', \'device.attached\', fields={\'device\': \'x\'}))"')
-        runner, _ = self.runner([('c1', ATTACHED)])
+        quiet_line = 'NOOBIA P1 quiet time minutes=90'
+        self.r.create('quiet-note', r'quiet time', quiet_line, DETACHED,
+                      script(f'cat; echo "cause=$NOOBIA_CAUSE id=$NOOBIA_EVENT_ID"; '
+                             f'NOOBIA_VIEWS_SINK=null python3 -c "import sys; sys.path.insert(0, {str(autonomy)!r}); '
+                             'import sense; print(sense.emit(1, \'quiet\', \'time\', fields={\'minutes\': 90}))"'),
+                      'Rose quiet-time reflex test')
+        runner, _ = self.runner([('c1', quiet_line)])
         fired = runner.step()
         self.assertEqual(fired[0]['exit_code'], 0)
         self.assertIn('cause=reflex', fired[0]['output'])
@@ -211,6 +214,19 @@ class RunnerTests(Base):
         # Re-feeding that emitted line to reflexd must not re-trigger the reflex
         runner2, _ = self.runner([('c2', emitted_line)], cooldown_s=0)
         self.assertEqual(runner2.step(), [])
+
+    def test_setsid_child_cannot_hang_run_script(self):
+        import time as _time
+        import rose_reflex
+        s = self.d / 'setsid-test.sh'
+        s.write_text('#!/bin/sh\nsetsid sleep 9 & echo started\n')
+        s.chmod(0o700)
+        began = _time.monotonic()
+        done = rose_reflex.run_script(s, 'e-setsid', 'NOOBIA P1 quiet time minutes=90', timeout=1.0)
+        elapsed = _time.monotonic() - began
+        self.assertLess(elapsed, 2.5)
+        self.assertEqual(done['exit_code'], 0)
+        self.assertIn('started', done['output'])
 
     def test_stop_file_drops_lines_without_replay(self):
         self.create()

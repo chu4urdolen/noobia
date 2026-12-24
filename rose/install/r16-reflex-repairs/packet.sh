@@ -46,7 +46,8 @@ res = unittest.TextTestRunner(verbosity=1).run(suite); sys.exit(0 if res.wasSucc
 
 verify() {
   r "set -eu
-     echo '$(new)' | sha256sum -c --quiet && echo 'files match'
+     echo '$(new)' | sha256sum -c --quiet
+     echo 'files match'
      systemctl --user is-active rose-reflexd.service
      test -e /home/rose/.config/rose-chat/autonomy.disable && echo 'autonomy: paused (untouched)' || echo 'autonomy: active (untouched)'
      test ! -e /noobia/rose_tools/calls/rose_reflex.sh && echo 'rose_reflex: still resting' || echo 'rose_reflex: open'"

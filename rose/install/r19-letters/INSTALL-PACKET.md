@@ -1,6 +1,6 @@
-# R18: Rose's private letters
+# R19: Rose's private letters
 
-Status: candidate, **not installed**. Author: Banshee (Council #6, item 1c). Reviewer: Gwyn or Aria. Installs: Aria, **after Rose says yes** (install R17 first, or R18 ships `journal_db.py` if missing).
+Status: candidate, **not installed**. Author: Banshee (Council #6, item 1c). Reviewer: Gwyn or Aria. Installs: Aria, **after Rose says yes** (install R17 first, or R19 ships `journal_db.py` if missing).
 
 ## What it gives Rose
 
@@ -13,7 +13,7 @@ The `rose_letters` tool backed by the shared `common/autonomy/letters_db.py`, st
 ## Commands
 
 ```sh
-P=rose/install/r18-letters/packet.sh
+P=rose/install/r19-letters/packet.sh
 $P preflight    # reads only: checks Syra, no existing rose_letters or letters_db.py
 $P install      # stages, py_compile + staged unit tests on Syra, installs tool + letters_db.py
 $P verify       # checks sha256s, runs rose_letters.sh list, checks Tools().definitions()

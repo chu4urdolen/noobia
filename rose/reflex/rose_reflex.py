@@ -27,6 +27,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -221,19 +222,22 @@ def run_script(script, event_id, line, dry_run=False, timeout=5.0):
            'NOOBIA_EVENT_ID': event_id, 'NOOBIA_EVENT': line[:2000], 'NOOBIA_CAUSE': 'reflex',
            'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')}
     try:
-        proc = subprocess.Popen(['/bin/sh', str(script), event_id, line], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                env=env, cwd=str(Path(script).parent), start_new_session=True)
-        try:
-            out, _ = proc.communicate(timeout=timeout)
-            return {'exit_code': proc.returncode, 'output': (out or '').strip()[:1000]}
-        except subprocess.TimeoutExpired:
+        with tempfile.TemporaryFile() as out:
+            proc = subprocess.Popen(['/bin/sh', str(script), event_id, line], stdin=subprocess.DEVNULL,
+                                    stdout=out, stderr=subprocess.STDOUT,
+                                    env=env, cwd=str(Path(script).parent), start_new_session=True)
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            proc.communicate()
-            return {'exit_code': 124, 'output': f'stopped after {timeout:g} s'}
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+                return {'exit_code': 124, 'output': f'stopped after {timeout:g} s'}
+            out.seek(0)
+            text = out.read(4096).decode('utf-8', 'replace').strip()[:1000]
+            return {'exit_code': proc.returncode, 'output': text}
     except OSError as exc:
         return {'exit_code': 126, 'output': str(exc)}
 

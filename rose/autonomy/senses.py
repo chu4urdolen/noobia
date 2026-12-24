@@ -41,6 +41,7 @@ os.environ.setdefault('NOOBIA_SENSES_STATE_DIR',
 from common.autonomy.sensekit.kit import Event, Sense, band  # noqa: E402
 from common.autonomy.sensekit.loop import SenseScheduler  # noqa: E402
 import quiet_time  # noqa: E402
+import sense_choice  # noqa: E402
 
 # Rose's known USB devices: vendor:product -> name (R01 inventory, 2026-11-29).
 KNOWN_USB = {'2886:001a': 'microphone', '0bda:d723': 'lolth_wifi', '3151:3020': 'receiver',
@@ -243,10 +244,10 @@ def main(argv=None):
             results[name] = result
         print(json.dumps(results))
         return 0 if all(r.get('ok') for r in results.values()) else 1
-    scheduler = SenseScheduler()
+    scheduler, gate = SenseScheduler(), sense_choice.Gate()
     for name, (cls, interval) in chosen.items():
         sense_obj = cls()
-        scheduler.register(name, lambda s=sense_obj: s.run(sense_mod=sense_mod), interval)
+        scheduler.register(name, gate.watched(name, lambda s=sense_obj: s.run(sense_mod=sense_mod)[0], sense_choice.forgetting(sense_obj)), interval)
     scheduler.run_forever()
     return 0
 

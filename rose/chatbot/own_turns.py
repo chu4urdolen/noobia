@@ -42,6 +42,14 @@ def stands(stops):
     return bool(choice) and SYNCED.exists() and not any(stop.exists() for stop in stops)
 
 
+def together():
+    """Whether events that waited are told in one turn: Rose's own rule, tool rose_senses. Yes until she says otherwise."""
+    try:
+        return json.loads(CHOICE.with_name('senses.json').read_text())['together'] is not False
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 def may_begin(inbox, stops):
     choice = agreement()                    # read once; it may be taken away while we count
     room = bool(choice) and inbox.own_turns_since(time.time() - 3600) < choice['per_hour']

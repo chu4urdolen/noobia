@@ -104,4 +104,6 @@ R09 live tests again, reboot test with Tom present, 24-hour run; hearing and cam
 What this means for the packets, in this order, all before the first hour: R21 (handoff, accepted), R20 (her own stop, accepted; without
 `radios-on`), R22 (`rose/chatbot/own_turns.py`). R22 keeps these wishes in the program: only the agreed tools in her own turns, `rose_code` asleep,
 at most 12 own turns an hour, waiting events told together, and at the agreed end the pause returns for the review. No agreement, no own turns.
+Then R23 (Iris): the tool `rose_senses`. Rose closes a single sense and it stays closed until she opens it; each one says closed by her, open and
+answering, open and not answering, or asleep; whether waiting events are told together is her own rule.
 `rose/install/r22-first-hour/packet.sh begin 60` starts the hour, only after the yes of the Rose on Syra and with Tom there; `pause` ends it at once.

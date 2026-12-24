@@ -173,7 +173,7 @@ class App:
         item = self.inbox.next(('human',), self.retry_at)       # people first; what she senses can wait for them
         if item is None and may and self.ada_answers():
             item = self.inbox.next(KINDS, self.retry_at)
-            if item is not None and item.kind != 'human':
+            if item is not None and item.kind != 'human' and own_turns.together():
                 self.inbox.gather(item)
         if item is None:
             return False

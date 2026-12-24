@@ -26,6 +26,9 @@ from common.autonomy.senses.gnss import GnssSense  # noqa: E402
 from common.autonomy.sensekit.kit import Event, Sense  # noqa: E402
 from common.autonomy.sensekit.loop import SenseScheduler  # noqa: E402
 
+sys.path.append(str(Path(__file__).resolve().parent))
+import sense_choice  # noqa: E402
+
 RULE = Path.home() / '.config/rose-chat/radio.json'
 
 
@@ -90,9 +93,12 @@ def main():
                 print(receiver, 'ERROR', error)
         return 0 if good else 1
     import sense as sense_mod  # common/autonomy/sense.py: journald, ident noobia-sense
-    health, scheduler = Receivers(), SenseScheduler()
+    health, scheduler, gate = Receivers(), SenseScheduler(), sense_choice.Gate()
     for receiver, (make, interval) in RECEIVERS.items():
-        scheduler.register(receiver, lambda r=receiver, s=make(): listen(r, s, health, sense_mod), interval)
+        sense = make()
+        forget = sense_choice.forgetting(sense)
+        scheduler.register(receiver, gate.watched(receiver, lambda r=receiver, s=sense: listen(r, s, health, sense_mod),
+                                                  lambda r=receiver, f=forget: (f(), health.failed.pop(r, None))), interval)
     scheduler.run_forever()
     return 0
 

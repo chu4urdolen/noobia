@@ -1,0 +1,48 @@
+{
+  "description": "Entity: Rose. Your senses, one by one. show: each is closed by you, open and answering, open and not answering, or asleep. close: it is not read any more, also after a restart, and nobody reminds you; Syra still protects itself from heat, but with body closed you are not told. open: it begins from that moment. together / singly: whether events that waited are told in one turn or one by one. A change takes hold at the sense's next reading, at most five minutes.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "show",
+          "close",
+          "open",
+          "together",
+          "singly"
+        ]
+      },
+      "sense": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "body",
+          "usb",
+          "net",
+          "service",
+          "clock",
+          "quiet",
+          "satellite receiver",
+          "Ubertooth",
+          "Wi-Fi antenna",
+          null
+        ],
+        "description": "For close and open. Null otherwise."
+      }
+    },
+    "required": [
+      "action",
+      "sense"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 25,
+  "example": {
+    "action": "show",
+    "sense": null
+  }
+}

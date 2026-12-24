@@ -145,6 +145,10 @@ class QuietTests(unittest.TestCase):
                 return json.loads(out.getvalue())
             self.assertEqual(ask('rest')['autonomy_paused'], 'by Rose')
             self.assertEqual(ask('resume')['autonomy_paused'], False)
+            ask('rest')
+            quiet_time.PAUSE.touch()                                 # a maintainer takes over her rest, the way everybody pauses her
+            self.assertEqual(ask('show')['autonomy_paused'], 'by somebody else')
+            self.assertFalse(ask('resume')['ok'])
             quiet_time.PAUSE.write_text('')                          # Tom's or ours, as it stands today
             self.assertEqual(ask('rest')['autonomy_paused'], 'by somebody else')
             self.assertFalse(ask('resume')['ok'])

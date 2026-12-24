@@ -15,6 +15,13 @@ for n in "${names[@]}"; do case $verb in
   is-active|is-enabled) [ -e "$RUN/$n" ] || exit 3;; esac; done
 exit 0
 S
+cat > "$W/bin/cp" <<'S'
+#!/bin/bash
+# the disk is full in the middle of one backup
+for last in "$@"; do :; done
+if [ -n "${FAIL_CP:-}" ] && [[ $last == *"$FAIL_CP".pre-r20* ]]; then printf '{"sto' > "$last"; exit 1; fi
+exec /usr/bin/cp "$@"
+S
 printf '#!/bin/bash\nexit 0\n' > "$W/bin/systemd-analyze"; chmod +x "$W/bin/"*; export PATH=$W/bin:$PATH
 fresh() {
   H=$(mktemp -d -p "$W"); export HOME=$H RUN=$H/run T=$H/rose_tools C=$H/senses STAGE=$H/stage WAIT=0
@@ -33,6 +40,10 @@ bash "$P/on_syra.sh" rollback; [ "$(tree)" = "$before" ]; [ "$(count)" = "$n" ];
 echo 'OK install and rollback: her counts and her own change survive'
 for verb in daemon-reload start; do fresh; if FAIL_VERB=$verb bash "$P/on_syra.sh" install; then echo "should have failed"; exit 1; fi
   [ "$(tree)" = "$before" ]; [ "$(count)" = "$n" ]; [ -e "$RUN/rose-autonomyd" ]; [ -e "$RUN/rose-senses" ]; echo "OK a failure at '$verb' puts everything back"; done
+live() { python3 -c 'import json,os;json.load(open(os.environ["HOME"]+"/.local/state/rose-autonomy/patterns.json"))'; }
+for file in rose-autonomy/patterns.json autonomy/patterns.json autonomy/senses.py; do fresh
+  if FAIL_CP=$file bash "$P/on_syra.sh" install; then echo "should have failed"; exit 1; fi
+  live; [ "$(tree)" = "$before" ]; [ "$(count)" = "$n" ]; [ -z "$(find "$HOME" -name '*.pre-r20*')" ]; echo "OK a backup of $file cut off halfway never replaces the good file"; done
 fresh; mv "$HOME/.config/rose-chat/autonomy.disable" "$RUN/"; if bash "$P/on_syra.sh" install; then exit 1; fi; [ ! -e "$C" ]; echo 'OK refuses while she is not paused'
 fresh; bash "$P/on_syra.sh" install >/dev/null; touch "$RUN/rose-radio-senses"; if FAIL_VERB=disable bash "$P/on_syra.sh" radios-off; then exit 1; fi; echo 'OK radios-off does not claim success after a failure'
 echo "the throwaway homes are in $W"

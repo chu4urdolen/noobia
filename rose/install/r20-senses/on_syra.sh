@@ -11,7 +11,11 @@ SHARED="__init__.py air.py gnss.py"
 UNIT=rose-radio-senses.service; TAG=pre-r20
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 ctl() { systemctl --user "$@"; }
-begin() { ctl start rose-autonomyd; ctl start rose-senses; sleep "${WAIT:-3}"; ctl is-active rose-autonomyd rose-senses; }
+begin() {     # each by itself: is-active with two names is content with one of them
+  ctl start rose-autonomyd; ctl start rose-senses; sleep "${WAIT:-3}"
+  ctl is-active rose-autonomyd; ctl is-active rose-senses
+}
+keep() { cp -p "$1" "$1.$TAG.tmp"; mv "$1.$TAG.tmp" "$1.$TAG"; }      # a backup has its name only once it is whole
 away() {      # what R20 brought, file by file; the shared folder goes only if nothing else is in it
   for f in $NEW; do rm -f "${T:?}/${f:?}"; done
   for f in $SHARED; do rm -f "${C:?}/${f:?}"; done
@@ -26,8 +30,10 @@ undo() {
   ctl stop rose-senses; ctl stop rose-autonomyd
   for f in $CHANGED; do [ -e "$T/$f.$TAG" ] && mv "$T/$f.$TAG" "$T/$f"; done
   [ -e "$LIVE.$TAG" ] && mv "$LIVE.$TAG" "$LIVE"
-  away; ctl daemon-reload; begin
-  echo "as before"; exit 1
+  for f in $CHANGED; do rm -f "${T:?}/${f:?}.$TAG.tmp"; done; rm -f "${LIVE:?}.$TAG.tmp"
+  away; ctl daemon-reload
+  if begin && ctl is-active -q rose-autonomyd; then echo "as before"; else echo "files as before, but a service did not start: look now"; fi
+  exit 1
 }
 
 case "$1" in
@@ -40,8 +46,7 @@ install)
   ctl is-active -q rose-autonomyd; ctl is-active -q rose-senses
   trap 'undo $LINENO' ERR
   ctl stop rose-senses; ctl stop rose-autonomyd              # both writers rest before anything is copied
-  cp -p "$LIVE" "$LIVE.$TAG"
-  for f in $CHANGED; do cp -p "$T/$f" "$T/$f.$TAG"; done
+  keep "$LIVE"; for f in $CHANGED; do keep "$T/$f"; done
   mkdir "$C"; for f in $SHARED; do cp "shared/$f" "$C/$f"; done
   for f in $NEW; do cp -p "$f" "$T/$f"; done                 # before senses.py, which imports quiet_time
   for f in $CHANGED; do cat "$f" > "$T/$f"; done

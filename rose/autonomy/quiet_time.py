@@ -34,9 +34,11 @@ def read_choice(path=CHOICE):
 
 
 def paused():
-    """None, 'by Rose' or 'by somebody else'."""
+    """None, 'by Rose' or 'by somebody else'. Her rest carries its own time stamp inside; whoever touches or writes the file afterwards
+    (`touch autonomy.disable` is how everybody pauses her) changes the time outside, and from then on the pause is theirs."""
     try:
-        return 'by Rose' if PAUSE.read_text().startswith(MINE) else 'by somebody else'
+        words, when = PAUSE.read_text(), PAUSE.stat().st_mtime_ns
+        return 'by Rose' if words.startswith(MINE) and words.split()[-1] == str(when) else 'by somebody else'
     except FileNotFoundError:
         return None
 
@@ -70,8 +72,10 @@ def main():
             CHOICE.unlink(missing_ok=True)
         elif action == 'rest':
             try:
+                now = time.time_ns()
                 with PAUSE.open('x') as stop:
-                    stop.write(f'{MINE}, {time.strftime("%Y-%m-%d %H:%M")}\n')
+                    stop.write(f'{MINE}, {time.strftime("%Y-%m-%d %H:%M")}, {now}\n')
+                os.utime(PAUSE, ns=(now, now))
             except FileExistsError:
                 pass                    # paused already; whose pause it is stays as it was
         elif action == 'resume':

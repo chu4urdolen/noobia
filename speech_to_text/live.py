@@ -37,6 +37,12 @@ def speed_summary(measurements):
             'p95_end_to_text_seconds': delays[max(0, int(np.ceil(len(delays) * .95)) - 1)]}
 
 
+def quietest(phrase, tail=10):
+    """Where to cut someone who does not pause: before the quietest half second of the last five, never simply where the time ran out."""
+    first = max(1, len(phrase) - tail)
+    return min(range(first, len(phrase)), key=lambda i: float(np.mean(phrase[i] * phrase[i])))
+
+
 def main(speed_test=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model', default='base')
@@ -52,7 +58,8 @@ def main(speed_test=False):
     parser.add_argument('--argus-config', type=pathlib.Path,
         default=pathlib.Path.home() / '.config/noobia-speech/argus.json',
         help='Optional private third worker configuration; absent disables Argus')
-    parser.add_argument('--chunk-seconds', type=float, default=6, help='Maximum phrase length, rounded to half-second blocks')
+    parser.add_argument('--chunk-seconds', type=float, default=25,
+        help='Longest phrase without a pause (the workers take at most 30); it is then cut at its quietest place')
     parser.add_argument('--pause-seconds', type=float, default=1, help='Silence before decoding, rounded to half-second blocks')
     if speed_test:
         parser.add_argument('--report', type=pathlib.Path, help='Save metrics and transcripts as JSON to this new file')
@@ -120,8 +127,8 @@ def main(speed_test=False):
         last_voice = None
         continued = False
 
-        def enqueue():
-            pending.put_nowait((np.concatenate(phrase), time.monotonic(), last_voice))
+        def enqueue(rest=0):
+            pending.put_nowait((np.concatenate(phrase), time.monotonic(), last_voice and last_voice - rest / 2))
 
         try:
             while not stop.is_set():
@@ -144,9 +151,13 @@ def main(speed_test=False):
                     silence = 0 if speech else silence + 1
                     if silence >= silence_blocks or len(phrase) >= max_blocks:
                         continued = silence < silence_blocks
-                        enqueue()
-                        phrase = []
-                        silence = 0
+                        rest = []
+                        if continued and len(phrase) > 1:       # still talking: what follows the cut begins the next piece
+                            cut = quietest(phrase)
+                            phrase, rest = phrase[:cut], phrase[cut:]
+                        enqueue(len(rest))
+                        phrase = rest
+                        silence = min(silence, len(rest))
                 elif not speech:
                     continued = False
                 preroll.append(audio)
@@ -175,8 +186,11 @@ def main(speed_test=False):
             print(f'  ({decoded["language"]}; {len(audio)/16000:.1f}s audio, {elapsed:.2f}s decoding, '
                   f'{time.monotonic()-captured:.2f}s since phrase queued)', flush=True)
         if speed_test or args.json_events:
-            voice = sum((span['end']-span['start'])/16000 for span in
-                        get_speech_timestamps(audio, VadOptions(speech_pad_ms=0)))
+            spans = get_speech_timestamps(audio, VadOptions(speech_pad_ms=0))
+            voice = sum((span['end']-span['start'])/16000 for span in spans)
+            # From the first word to the last. The chat uses it to tell Rose's own voice from an answer to her; with the
+            # silence around the words counted in, an answer within two seconds looked like an echo and was dropped.
+            spoken = (spans[-1]['end'] - spans[0]['start']) / 16000 if spans else len(audio) / 16000
             row = {'text': transcript, 'language': decoded['language'],
                    'executor': decoded['executor'], 'chunk_id': job.sequence,
                    'ordering_seconds': released - finished,
@@ -187,7 +201,7 @@ def main(speed_test=False):
                    'end_to_text_seconds': released-(last_voice or captured)}
             measurements.append(row)
             if args.json_events:
-                event('transcript', **row)
+                event('transcript', **{**row, 'audio_seconds': spoken})
             rtf = elapsed/row['audio_seconds']
             wpm = f"{row['words']*60/voice:.0f}" if voice else 'n/a'
             print(f"  SPEED: RTF {rtf:.3f} ({1/rtf:.1f}× realtime); "

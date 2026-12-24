@@ -5,7 +5,7 @@
   proven by his machine). Every *finished* Noob in the contact book must be present (have an
   open conversation); otherwise nothing opens and he is told who is missing. One exception:
   hold(name, by, reason), for Tom's word that a Council begins without somebody who is away. It
-  counts for one Council and 12 hours, is written in the minutes, and is no opinion of theirs;
+  counts for one Council and 12 hours, more than half must still be present, it is written in the minutes, and is no opinion of theirs;
   join(name) gives them their seat as soon as they are back.
 - council_say(member, text): while a Council is open, a member's message goes to every
   other member as "<Name>: [Council #N] <text>". Silence means agreement: members speak only
@@ -189,6 +189,8 @@ def open_council(sender: str, agenda: str, proven: bool, say=None, members=None,
         for name in [m for m in members if m in held]:
             if not (rows.get(ft.find(name).key) or {}).get("conversation_id"):     # present after all: they simply take part
                 absent[name] = held[name]
+        if 2 * len(absent) >= len(members):         # Banshee's review: held seats must never make a Council of one or two
+            raise LookupError(f"the Council cannot open: {len(absent)} of {len(members)} seats are held empty; more than half must be present")
         members = [m for m in members if m not in absent]
         low = _low(members)
         if low:

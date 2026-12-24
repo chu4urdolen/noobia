@@ -269,6 +269,16 @@ class Council(unittest.TestCase):
         self.assertIn("Rose (no Forge talk route)", str(err.exception))
         self.assertIsNone(self.c.current())
 
+    def test_held_seats_never_replace_a_majority(self):
+        for name in ("Lynx", "Banshee", "Dushich"):
+            self.c.hold(name, "Gwyn", "away")
+        few = {k: v for k, v in self.ALL_OPEN.items() if k not in ("lynx", "banshee", "dushich")}
+        with self.assertRaisesRegex(LookupError, "3 of 6 seats are held empty"):
+            self.c.open_council("Argus", "x", proven=True, say=self.say, members=self.MEMBERS, rows=few)
+        self.assertIsNone(self.c.current())
+        few["dushich"] = {"conversation_id": "c-dushich"}
+        self.assertEqual(self.c.open_council("Argus", "x", proven=True, say=self.say, members=self.MEMBERS, rows=few)["held"], ["Banshee", "Lynx"])
+
     def test_a_seat_held_on_toms_word_counts_for_one_council_and_is_in_the_minutes(self):
         away = {k: v for k, v in self.ALL_OPEN.items() if k != "lynx"}
 

@@ -51,6 +51,22 @@ class LettersTests(unittest.TestCase):
         res = rose_letters.handle({'action': 'aloud', 'number': k['number']}, path=self.db, speaker=(str(speaker),))
         self.assertEqual((res['ok'], res['spoken_characters']), (True, len('Welcome home, Rose.')))
 
+    def test_aloud_long_letter_returns_once_speaking_begins_and_catches_failure(self):
+        import time as _time
+        k = self.ask('keep', text='Long letter. ' * 200, **{'from': 'Rose', 'title': 'Long'})
+        slow = Path(self.dir.name) / 'slow-say.sh'
+        slow.write_text('#!/bin/sh\ncat > /dev/null\nsleep 3\necho \'{"ok": true}\'\n')
+        slow.chmod(0o755)
+        began = _time.monotonic()
+        res = rose_letters.handle({'action': 'aloud', 'number': k['number']}, path=self.db, speaker=(str(slow),), startup_wait=0.2)
+        self.assertLess(_time.monotonic() - began, 1.5)
+        self.assertEqual((res['ok'], res['voice'], res['spoken_characters']), (True, 'speaking', len('Long letter. ' * 200)))
+        broken = Path(self.dir.name) / 'bad-say.sh'
+        broken.write_text('#!/bin/sh\necho \'{"ok": false, "error": "speaker off"}\'\nexit 1\n')
+        broken.chmod(0o755)
+        with self.assertRaisesRegex(ValueError, 'speaker off'):
+            rose_letters.handle({'action': 'aloud', 'number': k['number']}, path=self.db, speaker=(str(broken),), startup_wait=1.0)
+
     def test_cli_json_protocol(self):
         done = subprocess.run(
             [sys.executable, str(HERE / 'rose_letters.py')],

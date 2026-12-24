@@ -28,7 +28,7 @@ install_() {
      echo '$(sums)' > \$n/S
      (cd \$n && sha256sum -c --quiet S && python3 -m py_compile common/autonomy/letters_db.py rose_tools/letters/rose_letters.py rose_tools/letters/test_rose_letters.py)
      NOOBIA=\$n python3 -c 'import sys, unittest; sys.path.insert(0, \"'\"\$n\"'/rose_tools/letters\"); import test_rose_letters as t
-suite = unittest.TestSuite(t.LettersTests(m) for m in (\"test_empty_list_does_not_create_db\", \"test_write_continue_rewrite_before_mark_and_remove\", \"test_keep_and_aloud_with_fake_speaker\", \"test_cli_json_protocol\"))
+suite = unittest.TestSuite(t.LettersTests(m) for m in (\"test_empty_list_does_not_create_db\", \"test_write_continue_rewrite_before_mark_and_remove\", \"test_keep_and_aloud_with_fake_speaker\", \"test_aloud_long_letter_returns_once_speaking_begins_and_catches_failure\", \"test_cli_json_protocol\"))
 res = unittest.TextTestRunner(verbosity=1).run(suite); sys.exit(0 if res.wasSuccessful() else 1)'
      test -f common/autonomy/journal_db.py || install -m 664 \$n/common/autonomy/journal_db.py common/autonomy/journal_db.py
      mkdir -p rose_tools/letters

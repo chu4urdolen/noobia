@@ -83,7 +83,7 @@
     "additionalProperties": false
   },
   "protocol": "json-stdin",
-  "timeout": 60,
+  "timeout": 15,
   "example": {
     "action": "list",
     "number": null,

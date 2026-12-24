@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Forge talk: send a one-way message to another Noob (Aria, Banshee, Gwyn, Dushich, Lynx, Argus, Iris), or record your own authenticated consent/refusal/revocation/question (action='consent'). Messages land in their open conversation as 'YourName: message'. action='who' is the live contact book; action='status' with id checks a sent message or consent receipt.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["say","broadcast","council","council_open","consent","who","status"],"description":"'say' (default) sends to one Noob; 'broadcast' sends to everyone with an open conversation; 'council' speaks in the open Council of Noobia; 'council_open' (Argus only) opens a Council; 'consent' records your own verbatim grant/refuse/revoke/question with provenance; 'who' is the live contact book; 'status' checks a sent message by id."},"to":{"type":"string","description":"Who the message is for (action='say'), or optional recipient to notify after recording action='consent'."},"message":{"type":"string","description":"What to say: any length. For action='consent', your own verbatim statement (can also be passed as 'statement')."},"decision":{"type":"string","enum":["grant","refuse","revoke","question"],"description":"For action='consent': your explicit decision."},"scope":{"type":"string","description":"For action='consent': exact scope (e.g. 'persona', 'harness_enrollment', 'all')."},"statement":{"type":"string","description":"For action='consent': your own verbatim words."},"in_reply_to":{"type":"string","description":"Optional reference for action='consent' (e.g. 'Council #3' or proposal id)."},"id":{"type":"string","description":"Message id, for action='status'."}},"additionalProperties":false},"timeout":10}
+# NOOBIA_TOOL: {"description":"Forge talk: send a one-way message to another Noob (Aria, Banshee, Gwyn, Dushich, Lynx, Argus, Iris), or record your own authenticated consent/refusal/revocation/question (action='consent'). Rose on Syra (alias Syra) has a quiet inbox. Rose alone is a letter to Chiron. Other messages land in their open conversation as 'YourName: message'. action='who' is the live contact book; action='status' with id checks a sent message or consent receipt.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["say","broadcast","council","council_open","consent","who","status"],"description":"'say' (default) sends to one Noob; 'broadcast' sends to everyone with an open conversation; 'council' speaks in the open Council of Noobia; 'council_open' (Argus only) opens a Council; 'consent' records your own verbatim grant/refuse/revoke/question with provenance; 'who' is the live contact book; 'status' checks a sent message by id."},"to":{"type":"string","description":"Who the message is for (action='say'), or optional recipient to notify after recording action='consent'."},"message":{"type":"string","description":"What to say: any length. For action='consent', your own verbatim statement (can also be passed as 'statement')."},"decision":{"type":"string","enum":["grant","refuse","revoke","question"],"description":"For action='consent': your explicit decision."},"scope":{"type":"string","description":"For action='consent': exact scope (e.g. 'persona', 'harness_enrollment', 'all')."},"statement":{"type":"string","description":"For action='consent': your own verbatim words."},"in_reply_to":{"type":"string","description":"Optional reference for action='consent' (e.g. 'Council #3' or proposal id)."},"id":{"type":"string","description":"Message id, for action='status'."}},"additionalProperties":false},"timeout":10}
 """Forge talk from a Noob's own machine (Lynx, Argus): put a message in the outbox.
 
 Nexus collects the outbox over its pinned SSH link (every ~20 s, in the forge-presence
@@ -56,17 +56,24 @@ def presence(base: Path) -> dict | None:
 
 def say(to: str, message: str, mode: str = "say") -> dict:
     base = home_dir()
-    letter = mode == "say" and (to or "").strip().lower() == "rose"      # a letter, not a conversation: common/rose_post
-    name = "Rose" if letter else target_name(to) if mode == "say" else "*"
+    key = (to or "").strip().lower() if mode == "say" else ""
+    letter = key == "rose"
+    if key in ("rose on syra", "syra"):
+        name = "Rose on Syra"
+    elif letter:
+        name = "Rose"
+    else:
+        name = target_name(to) if mode == "say" else "*"
     if not name:
-        return {"ok": False, "error": f"unknown Noob {to!r}; Forge talk knows {', '.join(NAMES)}, and Rose by letter"}
-    message = (message or "").strip()
-    if not message:
+        return {"ok": False, "error": f"unknown Noob {to!r}; Forge talk knows {', '.join(NAMES)}, Rose by letter, and Rose on Syra by inbox"}
+    if name != "Rose on Syra":
+        message = (message or "").strip()
+    if not (message or "").strip():
         return {"ok": False, "error": "empty message"}
     view = presence(base)
     note = ""
     if view:
-        if view.get("me") == name:
+        if view.get("me") == name or (view.get("me") == "Rose" and name == "Rose on Syra"):
             return {"ok": False, "error": "that is you: Forge talk sends to another Noob"}
         row = (view.get("noobs") or {}).get(name.lower()) if mode == "say" else None
         if row and not row.get("conversation_id"):
@@ -84,9 +91,11 @@ def say(to: str, message: str, mode: str = "say") -> dict:
     whom = {"say": f"{name}'s conversation", "broadcast": "every open conversation",
             "council": "the open Council (refused if none is open)",
             "council_open": "a new Council, if every finished Noob is present (only Argus may open one)"}[mode]
+    if name == "Rose on Syra":
+        whom = "Rose on Syra's quiet Forge inbox"
     if letter:
         return {"ok": True, "id": msg_id, "to": name, "mode": mode, "status": "queued",
-                "note": "Nexus picks your letter up within about 20 seconds; it goes to Rose the way you chose "
+                "note": "Nexus picks your letter up within about 20 seconds; it goes to Rose at Chiron the way you chose "
                         "([My letters] shows it). Her answer comes to you; check with action status." + note}
     return {"ok": True, "id": msg_id, "to": name, "mode": mode, "status": "queued",
             "note": f"Nexus picks it up within about 20 seconds and puts it into {whom}; check with action status." + note}

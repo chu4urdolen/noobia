@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """forge-say: send one message into another Noob's open conversation (no reply expected).
 
+  forge-say Rose "..."                           # letter to Rose at Chiron
+  forge-say "Rose on Syra" "..."                 # quiet Forge inbox, alias Syra
   forge-say Aria "the Argus page is up, have a look when you can"
   echo "long text" | forge-say Lynx -            # message from stdin
   forge-say --from Gwyn Banshee "hello"          # sender, if not run inside a Forge terminal
@@ -39,7 +41,7 @@ def main(argv=None) -> int:
                       help="check effective consent state for (NOOB, SCOPE)")
     parser.add_argument("--tonight", action="store_true", help="for one night only (a shutdown): the message says that "
                         "it is over when Nexus next starts, and the morning says so too")
-    parser.add_argument("to", nargs="?", help="Aria, Banshee, Gwyn, Dushich, Lynx, Argus, or Iris")
+    parser.add_argument("to", nargs="?", help="Aria, Banshee, Gwyn, Dushich, Lynx, Argus, Iris, Rose (Chiron letter), or Rose on Syra (inbox)")
     parser.add_argument("message", nargs="*", help="the message ('-' or nothing: read stdin)")
     args = parser.parse_args(argv)
     if args.argus_job:

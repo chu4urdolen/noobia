@@ -666,6 +666,106 @@ class OnlyForTonight(unittest.TestCase):
         self.assertLess(ft.nexus_started(), time.time())
 
 
+class SyraInbox(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.machine = {"online": True, "inbox": True}
+        for change in (patch.object(ft, "TALK_DB", self.root / "talk.db"),
+                       patch.object(ft, "STATE_DIR", self.root),
+                       patch.object(ft, "read_presence", return_value={"machines": {"syra": self.machine}}),
+                       patch.dict(os.environ, FORGE_TALK_OUTBOX=str(self.root / "remote"))):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def test_long_message_and_lost_receipt_with_real_offline_mailbox(self):
+        import subprocess
+        inbox = Path(__file__).resolve().parents[2] / "rose/forge_talk/forge_inbox.py"
+        body = "[To Rose] " + "🌹 '$(echo)'\n" * 3000
+        requests = []
+
+        def local(argv, timeout, input):
+            self.assertEqual(argv, ft.syra_ssh("/usr/bin/python3 /noobia/rose_tools/forge_talk/forge_inbox.py put"))
+            requests.append(json.loads(input))
+            run = subprocess.run([sys.executable, str(inbox), "put"], input=input, text=True, capture_output=True,
+                                 timeout=timeout, env={**os.environ, "XDG_STATE_HOME": str(self.root)})
+            self.assertEqual(run.returncode, 0)
+            receipt = json.loads(run.stdout)
+            self.assertEqual(receipt["new"], len(requests) == 1)
+            self.assertGreater(receipt["parts"], 1)
+            if len(requests) == 1:
+                raise subprocess.TimeoutExpired(argv, timeout)
+            return run
+
+        with patch.object(ft, "_run", side_effect=local), patch.object(ft, "_maybe_speak_argus") as voice:
+            first = ft.say("Argus", "Syra", body)
+            self.assertEqual(first["status"], "syra-pending")
+            second = ft.say("Gwyn", "Rose on Syra", "second")
+            self.assertEqual(second["status"], "syra-pending")
+            self.assertEqual(len(requests), 1)
+            service = ps.Service()
+            service.machines["syra"] = self.machine
+            with patch.object(ft, "collect_outbox", return_value=[]):
+                service.outbox(ft.ROSE_OUTBOX)
+            voice.assert_not_called()
+        self.assertEqual(requests, [{"source": "Argus", "id": f"forge-{first['id']}", "text": body}] * 2)
+        with ft.db() as conn:
+            states = conn.execute("SELECT status FROM messages ORDER BY id").fetchall()
+        self.assertEqual(states, [("delivered",), ("syra-pending",)])
+        self.assertNotIn("rose", ft.NOOBS)
+
+    def test_only_a_matching_receipt_confirms_delivery(self):
+        with patch.object(ft, "_run") as run:
+            self.machine.clear()
+            result = ft.say("Gwyn", " ROSE ON SYRA ", "one")
+            run.assert_not_called()
+            self.assertEqual(result["to"], "Rose on Syra")
+            self.assertIn("Nexus", result["detail"])
+            key = f"forge-{result['id']}"
+            good = {"ok": True, "id": key, "parts": 1, "new": True}
+            run.return_value.returncode = 0
+            for bad in ("garbage", "[]", json.dumps(dict(good, id="other")), json.dumps(dict(good, ok=False)),
+                        json.dumps(dict(good, parts=True)), json.dumps(dict(good, parts=0))):
+                run.return_value.stdout = bad
+                ft.deliver_syra_mail()
+                with ft.db() as conn:
+                    self.assertEqual(conn.execute("SELECT status FROM messages").fetchone()[0], "syra-pending")
+            run.return_value.stdout = json.dumps(good)
+            ft.deliver_syra_mail()
+            ft.deliver_syra_mail()
+            self.assertEqual(run.call_count, 7)
+
+    def test_direct_receipt_and_refusal_of_self_mail(self):
+        def answer(argv, timeout, input):
+            return MagicMock(returncode=0, stdout=json.dumps({"ok": True, "id": json.loads(input)["id"],
+                                                             "parts": 1, "new": True}))
+        with patch.object(ft, "_run", side_effect=answer) as run:
+            result = ft.say("Gwyn", "Syra", "hello")
+            self.assertEqual(result["status"], "delivered")
+            self.assertIn("Rose on Syra", result["detail"])
+            for sender, words in (("Rose", "hi"), ("Gwyn", " "), ("two\nnames", "hi")):
+                with self.assertRaises(ValueError):
+                    ft.say(sender, "Syra", words)
+            self.assertEqual(run.call_count, 1)
+
+    def test_remote_alias_is_only_for_direct_mail(self):
+        result = forge_outbox.say("Syra", "hello")
+        self.assertEqual(result["to"], "Rose on Syra")
+        self.assertIn("inbox", result["note"])
+        self.assertIsNone(forge_outbox.target_name("syra"))
+        self.assertIsNone(forge_outbox.target_name("Rose on Syra"))
+        self.assertEqual(forge_outbox.say("Syra", "news", "broadcast")["to"], "*")
+
+    def test_service_sees_the_mailbox_separately_from_boot(self):
+        boot = "ab12cd34-0000-4000-8000-0123456789ab"
+        with patch.object(ps.subprocess, "run") as probe:
+            probe.return_value.stdout = boot + "\n"
+            self.assertFalse(ps.syra_presence()["inbox"])
+            probe.return_value.stdout += "inbox\n"
+            self.assertTrue(ps.syra_presence()["inbox"])
+
+
 class Outbox(unittest.TestCase):
     """The device tool and Nexus's collector, with the 'remote' scripts run locally."""
 
@@ -947,7 +1047,8 @@ class IrisRouteAndConsent(unittest.TestCase):
     def test_a_letter_to_rose_waits_for_tom(self):
         import rose_post
         with tempfile.TemporaryDirectory() as td, mock.patch.object(rose_post, "DB", Path(td) / "l.db"):
-            ft.say("Gwyn", "Rose", "Dear Rose,\n\none")
+            letter = ft.say("Gwyn", "Rose", "Dear Rose,\n\none")
+            self.assertIn("Chiron", letter["detail"])
             ft.say("Lynx", "Gwyn", "[To Rose] Dear Rose, two")
             self.assertEqual([(x["sender"], x["body"]) for x in rose_post.listing()["waiting"]],
                              [("Gwyn", "Dear Rose,\n\none"), ("Lynx", "Dear Rose, two")])

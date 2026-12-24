@@ -43,9 +43,12 @@ RESUME_MAX_AGE_S = 120.0
 # outside ft.NOOBS. Her outgoing mailbox is separate from an open chat.
 def syra_presence() -> dict:
     try:
-        run = subprocess.run(ft.syra_ssh("cat /proc/sys/kernel/random/boot_id"),
+        run = subprocess.run(ft.syra_ssh("cat /proc/sys/kernel/random/boot_id && "
+                                         f"if test -f {ft.SYRA_PUT}; then echo inbox; fi"),
                              capture_output=True, text=True, timeout=8, check=True)
-        return {"online": True, "boot_id": str(uuid.UUID(run.stdout.strip())), "checked_at": time.time()}
+        boot, *flags = run.stdout.strip().splitlines()
+        return {"online": True, "boot_id": str(uuid.UUID(boot)), "checked_at": time.time(),
+                "inbox": flags == ["inbox"]}
     except (OSError, ValueError, subprocess.SubprocessError):
         return {"online": None, "checked_at": time.time()}
 
@@ -184,6 +187,11 @@ class Service:
                 print(f"{noob.name} outbox {result['id']}: {result.get('status')} -> {result.get('to')}", flush=True)
         except Exception as exc:
             print(f"{noob.name} outbox: {exc}", file=sys.stderr, flush=True)
+        if noob == ft.ROSE_OUTBOX and machine.get("inbox"):
+            try:
+                ft.deliver_syra_mail()
+            except Exception as exc:
+                print(f"Syra inbox: {type(exc).__name__}", file=sys.stderr, flush=True)
         if noob.key == "iris":
             try:
                 for msg_id in ft.collect_iris_replies():

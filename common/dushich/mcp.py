@@ -66,7 +66,7 @@ def tools(name: str) -> list[dict]:
         {"name": "dushich_explore_wait", "description": "Wait up to 50 seconds more for a dushich_explore job and return its answer when finished.", "inputSchema": ID_ONLY},
         {"name": "forge_say", "description": f"Send a one-way message into another Noob's open conversation (Aria, Banshee, Gwyn, Dushich, Lynx, Argus). It arrives on the same channel as Noob's own words, as '{name}: <message>'. No reply comes back to you. Fails if that Noob is offline or has no open conversation; if Noob is typing in that terminal, it waits in a queue and is typed in when the input box is free.",
          "inputSchema": {"type": "object", "properties": {
-             "to": {"type": "string", "description": "who the message is for (mode 'direct' only)"},
+             "to": {"type": "string", "description": "Direct recipient. Rose is a letter to Rose at Chiron. Rose on Syra (alias Syra) is a quiet inbox she receives on her next turn."},
              "message": TEXT,
              "mode": {"type": "string", "enum": ["direct", "broadcast", "council"],
                       "description": "direct (default): one Noob; broadcast: everyone with an open conversation; council: every member of the open Council of Noobia (speak only to disagree or add something; silence means agreement). Only Argus opens a Council."}},
@@ -377,18 +377,22 @@ class Aria:
 
 
 def forge(backend, name: str, args: dict) -> str:
+    body = None
     if name == "forge_who":
         command = [sys.executable, str(FORGE_WHO)]
     else:
         mode = args.get("mode") or "direct"
         if mode == "direct":
-            command = [sys.executable, str(FORGE_SAY), "--from", backend.name, text(args, "to", 40), text(args, "message", 16000)]
+            command = [sys.executable, str(FORGE_SAY), "--from", backend.name, text(args, "to", 40), "-"]
         elif mode in ("broadcast", "council"):
             command = [sys.executable, str(FORGE_SAY), "--from", backend.name,
-                       "--all" if mode == "broadcast" else "--council", text(args, "message", 16000)]
+                       "--all" if mode == "broadcast" else "--council", "-"]
         else:
             raise ValueError("mode must be direct, broadcast, or council")
-    done = subprocess.run(command, capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+        body = args.get("message")
+        if not isinstance(body, str) or not body.strip():
+            raise ValueError("message must contain text")
+    done = subprocess.run(command, capture_output=True, text=True, timeout=90, input=body or "")
     out = (done.stdout or done.stderr).strip()
     if done.returncode:
         raise ValueError(out or f"forge talk failed (exit {done.returncode})")

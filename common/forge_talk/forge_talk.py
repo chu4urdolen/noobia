@@ -195,13 +195,17 @@ def lynx_ssh(command: str) -> list[str]:
     return argv
 
 
-# Sender only. Registering her in NOOBS would also probe a conversation on
+# Keep both mailboxes outside NOOBS. Membership would probe a conversation on
 # Syra and change who can receive messages and take a Council seat.
 ROSE_OUTBOX = Noob("rose", "Rose", "syra")
 
 
+SYRA_INBOX = "Rose on Syra"
+SYRA_PUT = "/noobia/rose_tools/forge_talk/forge_inbox.py"
+
+
 def syra_ssh(command: str) -> list[str]:
-    """Boot checks and the outgoing Forge mailbox. Rose's letters take their own route."""
+    """Boot checks and both Forge mailboxes. Rose's letters take their own route."""
     return ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5",
             "rose", 'test "$(hostname)" = syra && ' + command]
 
@@ -908,7 +912,7 @@ def end_the_night(say_fn=None, started: float | None = None) -> list[str]:
                                                    "AND instr(text, 'The night is over') > 0 GROUP BY target")}
     told_at, done = dict(told), []
     for target, at, held in rows:
-        if held or not find(target).remote or told_at.get(target, "") >= at:
+        if target == SYRA_INBOX or held or not find(target).remote or told_at.get(target, "") >= at:
             continue
         say_fn("Nexus", target, "The night is over: Nexus has started again. The shutdown messages from before are "
                "finished; there is nothing to do or to answer for them. Good morning.")
@@ -1024,19 +1028,61 @@ def choose_letters(noob: Noob, words: str) -> dict:
     return {"ok": ok, "id": None, "to": noob.name, "conversation_id": None, "status": "done" if ok else "refused", "detail": answer}
 
 
+def deliver_syra_mail(expected: int | None = None) -> None:
+    """Hand off the oldest letter. A lost receipt leaves the same id at the head of the queue."""
+    with _target_lock("syra"), db() as conn:
+        row = conn.execute("SELECT id, sender, text FROM messages WHERE status = 'syra-pending' "
+                           "AND target = ? ORDER BY id LIMIT 1", (SYRA_INBOX,)).fetchone()
+        if not row or (expected is not None and row[0] != expected):
+            return
+        msg_id, sender, message = row
+        key = f"forge-{msg_id}"
+        payload = json.dumps({"source": sender, "id": key, "text": message})
+        try:
+            run = _run(syra_ssh(f"/usr/bin/python3 {SYRA_PUT} put"), timeout=20, input=payload)
+            if run.returncode:
+                return
+            receipt = json.loads(run.stdout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return
+        if not isinstance(receipt, dict) or receipt.get("ok") is not True or receipt.get("id") != key:
+            return
+        parts = receipt.get("parts")
+        if type(parts) is not int or parts < 1 or type(receipt.get("new")) is not bool:
+            return
+        detail = f"Stored in Rose on Syra's Forge inbox ({parts} {'part' if parts == 1 else 'parts'}). Reading is up to Rose."
+        conn.execute("UPDATE messages SET status = 'delivered', detail = ? WHERE id = ?", (detail, msg_id))
+
+
+def say_syra(sender: str, message: str) -> dict:
+    if sender.lower() in ("rose", "syra", "rose on syra"):
+        raise ValueError("that is you: Forge talk sends to another Noob")
+    pending = "Kept on Nexus for Rose on Syra until her Forge inbox confirms storage."
+    msg_id = log_message(sender, SYRA_INBOX, None, "syra-inbox", "syra-pending", pending, message)
+    # Only attempt a direct handoff after presence has seen the mailbox on Syra.
+    machine = (read_presence() or {}).get("machines", {}).get("syra", {})
+    if machine.get("inbox") is True:
+        deliver_syra_mail(msg_id)
+    with db() as conn:
+        status, detail = conn.execute("SELECT status, detail FROM messages WHERE id = ?", (msg_id,)).fetchone()
+    return {"ok": True, "id": msg_id, "to": SYRA_INBOX, "conversation_id": None,
+            "route": "syra-inbox", "status": status, "detail": detail}
+
+
 def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bool = True, hold: bool = True) -> dict:
     """Send one message into `target`'s open conversation. Raises with a clear reason if it cannot.
 
     relayed: not a move in the poem relay. aloud: False for a copy whose words Argus has already been heard saying."""
+    syra = (target or "").strip().lower() in ("syra", "rose on syra")
     own_letters = re.match(r"\s*\[my letters\][ \t:]*", message or "", re.I)
-    if own_letters and not relayed:                    # through Chiron or through Tom: common/portal, own_choice
+    if own_letters and not relayed and not syra:                    # through Chiron or through Tom: common/portal, own_choice
         return choose_letters(find(sender), message[own_letters.end():])
     to_rose = re.match(r"\[to rose\][ \t:]*", message or "", re.I)
-    if (to_rose or (target or "").strip().lower() == "rose") and not relayed:     # letters wait for Tom: common/rose_post
+    if not syra and not relayed and (to_rose or (target or "").strip().lower() == "rose"):
         sys.path.insert(0, str(HERE.parent / "rose_post"))
         import rose_post
-        return rose_post.to_rose(find(sender).name, message[to_rose.end():] if to_rose else message)
-    noob = find(target)
+        result = rose_post.to_rose(find(sender).name, message[to_rose.end():] if to_rose else message)
+        return {**result, "detail": "Rose at Chiron (letter). " + result["detail"]}
     sender_noob = None
     try:
         sender_noob = find(sender)
@@ -1045,6 +1091,11 @@ def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bo
     sender_name = sender_noob.name if sender_noob else sender.strip()
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9 _-]{0,31}", sender_name or ""):
         raise ValueError("sender must be a plain name")
+    if syra:
+        if not (message or "").strip():
+            raise ValueError("empty message")
+        return say_syra(sender_name, message)
+    noob = find(target)
     if sender_noob and sender_noob.key == noob.key:
         raise ValueError("that is you: Forge talk sends to another Noob")
     message = (message or "").replace("\r\n", "\n").replace("\r", "\n").strip()

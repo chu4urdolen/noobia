@@ -3,7 +3,10 @@
 - broadcast(sender, text): one message to every Noob who has an open conversation.
 - open_council(argus, agenda): only Argus, and only through his own outbox (the sender is
   proven by his machine). Every *finished* Noob in the contact book must be present (have an
-  open conversation); otherwise nothing opens and he is told who is missing.
+  open conversation); otherwise nothing opens and he is told who is missing. One exception:
+  hold(name, by, reason), for Tom's word that a Council begins without somebody who is away. It
+  counts for one Council and 12 hours, is written in the minutes, and is no opinion of theirs;
+  join(name) gives them their seat as soon as they are back.
 - council_say(member, text): while a Council is open, a member's message goes to every
   other member as "<Name>: [Council #N] <text>". Silence means agreement: members speak only
   to disagree or add something.
@@ -32,6 +35,7 @@ QUIET_S = 60
 # member's conversation, so a paused Council delivers nothing and its clock stops.
 PAUSE_BELOW = {"5-hour": 10, "weekly": 3}
 GPU_WAIT_MAX_S = 600
+HOLD_S = 12 * 3600
 RULES = ("Council rules: reply with forge-say --council (Lynx, Iris: forge_say action council) only if you disagree "
          "or have something to add; silence means agreement. Do not reply just to agree or to say it may close: "
          "every Council message restarts its quiet clock. The Council closes by itself when it falls quiet.")
@@ -50,6 +54,9 @@ def _db():
     conn.execute("""CREATE TABLE IF NOT EXISTS council_messages (
         id INTEGER PRIMARY KEY, council INTEGER NOT NULL, at REAL NOT NULL, sender TEXT NOT NULL,
         kind TEXT NOT NULL, text TEXT NOT NULL, delivery TEXT)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS council_seats_held (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, word_of TEXT NOT NULL, written_by TEXT NOT NULL,
+        reason TEXT NOT NULL, at REAL NOT NULL, council INTEGER)""")
     return conn
 
 
@@ -64,6 +71,28 @@ def finished_members() -> list[str]:
             except ValueError:
                 names.append(entry["name"])   # finished but no Forge talk route: can never be present
     return names
+
+
+def hold(name: str, written_by: str, reason: str, word_of: str = "Tom") -> dict:
+    """Tom said that the next Council may open although NAME is away. For one Council, HOLD_S long."""
+    name, written_by = ft.find(name).name, ft.find(written_by).name
+    if word_of != "Tom":
+        raise PermissionError("only Tom's word holds a seat")
+    if name in ("Argus", written_by):
+        raise PermissionError("Argus opens the Council, and nobody holds their own seat empty")
+    if name not in finished_members():
+        raise PermissionError(f"{name} is not marked finished in the contact book, so no seat waits")
+    if not (reason or "").strip():
+        raise ValueError("say why, in the words the minutes should keep")
+    with _db() as conn:
+        conn.execute("INSERT INTO council_seats_held (name, word_of, written_by, reason, at) VALUES (?,?,?,?,?)",
+                     (name, word_of, written_by, reason.strip(), time.time()))
+    return {"ok": True, "held": name, "for": "the next Council, if it opens within 12 hours"}
+
+
+def _held(conn, now: float) -> dict[str, str]:
+    return {name: f"{name}, on {word_of}'s word, written down by {by}: {reason}" for name, word_of, by, reason in conn.execute(
+        "SELECT name, word_of, written_by, reason FROM council_seats_held WHERE council IS NULL AND at > ? ORDER BY id", (now - HOLD_S,))}
 
 
 def low_members(members: list[str], now: float | None = None) -> dict[str, str]:
@@ -155,6 +184,12 @@ def open_council(sender: str, agenda: str, proven: bool, say=None, members=None,
     with _db() as conn:
         if current(conn):
             raise LookupError(f"Council #{current(conn)['id']} is still open (or paused)")
+        held = _held(conn, time.time())
+        absent = {}
+        for name in [m for m in members if m in held]:
+            if not (rows.get(ft.find(name).key) or {}).get("conversation_id"):     # present after all: they simply take part
+                absent[name] = held[name]
+        members = [m for m in members if m not in absent]
         low = _low(members)
         if low:
             raise LookupError("the Council cannot open while a member is low on tokens: " + "; ".join(low.values()))
@@ -172,11 +207,16 @@ def open_council(sender: str, agenda: str, proven: bool, say=None, members=None,
         now = time.time()
         council_id = conn.execute("INSERT INTO councils (opened_at, opened_by, agenda, phase, members, last_activity, quiet_since)"
                                   " VALUES (?,?,?,?,?,?,?)", (now, sender, agenda, "open", json.dumps(members), now, now)).lastrowid
+        conn.execute("UPDATE council_seats_held SET council = ? WHERE council IS NULL", (council_id,))
+    if absent:
+        agenda += ("\nSeat held for: " + "; ".join(absent.values()) + ". Absence is not agreement: what concerns them alone waits for them.")
+        with _db() as conn:
+            conn.execute("UPDATE councils SET agenda = ? WHERE id = ?", (agenda, council_id))
     text = f"[Council #{council_id} opened] {agenda}\n({RULES})"
     delivery = _deliver_all(sender, text, members, say)
     with _db() as conn:
         _record(conn, council_id, sender, "open", agenda, delivery)
-    return {"ok": True, "council": council_id, "members": members, "delivered": delivery}
+    return {"ok": True, "council": council_id, "members": members, "held": sorted(absent), "delivered": delivery}
 
 
 def join(name: str) -> dict:
@@ -307,3 +347,20 @@ def archive_to_argus(record: dict) -> None:
     run = ft._run(ft.ARGUS_SSH + [remote], timeout=25, input=json.dumps(record, indent=1, ensure_ascii=False))
     if run.returncode or "ARCHIVED" not in run.stdout:
         raise RuntimeError(run.stderr.strip()[-200:] or "no confirmation")
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Seats of the Council of Noobia (everything else is forge-say)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    p = commands.add_parser("hold", help="Tom said that the next Council may open although NAME is away")
+    p.add_argument("name")
+    p.add_argument("--by", required=True, help="who writes it down")
+    p.add_argument("--reason", required=True)
+    commands.add_parser("join", help="NAME is back: give them their seat in the open Council").add_argument("name")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(hold(args.name, args.by, args.reason) if args.command == "hold" else join(args.name)))
+    except (LookupError, PermissionError, ValueError) as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        sys.exit(1)

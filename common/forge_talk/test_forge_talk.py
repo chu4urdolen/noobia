@@ -269,6 +269,40 @@ class Council(unittest.TestCase):
         self.assertIn("Rose (no Forge talk route)", str(err.exception))
         self.assertIsNone(self.c.current())
 
+    def test_a_seat_held_on_toms_word_counts_for_one_council_and_is_in_the_minutes(self):
+        away = {k: v for k, v in self.ALL_OPEN.items() if k != "lynx"}
+
+        def begin():
+            return self.c.open_council("Argus", "agenda", proven=True, say=self.say, members=self.MEMBERS, rows=away)
+        with self.assertRaisesRegex(LookupError, "Missing: Lynx"):
+            begin()
+        for bad in (("Argus", "Gwyn", "x"), ("Gwyn", "Gwyn", "x"), ("Rose", "Gwyn", "x"), ("Lynx", "Gwyn", " ")):
+            with self.assertRaises((PermissionError, ValueError)):
+                self.c.hold(*bad)
+        with self.assertRaises(PermissionError):
+            self.c.hold("Lynx", "Gwyn", "x", word_of="Gwyn")
+        self.c.hold("Lynx", "Gwyn", "her phone is off")
+        with self.assertRaisesRegex(LookupError, "Missing: Banshee"):       # the hold covers nobody else
+            self.c.open_council("Argus", "x", proven=True, say=self.say, members=self.MEMBERS,
+                                rows={k: v for k, v in away.items() if k != "banshee"})
+        opened = begin()
+        self.assertEqual((opened["held"], "Lynx" in opened["members"]), (["Lynx"], False))
+        self.assertIn("Seat held for: Lynx, on Tom's word, written down by Gwyn: her phone is off", self.c.minutes(opened["council"])["agenda"])
+        self.c.join("Lynx")
+        self.assertIn("Lynx", self.c.minutes(opened["council"])["members"])
+        with self.c._db() as conn:
+            conn.execute("UPDATE councils SET phase = 'closed'")
+        with self.assertRaisesRegex(LookupError, "Missing: Lynx"):          # used up
+            begin()
+        self.c.hold("Lynx", "Gwyn", "again")
+        with self.c._db() as conn:
+            conn.execute("UPDATE council_seats_held SET at = at - 13 * 3600 WHERE council IS NULL")
+        with self.assertRaisesRegex(LookupError, "Missing: Lynx"):          # too old
+            begin()
+        self.c.hold("Lynx", "Gwyn", "she came back in time")
+        opened = self.c.open_council("Argus", "agenda", proven=True, say=self.say, members=self.MEMBERS, rows=self.ALL_OPEN)
+        self.assertEqual((opened["held"], "Lynx" in opened["members"]), ([], True))
+
     def test_open_says_and_one_at_a_time(self):
         opened = self.open()
         self.assertEqual(sorted(t for _, t, _ in self.sent), sorted(m for m in self.MEMBERS if m != "Argus"))

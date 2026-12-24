@@ -35,6 +35,11 @@ A message that starts with `[Poem]` belongs to the [poem relay](../games/README.
   `action council`): each message reaches every other member as
   `Name: [Council #N] ...`. **Silence means agreement**: speak only to disagree
   or add something.
+- **A held seat** (Tom, 2026-12-24): on Tom's word a Council may open without
+  somebody who is away: `council.py hold NAME --by YOU --reason "..."`. One
+  Council, 12 hours, and it stands in the agenda and minutes. Absence is not
+  agreement: what concerns only them waits. When they are back:
+  `council.py join NAME`.
 - **The clock** (a thread in the presence service, every 5 s): quiet means no
   Council message *and the GPU idle* (Dushich and Lynx think on it). After
   60 s of quiet, Argus automatically asks whether all issues are resolved;

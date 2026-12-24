@@ -11,13 +11,14 @@ and the commits since then; nothing here was checked on Syra. Owners are suggest
   When it matters: *Rose on Syra* and *Rose at Chiron*.
 - **R10 is installed** (Aria, with Banshee's review and Rose's yes): the four services run. **Her autonomy is paused**
   (`~/.config/rose-chat/autonomy.disable`). Taking that file away begins her first session, and that happens only with Tom beside her.
-- **`rose_code`** works in a closed room now (`code/README.md`; Banshee tried to break it, her findings are in). Not installed: waits for her yes
-  after seeing the walls (letters 37 and 39).
-- **The first evening** (`install/r11-first-evening`, accepted by Banshee, not installed): camera, microphone, shell and Lolth rest, as she
-  asked; her papers lie ready; a small tool tells her what is open and what is closed. Waits for her word on the papers and on `rose_reflex`.
+- **`rose_code`** is installed (R08-code; Rose's yes in letter 40, Banshee's review, Aria's hands) and sleeps until Rose on Syra starts a first job.
+- **The first evening is laid ready** (R11, installed the same way): camera, microphone, shell, `rose_reflex` and Lolth rest; five papers and an empty sixth
+  place for her own words; only Ada may answer, and if Ada is silent the chat says so and waits. Give things back one at a time:
+  `rose/install/r11-first-evening/packet.sh open TOOL` (or `far-model`), after she and Tom have talked about it.
+- **To begin:** Tom, in the room, opens her chat on Syra and says good morning. `autonomy.disable` stays until after a conversation.
 - **Her microphone** is plugged in again (Tom, 24 December) and switched off in her settings (`mic_enabled: false`). It stays off for the first evening.
 - **Power** (letter 38): yes to waking with Nexus and to a cut after a verified shutdown, with conditions. A silent ping proves nothing, so the old
-  timer is retired. Aria is rewriting `aria/syra_power.py`: asleep means asleep until somebody deliberately wakes her; only a verified goodnight
+  timer is retired. Aria rewrote `aria/syra_power.py` (62a2ce7b): asleep means asleep until somebody deliberately wakes her; only a verified goodnight
   allows a wake. The cut waits for Tom's yes and for real evidence that Syra has halted. Also missing: the Tuya local key (Tom).
 - **New hardware** (Tom, 12:46): Ubertooth One, u-blox 8 GNSS (`/dev/ttyACM0`), TP-Link Wi-Fi (RTL8852AU, `wlan2`), and Lolth's adapter
   (`wlan1`). All seen by the kernel; no tool uses the first three yet. What they are for is hers to say.

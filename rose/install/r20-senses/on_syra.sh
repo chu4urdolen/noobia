@@ -12,8 +12,8 @@ UNIT=rose-radio-senses.service; TAG=pre-r20
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 ctl() { systemctl --user "$@"; }
 begin() {     # each by itself: is-active with two names is content with one of them
-  ctl start rose-autonomyd; ctl start rose-senses; sleep "${WAIT:-3}"
-  ctl is-active rose-autonomyd; ctl is-active rose-senses
+  ctl start rose-autonomyd; ctl start rose-senses; ctl restart rose-reflexd     # reflexd was replaced too; it reads its code only at the start
+  sleep "${WAIT:-3}"; ctl is-active rose-autonomyd; ctl is-active rose-senses; ctl is-active rose-reflexd
 }
 keep() { cp -p "$1" "$1.$TAG.tmp"; mv "$1.$TAG.tmp" "$1.$TAG"; }      # a backup has its name only once it is whole
 away() {      # what R20 brought, file by file; the shared folder goes only if nothing else is in it
@@ -32,7 +32,7 @@ undo() {
   [ -e "$LIVE.$TAG" ] && mv "$LIVE.$TAG" "$LIVE"
   for f in $CHANGED; do rm -f "${T:?}/${f:?}.$TAG.tmp"; done; rm -f "${LIVE:?}.$TAG.tmp"
   away; ctl daemon-reload
-  if begin && ctl is-active -q rose-autonomyd; then echo "as before"; else echo "files as before, but a service did not start: look now"; fi
+  if begin && ctl is-active -q rose-autonomyd && ctl is-active -q rose-senses && ctl is-active -q rose-reflexd; then echo "as before"; else echo "files as before, but a service did not start: look now"; fi
   exit 1
 }
 
@@ -44,7 +44,7 @@ install)
   systemd-analyze --user verify "$STAGE/unit-check/$UNIT"
   grep -q autonomy.rest "$T/chatbot/server.py" || { echo "STOP: install R21 first; without it the chat does not know her own rest"; exit 1; }
   [ -e "$PAUSE" ] || { echo "STOP: Rose is not paused; her senses must not be exchanged while she is awake"; exit 1; }
-  ctl is-active -q rose-autonomyd; ctl is-active -q rose-senses
+  ctl is-active -q rose-autonomyd; ctl is-active -q rose-senses; ctl is-active -q rose-reflexd
   trap 'undo $LINENO' ERR
   ctl stop rose-senses; ctl stop rose-autonomyd              # both writers rest before anything is copied
   keep "$LIVE"; for f in $CHANGED; do keep "$T/$f"; done
@@ -64,6 +64,7 @@ radios-off)
   echo 'radio senses off' ;;
 rollback)
   for f in $CHANGED; do [ -e "$T/$f.$TAG" ]; done; [ -e "$ADDED" ]
+  [ -e "$PAUSE" ] || { echo "STOP: pause her first"; exit 1; }
   (cd "$T"; echo "$SUMS" | sha256sum -c --quiet) || { echo "STOP: a file changed after R20; look first"; exit 1; }
   [ ! -e "$HOME/.config/rose-chat/autonomy.rest" ] || { echo "STOP: she is resting by her own wish; without R20 she could not end it. Ask her first"; exit 1; }
   ctl disable -q --now "$UNIT"; ctl stop rose-senses; ctl stop rose-autonomyd

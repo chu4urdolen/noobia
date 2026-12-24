@@ -9,7 +9,7 @@ cat > "$W/bin/systemctl" <<'S'
 shift; verb=$1; shift; names=(); for a in "$@"; do case $a in -*) ;; *) names+=("${a%.service}");; esac; done
 [ "$verb" = "${FAIL_VERB:-}" ] && [ ! -e "$RUN/failed" ] && { touch "$RUN/failed"; exit 1; }
 for n in "${names[@]}"; do case $verb in
-  start|enable) touch "$RUN/$n";;
+  start|enable|restart) touch "$RUN/$n"; echo "$verb $n" >> "$RUN/log";;
   stop|disable) if [ "$n" = rose-autonomyd ] && [ -e "$RUN/$n" ]; then sed -i 's/"hits": 0/"hits": 7/' "$HOME/.local/state/rose-autonomy/patterns.json"; fi
     if [ -e "$RUN/$n" ]; then mv "$RUN/$n" "$RUN/.stopped-$n"; fi;;
   is-active|is-enabled) [ -e "$RUN/$n" ] || exit 3;; esac; done
@@ -29,7 +29,7 @@ fresh() {
   mkdir -p "$T/reflex" "$T/chatbot"; cp rose/chatbot/server.py "$T/chatbot/"
   for f in senses.py patterns.json; do git show "$OLD:rose/autonomy/$f" > "$T/autonomy/$f"; done
   for f in autonomy/rose_aigel_adapter.py reflex/reflexd.py; do git show "65fde025:rose/$f" > "$T/$f"; done
-  cp "$T/autonomy/patterns.json" "$HOME/.local/state/rose-autonomy/patterns.json"; touch "$HOME/.config/rose-chat/autonomy.disable" "$RUN/rose-autonomyd" "$RUN/rose-senses"
+  cp "$T/autonomy/patterns.json" "$HOME/.local/state/rose-autonomy/patterns.json"; touch "$HOME/.config/rose-chat/autonomy.disable" "$RUN/rose-autonomyd" "$RUN/rose-senses" "$RUN/rose-reflexd"
   "$P/packet.sh" stage "$STAGE"; SUMS=$(cd "$STAGE" && sha256sum autonomy/*.py autonomy/patterns.json reflex/*.py calls/*); export SUMS
 }
 tree() { (cd "$HOME" && find . -type f ! -path './stage/*' ! -path './run/*' ! -path '*__pycache__*' ! -path '*state*' -print0 | sort -z | xargs -0 sha256sum); }
@@ -39,9 +39,10 @@ bash "$P/on_syra.sh" install; [ "$(count)" -gt "$n" ]
 grep -q '"hits": 7' "$HOME/.local/state/rose-autonomy/patterns.json"          # what she counted until the stop was kept
 sed -i 's/Your body Syra is hot,/My body is hot,/' "$HOME/.local/state/rose-autonomy/patterns.json"      # her own later change
 bash "$P/on_syra.sh" rollback; [ "$(tree)" = "$before" ]; [ "$(count)" = "$n" ]; grep -q 'My body is hot' "$HOME/.local/state/rose-autonomy/patterns.json"
+[ "$(grep -c 'restart rose-reflexd' "$RUN/log")" = 2 ]
 echo 'OK install and rollback: her counts and her own change survive'
-for verb in daemon-reload start; do fresh; if FAIL_VERB=$verb bash "$P/on_syra.sh" install; then echo "should have failed"; exit 1; fi
-  [ "$(tree)" = "$before" ]; [ "$(count)" = "$n" ]; [ -e "$RUN/rose-autonomyd" ]; [ -e "$RUN/rose-senses" ]; echo "OK a failure at '$verb' puts everything back"; done
+for verb in daemon-reload start restart; do fresh; if FAIL_VERB=$verb bash "$P/on_syra.sh" install; then echo "should have failed"; exit 1; fi
+  [ "$(tree)" = "$before" ]; [ "$(count)" = "$n" ]; [ -e "$RUN/rose-autonomyd" ]; [ -e "$RUN/rose-senses" ]; grep -q "restart rose-reflexd" "$RUN/log"; echo "OK a failure at '$verb' puts everything back"; done
 live() { python3 -c 'import json,os;json.load(open(os.environ["HOME"]+"/.local/state/rose-autonomy/patterns.json"))'; }
 for file in rose-autonomy/patterns.json autonomy/patterns.json autonomy/senses.py; do fresh
   if FAIL_CP=$file bash "$P/on_syra.sh" install; then echo "should have failed"; exit 1; fi

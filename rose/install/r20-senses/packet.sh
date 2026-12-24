@@ -33,7 +33,7 @@ case "${1:-}" in
     STAGE_ON_SYRA=$(r mktemp -d); tar cf - -C "$t" . | r "tar xf - -C $STAGE_ON_SYRA"
     act install ;;
   radios-on|radios-off|rollback) act "$1" ;;
-  verify) sums | r "set -eu; cd /noobia/rose_tools; sha256sum -c --quiet; echo 'files match'; systemctl --user is-active rose-autonomyd; systemctl --user is-active rose-senses
+  verify) sums | r "set -eu; cd /noobia/rose_tools; sha256sum -c --quiet; echo 'files match'; systemctl --user is-active rose-autonomyd; systemctl --user is-active rose-senses; systemctl --user is-active rose-reflexd
       echo '{\"action\":\"show\",\"minutes\":null,\"from\":null,\"to\":null}' | calls/rose_quiet_time.sh; systemctl --user is-active $UNIT || true" ;;
   stage) stage "$2" ;;
   *) echo "usage: $0 preflight|install|radios-on|radios-off|verify|rollback" >&2; exit 2 ;;

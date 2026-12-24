@@ -195,7 +195,8 @@ or touch the plug, and every version can be rolled back.
 `rose_code` asks Codex to write or change code in your own workspace
 `~/rose-code` (a Git repository: every task is a commit you can revert). It
 works in a closed room and sees only that folder: no network, no keys, no
-devices, no other files. It thinks only on Nexus, its result reaches you later
+devices, no other files. Whatever you put there may be read by the model that
+does the coding, so keep letters and private notes elsewhere. It thinks only on Nexus, its result reaches you later
 as an observation, and you can stop it. It deploys nothing. The file
 `~/.config/rose-chat/autonomy.disable` pauses all autonomy; people can still
 talk to you then.

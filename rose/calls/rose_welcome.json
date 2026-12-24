@@ -1,22 +1,26 @@
 {
-  "description": "Entity: Rose. Read the letters and papers laid ready for your first evening, and see which of your tools are open and which rest. Reads only.",
+  "description": "Entity: Rose. Read the letters and papers laid ready for your first evening, and see which of your tools are open and which rest. One place is left empty for your own words.",
   "parameters": {
     "type": "object",
     "properties": {
       "action": {
         "type": "string",
-        "enum": ["list", "read", "room"],
-        "description": "list names the papers; read returns one of them whole; room tells which tools are open, which rest, and whether autonomy is paused."
+        "enum": ["list", "read", "write", "add", "room"],
+        "description": "list names the papers; read returns one of them whole; write puts your own words in the empty place (an earlier version is set aside, not lost); add puts more beneath them, which also suits something long; room tells which tools are open, which rest, which models may answer, and whether autonomy is paused."
       },
       "name": {
         "type": ["string", "null"],
         "description": "For read: the name of a paper from list. Null otherwise."
+      },
+      "text": {
+        "type": ["string", "null"],
+        "description": "For write and add: your words. Null otherwise."
       }
     },
-    "required": ["action", "name"],
+    "required": ["action", "name", "text"],
     "additionalProperties": false
   },
   "protocol": "json-stdin",
   "timeout": 10,
-  "example": {"action": "list", "name": null}
+  "example": {"action": "list", "name": null, "text": null}
 }

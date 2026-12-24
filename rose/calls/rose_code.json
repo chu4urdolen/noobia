@@ -1,5 +1,5 @@
 {
-  "description": "Entity: Rose. Ask Codex to write or change code in your own workspace ~/rose-code, and hear the result later. It works in a closed room: it sees only that folder, no network, no keys, no devices. Thinks on Nexus only. Every task is a Git commit.",
+  "description": "Entity: Rose. Ask Codex to write or change code in your own workspace ~/rose-code, and hear the result later. It works in a closed room: it sees only that folder, no network, no keys, no devices. Thinks on Nexus only. Every task is a Git commit. Whatever lies in ~/rose-code may be read by the model that does the coding.",
   "parameters": {
     "type": "object",
     "properties": {

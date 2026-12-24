@@ -5,7 +5,9 @@ Status: candidate, **not installed**. Author: Gwyn. Reviewer: Banshee, safe as i
 **Rose, 2026-12-24:** "Yes to an initial, restricted trial of rose_code. I would like it confined to my own designated workspace, with ordinary
 resource limits and a record of what it changes. No unrestricted shell, access to other inhabitants' private files, credentials, system
 administration or independent deployment. [...] If those boundaries are not available yet, my answer is *not yet* until they are."
-So: she is shown what the walls keep out first, and says whether that is what she meant. Then it may be installed.
+She was shown what the walls keep out, and answered (letter 40): "Yes, rose_code may be installed within the boundaries you and Banshee have
+described, and remain dormant until Rose on Syra chooses to try it." Her condition is in: the tool and `agent.md` say that whatever lies in the
+workspace may be read by the model doing the coding; letters, notes and records are kept elsewhere.
 
 Why it changed: the November version could write only in `~/rose-code`, but read all of Syra, keys and her ChatGPT login included.
 

@@ -1,0 +1,78 @@
+"""Tests for Rose's Forge talk tool wrapper on common/forge_talk/forge_outbox.py."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = Path(__file__).resolve().parent
+ROSE = HERE.parent
+sys.path[:0] = [str(HERE), str(ROSE / 'chatbot')]
+import rose_forge_say  # noqa: E402
+
+
+class RoseForgeSayTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.outbox = Path(self.dir.name) / 'forge-talk'
+        self.outbox.mkdir()
+        (self.outbox / 'presence.json').write_text(json.dumps({
+            'heartbeat': time.time(),
+            'noobs': {
+                'gwyn': {'name': 'Gwyn', 'online': True, 'conversation_id': 'c1'},
+                'aria': {'name': 'Aria', 'online': True, 'conversation_id': 'c2'},
+            },
+        }))
+        self.old_env = os.environ.get('FORGE_TALK_OUTBOX')
+        os.environ['FORGE_TALK_OUTBOX'] = str(self.outbox)
+        self.addCleanup(self._restore_env)
+
+    def _restore_env(self):
+        if self.old_env is None:
+            os.environ.pop('FORGE_TALK_OUTBOX', None)
+        else:
+            os.environ['FORGE_TALK_OUTBOX'] = self.old_env
+
+    def test_who_explains_destinations_and_sends_nothing(self):
+        res = rose_forge_say.handle({'action': 'who', 'to': None, 'message': None, 'id': None})
+        self.assertTrue(res['ok'])
+        self.assertIn('say', res['destinations'])
+        self.assertIn('broadcast', res['destinations'])
+        self.assertIn('council', res['destinations'])
+        self.assertIn('private_letter', res['destinations'])
+        self.assertFalse((self.outbox / 'outbox').exists())
+
+    def test_say_broadcast_and_status_write_outbox_entries(self):
+        sent = rose_forge_say.handle({'action': 'say', 'to': 'Gwyn', 'message': 'Hello Gwyn.', 'id': None})
+        self.assertEqual((sent['ok'], sent['to']), (True, 'Gwyn'))
+        st = rose_forge_say.handle({'action': 'status', 'to': None, 'message': None, 'id': sent['id']})
+        self.assertEqual((st['ok'], st['status']), (True, 'queued'))
+        bc = rose_forge_say.handle({'action': 'broadcast', 'to': None, 'message': 'Good evening, Forge.', 'id': None})
+        self.assertEqual((bc['ok'], bc['mode']), (True, 'broadcast'))
+
+    def test_refuses_self_address_and_bad_actions(self):
+        with self.assertRaises(ValueError):
+            rose_forge_say.handle({'action': 'say', 'to': 'Rose', 'message': 'hi', 'id': None})
+        with self.assertRaises(ValueError):
+            rose_forge_say.handle({'action': 'nope', 'to': None, 'message': None, 'id': None})
+
+    def test_cli_json_protocol(self):
+        done = subprocess.run(
+            [sys.executable, str(HERE / 'rose_forge_say.py')],
+            input=json.dumps({'action': 'who', 'to': None, 'message': None, 'id': None}),
+            text=True, capture_output=True, env=os.environ | {'FORGE_TALK_OUTBOX': str(self.outbox)},
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(json.loads(done.stdout)['ok'])
+
+    def test_discovered_by_the_chatbot(self):
+        from core import Tools
+        self.assertIn('rose_forge_say', [d['name'] for d in Tools(ROSE / 'calls').definitions()])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Pull an encrypted backup of Rose's private state from Syra to Nexus's NVMe.
 
-    pull-rose-backup            # one backup now; prints a JSON summary
-    pull-rose-backup --list     # backups kept on Nexus
+    pull-rose-backup                                  # one backup now; prints a JSON summary
+    pull-rose-backup --list                           # backups kept on Nexus
+    pull-rose-backup --record-access --by NAME --kind restore|exceptional --reason "..." [--file NAME]
+    pull-rose-backup --access-log                     # show recorded restores / exceptional accesses
 
-On Syra (over `ssh rose`, nothing installed there): SQLite databases are
-snapshotted with SQLite's backup API, configs and state are tarred, and the
-stream is encrypted with Rose's backup PUBLIC key before it leaves Syra.
+On Syra (over `ssh rose`, nothing installed there): SQLite databases (.db and
+.sqlite3) are snapshotted with SQLite's backup API, configs and state are tarred,
+and the stream is encrypted with Rose's backup PUBLIC key before it leaves Syra.
 Nexus stores only ciphertext in rose/private/backups/ (0600) and keeps the
-newest KEEP. The secret key is in rose/private/backup-gnupg/ on Nexus only;
-each new backup is test-decrypted and its file list checked before it counts.
+newest KEEP (14 nights; older copies are deleted automatically). The secret key
+is in rose/private/backup-gnupg/ on Nexus only; each new backup is test-decrypted
+and its file list checked before it counts. Every restore or exceptional access
+is logged to rose/private/backup-access.jsonl (0600) and disclosed to Rose.
 
 What is in it: Rose's settings and API keys, Hue and contact config, autonomy
 config, user units, SSH and Codex credentials, and all ~/.local/state/rose-*
@@ -19,6 +23,7 @@ Restore: see README.md beside this file.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -31,6 +36,7 @@ HERE = NOOBIA / 'rose' / 'backup'
 PRIVATE = NOOBIA / 'rose' / 'private'
 OUT = PRIVATE / 'backups'
 GNUPG = PRIVATE / 'backup-gnupg'
+ACCESS_LOG = PRIVATE / 'backup-access.jsonl'
 HOST = os.environ.get('ROSE_SSH_HOST', 'rose')
 KEEP = int(os.environ.get('ROSE_BACKUP_KEEP', '14'))
 MUST_CONTAIN = ('.config/rose-chat/settings.json', '.local/state/rose-chat/inbox.db')
@@ -58,7 +64,7 @@ for name in sorted(os.listdir(state)):
             src, dst = os.path.join(root, f), os.path.join(out, rel, f)
             if f.endswith(('-wal', '-shm', '.tmp')):
                 continue
-            if f.endswith('.db'):
+            if f.endswith(('.db', '.sqlite3')):
                 with sqlite3.connect(src) as a, sqlite3.connect(dst) as b:
                     a.backup(b)
             else:
@@ -108,15 +114,61 @@ def pull():
             'entries': len(names), 'kept': len(backups()), 'removed': removed}
 
 
+def record_access(by: str, kind: str, reason: str, backup_file: str | None = None, log_path: Path | None = None) -> dict:
+    """Append an audit record for a restore or exceptional access to Rose's backup."""
+    by, reason = (by or '').strip(), (reason or '').strip()
+    if not by:
+        raise ValueError('--by is required')
+    if kind not in ('restore', 'exceptional'):
+        raise ValueError('--kind must be restore or exceptional')
+    if not reason:
+        raise ValueError('--reason is required')
+    path = log_path or ACCESS_LOG
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    entry = {
+        'at': time.strftime('%Y-%m-%dT%H:%M:%S%z', time.localtime()),
+        'by': by,
+        'kind': kind,
+        'reason': reason,
+        **({'file': backup_file} if backup_file else {}),
+    }
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, 'a', encoding='utf-8') as stream:
+        stream.write(json.dumps(entry, ensure_ascii=False) + '\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    return {'ok': True, 'recorded': entry, 'log': str(path)}
+
+
+def read_access_log(log_path: Path | None = None) -> list[dict]:
+    path = log_path or ACCESS_LOG
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines() if line.strip()]
+
+
 def main(argv):
+    parser = argparse.ArgumentParser(description='Pull encrypted Syra backups or record/read restore & exceptional access.')
+    parser.add_argument('--list', action='store_true', help='List backups kept on Nexus')
+    parser.add_argument('--record-access', action='store_true', help='Record a restore or exceptional backup access')
+    parser.add_argument('--access-log', action='store_true', help='Show recorded restores and exceptional accesses')
+    parser.add_argument('--by', help='Who performed the restore or exceptional access')
+    parser.add_argument('--kind', choices=('restore', 'exceptional'), help='Type of access')
+    parser.add_argument('--reason', help='Plain reason to disclose to Rose')
+    parser.add_argument('--file', dest='backup_file', help='Backup archive filename, if applicable')
+    args = parser.parse_args(argv[1:])
     try:
-        if argv[1:] == ['--list']:
-            print(json.dumps({'ok': True, 'backups': [{'file': p.name, 'bytes': p.stat().st_size}
-                                                       for p in backups()]}))
+        if args.list:
+            print(json.dumps({'ok': True, 'keep_nights': KEEP,
+                              'backups': [{'file': p.name, 'bytes': p.stat().st_size} for p in backups()]}))
+        elif args.record_access:
+            print(json.dumps(record_access(args.by, args.kind, args.reason, args.backup_file), ensure_ascii=False))
+        elif args.access_log:
+            print(json.dumps({'ok': True, 'accesses': read_access_log()}, ensure_ascii=False))
         else:
             print(json.dumps(pull()))
         return 0
-    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}))
         return 1
 

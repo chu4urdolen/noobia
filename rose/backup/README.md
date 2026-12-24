@@ -6,6 +6,8 @@ copies it, encrypted, to Nexus's NVMe.
 ```sh
 /noobia/rose/backup/pull-rose-backup          # one backup now -> JSON summary
 /noobia/rose/backup/pull-rose-backup --list
+/noobia/rose/backup/pull-rose-backup --record-access --by NAME --kind restore --reason "..." --file <name>
+/noobia/rose/backup/pull-rose-backup --access-log
 ```
 
 - Runs on Nexus as `aria`, over the existing `ssh rose`. Nothing is
@@ -15,8 +17,15 @@ copies it, encrypted, to Nexus's NVMe.
   key (`rose-backup-pub.asc`, fingerprint
   `F25B329948B6667BC7674D19F2CBABBD4CFED056`) before anything leaves Syra.
 - Nexus stores only ciphertext: `rose/private/backups/` (0700/0600, ignored
-  by Git), newest 14 kept. The **secret** key is only in
+  by Git), newest 14 nightly copies kept; after 14 nights the oldest copy is
+  deleted automatically. The **secret** key is only in
   `rose/private/backup-gnupg/` on Nexus (no passphrase; protect Nexus).
+- **Restore & exceptional access record** (Rose's boundary, 2026-12-24):
+  every restore or exceptional decryption must be recorded with
+  `pull-rose-backup --record-access --by NAME --kind restore|exceptional --reason "..."`
+  (stored in `rose/private/backup-access.jsonl`, 0600) and disclosed to Rose
+  afterwards. After any restore, start Syra with `autonomy.disable` set so
+  external actions remain off until checked.
 - Every backup is test-decrypted on Nexus and must contain Rose's settings
   and inbox, or it is discarded and the command fails.
 

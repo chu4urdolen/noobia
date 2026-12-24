@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Rose's Forge talk tool, built on the shared common/forge_talk/forge_outbox.py.
+
+Writes outgoing messages to Rose's outbox (~/.local/state/noobia/forge-talk/outbox).
+Nexus's forge-presence service collects the outbox over pinned SSH and delivers
+each message as Rose (sender proven by Syra; no key needed here).
+
+Nothing is sent automatically: Rose decides herself when to introduce herself.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import sys
+
+HERE = Path(__file__).resolve().parent
+NOOBIA = Path(os.environ.get('NOOBIA', '/noobia'))
+for candidate in (NOOBIA / 'common/forge_talk', HERE.parents[1] / 'common/forge_talk'):
+    if (candidate / 'forge_outbox.py').is_file():
+        sys.path.insert(0, str(candidate))
+        break
+import forge_outbox  # noqa: E402
+
+DESTINATION_GUIDE = {
+    'say': 'One-way message to ONE named Noob (Aria, Banshee, Gwyn, Dushich, Lynx, Argus, or Iris). Lands in their open conversation as "Rose: ..." (or held if away); logged in Nexus forge-talk.db.',
+    'broadcast': 'Speaks before the WHOLE Forge: goes at once to every Noob who has an open conversation.',
+    'council': 'Speaks in an open Council of Noobia: reaches every Council member and is kept in Argus\'s permanent minutes.',
+    'private_letter': 'To write or keep a private letter without sending it anywhere, use rose_letters instead.',
+}
+
+
+def handle(request: dict) -> dict:
+    if not isinstance(request, dict):
+        raise ValueError('expected a JSON object')
+    action = request.get('action')
+    if action == 'who':
+        res = forge_outbox.who()
+        return {'ok': True, **res, 'destinations': DESTINATION_GUIDE,
+                'note': 'Nothing was sent. You decide yourself when, or whether, to introduce yourself.'}
+    if action == 'status':
+        msg_id = request.get('id')
+        if not isinstance(msg_id, str) or not msg_id.strip():
+            raise ValueError('status needs the message id returned by say, broadcast or council')
+        return {'ok': True, **forge_outbox.status(msg_id.strip())}
+    if action == 'say':
+        to = (request.get('to') or '').strip()
+        if to.lower() == 'rose':
+            raise ValueError('To write a note or private letter for yourself, use rose_journal or rose_letters.')
+        res = forge_outbox.say(to, request.get('message') or '', mode='say')
+        return {'ok': True, **res}
+    if action in ('broadcast', 'council'):
+        res = forge_outbox.say('*', request.get('message') or '', mode=action)
+        return {'ok': True, **res}
+    raise ValueError('action must be say, broadcast, council, who or status')
+
+
+def main() -> int:
+    try:
+        request = json.loads(sys.stdin.read() or '{}')
+        print(json.dumps(handle(request), ensure_ascii=False))
+        return 0
+    except (OSError, ValueError, LookupError, PermissionError) as exc:
+        print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False))
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

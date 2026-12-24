@@ -237,14 +237,18 @@ def main(argv=None):
     args = parser.parse_args(argv)
     import sense as sense_mod  # common/autonomy/sense.py: journald, ident noobia-sense
     chosen = {k: v for k, v in SENSES.items() if not args.only or k in args.only}
+    gate = sense_choice.Gate()
     if args.once:
         results = {}
         for name, (cls, _) in chosen.items():
-            result, _code = cls().run(dry_run=args.dry_run, sense_mod=None if args.dry_run else sense_mod)
-            results[name] = result
+            if args.dry_run:                    # reads and saves nothing of a closed sense either
+                results[name] = cls().run(dry_run=True)[0] if gate.open(name) else {'ok': True, 'closed': True}
+            else:
+                one = cls()
+                results[name] = gate.watched(name, lambda s=one: s.run(sense_mod=sense_mod)[0], sense_choice.forgetting(one))()
         print(json.dumps(results))
         return 0 if all(r.get('ok') for r in results.values()) else 1
-    scheduler, gate = SenseScheduler(), sense_choice.Gate()
+    scheduler = SenseScheduler()
     for name, (cls, interval) in chosen.items():
         sense_obj = cls()
         scheduler.register(name, gate.watched(name, lambda s=sense_obj: s.run(sense_mod=sense_mod)[0], sense_choice.forgetting(sense_obj)), interval)

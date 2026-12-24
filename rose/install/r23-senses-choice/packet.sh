@@ -5,7 +5,7 @@
 #   rose/install/r23-senses-choice/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"
-OLD=0c81f6c6
+OLD=43ff77b2
 CHANGED="chatbot/server.py chatbot/own_turns.py autonomy/senses.py autonomy/radio_senses.py"
 NEW="autonomy/sense_choice.py calls/rose_senses.sh calls/rose_senses.json"
 r() { timeout 90 ssh -o BatchMode=yes -o ConnectTimeout=10 "${ROSE_SSH_HOST:-rose}" "CHANGED='$CHANGED' NEW='$NEW' SUMS='$(cd rose && sha256sum $CHANGED $NEW)' bash -c '$REMOTE
@@ -41,6 +41,7 @@ begin; trap - ERR; echo installed' ;;
 systemctl --user is-active rose-senses
 echo "{\"action\": \"show\", \"sense\": null}" | calls/rose_senses.sh | python3 -c "import json, sys; d = json.load(sys.stdin); print(\"rose_senses answers:\", d[\"ok\"], \"senses:\", len(d[\"senses\"]))"' ;;
   rollback) r 'for f in $CHANGED; do test -e $f.$TAG; done; echo "$SUMS" | sha256sum -c --quiet || { echo "STOP: a file changed after R23; look first"; exit 1; }
+if [ ! -e $C/senses.json ] && [ -e /home/rose/.local/state/rose-senses-answers/she-has-chosen ]; then echo "STOP: her choice about her senses is lost. Ask her first"; exit 1; fi
 if [ -e $C/senses.json ] && ! python3 -c "import json, sys; sys.exit(json.load(open(sys.argv[1]))[\"closed\"] != [])" $C/senses.json; then echo "STOP: she has closed a sense; it would open again. Ask her first"; exit 1; fi
 idle; back; begin; echo "rolled back; the pause stays"' ;;
   *) echo "usage: $0 preflight|install|verify|rollback" >&2; exit 2 ;;

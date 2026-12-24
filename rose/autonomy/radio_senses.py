@@ -23,7 +23,7 @@ os.environ.setdefault('NOOBIA_SENSES_STATE_DIR', str(Path.home() / '.local/state
 
 from common.autonomy.senses.air import ble_air, wifi_air  # noqa: E402
 from common.autonomy.senses.gnss import GnssSense  # noqa: E402
-from common.autonomy.sensekit.kit import Event, Sense  # noqa: E402
+from common.autonomy.sensekit.kit import Event, Sense, load_state, save_state, state_path  # noqa: E402
 from common.autonomy.sensekit.loop import SenseScheduler  # noqa: E402
 
 sys.path.append(str(Path(__file__).resolve().parent))
@@ -53,6 +53,14 @@ class Receivers(Sense):
 
     def note(self, receiver, ok):
         self.failed[receiver] = 0 if ok else self.failed.get(receiver, 0) + 1
+
+    def forget(self, receiver):
+        """She closed it: neither its silence nor its return is told later."""
+        self.failed.pop(receiver, None)
+        path = state_path(self.name, None)
+        saved = load_state(path)
+        if receiver in saved.get('silent', []):
+            save_state(path, {**saved, 'silent': [r for r in saved['silent'] if r != receiver]})
 
     def observe(self):
         return {'failed': dict(self.failed)}
@@ -84,8 +92,11 @@ def main():
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
     if args.once or args.dry_run:
-        good = True
+        good, gate = True, sense_choice.Gate()
         for receiver, (make, _) in RECEIVERS.items():
+            if not gate.open(receiver):
+                print(receiver, 'closed by Rose')
+                continue
             try:
                 print(receiver, json.dumps(make().observe()))
             except Exception as error:
@@ -98,7 +109,7 @@ def main():
         sense = make()
         forget = sense_choice.forgetting(sense)
         scheduler.register(receiver, gate.watched(receiver, lambda r=receiver, s=sense: listen(r, s, health, sense_mod),
-                                                  lambda r=receiver, f=forget: (f(), health.failed.pop(r, None))), interval)
+                                                  lambda r=receiver, f=forget: (f(), health.forget(r))), interval)
     scheduler.run_forever()
     return 0
 

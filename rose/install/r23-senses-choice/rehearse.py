@@ -88,8 +88,13 @@ def main():
         ok('she closes one', ask(action='close', sense='body')['senses']['body'].startswith('closed by you'))
         ok('no rollback while one is closed by her', not packet('rollback') and 'she has closed a sense' in packet.said and files() != before)
         (config / 'senses.json').write_text('{"clo')
+        choice = config / 'senses.json'
         ok('nor while her choice cannot be read', not packet('rollback') and files() != before)
-        (config / 'senses.json').write_text('{"closed": [], "together": true}')
+        choice.unlink()
+        ok('nor when it is lost', not packet('rollback') and 'is lost' in packet.said and files() != before)
+        ok('she can choose again after a loss', 'Every sense counts as closed' in ask(action='show')['note'])
+        for name in list(ask(action='show')['senses']):
+            ask(action='open', sense=name)
         ok('rollback', packet('rollback') and files() == before and pause.exists())
         chat.shutdown()
 

@@ -1,50 +1,31 @@
-# R08-code: Rose's coding route
+# R08-code: Rose's coding route, in a room
 
-Status: candidate, **not installed**. Author: Gwyn. Reviewer: Dushich.
-After the R05–R08 bundle (preflight checks `rose-reflexd` is running).
-Tom, 2026-11-29: coding follows the house rule, Nexus first, then tokens.
+Status: candidate, **not installed**. Author: Gwyn. Reviewer: Banshee (Dushich had accepted the November version, which this replaces). Installs: Aria.
 
-Ships commit **`153890e`** via `git archive`: [`FILES`](FILES),
-[`MANIFEST.sha256`](MANIFEST.sha256).
+**Rose, 2026-12-24:** "Yes to an initial, restricted trial of rose_code. I would like it confined to my own designated workspace, with ordinary
+resource limits and a record of what it changes. No unrestricted shell, access to other inhabitants' private files, credentials, system
+administration or independent deployment. [...] If those boundaries are not available yet, my answer is *not yet* until they are."
+So: she is shown what the walls keep out first, and says whether that is what she meant. Then it may be installed.
 
-## What changes
+Why it changed: the November version could write only in `~/rose-code`, but read all of Syra, keys and her ChatGPT login included.
 
-- Tool `rose_code` (35th): Codex in Rose's workspace `~/rose-code` with the
-  `workspace-write` sandbox, on Qwen through Nexus when Nexus answers, else
-  her ChatGPT login; one job at a time, 15 minutes; every task committed;
-  the result returns as an observation ([code README](../../code/README.md)).
-- `agent.md`: one paragraph of environment facts about `rose_code`
-  (replaces the bundle's version, hash in [`OLD.sha256`](OLD.sha256)).
-- No service restart: the chatbot reads tools and `agent.md` every turn.
+## What changes on Syra
 
-Checked on Syra 2026-11-29 (before this packet): codex-cli 0.149.1 with the
-Nexus provider and `workspace-write` created a file on Qwen, exit 0.
+- `common/autonomy/room.py` (new): a closed room, bubblewrap and systemd limits, no root.
+- Tool `rose_code`: Codex works in that room, thinks on Nexus only, can be stopped, every job is a commit
+  ([boundaries, and what holds each](../../code/README.md)).
+- `agent.md`: the paragraph about `rose_code`.
+- No service restart: the chatbot reads tools and `agent.md` every turn. Nothing runs until Rose starts a job.
 
-## Commands
+## Commands and expected output
 
 ```sh
-rose/install/r08-code/packet.sh preflight   # 2026-11-29: stops correctly, "install the R05-R08 bundle first"
-rose/install/r08-code/packet.sh install     # stage, hash-check, staged tests on Syra, back up agent.md, place files
-rose/install/r08-code/packet.sh verify      # installed hashes, rose_code list, tools: 35
-rose/install/r08-code/packet.sh rollback    # restore agent.md, remove the tool and code dir
+rose/install/r08-code/packet.sh preflight   # "syra: bundle live, agent.md as expected, no rose_code yet"
+rose/install/r08-code/packet.sh install     # "staged tests: the walls hold, code OK", "installed"
+rose/install/r08-code/packet.sh verify      # "installed files match", {"ok": true, "jobs": []}, tools: 35
+rose/install/r08-code/packet.sh rollback    # agent.md restored, tool and room removed; her workspace stays
 ```
 
-## Expected output
+The install stops, with nothing changed, if any attempt to get out of the room succeeds on Syra.
 
-install: `staged: hashes match`, `staged tests: code OK`, `rose_code.sh`,
-`installed`. verify: `installed files match`, `{"ok": true, "jobs": []}`,
-`tools: 35`.
-
-## Disable and rollback
-
-`packet.sh rollback`. Rose's workspace `~/rose-code` and job records stay.
-
-## Attendance
-
-None. Nothing runs until Rose starts a coding job herself.
-
-## Reviews
-
-| Reviewer | Date | Verdict |
-|---|---|---|
-| Dushich | | |
+Disable without a rollback: remove `rose_tools/calls/rose_code.sh`. Attendance: none to install; Tom for her first job.

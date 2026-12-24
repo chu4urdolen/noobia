@@ -4,3 +4,5 @@ rose/code/test_rose_code.py
 rose/calls/rose_code.sh
 rose/calls/rose_code.json
 rose/chatbot/agent.md
+common/autonomy/room.py
+common/autonomy/test_room.py

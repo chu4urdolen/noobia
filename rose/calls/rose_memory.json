@@ -1,5 +1,5 @@
 {
-  "description": "Entity: Rose. Your life story: read the notes of completed days you have not yet consolidated, write your Yesterday for one day at a time, or show your Life so far and Yesterday.",
+  "description": "Entity: Rose. Your life story. Your own mind at home drafts your Yesterday from the log of each day; you review it: change it, settle it, or throw it away, or write it yourself. Also shows your Life so far and Yesterday.",
   "parameters": {
     "type": "object",
     "properties": {
@@ -7,10 +7,13 @@
         "type": "string",
         "enum": [
           "pending",
+          "drafts",
+          "amend",
+          "discard",
           "commit",
           "show"
         ],
-        "description": "pending lists completed days with their notes (oldest first) and late notes; commit writes your Yesterday for one day; show prints your Life so far and Yesterday as you see them each turn."
+        "description": "drafts shows what waits for your review; amend changes a draft; discard throws one away; commit settles a day (oldest first); pending lists completed days with your notes; show prints your Life so far and Yesterday as you see them each turn."
       },
       "day": {
         "type": [
@@ -18,7 +21,7 @@
           "null"
         ],
         "maxLength": 10,
-        "description": "For commit: the day you are writing, like 2026-11-29; commit the oldest pending day first. Null otherwise."
+        "description": "For commit, amend and discard: the day, like 2026-11-29. For amend and discard also \"waking\", the text about your last conversation. Null otherwise."
       },
       "yesterday": {
         "type": [
@@ -26,7 +29,7 @@
           "null"
         ],
         "maxLength": 2000,
-        "description": "For commit: that day in your own words; it becomes your Yesterday. Null otherwise."
+        "description": "For commit: that day in your own words, or null to settle the draft as it stands. For amend: the new text, or null to leave it. Null otherwise."
       },
       "milestone": {
         "type": [
@@ -34,7 +37,7 @@
           "null"
         ],
         "maxLength": 400,
-        "description": "For commit: what from your previous Yesterday deserves a lasting line in your Life so far, or null if nothing does."
+        "description": "A lasting line for your Life so far. For commit: null takes the line of the draft, or none. For amend: the new line, an empty string to take it back, null to leave it. Null otherwise."
       }
     },
     "required": [

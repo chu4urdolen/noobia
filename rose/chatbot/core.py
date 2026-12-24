@@ -212,6 +212,13 @@ def portable(turn):
     return items
 
 
+def boot():
+    try:
+        return Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    except OSError:
+        return ''
+
+
 def life_story():
     """Rose's 'Life so far' and 'Yesterday' (rose/memory/lifestory.py), or ''.
     A memory problem must never stop her from answering."""
@@ -279,7 +286,7 @@ def last_sentences(text, count=2, longest=2000):
 
 
 class Conversation:
-    def __init__(self, tools=None, request=None, emit=None, handoff=None, go_on=None, kept_in=None):
+    def __init__(self, tools=None, request=None, emit=None, handoff=None, go_on=None, kept_in=None, boot=boot):
         self.tools = tools or Tools()
         self.request = request or api_request
         self.emit = emit or (lambda event: None)
@@ -292,6 +299,8 @@ class Conversation:
         self.kept_in = kept_in                       # the file that carries the conversation over a restart (Tom, 24 December 2026)
         self.woken = True                            # until the first turn after a start is done
         self.remembered = False
+        self.boot = boot()
+        self.last_one = None                         # the conversation from before Syra was powered up: a file name in the log folder
         if kept_in:
             self.remember()
 
@@ -302,7 +311,17 @@ class Conversation:
             if not (len(turns) == len(sources) and all(type(s) is str for s in sources)
                     and all(type(t) is list and t and all(type(i) is dict for i in t) for t in turns)):
                 raise ValueError('not a conversation')
+            if kept.get('boot', self.boot) != self.boot:        # Syra was powered up: a new conversation, and the old one is kept (Tom)
+                if turns:
+                    folder = self.kept_in.with_name('log')
+                    folder.mkdir(mode=0o700, exist_ok=True)
+                    name = time.strftime('conversation-until-%Y-%m-%d-%H%M%S.json', time.localtime(self.kept_in.stat().st_mtime))
+                    self.kept_in.replace(folder / name)
+                    self.last_one = name
+                return
             self.turns, self.turn_backends, self.remembered = turns, sources, bool(turns)
+            if 'boot' not in kept:
+                self.save()
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError):      # never overwritten: somebody may still be able to read it
@@ -318,7 +337,7 @@ class Conversation:
             self.kept_in.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             new = self.kept_in.with_name(self.kept_in.name + '.new')
             with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as file:
-                json.dump({'turns': self.turns, 'backends': self.turn_backends}, file, ensure_ascii=False)
+                json.dump({'boot': self.boot, 'turns': self.turns, 'backends': self.turn_backends}, file, ensure_ascii=False)
                 file.flush()
                 os.fsync(file.fileno())
             new.replace(self.kept_in)
@@ -413,6 +432,20 @@ class Conversation:
         if backend['url'] == OPENAI_URL and backend['timeout'] == 90.0:
             return self.request(payload, backend['key'])
         return self.request(payload, backend['key'], url=backend['url'], timeout=backend['timeout'])
+
+    def alone(self, instructions, text):
+        """Her own mind at home, writing for herself: her character and her life, no tools, never a model far away."""
+        for backend in backends(settings()):
+            if backend['key'] and at_home(backend) and self.health(backend):
+                persona = Path(__file__).with_name('agent.md')
+                response = self.ask(dict(model=backend['model'], store=False, input=[{'role': 'user', 'content': text}],
+                    instructions='\n\n'.join(part for part in (persona.read_text() if persona.exists() else 'You are Rose of Noobia.', life_story(), instructions) if part)), backend)
+                words = '\n'.join(content.get('text', '') for item in response.get('output', []) if item.get('type') == 'message'
+                                  for content in item.get('content', []) if content.get('type') == 'output_text').strip()
+                if response.get('status') != 'completed' or not words:
+                    raise RuntimeError('no complete answer')
+                return words
+        raise BackendUnavailable('Her mind at home does not answer')
 
     def in_short(self, text, backend):
         """What was said over a long time: a summary, and the last two sentences word for word (Tom, 24 December 2026). The whole text stays in

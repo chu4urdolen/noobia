@@ -7,6 +7,7 @@ import re
 import signal
 import socket
 import socketserver
+import sys
 import threading
 import time
 from core import BackendUnavailable, Conversation, settings, save_settings, handoff
@@ -68,11 +69,45 @@ class App:
                                                          go_on=lambda: own_turns.stands((AUTONOMY_STOP, OWN_REST)),
                                                          kept_in=self.inbox.path.with_name('conversation.json'))
         self.asked_ada = 0
+        self.last_turn = -1000.0        # when the last turn ended, monotonic
         self.log = TalkLog(self.inbox.path.with_name('log'))
         if start_threads:
             threading.Thread(target=self.worker, daemon=True).start()
             threading.Thread(target=self.microphone, daemon=True).start()
             threading.Thread(target=self.hardware, daemon=True).start()
+            threading.Thread(target=self.continuity, daemon=True).start()
+
+    def continuity(self):
+        """Her own drafts of the last conversation and of each finished day (rose/memory/waking.py), when nobody needs her and she does not rest."""
+        waking, begun, told = None, False, None
+        while True:
+            pause = 20
+            try:
+                if waking is None:
+                    memory = str(Path(__file__).resolve().parents[1] / 'memory')
+                    if memory not in sys.path:
+                        sys.path.append(memory)
+                    from lifestory import LifeStory
+                    from waking import Waking
+                    waking = Waking(LifeStory(), self.log.folder, self.conversation.alone)
+                if not begun:
+                    if self.conversation.last_one:
+                        waking.story.new_waking(self.conversation.last_one)
+                    begun = True
+                quiet = time.monotonic() - self.last_turn > 120         # never in the middle of a talk: Ada thinks one thought at a time
+                if quiet and not self.busy and not self.inbox.open_count(('human',)) and not OWN_REST.exists():
+                    done = waking.step()
+                    if done:
+                        print('memory:', done, flush=True)
+                    else:
+                        pause = 300
+                told = None
+            except Exception as exc:        # her memory must never stop her from answering; what waits is tried again
+                pause, problem = 300, f'{type(exc).__name__}: {exc}'
+                if problem != told:
+                    print('memory waits:', problem, flush=True)
+                told = problem
+            time.sleep(pause)
 
     def hardware(self):
         path = SOCKET.with_name('rose-hardware.json')
@@ -243,7 +278,7 @@ class App:
             if self.speaking_started is not None:
                 self.spoken_intervals.append((self.speaking_started, time.time() + .5))
                 self.speaking_started = None
-            self.busy = False
+            self.busy, self.last_turn = False, time.monotonic()
             self.emit({'type': 'state', 'text': 'Ready', 'mic': self.mic})
         return True
 

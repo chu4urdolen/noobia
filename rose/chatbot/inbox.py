@@ -149,6 +149,35 @@ class Inbox:
                 return item
         return None
 
+    def gather(self, item, room=8000):
+        """Put what else she sensed meanwhile into this claimed item, so that it is told once and together. All or nothing."""
+        with self.lock:
+            text, told = item.text, []
+            for row, created, source, more in self.db.execute(
+                    "SELECT row, created_at, source, text FROM items WHERE state = 'captured' AND kind != 'human' ORDER BY row").fetchall():
+                added = f"\n\nAlso, {time.strftime('%H:%M', time.localtime(created))}, from {source}:\n{more}"
+                if len(text) + len(added) > room:
+                    break
+                text += added
+                told.append(row)
+            if not told:
+                return 0
+            self.db.execute('BEGIN IMMEDIATE')
+            try:
+                self.db.execute('UPDATE items SET text = ? WHERE row = ?', (text, item.row))
+                self.db.executemany("UPDATE items SET state = 'discarded', last_error = ?, closed_at = ? WHERE row = ? AND state = 'captured'",
+                                    [(f'told together with {item.item_id}', self.clock(), row) for row in told])
+                self.db.execute('COMMIT')
+            except BaseException:
+                self.db.execute('ROLLBACK')
+                raise
+            item.text = text
+        return len(told)
+
+    def own_turns_since(self, moment):
+        with self.lock:
+            return self.db.execute("SELECT COUNT(*) FROM items WHERE kind != 'human' AND delivered_at > ?", (moment,)).fetchone()[0]
+
     def ack(self, item):
         self._close(item, 'acked', None, from_states=('delivered',))
 

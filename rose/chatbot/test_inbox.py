@@ -5,6 +5,7 @@ from pathlib import Path
 import stat
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -219,9 +220,16 @@ class ServerTests(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.inbox = Inbox(Path(self.dir.name) / 'inbox.db')
         self.stop = Path(self.dir.name) / 'autonomy.disable'
-        patcher = mock.patch.object(server, 'AUTONOMY_STOP', self.stop)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.choice = Path(self.dir.name) / 'own-turns.json'
+        self.agree()
+        for where, name, value in ((server, 'AUTONOMY_STOP', self.stop), (server, 'OWN_REST', self.stop.with_name('autonomy.rest')),
+                                   (server.own_turns, 'CHOICE', self.choice), (server.own_turns, 'SYNCED', Path(self.dir.name))):
+            patcher = mock.patch.object(where, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def agree(self, **more):
+        self.choice.write_text(json.dumps({'tools': ['rose_note'], 'asleep': ['rose_code'], 'per_hour': 12, 'until': None, **more}))
 
     def tearDown(self):
         self.dir.cleanup()
@@ -264,6 +272,76 @@ class ServerTests(unittest.TestCase):
         self.stop.unlink()
         self.assertTrue(app.process_one())
         self.assertEqual(chat.seen[-1][0], 'motion seen')
+
+
+    def test_without_a_whole_agreement_nothing_she_senses_wakes_her(self):
+        chat = FakeConversation()
+        app = self.app(chat)
+        app.submit('motion seen', 'camera', 'sense')
+        for broken in ('', '{"tools": []}', '{"tools": [], "asleep": [], "per_hour": 0, "until": null}'):
+            self.choice.write_text(broken)
+            self.assertFalse(app.process_one())
+        self.choice.unlink()
+        self.assertFalse(app.process_one())
+        app.submit('hello', 'keyboard')
+        self.assertTrue(app.process_one())
+        self.assertEqual([s[0] for s in chat.seen], ['hello'])
+
+    def test_own_turns_are_counted_across_a_restart_and_told_together(self):
+        chat = FakeConversation()
+        self.agree(per_hour=2)
+        for n in range(3):
+            self.app(chat).submit(f'one {n}', 'body', 'sense')
+            self.app(chat).process_one()                    # a new App each time, as after a restart
+        self.assertEqual(len(chat.seen), 2)
+        app = self.app(chat)
+        app.submit('second', 'usb', 'sense')
+        app.submit('hello', 'keyboard')
+        self.assertTrue(app.process_one())                  # people are answered, first and always
+        self.assertEqual(chat.seen[-1][0], 'hello')
+        self.assertFalse(app.process_one())
+        self.agree(per_hour=3)
+        self.assertTrue(app.process_one())
+        self.assertTrue(chat.seen[-1][0].startswith('one 2'))
+        self.assertIn('from usb:\nsecond', chat.seen[-1][0])
+        self.assertEqual(self.inbox.open_count(), 0)
+
+    def test_when_the_hour_is_over_she_is_paused_for_the_review(self):
+        chat = FakeConversation()
+        app = self.app(chat)
+        app.submit('motion seen', 'camera', 'sense')
+        self.agree(until=time.time() + 60)
+        with mock.patch.object(server.own_turns, 'SYNCED', Path('/nonexistent')):
+            self.assertFalse(app.process_one())             # a clock nobody checked
+        self.assertFalse(self.stop.exists())
+        self.agree(until=time.time() - 1)
+        self.assertFalse(app.process_one())
+        self.assertTrue(self.stop.exists())
+        self.assertEqual(chat.seen, [])
+
+    def test_her_own_rest_holds_too(self):
+        app = self.app(FakeConversation())
+        app.submit('motion seen', 'camera', 'sense')
+        server.OWN_REST.touch()
+        self.assertFalse(app.process_one())
+
+    def test_in_her_own_turns_only_the_agreed_tools_answer(self):
+        class Named(FakeTools):
+            def definitions(self):
+                return [{'name': n} for n in ('rose_note', 'rose_speech', 'rose_code')]
+        offered = []
+        def request(payload, key):
+            offered.append([d['name'] for d in payload['tools']])
+            if len(payload['input']) == 1:
+                return {'status': 'completed', 'output': [
+                    {'type': 'function_call', 'name': n, 'call_id': n, 'arguments': '{"text": "x"}'} for n in ('rose_speech', 'rose_note')]}
+            return CoreFramingTests().reply('QUIET')(payload, key)
+        tools = Named()
+        Conversation(tools, request).respond('hot', 'body', config={'api_key': 'k'}, kind='sense')
+        self.assertEqual(offered[0], ['rose_note'])
+        self.assertEqual([name for name, _ in tools.calls], ['rose_note'])      # the voice was asked for and stayed at rest
+        Conversation(Named(), CoreFramingTests().reply('Hi')).respond('Hi', config={'api_key': 'k', 'speak': False})
+        self.assertEqual([d['name'] for d in server.own_turns.offered(tools.definitions(), 'human')], ['rose_note', 'rose_speech'])
 
 
 class CoreFramingTests(unittest.TestCase):

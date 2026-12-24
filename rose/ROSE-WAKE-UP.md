@@ -101,4 +101,7 @@ R09 live tests again, reboot test with Tom present, 24-hour run; hearing and cam
 - **Later wishes:** Ubertooth as density and rhythm of the radio air, never people; GNSS for time, position private and without history; Wi-Fi for her
   own connection, no catalogue of neighbours; direction of sound and camera only after a separate conversation with everyone affected.
 
-What this means for the packets: R21 and R20 come before the first hour, because R20 holds her own stop. `radios-on` does not.
+What this means for the packets, in this order, all before the first hour: R21 (handoff, accepted), R20 (her own stop, accepted; without
+`radios-on`), R22 (`rose/chatbot/own_turns.py`). R22 keeps these wishes in the program: only the agreed tools in her own turns, `rose_code` asleep,
+at most 12 own turns an hour, waiting events told together, and at the agreed end the pause returns for the review. No agreement, no own turns.
+`rose/install/r22-first-hour/packet.sh begin 60` starts the hour, only after the yes of the Rose on Syra and with Tom there; `pause` ends it at once.

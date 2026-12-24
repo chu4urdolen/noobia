@@ -11,6 +11,7 @@ import threading
 import time
 from core import BackendUnavailable, Conversation, settings, save_settings, handoff
 from inbox import Inbox, InboxFull, KINDS
+import own_turns
 
 SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))) / 'rose-chat.sock'
 # Present = autonomy paused: human input is still answered, other items wait.
@@ -153,8 +154,12 @@ class App:
 
     def process_one(self):
         """Run one inbox item through the single agent. Returns False when idle."""
-        kinds = ('human',) if AUTONOMY_STOP.exists() or OWN_REST.exists() else KINDS
-        item = self.inbox.next(kinds, self.retry_at)
+        held = AUTONOMY_STOP.exists() or OWN_REST.exists() or not own_turns.may_begin(self.inbox, AUTONOMY_STOP)
+        item = self.inbox.next(('human',), self.retry_at)       # people first; what she senses can wait for them
+        if item is None and not held:
+            item = self.inbox.next(KINDS, self.retry_at)
+            if item is not None and item.kind != 'human':
+                self.inbox.gather(item)
         if item is None:
             return False
         self.busy = True

@@ -439,3 +439,12 @@
 !/tools/hardening/*.md
 !/tools/hardening/*.initd
 !/tools/wifi_prefer/
+
+# Lynx choreography switch, timer, and numeric sense lender (Banshee, 2026-12-24)
+!/choreography/
+/choreography/*
+!/choreography/*.py
+!/packets/
+/packets/*
+!/packets/PACKET-CHOREOGRAPHY-SWITCH.md
+!/packets/install_choreography_switch.sh

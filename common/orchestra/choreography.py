@@ -26,6 +26,13 @@ DEFAULT_MAX_DURATION_S = 1800  # 30 minutes (Iris's device-side cap)
 DEFAULT_STILLNESS_REASON = 'I chose to be still for Rose\'s choreography'
 
 
+def read_boot_id() -> str:
+    try:
+        return Path('/proc/sys/kernel/random/boot_id').read_text(encoding='utf-8').strip()
+    except OSError:
+        return ''
+
+
 def _atomic_write_json(path: Path, data: dict, mode: int = 0o600) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f'.tmp.{os.getpid()}')
@@ -55,6 +62,7 @@ class DeviceLoan:
         stop_files: tuple[str | Path, ...] = (),
         max_duration_s: int = DEFAULT_MAX_DURATION_S,
         clock=time.time,
+        boot_id_fn=read_boot_id,
     ):
         self.inhabitant = inhabitant
         self.state_dir = Path(state_dir)
@@ -63,6 +71,7 @@ class DeviceLoan:
         self.stop_files = tuple(Path(p) for p in stop_files) + (self.state_dir / 'choreography.stop',)
         self.max_duration_s = int(max_duration_s)
         self.clock = clock
+        self.boot_id_fn = boot_id_fn
 
     def local_stop_active(self) -> Path | None:
         for path in self.stop_files:
@@ -107,6 +116,7 @@ class DeviceLoan:
             'inhabitant': self.inhabitant,
             'active': True,
             'conductor': conductor,
+            'boot_id': str(self.boot_id_fn() or ''),
             'started_at': now,
             'expires_at': now + float(duration_s),
             'duration_s': int(duration_s),
@@ -184,6 +194,19 @@ class DeviceLoan:
                 'allowed_senses': [],
                 'allowed_tools': [],
                 'local_stop': str(stop),
+            }
+        saved_boot = str(loan.get('boot_id') or '')
+        current_boot = str(self.boot_id_fn() or '')
+        if saved_boot and current_boot and saved_boot != current_boot:
+            return {
+                'inhabitant': self.inhabitant,
+                'active': False,
+                'reason': 'ended by reboot',
+                'chat_only': False,
+                'stillness_state': 'active',
+                'allowed_senses': [],
+                'allowed_tools': [],
+                'local_stop': None,
             }
         expires_at = float(loan.get('expires_at') or 0)
         if now >= expires_at:

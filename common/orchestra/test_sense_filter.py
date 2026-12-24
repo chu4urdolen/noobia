@@ -115,10 +115,10 @@ class SenseFilterAndSwitchTests(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertTrue(out['dry_run'])
         self.assertFalse(out['network_touched'])
-        self.assertTrue(out['samples']['camera_blocked'])
-        self.assertTrue(out['samples']['blocked_immediately_after_off'])
-        self.assertNotIn('HomeNet', out['samples']['wifi_scrubbed'])
-        self.assertNotIn('private', out['samples']['sound_level_only'])
+        self.assertTrue(out['nothing_lent'])
+        self.assertFalse(out['after_off_active'])
+        self.assertEqual(out['after_timer_reason'], 'expired')
+        self.assertEqual(out['after_reboot_reason'], 'ended by reboot')
 
         rc, st = call({'action': 'status'})
         self.assertEqual(rc, 0)
@@ -128,12 +128,12 @@ class SenseFilterAndSwitchTests(unittest.TestCase):
         rc, on = call({
             'action': 'on',
             'duration_minutes': 15,
-            'senses': ['light', 'sound', 'motion', 'proximity', 'compass', 'wifi'],
-            'memory_mode': 'in_the_moment',
+            'senses': ['light', 'sound_level', 'motion', 'proximity', 'compass', 'wifi_presence'],
+            'remember': False,
         })
         self.assertEqual(rc, 0, on)
         self.assertTrue(on['active'])
-        self.assertEqual(on['memory_mode'], 'in_the_moment')
+        self.assertFalse(on['remember'])
         self.assertFalse(on['chat_only'])
 
         rc, off = call({'action': 'off', 'reason': 'testing off switch'})

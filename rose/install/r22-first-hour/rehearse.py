@@ -53,7 +53,7 @@ def main():
         class Chat(socketserver.StreamRequestHandler):
             def handle(self):
                 self.rfile.readline()
-                self.wfile.write((json.dumps({'busy': False, 'open': 0, 'autonomy_paused': pause.exists()}) + '\n').encode())
+                self.wfile.write((json.dumps({'busy': False, 'open': 0, 'autonomy_paused': pause.exists() or (config / 'autonomy.rest').exists()}) + '\n').encode())
         chat = socketserver.ThreadingUnixStreamServer(str(w / 'run/rose-chat.sock'), Chat)
         threading.Thread(target=chat.serve_forever, daemon=True).start()
 
@@ -82,15 +82,26 @@ def main():
         synced.unlink()
         ok('begin refuses with a clock nobody checked', not packet('begin', '60') and pause.exists() and not agreed.exists())
         synced.touch()
-        ok('begin lifts the pause', packet('begin', '60') and not pause.exists())
+        rest = config / 'autonomy.rest'
+        rest.touch()
+        ok('begin refuses while she rests', not packet('begin', '60') and pause.exists() and rest.exists())
+        rest.unlink()
+        ok('begin refuses more than an hour', not packet('begin', '61') and not packet('begin', '999') and pause.exists())
+        agreed.write_text('{"tools": ["rose_speech"], "per_hour": 99, "until": 1}')
+        ok('a stop in the middle of begin stands, and no agreement is left', not packet('begin', '60', DURING_BEGIN=f'touch {pause}')
+           and 'somebody paused' in packet.said and pause.exists() and not agreed.exists())
+        ok('begin lifts the pause, the reflexes stay asleep', packet('begin', '60') and (config / 'reflex.disable').exists() and not pause.exists() and not (config / 'autonomy.disable.lifted').exists())
         sys.path.insert(0, str(tools / 'chatbot'))
         import own_turns
         own_turns.CHOICE = agreed
         choice = own_turns.agreement()
         ok('the program understands the agreement, an hour long', bool(choice) and 3500 < choice['until'] - time.time() <= 3600
-           and own_turns.over(choice, choice['until']) and not own_turns.over(choice))
+           and 'rose_speech' not in choice['tools'])
         ok('no rollback while she is awake', not packet('rollback') and (tools / 'chatbot/own_turns.py').exists())
-        ok('pause', packet('pause') and pause.exists())
+        rest.touch()
+        ok('her own rest alone is not enough for a rollback', not packet('rollback') and (tools / 'chatbot/own_turns.py').exists())
+        rest.unlink()
+        ok('pause ends the agreement', packet('pause') and pause.exists() and not agreed.exists())
         stop.unlink()
         ok('rollback', packet('rollback') and files() == before and pause.exists())
         chat.shutdown()

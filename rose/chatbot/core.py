@@ -248,7 +248,7 @@ def frame_input(text, source, kind='human', redelivered=False, item_id=None, hea
 
 
 class Conversation:
-    def __init__(self, tools=None, request=None, emit=None, handoff=None):
+    def __init__(self, tools=None, request=None, emit=None, handoff=None, go_on=None):
         self.tools = tools or Tools()
         self.request = request or api_request
         self.emit = emit or (lambda event: None)
@@ -256,6 +256,17 @@ class Conversation:
         self.turn_backends = []
         self.health = healthy
         self.handoff = handoff or (lambda *_: '')    # the server gives the real one; a test must never write when Rose was last awake
+
+        self.go_on = go_on or (lambda: True)         # asked before every call in a turn nobody asked for
+
+    def reachable(self):
+        return any(self.health(b) for b in backends(settings()) if b['key'])
+
+    def keep(self, turn, backend):
+        self.turns.append(turn)
+        self.turn_backends.append(backend['name'])
+        self.handoff('turn_done')
+        self.turns, self.turn_backends = self.turns[-8:], self.turn_backends[-8:]
 
     def clear(self):
         self.turns.clear()
@@ -322,6 +333,10 @@ class Conversation:
         for _ in range(6):
             if self.tools.cancelled.is_set():
                 raise RuntimeError('Cancelled')
+            if kind != 'human' and not self.go_on():
+                if acted:
+                    self.keep(turn, backend)         # what she did stays in her memory
+                raise own_turns.Stopped('Her own turn was stopped')
             self.emit({'type': 'state', 'text': 'Thinking…'})
             payload = dict(model=backend['model'],
                 instructions=instructions, input=history + turn, tools=definitions,
@@ -352,7 +367,9 @@ class Conversation:
                     if call['name'] == 'rose_speech' and isinstance(arguments, dict) and isinstance(arguments.get('text'), str):
                         arguments['text'] = clean_response(arguments['text'])
                     self.emit({'type': 'tool', 'name': call['name'], 'state': 'running', 'arguments': arguments})
-                    if call['name'] in resting:
+                    if kind != 'human' and not self.go_on():
+                        result = {'ok': False, 'error': 'Stopped before this was done'}
+                    elif call['name'] in resting:
                         result = {'ok': False, 'error': 'This tool rests now'}
                     else:
                         acted = True
@@ -370,10 +387,7 @@ class Conversation:
             answer = clean_response(answer)
             if not answer and kind == 'human':
                 raise RuntimeError('API returned no reply')
-            self.turns.append(turn)
-            self.turn_backends.append(backend['name'])
-            self.handoff('turn_done')
-            self.turns, self.turn_backends = self.turns[-8:], self.turn_backends[-8:]
+            self.keep(turn, backend)
             self.emit({'type': 'reply', 'text': answer, 'seconds': time.monotonic() - began,
                        'kind': kind, 'item': item_id, 'backend': backend['name'], 'model': backend['model']})
             # Only answers to people are spoken automatically. For observations

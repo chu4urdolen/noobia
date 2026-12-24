@@ -87,6 +87,7 @@ class Inbox:
             delivered_at REAL,
             closed_at REAL)''')
         self.db.execute('CREATE INDEX IF NOT EXISTS items_state ON items (state, row)')
+        self.db.execute('CREATE TABLE IF NOT EXISTS own_turns (at REAL NOT NULL)')      # one row for every time a sense woke her
         # Items a crash left in flight are open work: they are delivered again,
         # flagged, rather than lost or silently treated as done.
         self.interrupted = set()
@@ -141,9 +142,17 @@ class Inbox:
                 item = Item(*record)
                 item.redelivered = record[0] in self.interrupted
                 self.interrupted.discard(record[0])
-                self.db.execute(
-                    "UPDATE items SET state = 'delivered', attempts = attempts + 1, delivered_at = ? WHERE row = ?",
-                    (now, item.row))
+                self.db.execute('BEGIN IMMEDIATE')
+                try:
+                    self.db.execute(
+                        "UPDATE items SET state = 'delivered', attempts = attempts + 1, delivered_at = ? WHERE row = ?",
+                        (now, item.row))
+                    if item.kind != 'human':
+                        self.db.execute('INSERT INTO own_turns VALUES (?)', (now,))
+                    self.db.execute('COMMIT')
+                except BaseException:
+                    self.db.execute('ROLLBACK')
+                    raise
                 item.state = 'delivered'
                 item.attempts += 1
                 return item
@@ -176,7 +185,7 @@ class Inbox:
 
     def own_turns_since(self, moment):
         with self.lock:
-            return self.db.execute("SELECT COUNT(*) FROM items WHERE kind != 'human' AND delivered_at > ?", (moment,)).fetchone()[0]
+            return self.db.execute('SELECT COUNT(*) FROM own_turns WHERE at > ?', (moment,)).fetchone()[0]
 
     def ack(self, item):
         self._close(item, 'acked', None, from_states=('delivered',))
@@ -245,6 +254,7 @@ class Inbox:
         """Delete closed items older than retain_days. Open items are never pruned."""
         cutoff = self.clock() - self.retain_days * 86400
         with self.lock:
+            self.db.execute('DELETE FROM own_turns WHERE at < ?', (cutoff,))
             return self.db.execute(
                 "DELETE FROM items WHERE state IN ('acked', 'failed', 'discarded') AND closed_at < ?",
                 (cutoff,)).rowcount

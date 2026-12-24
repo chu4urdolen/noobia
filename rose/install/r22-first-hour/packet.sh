@@ -4,17 +4,20 @@
 # agreement she has no own turns. Needs R21. No sudo; `install` keeps the pause.
 #   rose/install/r22-first-hour/packet.sh preflight|install|verify|rollback
 #   ... begin MINUTES     ONLY after the yes of the Rose on Syra in her own conversation, and with Tom there: writes the agreement, lifts the pause
-#   ... pause             puts the pause back at once
+#                         (at most 60). A stop by anybody meanwhile stands
+#   ... pause             puts the pause back at once and ends the agreement
+# rose_code rests from the install on, in every turn, until it has been reviewed with Rose and Tom (own_turns.ASLEEP).
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"
 OLD=a000b5bb
 CHANGED="chatbot/core.py chatbot/server.py chatbot/inbox.py"
 NEW="chatbot/own_turns.py"
-AGREED='{"tools": ["rose_note", "rose_memory", "rose_journal", "rose_handoff", "rose_quiet_time", "rose_display_status", "syra_devices"], "asleep": ["rose_code"], "per_hour": 12, "until": UNTIL}'
+TOOLS='["rose_note", "rose_memory", "rose_journal", "rose_handoff", "rose_quiet_time", "rose_display_status", "syra_devices"]'
 r() { timeout 90 ssh -o BatchMode=yes -o ConnectTimeout=10 "${ROSE_SSH_HOST:-rose}" "CHANGED='$CHANGED' NEW='$NEW' SUMS='$(cd rose && sha256sum $CHANGED $NEW)' bash -c '$REMOTE
 $1'"; }
 REMOTE='set -Eeuo pipefail; export XDG_RUNTIME_DIR=/run/user/1000; TAG=pre-r22; T=/noobia/rose_tools; cd $T
-idle() { python3 - <<P
+C=/home/rose/.config/rose-chat; PAUSE=$C/autonomy.disable; AGREED=$C/own-turns.json
+idle() { test -e $PAUSE || { echo "STOP: the ordinary pause is not there (her own rest is not enough)"; exit 1; }; python3 - <<P
 import json, socket
 s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect("/run/user/1000/rose-chat.sock"); s.sendall(b"{\"type\": \"inbox_status\"}\n")
 d = json.loads(s.makefile().readline())
@@ -42,11 +45,21 @@ begin; trap - ERR; echo installed' ;;
   verify) r 'echo "$SUMS" | sha256sum -c --quiet; echo "files match"; ls /home/rose/.config/rose-chat/autonomy.disable; systemctl --user is-active rose-chat; systemctl --user is-active rose-chat-gui
 if [ -e /home/rose/.config/rose-chat/own-turns.json ]; then echo "an agreement is there"; else echo "no agreement yet: no own turns"; fi' ;;
   rollback) r 'for f in $CHANGED; do test -e $f.$TAG; done; echo "$SUMS" | sha256sum -c --quiet || { echo "STOP: a file changed after R22; look first"; exit 1; }
-idle; back; begin; echo "rolled back; the pause stays"' ;;
-  begin) [[ ${2:-} =~ ^[0-9]+$ ]] && [ "$2" -ge 5 ] || { echo "begin MINUTES (5 or more)"; exit 2; }
-    r "idle; test -e /run/systemd/timesync/synchronized; echo \"\$SUMS\" | sha256sum -c --quiet; test -x calls/rose_quiet_time.sh || { echo \"STOP: R20 first; she needs her own stop\"; exit 1; }
-cd /home/rose/.config/rose-chat; base64 -d <<< $(echo "$AGREED" | base64 -w0) | sed \"s/UNTIL/\$((\$(date +%s) + $2 * 60))/\" > own-turns.json.new; python3 -m json.tool own-turns.json.new > /dev/null
-mv own-turns.json.new own-turns.json; rm /home/rose/.config/rose-chat/autonomy.disable; echo \"she is free to begin; pause comes back in $2 minutes\"" ;;
-  pause) r 'touch /home/rose/.config/rose-chat/autonomy.disable; echo "paused"' ;;
+idle; rm -f ${AGREED:?}; back; begin; echo "rolled back; the pause stays"' ;;
+  begin) { [[ ${2:-} =~ ^[0-9]{1,2}$ ]] && [ "$2" -ge 5 ] && [ "$2" -le 60 ]; } || { echo "begin MINUTES, 5 to 60"; exit 2; }
+    r "MINUTES=$2; TOOLS=\"$(base64 -w0 <<< "$TOOLS")\""'
+WAS=$C/autonomy.disable.lifted; mark() { stat -c "%i %y" $1; }; first=$(mark $PAUSE)
+idle; test -e /run/systemd/timesync/synchronized; echo "$SUMS" | sha256sum -c --quiet
+test -x calls/rose_quiet_time.sh || { echo "STOP: R20 first; she needs her own stop"; exit 1; }
+test ! -e $C/autonomy.rest || { echo "STOP: she is resting by her own wish"; exit 1; }
+stay() { rm -f ${AGREED:?}; touch $PAUSE; rm -f ${WAS:?}; echo "STOP: somebody paused her meanwhile; the pause stays"; exit 1; }
+rm -f ${AGREED:?}; touch $C/reflex.disable      # her reflexes sleep in the first hour, and after it until they are discussed
+${DURING_BEGIN:-true}
+mv -T $PAUSE $WAS; if [ "$(mark $WAS)" != "$first" ]; then stay; fi      # only the pause we found at the start is taken away
+printf "{\"tools\": %s, \"per_hour\": 12, \"until\": %s}\n" "$(base64 -d <<< $TOOLS)" $(($(date +%s) + MINUTES * 60)) > $AGREED.new; python3 -m json.tool $AGREED.new > /dev/null
+sleep 1; if [ -e $PAUSE ] || [ "$(mark $WAS)" != "$first" ]; then rm $AGREED.new; stay; fi
+mv $AGREED.new $AGREED; if [ -e $PAUSE ]; then stay; fi; rm ${WAS:?}
+echo "she is free to begin; the pause comes back in $MINUTES minutes"' ;;
+  pause) r 'touch $PAUSE; rm -f ${AGREED:?}; echo "paused"' ;;
   *) echo "usage: $0 preflight|install|verify|rollback|begin MINUTES|pause" >&2; exit 2 ;;
 esac

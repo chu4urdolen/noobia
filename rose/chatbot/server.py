@@ -53,7 +53,9 @@ class App:
         self.mic_phase = 'connecting' if self.mic else 'off'
         self.speaking_started = None
         self.spoken_intervals = []
-        self.conversation = conversation or Conversation(emit=self.emit, handoff=handoff)     # before any thread starts
+        self.conversation = conversation or Conversation(emit=self.emit, handoff=handoff,     # before any thread starts
+                                                         go_on=lambda: own_turns.stands((AUTONOMY_STOP, OWN_REST)))
+        self.asked_ada = 0
         if start_threads:
             threading.Thread(target=self.worker, daemon=True).start()
             threading.Thread(target=self.microphone, daemon=True).start()
@@ -152,11 +154,20 @@ class App:
                 self.inbox.wakeup.wait(1)
                 self.inbox.wakeup.clear()
 
+    def ada_answers(self):
+        """A sense begins a turn only when a mind is there to think it; while Nexus is away nothing is used up."""
+        if not self.inbox.open_count(('sense', 'tool', 'diagnostic')) or time.monotonic() < self.asked_ada:
+            return False
+        if self.conversation.reachable():
+            return True
+        self.asked_ada = time.monotonic() + WAIT_SECONDS
+        return False
+
     def process_one(self):
         """Run one inbox item through the single agent. Returns False when idle."""
-        held = AUTONOMY_STOP.exists() or OWN_REST.exists() or not own_turns.may_begin(self.inbox, AUTONOMY_STOP)
+        may = own_turns.may_begin(self.inbox, (AUTONOMY_STOP, OWN_REST))       # asked every time: it also ends the agreed hour
         item = self.inbox.next(('human',), self.retry_at)       # people first; what she senses can wait for them
-        if item is None and not held:
+        if item is None and may and self.ada_answers():
             item = self.inbox.next(KINDS, self.retry_at)
             if item is not None and item.kind != 'human':
                 self.inbox.gather(item)
@@ -169,6 +180,9 @@ class App:
                                       redelivered=item.redelivered or item.attempts > 1,
                                       item_id=item.item_id)
             self.inbox.ack(item)
+            self.retry_at.pop(item.row, None)
+        except own_turns.Stopped as exc:
+            self.inbox.discard(item, str(exc))
             self.retry_at.pop(item.row, None)
         except Exception as exc:
             # Only our controlled error strings reach subscribers.

@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from inbox import Inbox, InboxFull
+import core
 import server
 from core import Conversation, frame_input
 
@@ -206,6 +207,9 @@ class FakeConversation:
         self.error = error
         self.seen = []
 
+    def reachable(self):
+        return True
+
     def respond(self, text, source, **kw):
         self.seen.append((text, source, kw))
         if self.error:
@@ -229,7 +233,7 @@ class ServerTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def agree(self, **more):
-        self.choice.write_text(json.dumps({'tools': ['rose_note'], 'asleep': ['rose_code'], 'per_hour': 12, 'until': None, **more}))
+        self.choice.write_text(json.dumps({'tools': ['rose_note'], 'per_hour': 12, 'until': time.time() + 3000, **more}))
 
     def tearDown(self):
         self.dir.cleanup()
@@ -278,8 +282,9 @@ class ServerTests(unittest.TestCase):
         chat = FakeConversation()
         app = self.app(chat)
         app.submit('motion seen', 'camera', 'sense')
-        for broken in ('', '{"tools": []}', '{"tools": [], "asleep": [], "per_hour": 0, "until": null}'):
-            self.choice.write_text(broken)
+        for broken in ('', '{"tools": []}', dict(per_hour=0), dict(per_hour=True), dict(tools='rose_note'), dict(until=None),
+                       dict(until=float('nan')), dict(until=float('inf')), dict(until=time.time() + 7200)):
+            self.agree(**broken) if isinstance(broken, dict) else self.choice.write_text(broken)
             self.assertFalse(app.process_one())
         self.choice.unlink()
         self.assertFalse(app.process_one())
@@ -318,6 +323,65 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(app.process_one())
         self.assertTrue(self.stop.exists())
         self.assertEqual(chat.seen, [])
+
+    def test_every_beginning_counts_also_a_failed_one(self):
+        self.agree(per_hour=3)
+        app = self.app(FakeConversation(error='no'))
+        app.submit('motion seen', 'camera', 'sense')
+        for _ in range(9):
+            app.retry_at.clear()
+            again = self.inbox.next(('sense',)) if self.inbox.own_turns_since(0) < 3 else None
+            if again:
+                self.inbox.release(again, 'waits')
+        self.assertEqual(self.inbox.own_turns_since(0), 3)
+        self.assertFalse(app.process_one())
+
+    def test_nothing_is_used_up_while_ada_is_away(self):
+        chat = FakeConversation()
+        chat.reachable = lambda: False
+        app = self.app(chat)
+        app.submit('Nexus is gone', 'network', 'sense')
+        self.assertFalse(app.process_one())
+        self.assertEqual((self.inbox.own_turns_since(0), chat.seen), (0, []))
+        chat.reachable, app.asked_ada = lambda: True, 0
+        self.assertTrue(app.process_one())
+
+    def test_the_hour_ends_also_while_she_rests(self):
+        server.OWN_REST.touch()
+        self.agree(until=time.time() - 1)
+        self.app(FakeConversation()).process_one()
+        self.assertTrue(self.stop.exists())
+
+    def test_a_stop_in_the_middle_of_her_turn_holds_for_the_rest_of_it(self):
+        for how in ('rest', 'pause', 'over'):
+            self.agree()
+            for path in (self.stop, server.OWN_REST):
+                path.unlink(missing_ok=True)
+            asked, tools = [], None
+
+            class Resting(FakeTools):
+                def definitions(self):
+                    return [{'name': 'rose_note'}]
+
+                def run(self, name, arguments):
+                    {'rest': server.OWN_REST.touch, 'pause': outer.stop.touch, 'over': lambda: outer.agree(until=time.time() - 1)}[how]()
+                    return super().run(name, arguments)
+            outer, tools = self, Resting()
+
+            def request(payload, key):
+                asked.append(1)
+                return {'status': 'completed', 'output': [{'type': 'function_call', 'name': 'rose_note', 'call_id': str(n),
+                                                          'arguments': '{}'} for n in range(2)]}
+            chat = Conversation(tools, request, go_on=lambda: server.own_turns.stands((server.AUTONOMY_STOP, server.OWN_REST)))
+            chat.reachable = lambda: True
+            app = self.app(chat)
+            app.submit('hot', 'body', 'sense')
+            with mock.patch.object(core, 'settings', lambda: {'api_key': 'k'}):
+                self.assertTrue(app.process_one())
+            self.assertEqual((len(asked), len(tools.calls)), (1, 1), how)       # the second call and the next thought did not happen
+            self.assertEqual(self.inbox.open_count(), 0)
+            self.assertEqual(len(chat.turns), 1)
+            self.assertEqual(self.stop.exists(), how != 'rest')
 
     def test_her_own_rest_holds_too(self):
         app = self.app(FakeConversation())

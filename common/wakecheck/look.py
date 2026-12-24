@@ -32,7 +32,8 @@ if cfg.get("processes"):
         if not any(re.search(pattern, c) for c in commands):
             problems.append(f"{name} is not running")
 
-paused = bool(cfg.get("pause") and os.path.exists(cfg["pause"]))
+resting = bool(cfg.get("rest") and os.path.exists(cfg["rest"]))
+paused = resting or bool(cfg.get("pause") and os.path.exists(cfg["pause"]))
 if not os.path.isdir("/run/systemd/system") and cfg.get("user_units"):
     problems.append("the user service manager is unavailable")
 if os.path.isdir("/run/systemd/system"):
@@ -75,5 +76,5 @@ if any(x.split()[1] == "/" and "ro" in x.split()[3].split(",") for x in open("/p
 
 print(json.dumps({"boot_id": open("/proc/sys/kernel/random/boot_id").read().strip(),
                   "uptime_s": float(open("/proc/uptime").read().split()[0]), "now": time.time(),
-                  **({"paused": paused} if cfg.get("pause") else {}),
+                  **({"paused": paused, "resting": resting} if cfg.get("pause") else {}),
                   "problems": list(dict.fromkeys(problems))}))

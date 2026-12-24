@@ -36,9 +36,10 @@ class WakeCheckTest(unittest.TestCase):
 
     def test_rose_pause_is_recorded_and_never_queues_a_turn(self):
         w = self.make()
-        w.check = lambda key: {"boot_id": "b1", "uptime_s": 400, "paused": True, "problems": self.problems}
+        w.check = lambda key: {"boot_id": "b1", "uptime_s": 400, "paused": True, "resting": True, "problems": self.problems}
         row = {"rose": ROW["iris"]}
         w.tick(row)
+        self.assertTrue(w.state["rose"]["resting"])
         self.assertTrue(w.state["rose"]["paused"])
         self.assertEqual((self.lines, self.told), ([], []))
         self.problems = ["rose-chat.service is not active"]
@@ -116,6 +117,25 @@ class WakeCheckTest(unittest.TestCase):
             asked.clear()
             wc.tell_forge("Iris", "x", first="Gwyn")
             self.assertEqual(asked[0], "Gwyn")
+
+    def test_self_chosen_rest_and_maintenance_pause_are_independent(self):
+        pause = self.file.parent / "autonomy.disable"
+        rest = self.file.parent / "autonomy.rest"
+        cfg = {"pause": str(pause), "rest": str(rest), "check_failed": False}
+        arg = base64.b64encode(json.dumps(cfg).encode()).decode()
+        for maintenance, resting in ((False, False), (False, True), (True, True), (True, False)):
+            with self.subTest(maintenance=maintenance, resting=resting):
+                if maintenance:
+                    pause.touch()
+                if resting:
+                    rest.touch()
+                else:
+                    rest.unlink(missing_ok=True)
+                output = subprocess.check_output([sys.executable, str(wc.HERE / "look.py"), arg],
+                                                 text=True, timeout=10)
+                report = json.loads(output)
+                self.assertEqual(report["paused"], maintenance or resting)
+                self.assertEqual(report["resting"], resting)
 
     def test_probe_sees_a_missing_process_but_not_its_own_command(self):
         cfg = {"processes": {"ghost": "no-such-noob-worker-zz"}}

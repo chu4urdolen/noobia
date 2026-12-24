@@ -26,9 +26,9 @@ d2e89df7ba6120fa7f64ca24e7c0afa08547c5ffe8db6eab815afb4b397b0031  common/forge_t
 fb9bec12583712606d1c429c11efd86e0410a126b12771041c9bf536963cb213  common/forge_talk/test_forge_talk.py
 3923b004945083960a8cefa9af227d75d21073a06e44715bfd6e7c43b9e2cd3b  common/nexus_web/presence.py
 e875f7debe9de6c72718cdda02e70e1cb9281ef9da219409de0acadb52e0ed35  common/nexus_web/test_nexus_web.py
-486bac14943303695a41b1f72a09a4cb2c3a44575150b82112c2447603c72f2e  common/wakecheck/look.py
-2524b0b3b4d3f883d82e4256d5cff55fd88d03801faee6f263e2b37df8563e76  common/wakecheck/test_wakecheck.py
-0921c919c7cec246a89ccf6a3b688d12fe6047888c626ee6682791ac1c67955a  common/wakecheck/wakecheck.py
+915b321249de29858ddeea1ede96828f774801296bb0f5b3fcd1c18c633d16c1  common/wakecheck/look.py
+ab3ddf8190f5fccb350c9cfd2d00bfd81afa5579909ac9bc666019d0e4c06bdb  common/wakecheck/test_wakecheck.py
+203eb83b6146664a9442405619dc4586b19646ac156cff28af77c1054a32b00f  common/wakecheck/wakecheck.py
 80954ff082dc794a6b418033626907e791ad549639b0a9ba8da8f0de6c5b5ae5  common/config_snapshot/profiles/rose.json
 ~~~
 
@@ -42,7 +42,9 @@ e875f7debe9de6c72718cdda02e70e1cb9281ef9da219409de0acadb52e0ed35  common/nexus_w
    `wakecheck status` (phase ok, paused at boot check). Check her pause directly.
 3. Run `sudo -n systemctl restart nexus_web.service`. Check active and the Nexus page
    in a browser. Expect Syra reachable under Rose with no invitation to chat.
-   An unverified or stale answer means unknown. A deliberate pause is healthy.
+   An unverified or stale answer means unknown. A deliberate pause is healthy. In the boot report, `resting: true` means
+   resting by her own wish (`autonomy.rest`). Either stop sets `paused: true`.
+   Unit failures still count while paused.
 
 ## Disable and rollback
 

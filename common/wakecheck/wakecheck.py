@@ -43,6 +43,7 @@ CONFIRM_S, RECHECK_S = 60, 300
 NOOBS = {
     "rose": {"settle_s": 300, "name": "Rose", "write_sense": False, "check_failed": False,
              "pause": "/home/rose/.config/rose-chat/autonomy.disable",
+             "rest": "/home/rose/.config/rose-chat/autonomy.rest",
              "user_units": ["rose-chat.service", "rose-senses.service",
                             "rose-autonomyd.service", "rose-reflexd.service"]},
     "lynx": {"settle_s": 900, "selftest": True, "jobs": "/var/lib/lynx-agent/jobs",
@@ -161,6 +162,7 @@ class WakeCheck:
         now, s = self.clock(), self.state.setdefault(key, {})
         if s.get("boot_id") != row["boot_id"]:
             s.pop("paused", None)
+            s.pop("resting", None)
             s.update(boot_id=row["boot_id"], phase="starting", next=0, told=None, problems=[],
                      slept_from=s.get("last_seen"))
         s["last_seen"] = now
@@ -177,6 +179,7 @@ class WakeCheck:
         bad = found["problems"]
         if "paused" in found:
             s["paused"] = found["paused"]
+            s["resting"] = found.get("resting", False)
         if bad and s["phase"] == "starting":
             s.update(phase="confirming", next=now + CONFIRM_S)
             return

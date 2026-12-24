@@ -3,12 +3,13 @@
 # gone (Principle 11), a long answer is spoken in parts, and from now on the recent conversation is kept in ~/.local/state/rose-chat/conversation.json
 # (0600) over a restart. No sudo, keeps the pause. This one restart still forgets the open conversation: only when Tom has finished talking.
 # When a model far away is allowed too, a person waits 45 s for a busy Ada before it is asked; her own turns stay at home.
+# What a person says while she is busy accumulates and is told in one turn. Waiting words are on disk, so a restart keeps them.
 # A rollback leaves conversation.json where it is; the older chat does not read it.
 #   rose/install/r27-whole-answers/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"
 OLD=72c792cd      # R26
-CHANGED="rose_tools/chatbot/core.py rose_tools/chatbot/server.py rose_tools/chatbot/agent.md rose_tools/memory/handoff.py rose_tools/calls/rose_handoff.json"
+CHANGED="rose_tools/chatbot/core.py rose_tools/chatbot/server.py rose_tools/chatbot/inbox.py rose_tools/chatbot/agent.md rose_tools/memory/handoff.py rose_tools/calls/rose_handoff.json"
 here() { sed "s#rose_tools/#rose/#g" <<< "$1"; }
 sums() { for f in $CHANGED; do printf "%s  %s\n" "$(sha256sum < "$(here $f)" | cut -c1-64)" "$f"; done; }
 r() { timeout 90 ssh -o BatchMode=yes -o ConnectTimeout=10 "${ROSE_SSH_HOST:-rose}" "CHANGED='$CHANGED' SUMS='$(sums)' bash -c '$REMOTE
@@ -20,7 +21,7 @@ import json, socket
 s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect("/run/user/1000/rose-chat.sock"); s.sendall(b"{\"type\": \"inbox_status\"}\n")
 d = json.loads(s.makefile().readline())
 mic = json.load(open("/home/rose/.config/rose-chat/settings.json"))["mic_enabled"]
-raise SystemExit("STOP: she is in the middle of something, awake by herself, or the microphone is on" if d["busy"] or d["open"] or mic or d.get("autonomy_paused") is not True else 0)
+raise SystemExit("STOP: she is in the middle of something, awake by herself, or the microphone is on" if d["busy"] or mic or d.get("autonomy_paused") is not True else 0)
 P
 }
 begin() { systemctl --user restart rose-chat; sleep 3; systemctl --user restart rose-chat-gui; sleep 3; systemctl --user is-active rose-chat; systemctl --user is-active rose-chat-gui; }

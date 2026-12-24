@@ -161,13 +161,21 @@ class Inbox:
         return None
 
     def gather(self, item, room=8000):
-        """Put what else she sensed meanwhile into this claimed item, so that it is told once and together. All or nothing."""
+        """Put what else came meanwhile into this claimed item, so that it is told once and together. All or nothing.
+
+        A person's words are joined with the same person's words, without a limit (Tom, 24 December 2026: what she hears while she is busy
+        accumulates until she has a slot). An item that was already begun once stays alone: it carries its own warning about repeating."""
+        human = item.kind == 'human'
         with self.lock:
             text, told = item.text, []
             for row, created, source, more in self.db.execute(
-                    "SELECT row, created_at, source, text FROM items WHERE state = 'captured' AND kind != 'human' ORDER BY row").fetchall():
-                added = f"\n\nAlso, {time.strftime('%H:%M', time.localtime(created))}, from {source}:\n{more}"
-                if len(text) + len(added) > room:
+                    "SELECT row, created_at, source, text FROM items WHERE state = 'captured' AND " +
+                    ("kind = 'human' AND attempts = 0 AND source = ? ORDER BY row" if human else "kind != 'human' ORDER BY row"),
+                    (item.source,) if human else ()).fetchall():
+                if human and row in self.interrupted:
+                    continue
+                added = f"\n{more}" if human else f"\n\nAlso, {time.strftime('%H:%M', time.localtime(created))}, from {source}:\n{more}"
+                if not human and len(text) + len(added) > room:
                     break
                 text += added
                 told.append(row)

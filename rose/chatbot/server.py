@@ -178,6 +178,8 @@ class App:
                 self.inbox.gather(item)
         if item is None:
             return False
+        if item.kind == 'human' and item.attempts == 1 and not item.redelivered:
+            self.inbox.gather(item)         # everything this person said while she was busy: one turn, not one after another
         self.busy = True
         try:
             # Any second attempt may follow tool actions: warn like a redelivery.

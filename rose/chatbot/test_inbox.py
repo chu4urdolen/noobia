@@ -250,6 +250,40 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(chat.seen[0][2]['kind'], 'sense')
         self.assertEqual(self.inbox.counts(), {'acked': 1})
 
+    def test_what_a_person_says_while_she_is_busy_becomes_one_turn(self):
+        chat = FakeConversation()
+        app = self.app(chat)
+        app.submit('Rose, love.', 'microphone')
+        first = chat.respond
+
+        def busy(*args, **kw):                      # Tom goes on talking while she answers
+            chat.respond = first
+            first(*args, **kw)
+            for text in ('One.', 'Two. ' * 4000, 'Three, love.'):
+                app.submit(text, 'microphone')
+            app.submit('Gwyn here.', 'Gwyn')
+            app.submit('warm', 'body', 'sense')
+        chat.respond = busy
+        self.assertTrue(app.process_one())
+        self.assertTrue(app.process_one())
+        self.assertEqual([(t, s) for t, s, _ in chat.seen], [('Rose, love.', 'microphone'), ('One.\n' + 'Two. ' * 4000 + '\nThree, love.', 'microphone')])
+        self.assertTrue(app.process_one())
+        self.assertEqual(chat.seen[-1][:2], ('Gwyn here.', 'Gwyn'))         # nobody's words are mixed with another's
+        self.assertEqual(self.inbox.counts(), {'acked': 3, 'captured': 1, 'discarded': 2})
+
+    def test_joined_words_are_all_kept_when_the_turn_fails(self):
+        chat = FakeConversation(error='API rate limit or balance limit')
+        app = self.app(chat)
+        app.submit('One.', 'microphone')
+        app.submit('Two, love.', 'microphone')
+        app.process_one()
+        chat.error = None
+        app.submit('Three, love.', 'microphone')
+        app.process_one()                           # the failed one waits for its time and is not swallowed by the next
+        app.retry_at.clear()
+        app.process_one()
+        self.assertEqual([t for t, *_ in chat.seen], ['One.\nTwo, love.', 'Three, love.', 'One.\nTwo, love.'])
+
     def test_failure_is_kept_for_retry(self):
         app = self.app(FakeConversation(error='API rate limit or balance limit'))
         app.submit('hello', 'keyboard')

@@ -23,7 +23,7 @@ with real loudspeakers, whose delay the browser only estimates.
 
 **Hear what straightening does** (Rose, the same day): on that page, "Hear" switches between the song, its notes as they were played, and its notes on
 the grid, at the same moment and equally loud. The notes are rendered on Nexus by `play_notes.py` (FluidSynth, a small General MIDI sound set); they are
-the composer's transcription, so its mistakes can be heard too. Drift against the song: at most 10 ms in three minutes. Nothing changes the original.
+the composer's transcription, so its mistakes can be heard too. Against the written times the sound moves by 10 ms at most in Tom's song and 20 ms in Clair de lune (measured to about 5 ms). Nothing changes the original.
 
 ## What is in a run (`runs/RUN/`, not in Git)
 

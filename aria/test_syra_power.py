@@ -257,9 +257,50 @@ class PowerTests(unittest.TestCase):
             self.assertIs(value, True)
             device.set_socketRetryLimit.assert_called_with(0)
         device.set_status.side_effect = check
-        with patch.dict(sys.modules, tinytuya=library):
+        with patch.dict(sys.modules, tinytuya=library), patch.object(smartplug, 'located', side_effect=lambda config: config):
             self.assertTrue(smartplug.tuya_control(self.config, 'on')['on'])
         device.set_status.assert_called_once_with(True, 1)
+
+
+class FindingThePlugTests(unittest.TestCase):
+    """The router may give the plug a new address; it is known by its ID and its key (Tom, 24 December 2026)."""
+    def look(self, at, found):
+        from unittest.mock import MagicMock
+        library = MagicMock()
+        devices = []
+
+        def device(_, host, __):
+            made = MagicMock(host=host)
+            made.status.return_value = {'dps': {'1': True}} if host == at else {'Error': 'unreachable'}
+            devices.append(made)
+            return made
+        library.OutletDevice.side_effect = device
+        library.find_device.return_value = {'ip': found}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / 'plug.json'
+        path.write_text(json.dumps({'device_id': 'ours', 'host': 'old', 'local_key': 'k', 'powers_syra': True}))
+        try:
+            with patch.dict(sys.modules, tinytuya=library):
+                return smartplug.located(json.loads(path.read_text()), path), json.loads(path.read_text()), library
+        finally:
+            self.assertFalse(any(d.set_status.called or d.turn_on.called or d.turn_off.called for d in devices))
+            self.kept = json.loads(path.read_text())
+
+    def test_at_its_known_address_nothing_is_searched_or_written(self):
+        config, kept, library = self.look('old', 'new')
+        self.assertEqual((config['host'], kept['host']), ('old', 'old'))
+        library.find_device.assert_not_called()
+
+    def test_a_new_address_is_found_checked_and_kept(self):
+        config, kept, _ = self.look('new', 'new')
+        self.assertEqual((config['host'], kept['host'], kept['powers_syra'], kept['local_key']), ('new', 'new', True, 'k'))
+
+    def test_something_else_with_its_name_is_refused(self):
+        for found in (None, 'stranger'):
+            with self.assertRaises(RuntimeError):
+                self.look('nowhere', found)
+            self.assertEqual(self.kept['host'], 'old')
 
 
 if __name__ == '__main__':

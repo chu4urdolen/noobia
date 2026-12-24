@@ -52,6 +52,10 @@ Confirm the fallback profile still owns table 162, priority 1010 matches the ins
 The profile must be active. Apply without disconnecting Wi-Fi. Verify the first lookup uses the fallback
 adapter and the second uses the main adapter. If reapply fails, roll back the added rule.
 
+**Address (Gwyn, 2026-12-24):** the plug is at `192.168.100.155` now and may move again; `smartplug.py` finds it by its device ID.
+A rule for one fixed address breaks when it moves, and the adapter named here was not the one in use tonight. Decide first whether
+this rule is still needed.
+
 ```sh
 profile='Noobia fallback uplink 1F6C'
 rule='priority 1010 to 192.168.100.3/32 ipproto 6 dport 6668 table 162'

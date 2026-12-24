@@ -236,14 +236,16 @@ Noob confirmed both the direct light test and the subsequent spoken animation.
 The same controller files are also installed under `/noobia/aria` on Syra,
 with their own ARM64 environment and Rose's existing private Hue configuration.
 
-Noob paired a T34/Tuya plug to the 1F6C network. Nexus reaches it at
-`192.168.100.3` using protocol 3.5.
+Noob paired a T34/Tuya plug to the 1F6C network. Nexus reaches it with
+protocol 3.5. Its address may change (`.3`, then `.155` after it was paired
+again on 2026-12-24): `smartplug.py` knows the plug by its device ID and key,
+looks for it when it is not at the known address, and keeps the new address.
 This was verified through its UDP identity broadcast and TCP port 6668.
 The Bluetooth address seen earlier ends in `77`; the plug's Wi-Fi MAC is
 `20:f1:b2:3c:44:76`, consistent with the same module, though Bluetooth control
-has not been attempted. **The local encryption key is still missing**, so
-authenticated status and relay operations cannot run yet. Its ID and version
-are saved in private configuration on Nexus and Syra, with an empty local key.
+has not been attempted. The local key was fetched on 2026-12-24 and is in the
+private configuration on Nexus; the copy on Syra still has an empty key. Status
+and ON work from Nexus. The plug also measures power: about 8 W with Syra awake.
 
 **The plug powers Syra.** Nexus blocks OFF and toggle, including the former
 override. The Nexus controller routes deliberate ON through the shared sleep

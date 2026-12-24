@@ -90,8 +90,42 @@ def shelly_control(config, action):
     return {'host': host, 'on': state['output']}
 
 
+def answers(tinytuya, config, host):
+    """Whether our plug is at this address: only the device that holds our key gives a readable state. Reads, never switches."""
+    device = tinytuya.OutletDevice(config['device_id'], host, config['local_key'])
+    device.set_version(float(config.get('version', '3.3')))
+    device.set_socketTimeout(5)
+    device.set_socketRetryLimit(1)
+    try:
+        return isinstance((device.status() or {}).get('dps', {}).get(str(config.get('switch_dps', '1'))), bool)
+    finally:
+        device.close()
+
+
+def located(config, path=None):
+    """The config with the address where the plug is now. The router may give it a new one (it did on 24 December 2026), so when it is not at the
+    known address it is looked for by its device ID, which it announces every few seconds, and the new address is kept in `path`."""
+    import tinytuya
+    if answers(tinytuya, config, config['host']):
+        return config
+    host = (tinytuya.find_device(dev_id=config['device_id']) or {}).get('ip')
+    if not host or host == config['host'] or not answers(tinytuya, config, host):
+        raise RuntimeError('The plug does not answer and was not found on the network. Nothing was switched.')
+    config = {**config, 'host': host}
+    path = Path(path or DEFAULT_CONFIG)
+    kept = json.loads(path.read_text()) if path.exists() else {}
+    if kept.get('device_id') == config['device_id']:
+        new = path.with_name(path.name + '.new')
+        new.touch(mode=0o600)
+        new.chmod(0o600)
+        new.write_text(json.dumps({**kept, 'host': host}, indent=2) + '\n')
+        new.replace(path)
+    return config
+
+
 def tuya_control(config, action):
     check_power_action(config, action)
+    config = located(config)
     import tinytuya
     device = tinytuya.OutletDevice(config['device_id'], config['host'], config['local_key'])
     device.set_version(float(config.get('version', '3.3')))

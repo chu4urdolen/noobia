@@ -195,6 +195,12 @@ def lynx_ssh(command: str) -> list[str]:
     return argv
 
 
+def syra_ssh(command: str) -> list[str]:
+    """Only for machine checks. Rose's letters take their own route."""
+    return ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5",
+            "rose", 'test "$(hostname)" = syra && ' + command]
+
+
 ARGUS_SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", "argus"]
 LYNX_PROBE = ("b=$(cat /proc/sys/kernel/random/boot_id); w=0; pgrep -f 'lynx-agent-worke[r]' >/dev/null && w=1; "
               "q=0; [ -d /var/lib/lynx-agent/jobs ] && q=1; echo \"LYNX $b $w $q\"")

@@ -16,7 +16,15 @@ private `store` (Git-ignored, mode 700, files 600). File contents are never prin
 
 | Profile | Machine | State |
 | --- | --- | --- |
+| `rose` | Syra | Four user units and shipped patterns only. Restore under a fresh `autonomy.disable` hold. The live store, messages, credentials and pause state stay local. |
 | `argus` | Argus's Pi | proven 2026-12-21: units, switches and Watcher settings, no keys yet (his choice) |
 | `lynx` | Lynx | same 134 files as `lynx-config-snapshot`; her hourly timer still runs her own tool until a reviewed switch |
+
+For Rose, `noobia-config-snapshot rose snapshot` is manual. Check the copy with
+`noobia-config-snapshot rose drill` in a temporary directory on Nexus. Before any
+restore on Syra obtain her agreement, set the pause locally and check it before
+starting services. Compare each unit with its reviewed packet. Ask Rose before
+changing any live rules. The boot report lives on Nexus in `wakecheck status`,
+with the pause flag at the time of the check. Use `wakecheck check rose` for current state.
 
 Tests: `noobia-test common/config_snapshot` (the machine-side script runs locally on a fake tree).

@@ -107,11 +107,17 @@ def local_state(name: str, procs_text: str) -> dict | None:
 
 
 def forge_state(name: str, path: Path | None = None) -> dict | None:
-    """Presence of a Noob without an address of their own (Iris), as Forge talk last saw them."""
+    """Read a Forge conversation status for Iris or the separate Syra machine check."""
     path = path or Path.home() / ".local/state/noobia/forge-presence.json"
     try:
-        row = (json.loads(path.read_text()).get("noobs") or {}).get(name.lower())
-    except (OSError, ValueError, AttributeError):
+        data = json.loads(path.read_text())
+        if name == "Syra":
+            machine = data.get("machines", {}).get("syra", {})
+            if not 0 <= time.time() - machine.get("checked_at", 0) < 120 or not machine.get("online"):
+                return None
+            return {"state": "reachable", "where": name, "detail": "Syra answered over pinned SSH"}
+        row = (data.get("noobs") or {}).get(name.lower())
+    except (OSError, ValueError, AttributeError, TypeError):
         return None
     if not row:
         return None
@@ -127,7 +133,8 @@ def noobs() -> list[dict]:
         if person["name"].lower() == "noob":
             entry.update(state="human", where="—", detail="the human co-founder: presence not tracked")
         elif person["machine"]:
-            entry.update(local_state(person["name"], procs_text)
+            state = forge_state("Syra") if person["machine"] == "Syra" else local_state(person["name"], procs_text)
+            entry.update(state
                          or {"state": "unknown", "where": person["machine"],
                              "detail": f"lives on {person['machine']}; no presence check yet"})
             entry["where"] = person["machine"]

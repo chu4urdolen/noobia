@@ -1,0 +1,29 @@
+{
+  "name": "rose",
+  "about": "Syra user units and shipped patterns only. Always restore with autonomy paused.",
+  "ssh": "rose",
+  "ssh_options": [
+    "-o",
+    "StrictHostKeyChecking=yes"
+  ],
+  "restore_hint": "Ask Rose and record the recovery. Establish autonomy.disable first. Review each file with its install packet and verify the pause before starting any services.",
+  "require_complete": true,
+  "regular_only": true,
+  "hostname": "syra",
+  "store": "rose/private/config-snapshots",
+  "files": [
+    "/home/rose/.config/systemd/user/rose-chat.service",
+    "/home/rose/.config/systemd/user/rose-senses.service",
+    "/home/rose/.config/systemd/user/rose-autonomyd.service",
+    "/home/rose/.config/systemd/user/rose-reflexd.service",
+    "/noobia/rose_tools/autonomy/patterns.json"
+  ],
+  "essentials": [
+    "/home/rose/.config/systemd/user/rose-chat.service",
+    "/home/rose/.config/systemd/user/rose-senses.service",
+    "/home/rose/.config/systemd/user/rose-autonomyd.service",
+    "/home/rose/.config/systemd/user/rose-reflexd.service",
+    "/noobia/rose_tools/autonomy/patterns.json"
+  ],
+  "keep": 30
+}

@@ -42,6 +42,8 @@ SSH_TIMEOUT = 60
 REMOTE = r'''
 import base64, glob, hashlib, io, json, os, sqlite3, subprocess, sys, tarfile
 P = json.loads(base64.b64decode(sys.argv[1]))
+if P.get("hostname") and os.uname().nodename != P["hostname"]:
+    sys.exit("unexpected snapshot host")
 paths = []
 for d in P.get("dirs", []):
     if os.path.isdir(d):
@@ -52,6 +54,8 @@ for g in P.get("globs", []):
 entries = {}
 for p in sorted(set(paths)):
     try:
+        if P.get("regular_only") and os.path.realpath(p) != p:
+            sys.exit("linked path in pinned profile")
         with open(p, "rb") as fh:
             entries[p.lstrip("/")] = fh.read()
     except OSError:
@@ -156,6 +160,9 @@ class Snapshots:
         with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tar:
             man = json.load(tar.extractfile("MANIFEST.json"))
         files, d = man["files"], self.digest(man["files"])
+        if self.p.get("require_complete") and any(
+                e.lstrip("/") not in files for e in self.p.get("essentials", [])):
+            raise RuntimeError("incomplete configuration on pinned host")
         prev = self.kept()
         if prev and self.digest(self.manifest_of(prev[-1])["files"]) == d and not force:
             return {"ok": True, "result": "unchanged", "latest": prev[-1].name, "files": len(files)}
@@ -218,7 +225,8 @@ class Snapshots:
             problems += [f"essential missing {e}" for e in self.p.get("essentials", []) if e.lstrip("/") not in man]
             return {"ok": not problems, "snapshot": snap.name, "files_verified": len(man), "sqlite_tables": tables,
                     "problems": problems,
-                    "restore_hint": "on the machine: tar -xzf SNAPSHOT -C / <paths>, then restart the touched service"}
+                    "restore_hint": self.p.get("restore_hint",
+                        "on the machine: tar -xzf SNAPSHOT -C / <paths>, then restart the touched service")}
         finally:
             shutil.rmtree(work, ignore_errors=True)
 

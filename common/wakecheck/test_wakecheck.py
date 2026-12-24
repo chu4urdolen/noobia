@@ -34,6 +34,23 @@ class WakeCheckTest(unittest.TestCase):
         self.up += seconds
         w.tick(ROW)
 
+    def test_rose_pause_is_recorded_and_never_queues_a_turn(self):
+        w = self.make()
+        w.check = lambda key: {"boot_id": "b1", "uptime_s": 400, "paused": True, "problems": self.problems}
+        row = {"rose": ROW["iris"]}
+        w.tick(row)
+        self.assertTrue(w.state["rose"]["paused"])
+        self.assertEqual((self.lines, self.told), ([], []))
+        self.problems = ["rose-chat.service is not active"]
+        row = {"rose": {"online": True, "boot_id": "b2"}}
+        w.check = lambda key: {"boot_id": "b2", "uptime_s": 400, "paused": True, "problems": self.problems}
+        w.tick(row)
+        self.assertFalse(self.told)
+        self.now += 61
+        w.tick(row)
+        self.assertTrue(self.told)
+        self.assertEqual(self.lines, [])
+
     def test_healthy_noob_gets_one_line_and_the_forge_is_left_alone(self):
         w = self.make()
         self.tick(w)

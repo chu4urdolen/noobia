@@ -1,0 +1,55 @@
+# Syra on Nexus · Council 6, 1d
+
+Nexus operator present for both restarts. Confirm peer acceptance and the agreed
+machine checks and tested backups. This packet runs on Nexus only. Syra gets
+read-only SSH checks. No units are installed there. No Forge sender or wake
+event is created for Rose. Her conversation and her own announcement are hers.
+
+## Preflight
+
+From the repository root check the manifest below with
+`sed -n '/^~~~text$/,/^~~~$/p' common/forge_talk/SYRA.md | sed '1d;$d' | sha256sum -c`.
+Tracked modes match 1f8f40df08ebd546cef72ca86772711f2a5a7a4b, new profile 0644.
+Check both units below are active, `wakecheck check rose` reports a pause
+and zero problems, and `git check-ignore rose/private/config-snapshots/test` succeeds.
+Check there are no unrelated edits to either service. Run
+`noobia-test common/forge_talk common/wakecheck common/config_snapshot common/nexus_web`.
+
+~~~text
+116495f924a3f3482090b8e297bdfa0e74a19c0ce1176e0b56db53cb7a42c9dd  common/CONTACT-BOOK.md
+4537259b75fa38cc51616717de97b7d832a23dc699de8967553e5f51f94c1f3d  common/config_snapshot/README.md
+cdc573921a3cb0e971109927d7ff3ead691858ea60e7b9ba369d1c3e24c4d5c9  common/config_snapshot/config_snapshot.py
+16d06f6e87b582f54b7eb570567e66a856f416c22ced45b61bfe49bca9c63481  common/config_snapshot/test_config_snapshot.py
+b10d8340e5ccc23dd34c04d7db10e47f98d822e10ecd92d425a936c14eee3ae9  common/forge_talk/forge_talk.py
+d2e89df7ba6120fa7f64ca24e7c0afa08547c5ffe8db6eab815afb4b397b0031  common/forge_talk/live_contacts.py
+048cdc32ad81b1000838f47a4e23303f7fa065f555bdae3cec27f0588f0bc9af  common/forge_talk/presence_service.py
+fb9bec12583712606d1c429c11efd86e0410a126b12771041c9bf536963cb213  common/forge_talk/test_forge_talk.py
+3923b004945083960a8cefa9af227d75d21073a06e44715bfd6e7c43b9e2cd3b  common/nexus_web/presence.py
+e875f7debe9de6c72718cdda02e70e1cb9281ef9da219409de0acadb52e0ed35  common/nexus_web/test_nexus_web.py
+486bac14943303695a41b1f72a09a4cb2c3a44575150b82112c2447603c72f2e  common/wakecheck/look.py
+2524b0b3b4d3f883d82e4256d5cff55fd88d03801faee6f263e2b37df8563e76  common/wakecheck/test_wakecheck.py
+0921c919c7cec246a89ccf6a3b688d12fe6047888c626ee6682791ac1c67955a  common/wakecheck/wakecheck.py
+80954ff082dc794a6b418033626907e791ad549639b0a9ba8da8f0de6c5b5ae5  common/config_snapshot/profiles/rose.json
+~~~
+
+## Apply and verify
+
+1. Run `noobia-config-snapshot rose snapshot`, then `noobia-config-snapshot rose drill`
+   and `noobia-config-snapshot rose diff`. Expect five verified files and no drift.
+   A failed drill stops deployment. No timer is added.
+2. Run `systemctl --user restart noobia-forge-presence.service` and check active.
+   Within two minutes verify Syra in the live contacts and the Rose row in
+   `wakecheck status` (phase ok, paused at boot check). Check her pause directly.
+3. Run `sudo -n systemctl restart nexus_web.service`. Check active and the Nexus page
+   in a browser. Expect Syra reachable under Rose with no invitation to chat.
+   An unverified or stale answer means unknown. A deliberate pause is healthy.
+
+## Disable and rollback
+
+Stop using the manual profile to disable snapshots. Keep prior copies private.
+For a failed check or withdrawal, revert just this packet's commit on Nexus
+with `git revert --no-edit COMMIT` after inspecting intervening edits. Resolve
+overlap with the holder first. Restart the affected Nexus units as above,
+verify both active and the previous contact and wake checks working.
+The state cache may retain a historical boot report. Never restore files onto
+Syra for this rollback.

@@ -20,27 +20,36 @@ def out(*args):
         return None
 
 
-commands = []
-for pid in os.listdir("/proc"):
-    if pid.isdigit() and int(pid) != os.getpid():
-        try:
-            commands.append(open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace"))
-        except OSError:
-            pass
-for name, pattern in cfg.get("processes", {}).items():
-    if not any(re.search(pattern, c) for c in commands):
-        problems.append(f"{name} is not running")
+if cfg.get("processes"):
+    commands = []
+    for pid in os.listdir("/proc"):
+        if pid.isdigit() and int(pid) != os.getpid():
+            try:
+                commands.append(open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace"))
+            except OSError:
+                pass
+    for name, pattern in cfg.get("processes", {}).items():
+        if not any(re.search(pattern, c) for c in commands):
+            problems.append(f"{name} is not running")
 
+paused = bool(cfg.get("pause") and os.path.exists(cfg["pause"]))
+if not os.path.isdir("/run/systemd/system") and cfg.get("user_units"):
+    problems.append("the user service manager is unavailable")
 if os.path.isdir("/run/systemd/system"):
-    scopes = [("system", ["systemctl"])]
-    if cfg.get("user_services"):
-        scopes.append(("user", ["systemctl", "--user"]))
-    for scope, ctl in scopes:
-        r = out(*ctl, "list-units", "--failed", "--plain", "--no-legend", "--no-pager")
-        if r is None or r.returncode:
-            problems.append(f"the {scope} service manager does not answer")
-        else:
-            problems += [f"{x.split()[0]} failed" for x in r.stdout.splitlines() if x.strip()]
+    if cfg.get("check_failed", True):
+        scopes = [("system", ["systemctl"])]
+        if cfg.get("user_services"):
+            scopes.append(("user", ["systemctl", "--user"]))
+        for scope, ctl in scopes:
+            r = out(*ctl, "list-units", "--failed", "--plain", "--no-legend", "--no-pager")
+            if r is None or r.returncode:
+                problems.append(f"the {scope} service manager does not answer")
+            else:
+                problems += [f"{x.split()[0]} failed" for x in r.stdout.splitlines() if x.strip()]
+    for unit in cfg.get("user_units", []):
+        r = out("systemctl", "--user", "is-active", unit)
+        if r is None or r.stdout.strip() not in ("active", "activating"):
+            problems.append(f"{unit} is not active")
     for unit in cfg.get("units", []):
         r = out("systemctl", "is-active", unit)
         if r is None or r.stdout.strip() not in ("active", "activating"):
@@ -66,4 +75,5 @@ if any(x.split()[1] == "/" and "ro" in x.split()[3].split(",") for x in open("/p
 
 print(json.dumps({"boot_id": open("/proc/sys/kernel/random/boot_id").read().strip(),
                   "uptime_s": float(open("/proc/uptime").read().split()[0]), "now": time.time(),
+                  **({"paused": paused} if cfg.get("pause") else {}),
                   "problems": list(dict.fromkeys(problems))}))

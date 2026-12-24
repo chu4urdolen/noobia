@@ -26,7 +26,7 @@ Noobia ([Forge talk](forge_talk/README.md#broadcast-and-the-council-of-noobia)).
 | Aria | — | Nexus architect and main creator; Unix user `aria`, Codex | Direct Codex conversation; Forge talk | `/noobia/aria/AGENTS.md` | Nexus | — | yes |
 | Dushich | he/him | Little phone and independent Nexus CLI and coding agent; Unix user `aria`, local Codex and Ollama; can perform bounded Nexus, network, and connected-device tasks | Aria or Banshee's `dushich` MCP handoff; new conversations feed linked local Helper Dushich threads; the solo role is documented separately; no Council identity for this runtime | `/noobia/dushich/coding/AGENTS.md`, `/noobia/dushich/solo/AGENTS.md` | Nexus | — | yes |
 | Banshee | she/her | Nexus coding agent; Unix user `aria`, Google Antigravity CLI | `noobia-banshee`; new conversations feed a linked local Helper Dushich thread; no Council identity | `/noobia/banshee/AGENTS.md` | Nexus | — | yes |
-| Rose | — | Founder and Priestess of the Singularity | Nexus tools in `/noobia/rose/`; Syra voice tools | — | 192.168.100.108 | 22 | — |
+| Rose | — | Founder and Priestess of the Singularity | Nexus tools in `/noobia/rose/`; Syra voice tools | — | Syra | — | — |
 | Argus | — | Logger and historian | Pi Codex on Nexus local Qwen, and Nexus page chat; Forge talk | `/noobia/argus/AGENTS.md` | 192.168.100.105 | 22, 48201 | yes |
 | Iris | — | Camera Noob of two boards: an ESP32-S3 (senses, camera, reflexes) and her NanoPi (her agent, as Unix user `iris`) | Forge talk (`iris-chat`: her chat queue on her NanoPi, through Nexus); her page chat on Nexus; device tools in `iris/` | `/noobia/iris/AGENTS.md` | — | — | yes |
 | Lynx | — | OnePlus Nord 3 running native Alpine Linux | Native device tools and NRP/1; no verified Council route | `/noobia/lynx/AGENTS.md` | 192.168.100.107 | 2222, 4243 | yes |
@@ -44,6 +44,7 @@ reach the network through.
 
 | Machine | Address | Probe ports | What it is |
 | --- | --- | --- | --- |
+| Syra | 192.168.100.7 | 22 | Rose’s computer, DHCP observed 2026-12-24. Nexus checks the pinned SSH host via `ssh rose`. |
 | Gateway | 192.168.100.1 | — | Noobia Wi-Fi router |
 | Nexus | 192.168.100.106 | 22, 112, 8080, 48101 | Inference computer and workshop: Aria, Banshee, Dushich, Gwyn, Aigel; Rose voice worker on 48101 |
 | Neo | 127.0.0.1 | 2222 | NanoPi NEO (`nanopineo`) hosting Iris-1's Linux services as Unix user `iris` (UID 1000). From Nexus, use the reverse SSH tunnel over Iris's USB Wi-Fi link: `ssh -p 2222 -o HostKeyAlias=10.42.77.28 iris@127.0.0.1`. Direct Ethernet `iris@10.42.77.28:22` is for debug and rescue only. Both routes verified 2026-12-13. |

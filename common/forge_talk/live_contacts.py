@@ -70,7 +70,8 @@ def probe(entry: dict) -> dict:
     return {"reachable": False, "probe": f"{ip} does not answer on {', '.join(map(str, ports))}"}
 
 
-def build(talk: dict | None, here: str, self_name: str | None = None, talk_age: float | None = 0.0) -> dict:
+def build(talk: dict | None, here: str, self_name: str | None = None, talk_age: float | None = 0.0,
+          syra: dict | None = None) -> dict:
     """The live book as seen from `here`. `talk` = forge-presence rows by key (or None)."""
     book = contacts.read()
     machines = {m["name"].lower(): m for m in book.get("machines", [])}
@@ -80,8 +81,16 @@ def build(talk: dict | None, here: str, self_name: str | None = None, talk_age: 
         if m and not entry.get("ports"):
             entry = {**entry, "ip": entry.get("ip") or m.get("ip"), "ports": m.get("ports")}
         people.append(entry)
+
+    def check(entry):
+        if entry.get("machine") == "Syra":
+            verified = (syra or {}).get("online")
+            detail = "Syra answered over pinned SSH" if verified else "Syra could not be verified"
+            return {"reachable": verified, "probe": detail}
+        return probe(entry)
+
     with ThreadPoolExecutor(max_workers=8) as pool:
-        probes = list(pool.map(probe, people))
+        probes = list(pool.map(check, people))
     fresh = talk is not None and talk_age is not None and talk_age <= TALK_FRESH_S
     rows = []
     for entry, seen in zip(people, probes):
@@ -111,6 +120,8 @@ def build(talk: dict | None, here: str, self_name: str | None = None, talk_age: 
 
 def summary_line(row: dict) -> str:
     state = {True: "online", False: "offline", None: "unknown"}[row.get("online")]
+    if row.get("where") == "Syra":
+        state = "host up" if row.get("reachable") else "unknown"
     msg = row.get("message")
     talk = "" if msg is None else ("  can message" if msg.get("can") else
                                     "  no open conversation" if msg.get("can") is False else "  message: unknown")

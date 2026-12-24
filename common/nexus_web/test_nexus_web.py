@@ -26,6 +26,17 @@ import presence  # noqa: E402
 
 
 class ParserTest(unittest.TestCase):
+    def test_syra_needs_a_recent_machine_check(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(presence.time, "time", return_value=200):
+            state = Path(d) / "presence.json"
+            for when, online in ((199, True), (199, None), (70, True)):
+                state.write_text(json.dumps({"machines": {"syra": {"checked_at": when, "online": online}}}))
+                result = presence.forge_state("Syra", state)
+                if online and when == 199:
+                    self.assertEqual(result["where"], "Syra")
+                else:
+                    self.assertIsNone(result)
+
     def test_argus_chat_queues_own_voice_on_nexus_when_enabled(self):
         with patch.object(argus_bridge, "argus_voice_enabled", return_value=True), \
              patch.object(argus_bridge, "call", return_value={"reply": "I keep the record."}) as call, \

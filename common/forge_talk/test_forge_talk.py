@@ -197,6 +197,24 @@ class LiveContacts(unittest.TestCase):
                 patch.object(lc, "tcp_open", side_effect=lambda ip, port: (ip, port) in up):
             return {r["name"]: r for r in lc.build(talk, **kw)["contacts"]}
 
+    def test_syra_is_a_machine_only(self):
+        boot = "ab12cd34-0000-4000-8000-0123456789ab"
+        with patch.object(ps.subprocess, "run", return_value=MagicMock(stdout=boot)) as run:
+            machine = ps.syra_presence()
+            self.assertEqual(machine["boot_id"], boot)
+            self.assertIn("StrictHostKeyChecking=yes", run.call_args.args[0])
+            run.return_value.stdout = "unexpected host output"
+            unknown = ps.syra_presence()
+        book = {"inhabitants": [dict(self.BOOK["inhabitants"][2], machine="Syra")]}
+        with patch.object(lc.contacts, "read", return_value=book), patch.object(lc, "tcp_open") as tcp:
+            for status, expected in ((machine, True), (unknown, None)):
+                row = lc.build({}, here="Nexus", syra=status)["contacts"][0]
+                self.assertIs(row["online"], expected)
+                self.assertIsNone(row["message"])
+                self.assertIn("host up" if expected else "unknown", lc.summary_line(row))
+            tcp.assert_not_called()
+        self.assertNotIn("rose", ft.NOOBS)
+
     def test_probe_message_and_self(self):
         rows = self.build({"aria": {"online": True, "conversation_id": "c"},
                            "lynx": {"online": True, "conversation_id": None}}, here="Lynx", self_name="Lynx")

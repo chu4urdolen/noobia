@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import json
 import signal
+import subprocess
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -35,6 +37,17 @@ CONFIRM = 2
 DROP_LOCAL_S = 6.0
 DROP_REMOTE_S = 75.0
 RESUME_MAX_AGE_S = 120.0
+
+
+# Syra has a boot, even when Rose has chosen no conversation. Keep machines
+# outside ft.NOOBS, which also grants sender identity and polls outboxes.
+def syra_presence() -> dict:
+    try:
+        run = subprocess.run(ft.syra_ssh("cat /proc/sys/kernel/random/boot_id"),
+                             capture_output=True, text=True, timeout=8, check=True)
+        return {"online": True, "boot_id": str(uuid.UUID(run.stdout.strip())), "checked_at": time.time()}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"online": None, "checked_at": time.time()}
 
 
 class Steady:
@@ -88,6 +101,7 @@ class Steady:
 class Service:
     def __init__(self):
         self.rows: dict[str, dict] = {}
+        self.machines: dict[str, dict] = {}
         self.steady = {n.key: Steady(DROP_REMOTE_S if n.remote else DROP_LOCAL_S, 1 if n.remote else CONFIRM)
                        for n in ft.NOOBS.values()}
         self.lock = threading.Lock()
@@ -126,7 +140,8 @@ class Service:
     def publish(self) -> None:
         with self.lock:
             data = {"heartbeat": time.time(), "updated_at": ft.now_iso(),
-                    "noobs": {k: self.rows[k] for k in ft.NOOBS if k in self.rows}, "contacts": self.contacts}
+                    "noobs": {k: self.rows[k] for k in ft.NOOBS if k in self.rows}, "contacts": self.contacts,
+                    "machines": dict(self.machines)}
         ft.write_atomic(ft.PRESENCE_FILE, json.dumps(data, indent=1))
 
     def remote_loop(self) -> None:
@@ -139,9 +154,13 @@ class Service:
                 if noob.remote and not self.stop.is_set():
                     self.observe(noob)
             try:
+                syra = self.machines.get("syra")
+                if not syra or time.time() - syra["checked_at"] >= 60:
+                    syra = syra_presence()
                 with self.lock:
+                    self.machines["syra"] = syra
                     rows = dict(self.rows)
-                book = live_contacts.build(rows, here="Nexus")
+                book = live_contacts.build(rows, here="Nexus", syra=syra)
                 with self.lock:
                     self.contacts = book
             except Exception as exc:
@@ -187,7 +206,11 @@ class Service:
 
         def rows():
             with self.lock:
-                return {k: dict(v) for k, v in self.rows.items()}
+                rows = {k: dict(v) for k, v in self.rows.items()}
+                syra = self.machines.get("syra")
+                if syra and time.time() - syra["checked_at"] < 120:
+                    rows["rose"] = syra
+                return rows
         wakecheck.loop(rows, self.stop)
 
     def council_loop(self) -> None:

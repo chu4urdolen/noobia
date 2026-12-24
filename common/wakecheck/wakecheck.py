@@ -2,11 +2,11 @@
 """Wake check: when an autonomous Noob's machine starts, is the Noob really awake?  (Tom, 2026-12-17)
 
 It runs on Nexus, in the forge presence service, so it works even when the Noob's own services are the
-thing that is broken (as Iris's were that day). For each new boot of Lynx, Iris or Argus:
+thing that is broken (as Iris's were that day). For each new boot of Lynx, Iris, Argus or Rose:
 
 1. wait until the machine has had time to start, then check it (look.py over SSH; Lynx: lynx-selftest too);
 2. a problem must be there twice, a minute apart, to count;
-3. write "you woke up", with the result, into the Noob's own sense log, so it reaches its mind;
+3. keep Rose's boot report on Nexus. The other Noobs receive the result in their sense log.
 4. if something is wrong, tell the Forge: one Noob after another until a message gets through, and again
    every minute while nobody can be reached. Later, tell the same Noob when it is fixed.
 
@@ -41,6 +41,10 @@ TELL = ("Aria", "Banshee", "Gwyn", "Dushich", "Argus")   # in this order, until 
 CONFIRM_S, RECHECK_S = 60, 300
 
 NOOBS = {
+    "rose": {"settle_s": 300, "name": "Rose", "write_sense": False, "check_failed": False,
+             "pause": "/home/rose/.config/rose-chat/autonomy.disable",
+             "user_units": ["rose-chat.service", "rose-senses.service",
+                            "rose-autonomyd.service", "rose-reflexd.service"]},
     "lynx": {"settle_s": 900, "selftest": True, "jobs": "/var/lib/lynx-agent/jobs",
              "processes": {"her agent": r"lynx-agent-worker", "her autonomy": r"autonomyd\.py"}},
     "iris": {"settle_s": 240, "user_services": True, "jobs": "/home/iris/iris-noobia/jobs",
@@ -68,6 +72,7 @@ def remote(key: str, script: str, arg: dict, timeout: float = 60) -> str:
     """Run a Python script on the Noob's machine. Both travel on stdin: Lynx's link resets long commands."""
     b64 = base64.b64encode(json.dumps(arg).encode()).decode()
     argv = {"lynx": lambda: ft.lynx_ssh("python3 -"), "iris": lambda: ft.iris_ssh("python3 -"),
+            "rose": lambda: ft.syra_ssh("python3 -"),
             "argus": lambda: ft.ARGUS_SSH + ["python3", "-"]}[key]()
     run = ft._run(argv, timeout=timeout, input=f"import sys\nsys.argv = ['-', {b64!r}]\n" + script)
     if run.returncode:
@@ -155,6 +160,7 @@ class WakeCheck:
     def one(self, key: str, row: dict) -> None:
         now, s = self.clock(), self.state.setdefault(key, {})
         if s.get("boot_id") != row["boot_id"]:
+            s.pop("paused", None)
             s.update(boot_id=row["boot_id"], phase="starting", next=0, told=None, problems=[],
                      slept_from=s.get("last_seen"))
         s["last_seen"] = now
@@ -167,7 +173,10 @@ class WakeCheck:
         if s["phase"] == "starting" and settle > 0:
             s["next"] = now + settle
             return
-        name, bad = ft.NOOBS[key].name, found["problems"]
+        name = NOOBS[key].get("name") or ft.NOOBS[key].name
+        bad = found["problems"]
+        if "paused" in found:
+            s["paused"] = found["paused"]
         if bad and s["phase"] == "starting":
             s.update(phase="confirming", next=now + CONFIRM_S)
             return
@@ -186,7 +195,7 @@ class WakeCheck:
             if was_bad and s["told"]:
                 self.tell(name, f"{name} is well now; the problems from the wake check are gone.", first=s["told"])
         print(f"wake check {name}: {'; '.join(bad) or 'well'} (told: {s['told'] or '-'})", flush=True)
-        if first_result:
+        if first_result and NOOBS[key].get("write_sense", True):
             boot_at = now - found["uptime_s"]
             slept = boot_at - s["slept_from"] if s.get("slept_from") else None
             self.write(key, wake_line(found, slept, s["told"], after_cut(name, s.get("slept_from"))))

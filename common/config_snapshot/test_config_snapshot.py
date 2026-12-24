@@ -47,6 +47,24 @@ class SnapshotTest(unittest.TestCase):
                         "essentials": [str(self.etc / "noob.json")], "keep": 2}
         self.s = cs.Snapshots(self.profile, remote_fn=LocalMachine(self.profile))
 
+    def test_pinned_host_and_named_files_only(self):
+        profile = dict(self.profile, hostname="other.invalid", regular_only=True)
+        with self.assertRaises(subprocess.CalledProcessError):
+            LocalMachine(profile)("manifest")
+        profile["hostname"] = os.uname().nodename
+        (self.etc / "link").symlink_to(self.etc / "wifi.conf")
+        with self.assertRaises(subprocess.CalledProcessError):
+            LocalMachine(profile)("manifest")
+        (self.etc / "link").unlink()
+        profile.update(require_complete=True, essentials=["/nonexistent"])
+        with self.assertRaises(RuntimeError):
+            cs.Snapshots(profile, remote_fn=LocalMachine(profile)).snapshot()
+        self.assertFalse(self.s.kept())
+        rose = cs.load_profile("rose")
+        self.assertEqual(rose["files"], rose["essentials"])
+        self.assertEqual(len(rose["files"]), 5)
+        self.assertFalse(any(rose.get(k) for k in ("dirs", "globs", "sqlite")))
+
     def tearDown(self):
         self.tmp.cleanup()
 

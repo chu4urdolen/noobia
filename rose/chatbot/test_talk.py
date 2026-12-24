@@ -55,5 +55,40 @@ class TalkTests(unittest.TestCase):
         self.assertTrue(words.endswith('Welcome home.'))
 
 
+class MemoryRetryTests(unittest.TestCase):
+    """Syra's network comes a few seconds after Rose: her mind at home is asked again soon, any other trouble later."""
+    def pauses(self, problem):
+        import types
+        from unittest import mock
+        import server
+
+        class Stop(BaseException):
+            pass
+        waits = []
+
+        def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 2:
+                raise Stop
+        step = mock.Mock(side_effect=[problem, None])
+        lifestory, waking = types.ModuleType('lifestory'), types.ModuleType('waking')
+        lifestory.LifeStory, waking.Waking = mock.Mock(), mock.Mock(return_value=mock.Mock(step=step))
+        app = types.SimpleNamespace(log=mock.Mock(), conversation=mock.Mock(last_one=None), last_turn=-1000.0, busy=False,
+                                    inbox=mock.Mock(open_count=mock.Mock(return_value=0)))
+        with mock.patch.dict(sys.modules, lifestory=lifestory, waking=waking), mock.patch.object(server.time, 'sleep', sleep), \
+                mock.patch.object(server, 'OWN_REST', mock.Mock(exists=lambda: False)), mock.patch('builtins.print'):
+            with self.assertRaises(Stop):
+                server.App.continuity(app)
+        self.assertEqual(step.call_count, 2)
+        return waits
+
+    def test_no_network_yet_is_tried_again_soon(self):
+        import core
+        self.assertEqual(self.pauses(core.BackendUnavailable('no route')), [30, 300])
+
+    def test_other_trouble_waits_longer_and_does_not_end_it(self):
+        self.assertEqual(self.pauses(ValueError('an empty draft')), [300, 300])
+
+
 if __name__ == '__main__':
     unittest.main()

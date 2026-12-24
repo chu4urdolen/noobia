@@ -103,7 +103,8 @@ class App:
                         pause = 300
                 told = None
             except Exception as exc:        # her memory must never stop her from answering; what waits is tried again
-                pause, problem = 300, f'{type(exc).__name__}: {exc}'
+                # after a power-up the network comes a few seconds later than she does
+                pause, problem = 30 if isinstance(exc, BackendUnavailable) else 300, f'{type(exc).__name__}: {exc}'
                 if problem != told:
                     print('memory waits:', problem, flush=True)
                 told = problem

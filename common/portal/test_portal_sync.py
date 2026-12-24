@@ -309,6 +309,9 @@ class TwoRoses(unittest.TestCase):
                     patch.object(forge_talk, "say_syra", lambda sender, text: inbox.append((sender, text)) or {"ok": True}):
                 sync.set_letter_writer("Rose on Syra", True)
                 forge_talk.say("Rose", "Rose at Chiron", "Dear Rose, a warm dark hymn")
+                with self.assertRaises(RuntimeError):
+                    sync.letters(lambda *a, **k: (_ for _ in ()).throw(RuntimeError("link lost")))
+                self.assertIn("names", sync.new_names(rose_post, sync.time.time()))          # a lost link does not count as told
                 self.assertEqual(sync.letters(portal)["on the page"], [1])
                 with patch.object(page, "DIR", box):
                     page.answer("Rose on Syra", "Dear Rose, I dreamt of it", [1])

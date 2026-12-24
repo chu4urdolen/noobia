@@ -35,6 +35,7 @@ from choreography import DeviceLoan, _append_jsonl
 DEFAULT_STATE_ROOT = Path(os.environ.get('NOOBIA_CHOREOGRAPHY_STATE_ROOT',
                                          Path.home() / '.local/state/noobia/choreography'))
 DEFAULT_SYRA_HOST = os.environ.get('ROSE_SSH_HOST', 'rose')
+SPOOL = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'noobia-sense-spool'     # in memory: a lent line never touches a disk
 NORMAL_POLL_S = 60.0
 ACTIVE_POLL_S = 10.0
 
@@ -108,6 +109,21 @@ print(json.dumps({'delivered': True, 'reason': 'piped'}))
 """.strip()
 
 
+# The same for a line that Rose may feel but not keep. It stays in memory on Syra (rose/chatbot/lent.py), wakes nobody and touches no inbox. Her
+# ordinary pause rests her own turns, not this: a line can only stand beside a turn she is having anyway.
+LEND_SENSE_SCRIPT = """
+import json, os, pathlib, sys
+
+if (pathlib.Path.home() / '.config/rose-chat/autonomy.rest').exists():
+    print(json.dumps({'delivered': False, 'reason': 'dropped: resting'}))
+    sys.exit(0)
+sys.path.insert(0, os.environ.get('ROSE_CHATBOT_DIR', '/noobia/rose_tools/chatbot'))
+import lent
+lent.put(json.loads(sys.stdin.read()))
+print(json.dumps({'delivered': True, 'reason': 'lent for the moment'}))
+""".strip()
+
+
 class SyraTransport:
     """Pinned SSH transport to Syra (one SSH per cycle)."""
 
@@ -141,6 +157,10 @@ class SyraTransport:
         out = self._ssh_python(DELIVER_SENSE_SCRIPT, {'text': text, 'source': source})
         return bool(out.get('delivered')), str(out.get('reason') or '')
 
+    def lend_sense(self, item: dict) -> tuple[bool, str]:
+        out = self._ssh_python(LEND_SENSE_SCRIPT, item)
+        return bool(out.get('delivered')), str(out.get('reason') or '')
+
 
 def _sh_quote(s: str) -> str:
     return "'" + s.replace("'", "'\"'\"'") + "'"
@@ -169,6 +189,7 @@ class BridgeRunner:
         self.bridge = ChoreographyBridge(
             mode_reader=lambda: self._last_mode,
             deliver_to_rose=self.transport.deliver_sense,
+            lend_to_rose=self.transport.lend_sense,
             executors=executors,
             clock=clock,
         )
@@ -203,7 +224,7 @@ class BridgeRunner:
                     senses_dropped += 1
                     continue
                 try:
-                    ts = float(ev.get('created_at') or 0)
+                    ts = float(ev.get('at') or ev.get('created_at') or 0)
                 except (TypeError, ValueError):
                     senses_dropped += 1
                     continue
@@ -211,9 +232,10 @@ class BridgeRunner:
                     senses_dropped += 1
                     continue
                 ok, _ = self.bridge.pipe_sense(
-                    str(ev.get('inhabitant') or ''),
+                    str(ev.get('from') or ev.get('inhabitant') or ''),
                     str(ev.get('sense') or ''),
-                    str(ev.get('summary') or ''),
+                    str(ev.get('text') or ev.get('summary') or ''),
+                    remember=ev.get('remember') is True,
                 )
                 if ok:
                     senses_piped += 1
@@ -248,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     runner = BridgeRunner(
         transport=SyraTransport(host=args.syra_host),
         loans=default_loans(),
-        sense_spool_dir=args.state_root / 'sense-spool',
+        sense_spool_dir=SPOOL,
         log_path=args.state_root / 'bridge-log.jsonl',
     )
     if args.once:

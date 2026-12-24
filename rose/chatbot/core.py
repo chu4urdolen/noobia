@@ -278,6 +278,16 @@ def life_story():
         return ''
 
 
+def lent_senses():
+    """What others let her feel at this moment (lent.py), or ''. It must never stop her from answering."""
+    try:
+        import lent
+        return lent.felt()
+    except Exception as exc:  # noqa: BLE001
+        print('lent senses rest:', type(exc).__name__, flush=True)
+        return ''
+
+
 def handoff(name, *arguments):
     """rose/memory/handoff.py, or '' without it: the clock and her note must never stop her from answering."""
     try:
@@ -465,7 +475,9 @@ class Conversation:
                     text = self.in_short(text, backend)
                 user_item = {'role': 'user', 'content': frame_input(text, source, kind, redelivered, item_id, heading)}
                 hurry = at_home(backend) and any(self.health(b) for b in candidates[number + 1:])
-                return self._turn(backend, instructions, user_item, definitions, config, kind, item_id, began, hurry)
+                feeling = lent_senses() if at_home(backend) else ''        # lent to Rose, never to a model far away
+                return self._turn(backend, '\n\n'.join(x for x in (instructions, feeling) if x), user_item, definitions, config, kind, item_id, began, hurry,
+                                  passing=bool(feeling))
             except BackendUnavailable as exc:
                 if exc.acted:
                     raise            # tools already ran: never replay them on another backend
@@ -513,16 +525,19 @@ class Conversation:
         return ('[This was said to you over a longer time. Its earlier part is a summary, not the exact words:]\n' + '\n'.join(parts) +
                 '\n\n[The last sentences, word for word:]\n' + last) if parts else text
 
-    def _turn(self, backend, instructions, user_item, definitions, config, kind, item_id, began, hurry=False):
+    def _turn(self, backend, instructions, user_item, definitions, config, kind, item_id, began, hurry=False, passing=False):
         history = self.history_for(backend['name'])
         turn = [user_item]
         acted = False
+
+        def kept():             # her reasoning may repeat what was lent for the moment only, so it is not kept then; her words and deeds are
+            return [item for item in turn if item.get('type') != 'reasoning'] if passing else turn
         for _ in range(6):
             if self.tools.cancelled.is_set():
                 raise RuntimeError('Cancelled')
             if kind != 'human' and not self.go_on():
                 if acted:
-                    self.keep(turn, backend)         # what she did stays in her memory
+                    self.keep(kept(), backend)       # what she did stays in her memory
                 raise own_turns.Stopped('Her own turn was stopped')
             self.emit({'type': 'state', 'text': 'Thinking…'})
             payload = dict(model=backend['model'],
@@ -570,7 +585,7 @@ class Conversation:
             answer = clean_response(answer)
             if not answer and kind == 'human':
                 raise RuntimeError('API returned no reply')
-            self.keep(turn, backend)
+            self.keep(kept(), backend)
             self.emit({'type': 'reply', 'text': answer, 'seconds': time.monotonic() - began,
                        'kind': kind, 'item': item_id, 'backend': backend['name'], 'model': backend['model']})
             # Only answers to people are spoken automatically. For observations

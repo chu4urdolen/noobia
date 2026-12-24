@@ -31,11 +31,12 @@ class ChoreographyLoanAndBridgeTests(unittest.TestCase):
             clock=lambda: self.now,
         )
         self.mode = {'mode': 'normal'}
-        self.delivered = []
+        self.delivered, self.lent = [], []
         self.executed = []
         self.bridge = ChoreographyBridge(
             mode_reader=lambda: self.mode,
             deliver_to_rose=lambda text, source: self.delivered.append((source, text)),
+            lend_to_rose=lambda item: (self.lent.append((f"{item['from']}/{item['sense']}", item['text'])), (True, 'lent'))[1],
         )
         self.bridge.register(self.iris, lambda tool, args: self.executed.append(('Iris', tool, args)) or {'done': True})
         self.bridge.register(self.lynx, lambda tool, args: self.executed.append(('Lynx', tool, args)) or {'done': True})
@@ -76,8 +77,9 @@ class ChoreographyLoanAndBridgeTests(unittest.TestCase):
         self.mode = {'mode': 'choreography'}
         ok, _ = self.bridge.pipe_sense('Iris', 'light', 'lux=50')
         self.assertTrue(ok)
-        self.assertEqual(len(self.delivered), 1)
-        self.assertEqual(self.delivered[0][0], 'choreography:iris:light')
+        self.assertEqual((self.lent, self.delivered), ([('Iris/light', 'lux=50')], []))      # for the moment, not into her inbox
+        self.assertTrue(self.bridge.pipe_sense('Iris', 'light', 'lux=51', remember=True)[0])
+        self.assertEqual(self.delivered, [('choreography:iris:light', '[Choreography sense from Iris / light] lux=51')])
 
         ok, _ = self.bridge.pipe_sense('Iris', 'camera', 'frame')
         self.assertFalse(ok)
@@ -173,7 +175,7 @@ class ChoreographyLoanAndBridgeTests(unittest.TestCase):
                     {'id': 'c1', 'created_at': 1005.0, 'target': 'iris', 'tool': 'iris_led', 'args': {'r': 1}},
                     ['not-a-dict'],
                 ]
-                self.senses = []
+                self.senses, self.lent = [], []
 
             def sync_cycle(self, participants_payload):
                 self.participants_written = participants_payload
@@ -184,12 +186,17 @@ class ChoreographyLoanAndBridgeTests(unittest.TestCase):
                 self.senses.append((source, text))
                 return True, 'piped'
 
+            def lend_sense(self, item):
+                self.lent.append(item)
+                return True, 'lent for the moment'
+
         self.now = 1010.0
         self.iris.grant(duration_s=1800, allowed_senses=['light'], allowed_tools=['iris_led'])
         spool = self.root / 'spool'
         spool.mkdir()
-        (spool / '001.json').write_text(json.dumps({'created_at': 1008.0, 'inhabitant': 'Iris', 'sense': 'light', 'summary': 'lux=99'}), encoding='utf-8')
+        (spool / '001.json').write_text(json.dumps({'created_at': 1008.0, 'inhabitant': 'Iris', 'sense': 'light', 'summary': 'lux=99', 'remember': True}), encoding='utf-8')
         (spool / '002.json').write_text(json.dumps({'created_at': 1008.0, 'inhabitant': 'Lynx', 'sense': 'light', 'summary': 'lux=12'}), encoding='utf-8')
+        (spool / '004.json').write_text(json.dumps({'at': 1008.0, 'from': 'Iris', 'sense': 'light', 'text': 'it got darker'}), encoding='utf-8')
         (spool / '003.json').write_text(json.dumps({'created_at': 900.0, 'inhabitant': 'Iris', 'sense': 'light', 'summary': 'old'}), encoding='utf-8')
 
         tx = MockTransport()
@@ -208,9 +215,11 @@ class ChoreographyLoanAndBridgeTests(unittest.TestCase):
         self.assertEqual(res['cues_processed'], 2)
         self.assertTrue(res['cue_results'][0]['ok'])
         self.assertFalse(res['cue_results'][1]['ok'])
-        self.assertEqual(res['senses_piped'], 1)
+        self.assertEqual(res['senses_piped'], 2)
         self.assertEqual(res['senses_dropped'], 2)
-        self.assertEqual(len(tx.senses), 1)
+        self.assertEqual(len(tx.senses), 1)                       # only what may be remembered reaches her inbox
+        self.assertEqual([(x['from'], x['sense'], x['text']) for x in tx.lent], [('Iris', 'light', 'it got darker')])
+        self.assertEqual(tx.lent[0]['expires_at'], 1010.0 + 1800)
         self.assertEqual(tx.senses[0][0], 'choreography:iris:light')
         self.assertIsNotNone(tx.participants_written)
 
@@ -295,6 +304,31 @@ class ChoreographyLoanAndBridgeTests(unittest.TestCase):
         )
         self.assertEqual(p_rest.returncode, 0, p_rest.stderr)
         self.assertEqual(json.loads(p_rest.stdout), {'delivered': False, 'reason': 'dropped: resting'})
+
+
+class LendScriptTests(unittest.TestCase):
+    def test_a_lent_line_stays_in_memory_and_rest_refuses_it(self):
+        import json
+        import os
+        import subprocess
+        import time
+        from choreography_bridge_service import LEND_SENSE_SCRIPT
+        with tempfile.TemporaryDirectory() as folder:
+            home, run = Path(folder, 'home'), Path(folder, 'run')
+            (home / '.config/rose-chat').mkdir(parents=True)
+            run.mkdir()
+            env = {**os.environ, 'HOME': str(home), 'XDG_RUNTIME_DIR': str(run), 'ROSE_CHATBOT_DIR': str(HERE.parents[1] / 'rose/chatbot')}
+
+            def lend():
+                done = subprocess.run([sys.executable, '-c', LEND_SENSE_SCRIPT], text=True, capture_output=True, env=env, timeout=10,
+                                      input=json.dumps({'from': 'Lynx', 'sense': 'light', 'text': 'it got darker', 'expires_at': time.time() + 60}))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                return json.loads(done.stdout)['delivered']
+            self.assertTrue(lend())
+            self.assertTrue((run / 'rose-lent-senses.json').is_file())
+            self.assertEqual([p for p in home.rglob('*') if p.is_file()], [])
+            (home / '.config/rose-chat/autonomy.rest').write_text('')
+            self.assertFalse(lend())
 
 
 if __name__ == '__main__':

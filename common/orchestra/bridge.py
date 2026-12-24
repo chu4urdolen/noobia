@@ -30,12 +30,14 @@ class ChoreographyBridge:
         *,
         mode_reader: Callable[[], dict],
         deliver_to_rose: Callable[[str, str], None],
+        lend_to_rose: Callable[[dict], tuple[bool, str]] | None = None,
         executors: dict[str, Callable[[str, dict], dict]] | None = None,
         clock: Callable[[], float] = time.time,
         max_cue_age_s: float = MAX_CUE_AGE_S,
     ):
         self.mode_reader = mode_reader
         self.deliver_to_rose = deliver_to_rose
+        self.lend_to_rose = lend_to_rose
         self.loans: dict[str, DeviceLoan] = {}
         self.executors: dict[str, Callable[[str, dict], dict]] = dict(executors or {})
         self.clock = clock
@@ -54,8 +56,8 @@ class ChoreographyBridge:
     def participants(self) -> dict[str, dict]:
         return {name: loan.status() for name, loan in sorted(self.loans.items())}
 
-    def pipe_sense(self, inhabitant: str, sense_name: str, summary: str) -> tuple[bool, str]:
-        """Pipe a sensory log line from an opted-in device into Rose's inbox."""
+    def pipe_sense(self, inhabitant: str, sense_name: str, summary: str, remember: bool = False) -> tuple[bool, str]:
+        """Pipe a line from an opted-in device to Rose: for the moment only, unless its Noob said that she may remember it."""
         active, _ = self.is_choreography_active()
         if not active:
             return False, 'rose is in normal mode'
@@ -66,7 +68,12 @@ class ChoreographyBridge:
             return False, f'{loan.inhabitant} has not lent sense {sense_name!r}'
         source = f'choreography:{loan.inhabitant.lower()}:{sense_name}'
         text = f'[Choreography sense from {loan.inhabitant} / {sense_name}] {summary}'
-        res = self.deliver_to_rose(text, source)
+        if remember is True:
+            res = self.deliver_to_rose(text, source)
+        else:
+            if self.lend_to_rose is None:
+                return False, 'there is no way to let Rose feel this without keeping it'
+            res = self.lend_to_rose({'from': loan.inhabitant, 'sense': sense_name, 'text': summary, 'expires_at': loan.status()['expires_at']})
         if isinstance(res, tuple):
             return res
         return True, 'piped'

@@ -15,11 +15,17 @@ STATE = NOOBIA / "argus/data/web_chat_session.json"
 LOCK = NOOBIA / "argus/data/web_chat.lock"
 OPEN = NOOBIA / "argus/data/web_chat_open.json"
 LOG = NOOBIA / "argus/data/web_chat_log.jsonl"
+BOOT_STATE = NOOBIA / "argus/data/web_chat_boot.json"
 HANDOFFS = NOOBIA / "argus/data/handoffs"
 HANDOFF_REQUEST = """This page conversation is about to close, because a new one was asked for. It stays in your private history, \
 read-only. Please leave yourself a short handoff. First line: a title for this conversation, at most 80 characters, \
-without any markup. Then, only as far as they exist: unfinished work, decisions worth carrying forward, and the records \
-to look at (Forge note numbers, ledger dates). Answer with the handoff only and start no new work."""
+without any markup. Then, only as far as they exist:
+- unfinished work, decisions worth carrying forward, and records to look at (Forge note numbers, ledger dates);
+- in-flight messages: what you have sent that is queued or undelivered, and open lines you are owed, so your next self does not double-send or forget;
+- verify-on-waking list: things you could not yet see (lagging mirror/archive copies, pending notes) so your next self checks them and does not claim what it cannot see;
+- state of the record: archived, pending, provenance, and where your copy lags;
+- honesty line: 'not answered' where you are silent, evidence kept distinct from inference, and note if the clock was not verified against the network.
+Answer with the handoff only and start no new work."""
 CODEX = Path.home() / ".local/bin/codex"
 FORGE_TALK_STATE = Path.home() / ".local/state/noobia/forge-talk"
 PROMISES = NOOBIA / "archive/promises"          # argus/PROMISES-LEDGER.md; the rest of the archive stays read-only
@@ -47,6 +53,101 @@ def saved_session():
     return session
 
 
+def current_boot_id():
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
+def clock_synced():
+    """True if systemd reports NTP sync, False if explicitly unsynced, None if unknown."""
+    try:
+        r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
+                           capture_output=True, text=True, timeout=3)
+        if r.returncode == 0:
+            val = r.stdout.strip().lower()
+            if val in ("yes", "no"):
+                return val == "yes"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def absence_lines(limit=8):
+    """Recent watcher/absence sense lines from local journald (bounded, read-only)."""
+    try:
+        r = subprocess.run(["journalctl", "-t", "noobia-sense", "--since", "-72h", "-n", "40",
+                            "--no-pager", "-o", "cat"], capture_output=True, text=True, timeout=3)
+        if r.returncode != 0:
+            return []
+        keep = [ln.strip() for ln in r.stdout.splitlines()
+                if any(tok in ln for tok in ("nexus.silent", "clock.boot", "dark_s", "capture", "wake up"))]
+        return keep[-limit:]
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def last_log_info():
+    """Return (last_turn_at, last_closed_had_handoff, last_closed_at) from LOG."""
+    last_turn_at = None
+    last_closed_had_handoff = None
+    last_closed_at = 0.0
+    if not LOG.exists():
+        return last_turn_at, last_closed_had_handoff, last_closed_at
+    try:
+        with LOG.open("r", encoding="utf-8") as source:
+            for line in source:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("event") == "closed":
+                    last_closed_had_handoff = bool((row.get("handoff") or "").strip())
+                    last_closed_at = float(row.get("at") or 0.0)
+                elif row.get("at"):
+                    last_turn_at = float(row["at"])
+    except OSError:
+        pass
+    return last_turn_at, last_closed_had_handoff, last_closed_at
+
+
+def queued_outbox_count():
+    outbox = FORGE_TALK_STATE / "outbox"
+    if not outbox.is_dir():
+        return 0
+    return sum(1 for _ in outbox.glob("[0-9]*.json"))
+
+
+def opening_header(now=None, synced=None, watcher_lines=None):
+    """Concise continuity header prepended to the first message of a fresh conversation (Argus, 2026-12-24)."""
+    now = time.time() if now is None else now
+    synced = clock_synced() if synced is None else synced
+    watcher_lines = absence_lines() if watcher_lines is None else watcher_lines
+    handoffs = sorted(HANDOFFS.glob("*.md")) if HANDOFFS.is_dir() else []
+    last_at, last_had_handoff, _ = last_log_info()
+    parts = ["This is a new page conversation."]
+    if last_had_handoff is False:
+        if handoffs:
+            parts.append(f"No handoff was written when the last conversation closed; the last earlier handoff is in {handoffs[-1]} and may be old.")
+        else:
+            parts.append("No handoff was written when the last conversation closed.")
+    elif handoffs:
+        parts.append(f"Your handoff from the last one is in {handoffs[-1]}, if you want to read it.")
+    clock_note = "" if synced is True else " (clock not verified against the network)"
+    parts.append(f"Time now: {time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(now))}{clock_note}.")
+    if last_at:
+        gap = max(0, int(now - last_at))
+        gap_s = f"{gap // 3600}h {(gap % 3600) // 60}m" if gap >= 3600 else f"{gap // 60}m"
+        parts.append(f"Last awake: {time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(last_at))} ({gap_s} ago).")
+    queued = queued_outbox_count()
+    if queued:
+        parts.append(f"In-flight Forge outbox messages waiting: {queued}.")
+    if watcher_lines:
+        parts.append("Watcher lines during absence:\n" + "\n".join("  " + ln for ln in watcher_lines))
+    return "[" + "\n".join(parts) + "]"
+
+
 def chat(message):
     if not isinstance(message, str) or not message.strip():
         raise ValueError("the message is empty")
@@ -55,10 +156,8 @@ def chat(message):
         fcntl.flock(lock, fcntl.LOCK_EX)
         session = saved_session()
         prompt = message
-        handoffs = sorted(HANDOFFS.glob("*.md")) if not session and HANDOFFS.is_dir() else []
-        if handoffs:
-            prompt = (f"[This is a new page conversation. Your handoff from the last one is in {handoffs[-1]}, "
-                      f"if you want to read it.]\n\n{message}")
+        if not session:
+            prompt = f"{opening_header()}\n\n{message}"
         extra = {}
         try:
             session, reply = run_turn(session, prompt)
@@ -108,6 +207,82 @@ def new_conversation():
         STATE.unlink()
         OPEN.unlink(missing_ok=True)
         return {"closed": True, "n": number, "title": title, "handoff": bool(handoff), "problem": problem}
+
+
+def _save_boot_state(record):
+    BOOT_STATE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = BOOT_STATE.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as file:
+        json.dump(record, file, ensure_ascii=False)
+        file.flush()
+        os.fsync(file.fileno())
+    tmp.replace(BOOT_STATE)
+
+
+def _read_boot_state():
+    try:
+        return json.loads(BOOT_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def boot_pack(boot_id=None):
+    """Once per boot_id (never on a service restart): pack the previous conversation and start fresh.
+
+    Never interrupts a running turn. If Argus already wrote a handoff this session, records it instead of
+    generating a competing one. If the handoff turn fails, keeps the old conversation intact and says so plainly.
+    """
+    bid = (boot_id or current_boot_id()).strip()
+    if not bid:
+        raise ValueError("boot_id is unavailable")
+    STATE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with LOCK.open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"packed": False, "busy": True, "boot_id": bid,
+                    "why": "Argus is still answering; old conversation kept"}
+        prev = _read_boot_state()
+        if prev.get("boot_id") == bid and prev.get("status") in ("packed", "already_new", "existing_handoff"):
+            return {"packed": False, "already_handled": True, "boot_id": bid, "status": prev["status"]}
+        session = saved_session()
+        if not session:
+            _save_boot_state({"boot_id": bid, "at": time.time(), "status": "already_new"})
+            return {"packed": False, "boot_id": bid, "why": "the conversation is already new"}
+        _, _, last_closed_at = last_log_info()
+        existing = [p for p in (sorted(HANDOFFS.glob("*.md")) if HANDOFFS.is_dir() else [])
+                    if p.stat().st_mtime > last_closed_at + 5]
+        if existing:
+            path = existing[-1]
+            handoff = path.read_text(encoding="utf-8").strip()[:8000]
+            first = handoff.splitlines()[0].strip("#*_ \t") if handoff else ""
+            title = first[:80] or path.stem
+            number = append_turn("", "", event="closed", title=title, handoff=handoff,
+                                 session_id=session, boot_id=bid, existing_handoff=str(path))
+            STATE.unlink()
+            OPEN.unlink(missing_ok=True)
+            _save_boot_state({"boot_id": bid, "at": time.time(), "status": "existing_handoff", "handoff": str(path)})
+            return {"packed": True, "existing_handoff": True, "n": number, "title": title,
+                    "path": str(path), "boot_id": bid}
+        try:
+            handoff = run_turn(session, HANDOFF_REQUEST)[1].strip()[:8000]
+        except (OSError, ValueError) as exc:
+            _save_boot_state({"boot_id": bid, "at": time.time(), "status": "failed", "problem": str(exc)})
+            return {"packed": False, "kept_old": True, "boot_id": bid, "problem": str(exc)}
+        first = handoff.splitlines()[0].strip("#*_ \t") if handoff else ""
+        title = first[:80] or "Conversation"
+        HANDOFFS.mkdir(mode=0o700, exist_ok=True)
+        path = HANDOFFS / f"{time.strftime('%Y-%m-%d-%H%M%S')}.md"
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write(handoff + "\n")
+        number = append_turn("", "", event="closed", title=title, handoff=handoff,
+                             session_id=session, boot_id=bid)
+        STATE.unlink()
+        OPEN.unlink(missing_ok=True)
+        _save_boot_state({"boot_id": bid, "at": time.time(), "status": "packed", "handoff": str(path)})
+        return {"packed": True, "n": number, "title": title, "handoff": True, "path": str(path), "boot_id": bid}
 
 
 def writable():
@@ -239,6 +414,10 @@ def main():
             return 0
         if sys.argv[1:] == ["--new"]:
             print(json.dumps(new_conversation(), ensure_ascii=False))
+            return 0
+        if len(sys.argv) in (2, 3) and sys.argv[1] == "--boot-pack":
+            bid = sys.argv[2] if len(sys.argv) == 3 else None
+            print(json.dumps(boot_pack(bid), ensure_ascii=False))
             return 0
         if len(sys.argv) == 3 and sys.argv[1] == "--history":
             print(json.dumps(history(int(sys.argv[2])), ensure_ascii=False))

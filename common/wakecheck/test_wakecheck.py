@@ -137,6 +137,26 @@ class WakeCheckTest(unittest.TestCase):
                 self.assertEqual(report["paused"], maintenance or resting)
                 self.assertEqual(report["resting"], resting)
 
+    def test_argus_boot_pack_runs_before_wake_line_and_reports_failure(self):
+        events = []
+        w = wc.WakeCheck(
+            check=lambda key: {"boot_id": "b-argus-1", "uptime_s": 400, "problems": []},
+            tell=lambda name, msg, first=None: None,
+            pack=lambda key, bid: events.append(("pack", key, bid)) or {"packed": True},
+            write=lambda key, line: events.append(("write", key, line)),
+            state_file=self.file, clock=lambda: self.now,
+        )
+        w.tick({"argus": {"online": True, "boot_id": "b-argus-1"}})
+        self.assertEqual([e[0] for e in events], ["pack", "write"])
+        self.assertEqual(events[0], ("pack", "argus", "b-argus-1"))
+        # Failure keeps old conversation and states it plainly in the wake line
+        events.clear()
+        w.pack = lambda key, bid: {"packed": False, "kept_old": True, "problem": "Qwen busy"}
+        w.tick({"argus": {"online": True, "boot_id": "b-argus-2"}})
+        w.check = lambda key: {"boot_id": "b-argus-2", "uptime_s": 400, "problems": []}
+        w.tick({"argus": {"online": True, "boot_id": "b-argus-2"}})
+        self.assertIn("Boot conversation pack-up failed (Qwen busy); your previous conversation was kept.", events[-1][2])
+
     def test_probe_sees_a_missing_process_but_not_its_own_command(self):
         cfg = {"processes": {"ghost": "no-such-noob-worker-zz"}}
         arg = base64.b64encode(json.dumps(cfg).encode()).decode()

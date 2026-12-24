@@ -20,10 +20,15 @@ class ChatFiles(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         data = Path(folder.name) / "data"
-        for name, value in {"STATE": "s.json", "LOCK": "l", "OPEN": "o.json", "LOG": "log.jsonl", "HANDOFFS": "handoffs"}.items():
+        for name, value in {"STATE": "s.json", "LOCK": "l", "OPEN": "o.json", "LOG": "log.jsonl",
+                            "BOOT_STATE": "boot.json", "HANDOFFS": "handoffs"}.items():
             patcher = patch.object(chat, name, data / value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        for name, val in (("clock_synced", lambda: True), ("absence_lines", lambda: [])):
+            p = patch.object(chat, name, val)
+            p.start()
+            self.addCleanup(p.stop)
         self.turns = []
 
 
@@ -73,6 +78,52 @@ class NewConversationTest(ChatFiles):
                 with self.assertRaisesRegex(ValueError, "still answering"):
                     chat.new_conversation()
         self.assertTrue(chat.STATE.exists())
+
+    def test_boot_pack_runs_once_per_boot_id_and_keeps_old_on_failure(self):
+        with self.codex("Hello", ValueError("Qwen busy"), "# Boot handoff\nAll clear.", "Fresh"):
+            chat.chat("Hello")
+            failed = chat.boot_pack("boot-1")
+            self.assertEqual((failed["packed"], failed["kept_old"]), (False, True))
+            self.assertEqual(chat.saved_session(), OLD)          # failed pack keeps old conversation
+            ok = chat.boot_pack("boot-1")
+            self.assertEqual((ok["packed"], ok["title"]), (True, "Boot handoff"))
+            self.assertIsNone(chat.saved_session())
+            again = chat.boot_pack("boot-1")
+            self.assertEqual((again["packed"], again["already_handled"]), (False, True))
+            chat.chat("You woke up")
+        self.assertEqual([s for s, _ in self.turns], [None, OLD, OLD, None])
+
+    def test_boot_pack_never_interrupts_and_honors_existing_handoff(self):
+        with self.codex("Hello"):
+            chat.chat("Hello")
+            with chat.LOCK.open("a+") as other:
+                fcntl.flock(other, fcntl.LOCK_EX)
+                busy = chat.boot_pack("boot-2")
+            self.assertEqual((busy["packed"], busy["busy"]), (False, True))
+            self.assertEqual(chat.saved_session(), OLD)
+            chat.HANDOFFS.mkdir(parents=True, exist_ok=True)
+            own = chat.HANDOFFS / "self-written.md"
+            own.write_text("My own handoff\nNothing pending.\n")
+            packed = chat.boot_pack("boot-2")
+            self.assertEqual((packed["packed"], packed["existing_handoff"], packed["title"]),
+                             (True, True, "My own handoff"))
+            self.assertIsNone(chat.saved_session())
+            self.assertEqual(len(self.turns), 1)                 # did not generate a competing handoff
+
+    def test_failed_manual_handoff_warns_not_to_trust_stale_handoff_and_unchecked_clock(self):
+        with self.codex("One", "First handoff\nDetails.", "Two", ValueError("offline"), "Three"):
+            chat.chat("One")
+            chat.new_conversation()
+            chat.chat("Two")
+            chat.new_conversation()                              # fails handoff, closes anyway
+            with patch.object(chat, "clock_synced", return_value=False), \
+                    patch.object(chat, "absence_lines", return_value=["NOOBIA P1 clock clock.boot dark_s=1200"]):
+                chat.chat("Three")
+        opening = self.turns[-1][1]
+        self.assertIn("No handoff was written when the last conversation closed", opening)
+        self.assertIn("may be old", opening)
+        self.assertIn("clock not verified against the network", opening)
+        self.assertIn("clock.boot dark_s=1200", opening)
 
 
 class CutOffTurnTest(ChatFiles):

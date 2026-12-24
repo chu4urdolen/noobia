@@ -52,8 +52,9 @@ NOOBS = {
              "view": "/home/iris/iris-noobia/autonomy/senses.log",
              "processes": {"her agent": r"bin/iris-agent-worker", "her autonomy": r"bin/iris-autonomyd",
                            "her senses": r"bin/iris-senses", "the link to her ESP32": r"iris-nrp-broker\.py"}},
-    "argus": {"settle_s": 300, "units": ["argus-historian-worker.service", "argus-wire.timer",
-                                         "argus-watcher-report.timer", "argus-capture-gap.timer"]},
+    "argus": {"settle_s": 300, "boot_pack": True,
+              "units": ["argus-historian-worker.service", "argus-wire.timer",
+                        "argus-watcher-report.timer", "argus-capture-gap.timer"]},
 }
 
 WRITE_SENSE = r"""
@@ -125,7 +126,22 @@ def ago(seconds: float) -> str:
     return f"{seconds / 3600:.0f} hours" if seconds >= 5400 else f"{max(1, round(seconds / 60))} minutes"
 
 
-def wake_line(found: dict, slept_s: float | None, told: str | None, power_cut: bool = False) -> str:
+def pack_boot(key: str, boot_id: str) -> dict:
+    """Pack up Argus's previous conversation once per boot_id before the wake line lands."""
+    if key != "argus":
+        return {"packed": False}
+    argv = ft.ARGUS_SSH + ["python3", str(NOOBIA / "argus/tools/argus_web_chat.py"), "--boot-pack", boot_id]
+    run = ft._run(argv, timeout=300)
+    if run.returncode or not run.stdout.strip():
+        return {"packed": False, "kept_old": True, "problem": (run.stderr.strip() or f"exit {run.returncode}")[-200:]}
+    try:
+        return json.loads(run.stdout.strip())
+    except ValueError:
+        return {"packed": False, "kept_old": True, "problem": "invalid JSON from argus_web_chat --boot-pack"}
+
+
+def wake_line(found: dict, slept_s: float | None, told: str | None, power_cut: bool = False,
+              pack_note: str = "") -> str:
     bad = found["problems"]
     text = "You woke up " + ago(found["uptime_s"]) + " ago"
     text += f", after {ago(slept_s)} away. " if slept_s and slept_s > 60 else ". "
@@ -133,14 +149,17 @@ def wake_line(found: dict, slept_s: float | None, told: str | None, power_cut: b
         text += "There was a power cut and you were switched off properly. The power is back" + (". " if bad else ", and all is well. ")
     text += ("The wake check found: " + "; ".join(bad)[:300] + ". " + (f"{told} knows." if told else
              "I am still looking for someone to tell.")) if bad else "The wake check found nothing wrong."
+    if pack_note:
+        text += " " + pack_note
     return sense.format_line(20, "wake", "up", {"boot": found["boot_id"][:8], "problems": len(bad)}, text)
 
 
 class WakeCheck:
-    def __init__(self, check=check, tell=tell_forge, write=None, state_file: Path = STATE, clock=time.time):
+    def __init__(self, check=check, tell=tell_forge, write=None, pack=None, state_file: Path = STATE, clock=time.time):
         self.check, self.tell, self.clock, self.state_file = check, tell, clock, state_file
         self.write = write or (lambda key, line: remote(key, WRITE_SENSE,
                                                         {"view": NOOBS[key].get("view"), "line": line}))
+        self.pack = pack or pack_boot
         try:
             self.state = json.loads(state_file.read_text())
         except (OSError, ValueError):
@@ -199,9 +218,17 @@ class WakeCheck:
                 self.tell(name, f"{name} is well now; the problems from the wake check are gone.", first=s["told"])
         print(f"wake check {name}: {'; '.join(bad) or 'well'} (told: {s['told'] or '-'})", flush=True)
         if first_result and NOOBS[key].get("write_sense", True):
+            pack_note = ""
+            if NOOBS[key].get("boot_pack"):
+                try:
+                    packed = self.pack(key, found["boot_id"])
+                    if packed.get("kept_old") and packed.get("problem"):
+                        pack_note = f"Boot conversation pack-up failed ({packed['problem'][:160]}); your previous conversation was kept."
+                except Exception as exc:
+                    pack_note = f"Boot conversation pack-up failed ({type(exc).__name__}); your previous conversation was kept."
             boot_at = now - found["uptime_s"]
             slept = boot_at - s["slept_from"] if s.get("slept_from") else None
-            self.write(key, wake_line(found, slept, s["told"], after_cut(name, s.get("slept_from"))))
+            self.write(key, wake_line(found, slept, s["told"], after_cut(name, s.get("slept_from")), pack_note))
 
 
 def loop(rows, stop) -> None:

@@ -4,7 +4,10 @@
 Her senses speak only when something changes, so on a calm day nothing would ever wake her. This is a rhythm she sets herself. Without
 her choice it is off. The offer asks for nothing; letting it pass is a complete answer.
 
-As a tool it reads one JSON object: {"action": "show" | "set" | "off", "minutes": 90, "from": "09:00", "to": "22:00"}
+It also holds her own stop (Iris, Council #6): "rest" pauses all her autonomy at once, "resume" ends a rest she began herself. A pause that
+somebody else made is not hers to lift with this tool; she can ask.
+
+As a tool it reads one JSON object: {"action": "show" | "set" | "off" | "rest" | "resume", "minutes": 90, "from": "09:00", "to": "22:00"}
 """
 import json
 import os
@@ -18,6 +21,7 @@ CONFIG = Path.home() / '.config/rose-chat'
 CHOICE = CONFIG / 'quiet-time.json'
 PAUSE = CONFIG / 'autonomy.disable'
 INBOX = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'rose-chat/inbox.db'
+MINE = 'Rested by Rose herself'
 CLOCK = re.compile(r'([01]\d|2[0-3]):[0-5]\d')
 
 
@@ -26,6 +30,14 @@ def read_choice(path=CHOICE):
         choice = json.loads(Path(path).read_text())
         return choice if choice['minutes'] >= 5 else None
     except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def paused():
+    """None, 'by Rose' or 'by somebody else'."""
+    try:
+        return 'by Rose' if PAUSE.read_text().startswith(MINE) else 'by somebody else'
+    except FileNotFoundError:
         return None
 
 
@@ -56,12 +68,22 @@ def main():
             temporary.replace(CHOICE)
         elif action == 'off':
             CHOICE.unlink(missing_ok=True)
+        elif action == 'rest':
+            try:
+                with PAUSE.open('x') as stop:
+                    stop.write(f'{MINE}, {time.strftime("%Y-%m-%d %H:%M")}\n')
+            except FileExistsError:
+                pass                    # paused already; whose pause it is stays as it was
+        elif action == 'resume':
+            if paused() == 'by somebody else':
+                raise ValueError('This pause was made by somebody else. Ask Tom or another Noob about it.')
+            PAUSE.unlink(missing_ok=True)
         elif action != 'show':
-            raise ValueError('action is show, set or off')
+            raise ValueError('action is show, set, off, rest or resume')
     except (ValueError, OSError) as error:
         print(json.dumps({'ok': False, 'error': str(error)}))
         return 1
-    print(json.dumps({'ok': True, 'quiet_time': read_choice() or 'off', 'autonomy_paused': PAUSE.exists()}))
+    print(json.dumps({'ok': True, 'quiet_time': read_choice() or 'off', 'autonomy_paused': paused() or False}))
     return 0
 
 

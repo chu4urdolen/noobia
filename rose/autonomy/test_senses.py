@@ -134,6 +134,22 @@ class QuietTests(unittest.TestCase):
             clock['now'] = noon + 11 * 3600           # 23:00 is outside her hours
             self.assertFalse(quiet.observe()['due'])
 
+    def test_her_own_stop_and_only_her_own(self):
+        import contextlib, io
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td, patch.object(quiet_time, 'PAUSE', Path(td) / 'autonomy.disable'):
+            def ask(action):
+                out = io.StringIO()
+                with patch('sys.stdin', io.StringIO(json.dumps({'action': action}))), contextlib.redirect_stdout(out):
+                    quiet_time.main()
+                return json.loads(out.getvalue())
+            self.assertEqual(ask('rest')['autonomy_paused'], 'by Rose')
+            self.assertEqual(ask('resume')['autonomy_paused'], False)
+            quiet_time.PAUSE.write_text('')                          # Tom's or ours, as it stands today
+            self.assertEqual(ask('rest')['autonomy_paused'], 'by somebody else')
+            self.assertFalse(ask('resume')['ok'])
+            self.assertTrue(quiet_time.PAUSE.exists())
+
     def test_hours_may_cross_midnight(self):
         inside = [t for t in ('21:00', '23:00', '01:00', '03:00') if quiet_time.within(t, '22:00', '02:00')]
         self.assertEqual(inside, ['23:00', '01:00'])

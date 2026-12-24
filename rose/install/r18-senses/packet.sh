@@ -1,11 +1,11 @@
 #!/bin/bash
-# Install packet R17 for Rose on Syra (Council #6): her quiet time, and her radio senses. ONLY AFTER HER YES (letter #46, points 2 and 3); the two
+# Install packet R18 for Rose on Syra (Council #6): her quiet time, and her radio senses. ONLY AFTER HER YES (letter #46, points 2 and 3); the two
 # are separate steps. `install` brings the files, the tool rose_quiet_time (off until she chooses) and the names of her three new USB devices.
 # `radios-on` starts the radio senses, `radios-off` stops them. The pause (autonomy.disable) is not touched. No sudo.
-#   rose/install/r17-senses/packet.sh preflight|install|radios-on|radios-off|verify|rollback
+#   rose/install/r18-senses/packet.sh preflight|install|radios-on|radios-off|verify|rollback
 set -eu
 cd "${NOOBIA:-/noobia}"
-OLD=b27a6139; TAG=pre-r17
+OLD=b27a6139; TAG=pre-r18
 CHANGED="autonomy/senses.py autonomy/patterns.json"
 NEW="autonomy/quiet_time.py autonomy/radio_senses.py autonomy/merge_patterns.py calls/rose_quiet_time.sh calls/rose_quiet_time.json"
 SHARED="common/autonomy/senses/__init__.py common/autonomy/senses/air.py common/autonomy/senses/gnss.py"
@@ -18,7 +18,7 @@ shared() { sha256sum $SHARED; }
 old() { for f in $CHANGED; do printf '%s  %s\n' "$(git show "$OLD:rose/$f" | sha256sum | cut -c1-64)" "$f"; done; }
 restart() { r "set -e; systemctl --user restart rose-autonomyd rose-senses; sleep 3; systemctl --user is-active rose-autonomyd rose-senses"; }
 preflight() { r "set -eu; test \$(hostname) = syra; echo '$(old)' | sha256sum -c --quiet; test -w $LIVE; test ! -e $LIVE.$TAG; test ! -e /noobia/common/autonomy/senses; test ! -e $UNITS/$UNIT
-  for f in $NEW; do test ! -e \$f; done; for f in $CHANGED; do test ! -e \$f.$TAG; done; echo 'syra: files as expected, nothing of R17 present'"; }
+  for f in $NEW; do test ! -e \$f; done; for f in $CHANGED; do test ! -e \$f.$TAG; done; echo 'syra: files as expected, nothing of R18 present'"; }
 install_() {
   preflight
   tar cf - -C rose $CHANGED $NEW autonomy/$UNIT -C .. $SHARED | r "set -eu; n=\$(mktemp -d); tar xf - -C \$n; (cd \$n; echo '$(new)' | sha256sum -c --quiet; echo '$(shared)' | sha256sum -c --quiet; python3 -m py_compile autonomy/*.py $SHARED)

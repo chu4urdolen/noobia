@@ -15,6 +15,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent
 DELAY = 300
+BOOT_ID = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
 OPT_OUT = 'syra-wake-off'                                   # touch private/syra-wake-off: Nexus leaves the plug alone at boot
 KNOWN_ADDRESSES = ('192.168.100.108', '192.168.100.7')      # her fixed address, and the one she had by DHCP
 
@@ -120,19 +121,24 @@ class Power:
         Meant for Nexus's boot, when the Wi-Fi may need a while: tries again until the plug answers. A cut left
         over from before is revoked. A shutdown asked for while this is still trying wins, and ends it.
         """
-        started = self.clock()
+        revoked = False
         problem = ''
         for number in range(1, attempts + 1):
             with self.locked():
                 if (self.directory / OPT_OUT).exists():
                     return {'status': 'skipped', 'reason': 'switched off by private/' + OPT_OUT}
                 state = self.read()
-                if state.get('requested_at', 0) >= started:
-                    return {'status': 'skipped', 'reason': 'a shutdown was requested meanwhile; it stands'}
+                # The unit may have waited for Wi-Fi. Wall time can jump at boot.
+                # Older pending timers without a boot ID need explicit cancellation.
+                if state.get('status') in ('pending', 'completed', 'failed') and state.get('boot_id', BOOT_ID) == BOOT_ID:
+                    return {'status': 'skipped', 'reason': 'shutdown from this boot or unknown boot; it stands'}
                 config = self.plug_config()     # NotConfigured ends it here: nothing is revoked or sent
-                revoked = self.cancel_locked('wake request').get('reason') == 'wake request' and state.get('status') == 'pending'
                 try:
-                    if self.relay(config, 'status')['on']:
+                    on = self.relay(config, 'status')['on']
+                    if state.get('status') == 'pending':
+                        self.cancel_locked('wake request')
+                        revoked = True
+                    if on:
                         return {'status': 'already_on', 'attempts': number, 'pending_shutdown_revoked': revoked,
                                 'note': 'Nothing was switched. If Syra is halted although the plug is on, she needs her '
                                         'power button: a halted Pi starts only when its power returns.'}
@@ -156,7 +162,7 @@ class Power:
             unit = 'noobia-syra-powercut-' + token
             now = self.clock()
             state = dict(status='pending', generation=token, unit=unit,
-                         requested_at=now, cut_at=now + DELAY)
+                         requested_at=now, cut_at=now + DELAY, boot_id=BOOT_ID)
             self.write(state)
             try:
                 self.command(['systemd-run', '--user', '--collect', '--unit=' + unit,

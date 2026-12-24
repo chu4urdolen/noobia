@@ -106,7 +106,8 @@ class PowerTests(unittest.TestCase):
         self.assertFalse(self.events)
 
     def test_wake_without_credentials_stops_at_once_and_changes_nothing(self):
-        pending = self.power.shutdown()
+        with patch('syra_power.BOOT_ID', 'previous'):
+            pending = self.power.shutdown()
         self.events.clear()
         self.now += 1
         (self.directory / 'smartplug.json').write_text(json.dumps(
@@ -119,8 +120,35 @@ class PowerTests(unittest.TestCase):
         self.assertFalse(self.events)
         self.assertEqual(self.power.read(), pending)
 
+    def test_wake_respects_shutdown_before_service_start_even_if_clock_advances(self):
+        pending = self.power.shutdown()
+        self.now += 10
+        self.events.clear()
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.assertEqual(self.power.read(), pending)
+        del pending['boot_id']
+        self.power.write(pending)
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.assertFalse(self.events)
+        self.power.cancel()
+        self.assertEqual(self.power.wake()['status'], 'switched_on')
+
+    def test_wake_waits_for_status_before_revoking_and_reports_revocation_after_retry(self):
+        with patch('syra_power.BOOT_ID', 'previous'):
+            pending = self.power.shutdown()
+        with patch.object(self.power, 'relay', side_effect=RuntimeError('offline')):
+            with self.assertRaisesRegex(RuntimeError, 'offline'):
+                self.power.wake(attempts=1)
+        self.assertEqual(self.power.read(), pending)
+        with patch.object(self.power, 'relay', side_effect=[
+                {'on': False}, RuntimeError('lost reply'), {'on': True}]):
+            result = self.power.wake(attempts=2)
+        self.assertTrue(result['pending_shutdown_revoked'])
+        self.assertEqual(result['attempts'], 2)
+
     def test_wake_revokes_an_old_cut_but_a_newer_shutdown_wins(self):
-        old = self.power.shutdown()
+        with patch('syra_power.BOOT_ID', 'previous'):
+            old = self.power.shutdown()
         self.now += 10
         self.assertTrue(self.power.wake()['pending_shutdown_revoked'])
         self.now = old['cut_at'] + 1

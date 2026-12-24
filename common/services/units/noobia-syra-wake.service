@@ -1,14 +1,13 @@
 [Unit]
 Description=Wake Rose: make sure the plug that powers Syra is on after Nexus starts (only ever ON; opt out: touch /noobia/aria/private/syra-wake-off)
-Wants=network-online.target
-After=network-online.target
+After=network.target
 
 [Service]
-Type=oneshot
+Type=exec
 User=aria
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 ExecStart=/noobia/aria/syra-power wake
-TimeoutStartSec=600
+RuntimeMaxSec=600
 
 [Install]
 WantedBy=multi-user.target

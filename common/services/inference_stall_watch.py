@@ -7,7 +7,8 @@ huge errored stall has happened ... forge_say to any one of you that still has 5
 weekly tokens to take a look and act accordingly. This second option is smarter."
 
 A STALL is all three at once, each checked every SAMPLE_S seconds:
-  1. a generation request has been open for at least STALL_S (dushich-status's Ollama line);
+  1. somebody has been waiting for an answer in most samples of the last IDLE_WINDOW_S (dushich-status's Ollama line). Not one request open
+     for STALL_S: clients give up after 10 minutes or less, so on 2026-12-24 a stall of 40 minutes went by unnoticed;
   2. Ollama has finished no generation (HTTP 200 on a generation path) for at least STALL_S;
   3. the GPU has been idle (< IDLE_PCT utilization) in every sample of the last IDLE_WINDOW_S.
 Measured on 2026-12-04 over 7 days: 8,668 successful generations, p99 140 s, p99.9 190 s, max 220 s.
@@ -77,13 +78,16 @@ def last_ok_epoch(journal_text: str) -> float | None:
     return last
 
 
-def judge(now: float, wait_s: float, last_ok: float | None, started: float, gpu: list[tuple[float, int]]) -> dict:
-    """Pure decision. gpu = [(epoch, util%)] samples; last_ok None = none seen since `started`."""
+def judge(now: float, waits: list[tuple[float, float]], last_ok: float | None, started: float, gpu: list[tuple[float, int]]) -> dict:
+    """Pure decision. waits = [(epoch, longest wait in s)] and gpu = [(epoch, util%)] samples; last_ok None = none seen since `started`."""
     since_ok = now - (last_ok if last_ok is not None else started)
     window = [u for t, u in gpu if now - t <= IDLE_WINDOW_S]
     idle = len(window) >= IDLE_WINDOW_S // SAMPLE_S and all(u < IDLE_PCT for u in window)
-    stalled = wait_s >= STALL_S and since_ok >= STALL_S and idle
-    return {"stalled": stalled, "oldest_wait_s": round(wait_s), "since_ok_s": round(since_ok),
+    asked = [w > 0 for t, w in waits if now - t <= IDLE_WINDOW_S]
+    waiting = len(asked) >= IDLE_WINDOW_S // SAMPLE_S and sum(asked) >= 0.6 * len(asked)
+    stalled = waiting and since_ok >= STALL_S and idle
+    return {"stalled": stalled, "waiting_pct": round(100 * sum(asked) / len(asked)) if asked else 0,
+            "oldest_wait_s": round(waits[-1][1]) if waits else 0, "since_ok_s": round(since_ok),
             "gpu_idle": idle, "gpu_recent": window[-4:]}
 
 
@@ -104,7 +108,7 @@ def pick(quota: list[dict], who: dict, skip: set[str]) -> str | None:
 
 
 def message(v: dict) -> str:
-    return (f"Nexus inference looks STALLED: a request has been open {v['oldest_wait_s']} s, Ollama "
+    return (f"Nexus inference looks STALLED: somebody was waiting in {v['waiting_pct']} % of the last {IDLE_WINDOW_S // 60} minutes, Ollama "
             f"finished no generation for {v['since_ok_s']} s, and the GPU is idle "
             f"(last samples {v['gpu_recent']} %). A healthy job keeps the GPU busy (7-day max 220 s). "
             "Please take a look and act: journalctl -u ollama --since -20min; dushich-status; nvidia-smi. "
@@ -156,6 +160,7 @@ def main() -> int:
     signal.signal(signal.SIGCHLD, signal.SIG_IGN)  # fire-and-forget broadcasts never linger as zombies
     started = time.time()
     gpu: list[tuple[float, int]] = []
+    waits: list[tuple[float, float]] = []
     told: list[str] = []
     announced = False
     last_alert = 0.0
@@ -164,9 +169,10 @@ def main() -> int:
         u = gpu_util()
         if u is not None:
             gpu = [s for s in gpu if now - s[0] <= IDLE_WINDOW_S] + [(now, u)]
+        waits = [s for s in waits if now - s[0] <= IDLE_WINDOW_S] + [(now, oldest_wait_s())]
         journal = run(["journalctl", "-u", "ollama", "--since", f"-{STALL_S + 60}s", "-o", "short", "--no-pager"])
         ok = last_ok_epoch(journal)
-        v = judge(now, oldest_wait_s(), ok, min(started, now - STALL_S - 60) if ok is None and a.once else started, gpu)
+        v = judge(now, waits, ok, min(started, now - STALL_S - 60) if ok is None and a.once else started, gpu)
         if a.once:
             print(json.dumps(v))
             return 0

@@ -15,6 +15,7 @@ One port for Nexus's pages instead of one per page:
     /noob/<name>         one page per Noob: tools, senses, and continuity (journal,
                          notes, life story, read live from their machine while online)
     /api/v1/noob/<name>  that page's data (JSON, cached 60 s)
+    /composer, /composer/<run>    Rose's composer: listen, and mark the beats by ear beside the machine's
     /projects, /projects/<name>   Noobia's projects from forge memory: spec, notes, paths
     /api/v1/projects, /api/v1/projects/<name>   their data (JSON, cached 30 s)
     /api/v1/presence     the hub's Noobs and services (JSON, every 30 s)
@@ -70,6 +71,8 @@ import nexus_power_watch  # noqa: E402
 import wall  # noqa: E402
 sys.path.insert(0, str(NOOBIA / "common/rose_post"))
 import rose_post  # noqa: E402
+sys.path.insert(0, str(NOOBIA / "rose/rose_composer"))
+import readings  # noqa: E402
 
 PAGES = {"/": "hub.html", "/ollama": "ollama.html", "/argus": "argus.html", "/letters": "letters.html", "/wall": "wall.html"}
 STATIC = {"/static/nexus.css": ("nexus.css", "text/css; charset=utf-8"),
@@ -306,6 +309,23 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 else:
                     self._json(200, found)
                 return
+            if re.fullmatch(r"/composer(/[a-z0-9-]{1,120})?/?", path):
+                self._reply(200, read_page("composer.html"), "text/html; charset=utf-8")
+                return
+            song = re.fullmatch(r"/api/v1/composer(?:/([a-z0-9-]{1,120})(/audio)?)?", path)
+            if song:
+                try:
+                    if not song.group(1):
+                        self._json(200, {"runs": readings.runs()})
+                    elif song.group(2):
+                        self._reply(200, readings.audio(song.group(1)), "audio/ogg")
+                    else:
+                        self._json(200, readings.whole(song.group(1)))
+                except LookupError as exc:
+                    self._json(404, {"error": str(exc.args[0])})
+                except (OSError, ValueError, RuntimeError) as exc:
+                    self._json(500, {"error": str(exc)})
+                return
             if path in PAGES:
                 if path in ("/argus", "/letters") and not self._argus_auth():
                     return
@@ -361,7 +381,7 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 return
             if path == "/api/v1/nexus":
                 self._json(200, {"service": "nexus-web", "aigel": has_aigel, "senses": senses is not None,
-                                 "pages": ["/", "/ollama", "/argus", "/projects"] + (["/aigel"] if has_aigel else [])
+                                 "pages": ["/", "/ollama", "/argus", "/projects", "/composer"] + (["/aigel"] if has_aigel else [])
                                           + (["/senses"] if senses is not None else [])})
                 return
             if self._dushich("GET", path):
@@ -398,6 +418,18 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                         self._json(200, rose_post.from_rose(str(data["to"]), str(data["text"])))
                         threading.Thread(target=rose_post.deliver, daemon=True).start()
                 except (ValueError, KeyError, TypeError) as exc:
+                    self._json(400, {"error": str(exc)})
+                return
+            marked = re.fullmatch(r"/api/v1/composer/([a-z0-9-]{1,120})/readings", p)
+            if marked:
+                body = self.rfile.read(max(0, int(self.headers.get("Content-Length") or 0)))
+                try:
+                    if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+                        raise ValueError("a reading is sent as application/json")
+                    self._json(201, readings.add(marked.group(1), json.loads(body)))
+                except LookupError as exc:
+                    self._json(404, {"error": str(exc.args[0])})
+                except (ValueError, TypeError) as exc:
                     self._json(400, {"error": str(exc)})
                 return
             if p == "/api/v1/noob/iris/chat":

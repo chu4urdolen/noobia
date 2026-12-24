@@ -312,6 +312,8 @@ def prepare(args) -> Path:
                                    "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seconds": {}, "facts": {}, "error": None, "pid": None})
     else:                                       # the same recording, perhaps kept somewhere else by now
         save(run / "status.json", load(run / "status.json") | {"song": str(song)})
+    if args.credit:
+        (run / "credit.txt").write_text(args.credit.strip() + "\n")
     return run
 
 
@@ -352,6 +354,9 @@ def show(run: Path, sequence: str | None) -> None:
                      f"{against:18} {f['midi'].get(name, {}).get('notes', ''):>6}" + ("  silent" if level["silent"] else "  faint: perhaps only leakage" if level["faint"] else ""))
     s, r = f["sequences"], f["tempo"]["mix"].get("range")
     metre, grid = s["metre"], s["grid"]
+    from readings import uncertain
+    doubt = sum(p["to_s"] - p["from_s"] for p in uncertain(load(run / "beats.json")["mix"]["beats_s"], f["decode"]["duration_s"])) / f["decode"]["duration_s"]
+    lines += ["", f"I am uncertain about the beat in {doubt:.0%} of this song." if doubt > 0.005 else "I am sure of the beat throughout."]
     if f["tempo"]["mix"]["trust"] in ("low", "none"):
         lines += ["", "The beats are NOT reliable here. Tempo, metre, sequences and quantised places rest on them; the notes' own times in seconds do not."]
     lines += ["", f"tempo: {'elastic, mostly between' if r and r['elastic'] else 'steady,'} {r['slow']} and {r['fast']} BPM" if r else "tempo: too few beats",
@@ -372,6 +377,7 @@ def main() -> int:
         p.add_argument("--stems", type=int, choices=sorted(MODELS), default=6,
                        help="6 (default): vocals, drums, bass, guitar, piano, other; 4: without guitar and piano, which are the weaker ones")
         p.add_argument("--solo", metavar="INSTRUMENT", help="the song is one instrument alone (piano, vocals, bass, drums, ...): do not separate")
+        p.add_argument("--credit", help="who made the recording, and on which terms we may use it; shown wherever the song is")
         p.add_argument("--name", help="a name for the run (default: the file's name)")
     commands.add_parser("status").add_argument("run", nargs="?")
     p = commands.add_parser("show")

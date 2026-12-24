@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Composer · Nexus</title>
+<link rel="stylesheet" href="/static/nexus.css">
+<style>
+  canvas { display: block; width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  #near { height: 340px; } #far { height: 56px; margin-top: 8px; cursor: pointer; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 12px 0; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); cursor: pointer; }
+  button:hover, button:focus-visible { border-color: var(--accent); outline: none; }
+  button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  #tap { min-width: 190px; padding: 16px; touch-action: manipulation; user-select: none; }
+  input, select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+  input[type=number] { width: 84px; }
+  label { flex-wrap: wrap; } #comment { max-width: 100%; } .controls > * { max-width: 100%; }
+  label { color: var(--muted); font-size: 14px; display: inline-flex; gap: 7px; align-items: center; }
+  kbd { background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font: 12.5px ui-monospace, monospace; }
+  #clock { font-variant-numeric: tabular-nums; font-size: 18px; min-width: 130px; }
+  .reading { margin-top: 10px; } .same { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a id="back" href="/">← Nexus</a>
+    <h1 id="title">Composer</h1>
+    <span class="stamp" id="stamp"></span>
+  </header>
+  <div id="list" class="muted">Reading…</div>
+  <div id="song" hidden>
+    <p class="sub" id="facts"></p>
+    <p class="sub" id="credit"></p>
+    <canvas id="near" aria-label="The notes, the machine's beats and the listeners' beats around the present moment"></canvas>
+    <canvas id="far" aria-label="The whole song; press to go there"></canvas>
+    <div class="controls">
+      <button id="play" class="main" disabled>Loading the song…</button>
+      <span id="clock">0:00.0</span>
+      <button id="tap">Beat <kbd>space</kbd></button>
+      <button id="first">First of a bar <kbd>B</kbd></button>
+      <button id="undo">Take the last back <kbd>⌫</kbd></button>
+      <label>Click along with <select id="click"></select></label>
+    </div>
+    <p class="sub">Press play and tap where <em>you</em> feel the beat. <kbd>←</kbd> <kbd>→</kbd> go five seconds; tapping again over a passage replaces your unsaved taps there. Nothing is sent until you keep it.</p>
+    <div class="controls">
+      <label>Your name <input id="name" autocomplete="off"></label>
+      <label title="Most people tap a little late, or early. Your taps are kept as they came; this correction is kept beside them.">My taps come late by <input id="late" type="number" value="0" min="-500" max="500" step="5"> ms</label>
+      <label>A word about it <input id="comment" size="34" placeholder="where it breathes…"></label>
+      <button id="keep" class="main" disabled>Keep this reading</button>
+      <span id="said" role="status"></span>
+    </div>
+    <h2>Readings</h2>
+    <div id="readings"></div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+  for (const c of children) if (c != null) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+const clock = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+const run = (location.pathname.match(/^\/composer\/([a-z0-9-]+)/) || [])[1];
+let song = null, sound = null, buffer = null, source = null, from = 0, began = 0, taps = [], clicks = [], nextClick = 0;
+
+async function get(path) {
+  const answer = await fetch(path);
+  const data = await answer.json();
+  if (!answer.ok) throw new Error(data.error || answer.status);
+  return data;
+}
+
+async function showList() {
+  const { runs } = await get("/api/v1/composer");
+  const grid = el("div", { class: "grid" });
+  for (const r of runs) grid.append(el("a", { class: "tile", href: "/composer/" + r.run }, el("div", { class: "name" }, r.run),
+    el("div", { class: "detail" }, `${clock(r.duration_s)} · ` + (r.trust === "high" ? `${r.bpm} BPM` : "tempo uncertain")),
+    el("div", { class: "detail" }, `${r.readings} listener's reading${r.readings === 1 ? "" : "s"}`), el("div", { class: "go" }, "Listen and mark the beats →")));
+  $("list").replaceChildren(el("p", { class: "sub" }, "Songs Rose's composer has taken apart. Listen, tap the beats you hear, and see them beside the machine's. No device is connected."),
+    runs.length ? grid : el("div", { class: "empty" }, "No songs yet: rose-composer start SONG"));
+}
+
+// ---- time. The audio clock is the only clock; what is heard now left the program a little earlier.
+const lag = () => sound ? (sound.outputLatency || sound.baseLatency || 0) : 0;
+const now = () => source ? Math.max(0, Math.min(song.duration_s, from + sound.currentTime - began - lag())) : from;
+
+function play() {
+  if (!buffer || source) return;
+  sound.resume();
+  source = sound.createBufferSource();
+  source.buffer = buffer;
+  source.connect(sound.destination);
+  began = sound.currentTime + 0.06;
+  source.start(began, from);
+  const mine = source;
+  source.onended = () => { if (source === mine) { from = 0; source = null; label(); } };
+  startClicks();
+  label();
+}
+function stop() {
+  if (!source) return;
+  const at = now(), old = source;
+  source = null;
+  old.onended = null;
+  old.stop();
+  clicks.forEach(c => { try { c.stop(); } catch (e) {} });
+  clicks = [];
+  from = at;
+  label();
+}
+function go(t) { const on = !!source; stop(); from = Math.max(0, Math.min(song.duration_s - 0.05, t)); if (on) play(); }
+function label() { $("play").textContent = source ? "Pause" : "Play"; }
+
+function clickBeats() {
+  const which = $("click").value;
+  if (which === "machine") return [song.machine.beats_s, song.machine.downbeats_s];
+  if (which === "mine") return [taps.map(t => t.t - $("late").value / 1000), taps.filter(t => t.first).map(t => t.t - $("late").value / 1000)];
+  if (which !== "") return [song.readings[+which].beats_s, song.readings[+which].downbeats_s];
+  return [[], []];
+}
+function startClicks() { nextClick = from; }
+setInterval(() => {                     // schedule a little ahead, on the audio clock
+  if (!source) return;
+  const head = from + sound.currentTime - began, until = head + 0.4;
+  const [beats, firsts] = clickBeats();
+  for (const b of beats) if (b >= nextClick && b >= head && b < until) {
+    const o = sound.createOscillator(), g = sound.createGain(), at = began + b - from;
+    o.frequency.value = firsts.includes(b) ? 1760 : 1175;
+    g.gain.setValueAtTime(0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.05);
+    o.connect(g).connect(sound.destination); o.start(at); o.stop(at + 0.06); clicks.push(o);
+  }
+  nextClick = Math.max(nextClick, until);
+  clicks = clicks.slice(-20);
+}, 120);
+
+// ---- tapping
+let passage = [];                       // the taps of this run through a passage; earlier taps lying under it give way
+function tap(first) {
+  if (!source) return;
+  const t = now(), last = passage[passage.length - 1];
+  const goingOn = last !== undefined && t > last && t - last < 6;
+  if (!goingOn) passage = [];
+  taps = taps.filter(x => x.t <= (goingOn ? last : t - 0.15) || x.t > t + 0.15);      // 0.15 s: the same beat, tapped again
+  passage.push(t);
+  taps.push({ t, first });
+  taps.sort((a, b) => a.t - b.t);
+  changed();
+}
+function undo() {
+  if (!taps.length) return;
+  const t = passage.pop();
+  const i = t === undefined ? taps.length - 1 : taps.findIndex(x => x.t === t);
+  if (i >= 0) taps.splice(i, 1);
+  changed();
+}
+function changed() { $("keep").disabled = taps.length < 2; $("said").textContent = taps.length ? `${taps.length} taps, not kept yet` : ""; }
+const typing = e => e.target.matches("input, select");
+addEventListener("keydown", e => {
+  if (!song || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (![" ", "b", "backspace", "arrowleft", "arrowright", "p"].includes(key)) return;
+  e.preventDefault();
+  if (key === "arrowleft") return go(now() - 5);
+  if (key === "arrowright") return go(now() + 5);
+  if (e.repeat) return;
+  if (key === " ") tap(false); else if (key === "b") tap(true); else if (key === "backspace") undo(); else source ? stop() : play();
+});
+addEventListener("keyup", e => { if (song && e.key === " " && !typing(e)) e.preventDefault(); });      // or it would press the focused button
+for (const [id, first] of [["tap", false], ["first", true]]) $(id).addEventListener("pointerdown", e => { e.preventDefault(); tap(first); });
+addEventListener("beforeunload", e => { if (taps.length) e.preventDefault(); });
+
+// ---- drawing
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function paper(id) {
+  const c = $(id), r = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
+  const g = c.getContext("2d");
+  g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+  return [g, w, h];
+}
+function rows() {
+  const late = $("late").value / 1000;
+  return [{ name: "machine", beats: song.machine.beats_s, firsts: new Set(song.machine.downbeats_s), colour: css("--series") },
+          ...song.readings.slice(-3).map(r => ({ name: r.name, beats: r.beats_s, firsts: new Set(r.downbeats_s), colour: css("--series-2") })),
+          { name: "you, now", beats: taps.map(t => t.t - late), firsts: new Set(taps.filter(t => t.first).map(t => t.t - late)), colour: css("--good") }];
+}
+function draw() {
+  requestAnimationFrame(draw);
+  if (!song) return;
+  const t = now(), span = 12, left = t - span * 0.4;
+  $("clock").textContent = `${clock(t)} / ${clock(song.duration_s)}`;
+  let [g, w, h] = paper("near");
+  const x = s => (s - left) / span * w, all = rows(), rowH = 24, roll = h - all.length * rowH - 10;
+  g.font = "12px system-ui"; g.textBaseline = "middle";
+  for (const p of song.machine.uncertain) {
+    const a = Math.max(0, x(p.from_s)), b = Math.min(w, x(p.to_s));
+    if (b > a) { g.fillStyle = css("--surface-2"); g.fillRect(a, 0, b - a, h); }
+  }
+  const pitches = Object.values(song.notes).flat().map(n => n[2]);
+  const low = song.low ??= Math.min(...pitches), high = song.high ??= Math.max(...pitches);
+  g.fillStyle = css("--text");
+  for (const part of Object.values(song.notes)) for (const [a, b, pitch, velocity] of part) {
+    if (b < left || a > left + span) continue;
+    g.globalAlpha = 0.25 + 0.75 * velocity / 127;
+    g.fillRect(x(a), 8 + (high - pitch) / Math.max(1, high - low) * (roll - 20), Math.max(3, (b - a) / span * w - 1), 4);
+  }
+  g.globalAlpha = 1;
+  all.forEach((row, i) => {
+    const y = roll + i * rowH + 8;
+    g.strokeStyle = css("--line"); g.beginPath(); g.moveTo(0, y - 2); g.lineTo(w, y - 2); g.stroke();
+    g.fillStyle = row.colour;
+    for (const b of row.beats) if (b > left && b < left + span) {
+      const first = row.firsts.has(b);
+      g.fillRect(x(b) - (first ? 2 : 1), y, first ? 4 : 2, rowH - 5);
+    }
+    const wide = g.measureText(row.name).width;
+    g.fillStyle = css("--surface"); g.fillRect(0, y - 1, wide + 16, rowH - 3);
+    g.fillStyle = css("--muted"); g.fillText(row.name, 8, y + rowH / 2 - 3);
+  });
+  g.strokeStyle = css("--critical"); g.beginPath(); g.moveTo(x(t), 0); g.lineTo(x(t), h); g.stroke();
+  if (song.machine.uncertain.some(p => p.from_s <= t && t <= p.to_s)) { g.fillStyle = css("--text"); g.textAlign = "right"; g.fillText("⚠ the machine is uncertain here", w - 10, 14); g.textAlign = "left"; }
+
+  [g, w, h] = paper("far");
+  const X = s => s / song.duration_s * w;
+  g.fillStyle = css("--surface-2");
+  for (const p of song.machine.uncertain) g.fillRect(X(p.from_s), 0, X(p.to_s) - X(p.from_s), h);
+  g.fillStyle = css("--muted");
+  for (const [s, l] of song.loudness) { const k = Math.max(0, (l ?? -70) + 60) / 60 * (h - 12); g.fillRect(X(s), h - k, 1, k); }
+  g.fillStyle = css("--good");
+  for (const m of taps) g.fillRect(X(m.t), 0, 1, 8);
+  g.fillStyle = css("--critical"); g.fillRect(X(t) - 1, 0, 2, h);
+}
+$("far").addEventListener("pointerdown", e => { const box = e.target.getBoundingClientRect(); go((e.clientX - box.left) / box.width * song.duration_s); });
+
+// ---- readings
+function showReadings() {
+  const pick = $("click"), before = pick.value;
+  pick.replaceChildren(el("option", { value: "" }, "nothing"), el("option", { value: "machine" }, "the machine"), el("option", { value: "mine" }, "my taps now"),
+    ...song.readings.map((r, i) => el("option", { value: i }, `${r.name}, ${r.at.slice(0, 10)} ${r.at.slice(11, 16)}`)));
+  pick.value = before;
+  $("readings").replaceChildren(...(song.readings.length ? [] : [el("div", { class: "empty" }, "Nobody has marked this song yet. Yours would be the first.")]),
+    ...song.readings.slice().reverse().map(r => {
+      const table = el("table", {}, el("tr", {}, ...["Passage", r.name + "'s tempo", "The machine's", "Beats in common"].map(h => el("th", {}, h))),
+        ...r.beside_the_machine.map(p => el("tr", {}, el("td", {}, `${clock(p.from_s)} – ${clock(p.to_s)}`), el("td", {}, p.bpm), el("td", {}, p.other_bpm ?? "none"),
+          el("td", {}, `${Math.round(p.shared * 100)} %`))));
+      return el("details", { class: "reading card" }, el("summary", {}, `${r.name} · ${r.at.slice(0, 16).replace("T", " ")} · ${r.beats_s.length} beats`,
+        r.comment ? el("div", { class: "detail" }, r.comment) : null), el("div", { class: "tablewrap" }, table));
+    }));
+}
+$("keep").addEventListener("click", async () => {
+  $("keep").disabled = true;
+  try {
+    const answer = await fetch(`/api/v1/composer/${run}/readings`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      name: $("name").value, comment: $("comment").value, late_ms: +$("late").value || 0, tapped_s: taps.map(t => t.t),
+      first_of_bar: taps.flatMap((t, i) => t.first ? [i] : []) }) });
+    const data = await answer.json();
+    if (!answer.ok) throw new Error(data.error || answer.status);
+    song.readings.push(data); taps = []; passage = []; showReadings();
+    $("said").textContent = `Kept: ${data.beats_s.length} beats by ${data.name}.`;
+  } catch (e) { $("said").textContent = "Not kept: " + e.message + ". Your taps are still here."; $("keep").disabled = false; }
+});
+$("play").addEventListener("click", e => { source ? stop() : play(); e.target.blur(); });
+$("undo").addEventListener("click", e => { undo(); e.target.blur(); });
+$("click").addEventListener("change", e => { nextClick = now(); e.target.blur(); });
+
+(async () => {
+  try {
+    if (!run) return await showList();
+    $("back").href = "/composer"; $("back").textContent = "← Composer";
+    song = await get("/api/v1/composer/" + run);
+    const m = song.machine, doubt = m.uncertain.reduce((s, p) => s + p.to_s - p.from_s, 0) / song.duration_s;
+    $("title").textContent = run; document.title = run + " · Composer"; $("list").hidden = true; $("song").hidden = false;
+    $("facts").textContent = (doubt > 0.5 ? "The machine is uncertain about the time of most of this song" : `The machine hears ${m.bpm} BPM`)
+      + (m.metre.heard ? `, ${m.metre.beats_per_bar} beats to a bar` : ", and hears no metre it would stand by")
+      + (doubt > 0 ? `. It does not trust its own beats in ${Math.round(doubt * 100)} % of the song (shaded).` : ".");
+    $("credit").textContent = song.credit;
+    showReadings(); draw();
+    sound = new AudioContext();
+    const file = await fetch(`/api/v1/composer/${run}/audio`);
+    if (!file.ok) throw new Error((await file.json()).error);
+    buffer = await sound.decodeAudioData(await file.arrayBuffer());
+    $("play").disabled = false; label();
+  } catch (e) { const box = song ? $("said") : $("list"); box.textContent = "Not available: " + e.message; box.className = "error"; if (song) $("play").textContent = "No sound"; }
+})();
+</script>
+</body>
+</html>

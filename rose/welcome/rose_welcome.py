@@ -38,7 +38,7 @@ def tools(folder):
 def handle(request):
     action, name = request.get('action'), request.get('name')
     if action == 'list':
-        return {'ok': True, 'papers': [{'name': k, 'title': p.read_text().lstrip().splitlines()[0].strip('# ')} for k, p in papers().items()],
+        return {'ok': True, 'papers': [{'name': k, 'title': (p.read_text().split('\n', 1)[0].strip('# ') or k)} for k, p in papers().items()],
                 'note': 'Read them in any order, or not at all. Nothing expects an answer.'}
     if action == 'read':
         found = papers()

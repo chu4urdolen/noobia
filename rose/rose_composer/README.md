@@ -15,6 +15,12 @@ rose-composer show RUN --sequence S012                 # one sequence, whole, as
 
 `--solo piano` (or any one instrument) skips the separation: with one instrument there is nothing to separate. Any format ffmpeg reads. A three-minute song takes about three minutes. The same song again continues or returns the same run.
 
+**Listen and mark the beats yourself** (Rose, 2026-12-24): `https://192.168.100.106:112/composer`. The song plays, you tap; your beats lie beside
+the machine's. Each reading is one file in `readings/` that nobody overwrites: the taps as they came, your correction for tapping late, your
+first beats of bars, a word about it. Where the machine does not trust its own beats the page is shaded and says so. Code: `readings.py`,
+`common/nexus_web/pages/composer.html`. In a browser test, taps landed 0 to 11 ms from where they were meant; nobody has yet measured a real person
+with real loudspeakers, whose delay the browser only estimates.
+
 ## What is in a run (`runs/RUN/`, not in Git)
 
 | File | What | How far to trust it |
@@ -26,6 +32,8 @@ rose-composer show RUN --sequence S012                 # one sequence, whole, as
 | `midi/all-quantised.mid` | the same notes moved to the grid. `midi/all.mid` stays as played | only as good as beats and `grid` |
 | `midi/*.mid`, `notes.json` | notes of every track (Basic Pitch); drums as kick, snare, hi-hat | a sketch, not a score; dense guitars are the hardest |
 | `sequences.json` | the sequences: beats, tempo, level per beat and notes of every track, empty `actions` | follows the song's beats |
+| `readings/*.json` | listeners' beats, each beside the machine's, passage by passage | as good as the listener |
+| `credit.txt` | whose recording it is (`--credit`) | |
 | `status.json` | the facts of every stage, times, errors | |
 
 - **Tempo per track.** Each track keeps its own answer beside the song's, with `trust`, its `relation` (same, half, double, ...) and how many of

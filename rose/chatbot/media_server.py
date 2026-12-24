@@ -77,12 +77,25 @@ class Media:
         name = self.state.get('list')
         items = self.playlists.lists.get(name, [])
         here = self.playlists.find(name, self.state.get('item'))
-        # An entry taken out while it plays: the one after it has moved into its place.
+        # An entry taken out while it plays: 'index' is then the place of the one after it (see keep_place).
         index = here + by if here is not None else self.state.get('index', 0) + min(by, 0)
         if skipped > len(items) or not 0 <= index < len(items):
             return False
         self.play_entry(name, index, skipped)
         return True
+
+    def keep_place(self, name, taken=None, put=None):
+        """After every change of the list that plays: 'index' stays the place of the entry playing now or, once that is gone, of the one after it."""
+        if self.state.get('list') != name:
+            return
+        index, here = self.state['index'], self.playlists.find(name, self.state.get('item'))
+        if here is not None:
+            index = here
+        else:
+            index -= taken is not None and taken < index
+            index += put is not None and put < index
+        self.state['index'] = index
+        self.save()
 
     def finished(self, failed=False):
         """The player says an entry ended, or that it cannot be played: go on; after the last one, rest."""
@@ -103,8 +116,10 @@ class Media:
                     raise ValueError('Give at least one YouTube link or file in items')
             elif do == 'remove':
                 result['removed'] = lists.remove(name, number)['title']
+                self.keep_place(name, taken=number - 1)
             elif do == 'move':
                 lists.move(name, number, args.get('to'))
+                self.keep_place(name, taken=number - 1, put=args['to'] - 1)
             elif do == 'delete_list':
                 lists.delete(name)
             elif do == 'play':
@@ -328,26 +343,33 @@ class HTTP(BaseHTTPRequestHandler):
         elif self.path == '/api/state':
             with media.lock:
                 self.reply(json.dumps(media.state).encode())
-        elif self.path.partition('?')[0] == '/song':
-            with media.lock:
-                song = media.state.get('song')
-            self.send_song(media.playlists.music / song if song else None)
+        elif self.path.startswith('/song?'):
+            with media.lock:        # a late request for the song before must not get this one
+                song = media.state.get('song') if self.path[6:] == str(media.state.get('generation')) else None
+            self.send_song(song)
         else:
             self.send_error(404)
 
-    def send_song(self, path):
+    def send_song(self, name):
         """The song that is playing now, whole or from the byte the browser asks for (that is how it seeks)."""
         try:
-            size = path.stat().st_size
+            song = self.server.media.playlists.open_song(name) if name else None
+        except (OSError, ValueError):
+            song = None
+        if song is None:
+            self.send_error(404)
+            return
+        try:
+            size = os.fstat(song.fileno()).st_size
             wanted = re.fullmatch(r'bytes=(\d+)-(\d*)', self.headers.get('Range', ''))
             first = int(wanted[1]) if wanted else 0
             last = min(int(wanted[2]) if wanted and wanted[2] else size - 1, size - 1)
             if first > last:
                 self.send_error(416)
                 return
-            with path.open('rb') as song:
+            with song:
                 self.send_response(206 if wanted else 200)
-                self.send_header('Content-Type', SONG_TYPES.get(path.suffix.lower(), 'application/octet-stream'))
+                self.send_header('Content-Type', SONG_TYPES.get(Path(name).suffix.lower(), 'application/octet-stream'))
                 self.send_header('Accept-Ranges', 'bytes')
                 self.send_header('Content-Length', str(last - first + 1))
                 if wanted:
@@ -358,10 +380,10 @@ class HTTP(BaseHTTPRequestHandler):
                 while left and (block := song.read(min(65536, left))):
                     self.wfile.write(block)
                     left -= len(block)
-        except (AttributeError, FileNotFoundError):
-            self.send_error(404)
         except (BrokenPipeError, ConnectionResetError):
             pass                    # the browser has enough, or went on to the next song
+        finally:
+            song.close()
 
     def do_POST(self):
         media = self.server.media

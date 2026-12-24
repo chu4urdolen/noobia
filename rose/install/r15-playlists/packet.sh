@@ -22,7 +22,7 @@ install_() {
     for f in $CHANGED; do cp -p \$f \$f.$TAG; cat \$n/\$f > \$f; done; cp \$n/chatbot/playlists.py chatbot/; cp -p \$n/calls/rose_playlist.sh \$n/calls/rose_playlist.json calls/; rm -r \$n"
   restart
 }
-verify() { r "echo '$(new)' | sha256sum -c --quiet && echo 'files match'; systemctl --user is-active rose-display-media
+verify() { r "set -e; echo '$(new)' | sha256sum -c --quiet; echo 'files match'; systemctl --user is-active rose-display-media
   echo '{\"action\":\"show\",\"list\":null,\"items\":[],\"number\":null,\"to\":null}' | calls/rose_playlist.sh"; }
 rollback() { r "set -eu; for f in $CHANGED; do mv \$f.$TAG \$f; done; rm $NEW"; restart; echo 'rolled back; her lists stay in ~/.config/rose-chat/playlists.json'; }
 case "${1:-}" in preflight|verify|rollback) "$1" ;; install) install_ ;; *) echo "usage: $0 preflight|install|verify|rollback" >&2; exit 2 ;; esac

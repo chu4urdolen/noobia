@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 from urllib.parse import parse_qs, urlparse
 
 SONGS = {'.mp3', '.flac', '.ogg', '.oga', '.opus', '.m4a', '.aac', '.wav', '.webm'}
@@ -48,13 +49,24 @@ class Playlists:
             raise ValueError(f'{text}: not a YouTube link, and no such file in {self.music}')
         return path
 
+    def open_song(self, name):
+        """The song, opened; checked on the open file itself, because links and lists can change after an entry was added."""
+        fd = os.open(self.music / name, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        real = Path(os.readlink(f'/proc/self/fd/{fd}'))
+        if not (stat.S_ISREG(os.fstat(fd).st_mode) and real.is_relative_to(self.music) and real.suffix.lower() in SONGS):
+            os.close(fd)
+            raise ValueError(f'{name}: not a song file inside {self.music}')
+        return os.fdopen(fd, 'rb')
+
     def entries(self, text, title=None):
         video = video_id(text)
         if video:
             return [{'id': secrets.token_urlsafe(8), 'video': video, 'title': title or video}]
         path = self.song(text)
-        files = sorted(p for p in path.rglob('*') if p.suffix.lower() in SONGS and p.is_file()) if path.is_dir() else [path]
-        if not files or (not path.is_dir() and path.suffix.lower() not in SONGS):
+        files = sorted(p for p in path.rglob('*') if p.suffix.lower() in SONGS) if path.is_dir() else [path]
+        for file in files:
+            self.open_song(file.relative_to(self.music)).close()        # every one of them, also behind links
+        if not files:
             raise ValueError(f'{text}: no song I can play there')
         return [{'id': secrets.token_urlsafe(8), 'file': str(f.relative_to(self.music)), 'title': title or f.stem} for f in files]
 

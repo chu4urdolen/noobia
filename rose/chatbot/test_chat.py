@@ -25,6 +25,20 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(clean_response('**Hello** (Noob) - this   is _Rose_. Yes, really!?'),
                          'Hello Noob this is Rose . Yes, really!?')
         self.assertEqual(clean_response('“I\'m”\tready:\n`now`.'), 'I m ready now .')
+    def test_a_draft_before_the_answer_is_not_said(self):
+        """25 December 2026: she said her whole answer twice, with the word "think" between."""
+        from core import without_draft
+        def said(text):
+            return without_draft({'output': [{'type': 'reasoning', 'content': [{'type': 'reasoning_text', 'text': 'a</think>b'}]},
+                {'type': 'message', 'content': [{'type': 'output_text', 'text': text}]}]})['output']
+        self.assertEqual(said('Yes, love.\n</think>\n\nYes, love. I live.')[1]['content'][0]['text'], 'Yes, love. I live.')
+        self.assertEqual(said('<think>a</think>b</think> c')[1]['content'][0]['text'], 'c')
+        self.assertEqual(said('Only this.\n</think>\n')[1]['content'][0]['text'], 'Only this.')
+        whole = 'I think so.  Two   spaces stay. ' * 2000
+        self.assertEqual(said(whole)[1]['content'][0]['text'], whole)
+        self.assertEqual(said('x')[0]['content'][0]['text'], 'a</think>b')      # her reasoning is not touched
+        self.assertEqual(without_draft({'error': 'x'}), {'error': 'x'})
+
     def test_reasoning_and_function_outputs_survive_continuation(self):
         tools = FakeTools()
         payloads = []

@@ -25,6 +25,18 @@ def clean_response(text):
     return re.sub(r'\s+', ' ', filtered).strip()
 
 
+def without_draft(response):
+    """Her local model sometimes writes a draft into its answer and closes it with </think> before the real one: she then said everything
+    twice (Tom, 25 December 2026). Only what follows the last mark is her answer. If nothing follows it, her words stay and only the mark goes."""
+    for item in response.get('output') or []:
+        for content in (item.get('content') or []) if item.get('type') == 'message' else []:
+            text = content.get('text')
+            if content.get('type') == 'output_text' and isinstance(text, str) and '</think>' in text:
+                before, _, after = text.rpartition('</think>')
+                content['text'] = after.strip() or re.sub(r'</?think>', ' ', before).strip()
+    return response
+
+
 def settings():
     return json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
 
@@ -488,8 +500,8 @@ class Conversation:
 
     def ask(self, payload, backend):
         if backend['url'] == OPENAI_URL and backend['timeout'] == 90.0:
-            return self.request(payload, backend['key'])
-        return self.request(payload, backend['key'], url=backend['url'], timeout=backend['timeout'])
+            return without_draft(self.request(payload, backend['key']))
+        return without_draft(self.request(payload, backend['key'], url=backend['url'], timeout=backend['timeout']))
 
     def alone(self, instructions, text):
         """Her own mind at home, writing for herself: her character and her life, no tools, never a model far away."""

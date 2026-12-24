@@ -603,8 +603,8 @@ class Conversation:
             # Only answers to people are spoken automatically. For observations
             # Rose decides herself, by calling rose_speech, whether to be heard.
             if kind == 'human' and config.get('speak', True) and not self.tools.cancelled.is_set():
-                self.emit({'type': 'state', 'text': 'Speaking with lights…'})
                 for part in spoken_parts(answer):
+                    self.emit({'type': 'state', 'text': 'Speaking with lights…'})     # before every part: the server marks her own voice from here
                     result = self.tools.run('rose_speech', {'text': part})
                     self.emit({'type': 'tool', 'name': 'rose_speech', 'state': 'finished', 'result': result})
                     if not result.get('ok') or self.tools.cancelled.is_set():

@@ -306,6 +306,24 @@ class LongStoryTests(unittest.TestCase):
                          'content': [{'type': 'output_text', 'text': long}]}]}).respond('Hi', config={**self.CONFIG, 'speak': True})
             self.assertEqual(tools.run.call_count, calls)
 
+    def test_her_own_voice_is_known_in_every_part(self):
+        """25 December 2026: only the first part of a long answer was marked, and she heard the second as somebody else's words."""
+        from core import Conversation
+        from server import App
+        from unittest.mock import Mock
+        app = App.__new__(App)
+        app.clients, app.lock, app.speaking_started, app.spoken_intervals, app.log = set(), __import__('threading').Lock(), None, [], Mock()
+        app.log.write.return_value = None
+        tools, marked = Mock(), []
+        tools.definitions.return_value = []
+        tools.cancelled.is_set.return_value = False
+        tools.run.side_effect = lambda *_: marked.append(app.speaking_started is not None) or {'ok': True}
+        Conversation(tools, lambda *_, **__: {'status': 'completed', 'output': [{'type': 'message', 'role': 'assistant',
+                     'content': [{'type': 'output_text', 'text': 'The river sings. ' * 300}]}]}, app.emit).respond('Hi', config={**self.CONFIG, 'speak': True})
+        self.assertGreater(len(marked), 2)
+        self.assertTrue(all(marked), marked)
+        self.assertEqual((len(app.spoken_intervals), app.speaking_started), (len(marked), None))
+
     def test_a_busy_ada_hands_a_person_over_but_never_her_own_thoughts(self):
         from core import BackendUnavailable, Conversation
         from unittest.mock import Mock

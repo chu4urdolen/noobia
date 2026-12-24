@@ -586,12 +586,14 @@ int main(int argc, char **argv)
         if (argus != NULL) add_slot(&speech, argus, false);
     }
     add_slot(&speech, NULL, false);
-    size_t running = 0;
-    for (size_t i = 0; i < speech.slot_count; i++) {
-        if (pthread_create(&speech.slots[i].thread, NULL, slot_main, &speech.slots[i]) == 0) running++;
-        else speech.slots[i].down = true;
+    /* This machine is the last slot and the one that never gives up: without it nobody could end a wait. */
+    for (size_t i = speech.slot_count; i-- > 0;) {
+        if (pthread_create(&speech.slots[i].thread, NULL, slot_main, &speech.slots[i]) == 0) continue;
+        if (i + 1 == speech.slot_count) { remove_directory(speech.directory); return EXIT_FAILURE; }
+        pthread_mutex_lock(&speech.mutex);
+        speech.slots[i].down = true;
+        pthread_mutex_unlock(&speech.mutex);
     }
-    if (running == 0) { remove_directory(speech.directory); return EXIT_FAILURE; }
     if (lights && pthread_create(&light, NULL, light_main, &speech) != 0) lights = false;
 
     int result = play_all(&speech, sink);

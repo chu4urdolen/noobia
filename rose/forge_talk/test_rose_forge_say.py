@@ -68,6 +68,13 @@ class RoseForgeSayTests(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(json.loads(done.stdout)['ok'])
+        bad = subprocess.run(
+            [sys.executable, str(HERE / 'rose_forge_say.py')],
+            input=json.dumps({'action': 'say', 'to': 'Nobody', 'message': 'hi', 'id': None}),
+            text=True, capture_output=True, env=os.environ | {'FORGE_TALK_OUTBOX': str(self.outbox)},
+        )
+        self.assertEqual(bad.returncode, 1)
+        self.assertFalse(json.loads(bad.stdout)['ok'])
 
     def test_discovered_by_the_chatbot(self):
         from core import Tools

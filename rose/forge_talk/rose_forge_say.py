@@ -58,8 +58,9 @@ def handle(request: dict) -> dict:
 def main() -> int:
     try:
         request = json.loads(sys.stdin.read() or '{}')
-        print(json.dumps(handle(request), ensure_ascii=False))
-        return 0
+        out = handle(request)
+        print(json.dumps(out, ensure_ascii=False))
+        return 0 if out.get('ok') else 1
     except (OSError, ValueError, LookupError, PermissionError) as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False))
         return 1

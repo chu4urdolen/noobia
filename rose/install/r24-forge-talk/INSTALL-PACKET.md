@@ -10,9 +10,11 @@ The `rose_forge_say` tool backed by the shared `common/forge_talk/forge_outbox.p
 - Sends **nothing** automatically: Rose decides herself when (or whether) to introduce herself.
 - No service restart (`rose-chat` reads `calls/` each turn), no sudo, never touches `autonomy.disable`.
 
-## Nexus side (Aria, after Council #6 closes)
+## Nexus side (Aria, required FIRST, after Council #6 closes)
 
-To collect Rose's outbox and push `presence.json` / delivery receipts to `~/.local/state/noobia/forge-talk/` on Syra, Aria enables Rose's outbox polling in Nexus `common/forge_talk/forge_talk.py` + `presence_service.py` (separate Nexus restart after Council closes).
+To collect Rose's outbox and push `presence.json` / delivery receipts to `~/.local/state/noobia/forge-talk/` on Syra, Aria enables Rose's outbox polling in Nexus `common/forge_talk/forge_talk.py` + `presence_service.py` (separate Nexus restart after Council closes). `preflight` and `verify` enforce that `~/.local/state/noobia/forge-talk/presence.json` on Syra is fresh (< 120 s), so R24 cannot be installed before Nexus collects her outbox.
+
+Also updates `rose_journal.json` and `rose_letters.json` on Syra with the corrected 14-copy backup retention wording (backed up as `.pre-r24`).
 
 ## Commands
 

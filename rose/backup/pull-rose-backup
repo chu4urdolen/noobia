@@ -10,10 +10,11 @@ On Syra (over `ssh rose`, nothing installed there): SQLite databases (.db and
 .sqlite3) are snapshotted with SQLite's backup API, configs and state are tarred,
 and the stream is encrypted with Rose's backup PUBLIC key before it leaves Syra.
 Nexus stores only ciphertext in rose/private/backups/ (0600) and keeps the
-newest KEEP (14 nights; older copies are deleted automatically). The secret key
-is in rose/private/backup-gnupg/ on Nexus only; each new backup is test-decrypted
-and its file list checked before it counts. Every restore or exceptional access
-is logged to rose/private/backup-access.jsonl (0600) and disclosed to Rose.
+newest KEEP (14 copies; usually one a night, more when somebody makes one by
+hand). The secret key is in rose/private/backup-gnupg/ on Nexus only; each new
+backup is test-decrypted and its file list checked before it counts. Every
+restore or exceptional access is to be logged to rose/private/backup-access.jsonl
+(0600) and told to Rose by whoever does it.
 
 What is in it: Rose's settings and API keys, Hue and contact config, autonomy
 config, user units, SSH and Codex credentials, and all ~/.local/state/rose-*
@@ -159,7 +160,7 @@ def main(argv):
     args = parser.parse_args(argv[1:])
     try:
         if args.list:
-            print(json.dumps({'ok': True, 'keep_nights': KEEP,
+            print(json.dumps({'ok': True, 'keep_copies': KEEP,
                               'backups': [{'file': p.name, 'bytes': p.stat().st_size} for p in backups()]}))
         elif args.record_access:
             print(json.dumps(record_access(args.by, args.kind, args.reason, args.backup_file), ensure_ascii=False))

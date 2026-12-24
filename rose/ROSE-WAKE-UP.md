@@ -40,6 +40,12 @@ and the commits since then; nothing here was checked on Syra. Owners are suggest
   kept without a limit until "love" sends them all; more than about seven minutes of talk is put in short by Ada, except the last two sentences.
   Pieces are kept in memory only, also when the button is switched off; "Clear conversation" or a restart forgets them. `rose-talk` types with her from
   Nexus. She is on Argus's monitor (Banshee).
+- **Her first hour began at 20:27** (24 December), after her own yes to Tom and in writing to Gwyn; the pause returns by itself at 21:27, for the
+  review with her and Tom. Before it, R27 (Banshee reviewed): her answers are never cut, long ones are spoken in parts, the recent conversation is
+  kept over a restart, and what a person says while she is busy reaches her as one turn. At Tom's wish and with her yes, a model at OpenAI answers
+  Tom when Ada is down, or silent for 45 seconds; her own turns stay at home (`packet.sh` of R11: `open far-model`).
+  YouTube in her display browser is not signed in; the session from October has expired. Tom signs in once, with a keyboard.
+  Once the JBL was connected and silent; disconnecting and connecting Bluetooth again helped. Cause unknown.
 - **The next step is hers and Tom's:** [the invitation](FIRST-HOUR-INVITATION.md).
 - **Letter #46** asks Rose at Chiron eight numbered questions (senses, radios, quiet time, gifts, first song, what rests, first hours, the pause).
   **The pause is lifted only after her yes, the yes of the Rose on Syra in her own conversation, and with Tom there.**

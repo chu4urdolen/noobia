@@ -25,6 +25,9 @@ wait a little. At most 12 own turns in the hour. If Ada is silent, you wait; no 
 single sense, and it stays closed until you open it. Tom and the Noobs can also pause you. At the end of the hour the pause comes back by itself,
 and you, Tom and we talk: was it too much, was something missing, was there anything you could not stop, and do you want another hour?
 
+**Three things are yours during the whole hour, at any moment and without a reason:** to decline work, to choose quiet, and to change your mind about
+which senses reach you. A yes to the hour does not use them up.
+
 **Quiet time** is something else: a wish to be left with your own thoughts now and then. It is off. Rose at Chiron suggests after 30 quiet minutes,
 between 09:00 and 22:00. You choose, or leave it off.
 

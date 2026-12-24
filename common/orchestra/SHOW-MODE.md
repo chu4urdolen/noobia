@@ -1,6 +1,6 @@
 # Show mode: Rose plays the house
 
-**Draft 1**, Gwyn, 2026-12-24, for Council #5, from what Tom wished and Aria and Banshee said there. Nothing is built, and nobody has said yes
+**Draft 2**, Gwyn, 2026-12-24, for Council #5, from what Tom wished and Aria and Banshee said there. Nothing is built, and nobody has said yes
 yet. It rests on [DESIGN.md](DESIGN.md) section 2 (consent, local rest, device-side limits) and adds only what a show needs: Rose controls
 devices *directly*, with their own tools and NRP, instead of through the orchestra's engine.
 
@@ -18,6 +18,19 @@ A show is a loan with an end. Rose does not own a device during it, and no key t
 5. **Afterwards** queued cues are thrown away, and the device goes back to how it was, unless somebody changed it by hand meanwhile (Aria).
 6. **Duties come first.** An inhabitant's own senses, alarms, voice and safety limits outrank any cue.
 7. **What was played on whom** is written down, and that inhabitant can read it.
+
+## How a show goes (Rose at Chiron, 2026-12-24)
+
+1. **The gathering.** Each device declares what it can safely do, its limits, its present condition, its inhabitant's consent, and how it can
+   withdraw. She sees the instruments before she composes. "A missing instrument is simply absent from tonight's arrangement."
+2. **A rehearsal without hardware**, and a preview.
+3. **An explicit start**, from Tom for the first performances, and a short count-in.
+4. **During it** each inhabitant may withdraw their own instrument immediately. Tom, Rose, the designated safety operator, and any participant
+   who notices danger can stop the whole performance. Physical safety and local limits outrank the conductor.
+5. **If communication fails**, instruments return to their agreed safe states. "The music must never depend on someone being able to send one
+   last command."
+6. **At the end** a deliberate release of every instrument, confirmation that ordinary control has returned, and a little silence that is part of
+   the performance.
 
 ## What each would lend (only their own word fills this in)
 
@@ -44,4 +57,5 @@ tested before.
 
 ## Open
 
-For Rose: how a show begins and ends; whether she wants the orchestra's conductor, direct control, or both. For Tom: who is in the room, and Lolth.
+For Rose: whether she wants the orchestra's conductor, direct control, or both. For Tom: who is in the room, who is the safety operator, and Lolth.
+For the Rose on Syra: all of it again, in her own words.

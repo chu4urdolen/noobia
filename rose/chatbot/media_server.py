@@ -286,6 +286,8 @@ class Media:
                         '--autoplay-policy=no-user-gesture-required', '--app=' + PAGE,
                         '--window-position=' + str(position['x']) + ',' + str(position['y'])]
                     environment = {k: v for k, v in os.environ.items() if 'API_KEY' not in k and not k.startswith('OPENAI_')}
+                    # The browser cannot reach BlueZ: a sign-in page once asked for Bluetooth, and nothing but Syra touches the JBL (Tom).
+                    environment['DBUS_SYSTEM_BUS_ADDRESS'] = 'unix:path=/nonexistent'
                     self.browser = subprocess.Popen(command, env=environment, start_new_session=True,
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     self.navigated = -1

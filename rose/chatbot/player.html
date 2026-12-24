@@ -4,7 +4,10 @@
 #song{display:none;position:fixed;inset:0;background:#000;color:#9fe8b4;font:300 5vw sans-serif;align-items:center;justify-content:center;text-align:center;padding:8vw}</style>
 </head><body><div id="player"></div><div id="song"></div><audio id="audio"></audio><script>
 let player, ready=false, generation=-1, revision=-1, seekRevision=-1, pending, autoplayUntil=0;
-async function report(value){try{await fetch('/api/player',{method:'POST',headers:{'Content-Type':'application/json','X-Rose-Session':'SESSION_TOKEN'},body:JSON.stringify({...value,generation})})}catch{}}
+// Every answer is read to its end and no request may wait for ever: an unread answer stays open in the browser, and after about
+// a thousand of them (eight minutes) no request got through any more, so the player looked frozen and was started again in mid-song.
+async function ask(url,options={}){return (await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(5000),...options})).text()}
+async function report(value){try{await ask('/api/player',{method:'POST',headers:{'Content-Type':'application/json','X-Rose-Session':'SESSION_TOKEN'},body:JSON.stringify({...value,generation})})}catch{}}
 const audio=document.getElementById('audio'),song=document.getElementById('song');let playing=null;
 // A song from her own disk needs neither YouTube nor the internet: a plain audio element, with the title on the screen.
 function applySong(load){const s=pending;generation=s.generation;revision=s.revision||0;playing=s;
@@ -30,7 +33,7 @@ function apply(load=true){if(!pending)return;if(pending.song)return applySong(lo
 function onYouTubeIframeAPIReady(){player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{autoplay:1,playsinline:1,origin:location.origin},events:{
  onReady(){ready=true;apply()},onStateChange(e){report({playback_state:e.data})},
  onError(e){report({player_error:e.data})}}});}
-async function poll(){try{const s=await(await fetch('/api/state',{cache:'no-store'})).json();
+async function poll(){try{const s=JSON.parse(await ask('/api/state'));
  if(s.mode==='video'&&s.generation!==generation){pending=s;apply()}
  else if(s.mode==='video'&&(s.revision||0)!==revision){pending=s;apply(false)}
  if(playing){if(!audio.ended)await report({position:audio.currentTime,playback_state:audio.paused?2:audio.readyState<3?3:1,video_id:playing.video_id});}

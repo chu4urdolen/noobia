@@ -133,7 +133,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "worker configuration failed: %s\n", error);
         return 2;
     }
-    signal(SIGINT, stop_worker); signal(SIGTERM, stop_worker); signal(SIGCHLD, reap_workers);
+    signal(SIGPIPE, SIG_IGN); signal(SIGINT, stop_worker); signal(SIGTERM, stop_worker); signal(SIGCHLD, reap_workers);
     if (network_start() != 0 ||
         (listener = network_listen("0.0.0.0", (uint16_t)(self->port + 1000))) == INVALID_NETWORK_SOCKET) {
         fprintf(stderr, "cannot listen on voice worker port\n"); return 1;
@@ -144,7 +144,8 @@ int main(int argc, char **argv)
     while (running) {
         struct pollfd ready = {listener, POLLIN, 0};
         int poll_result = poll(&ready, 1, 5000);
-        if (poll_result == 0) { notify_systemd("WATCHDOG=1"); continue; }
+        notify_systemd("WATCHDOG=1");       /* busy counts as alive too: long speeches keep it from ever being idle */
+        if (poll_result == 0) continue;
         if (poll_result < 0) { if (errno == EINTR) continue; break; }
         network_socket socket = accept(listener, NULL, NULL);
         if (socket == INVALID_NETWORK_SOCKET) { if (errno == EINTR) continue; break; }

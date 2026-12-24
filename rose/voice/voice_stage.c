@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <math.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,6 +60,15 @@ static int wait_child(pid_t pid)
     }
 }
 
+static atomic_int piper_child;
+
+/* The speech is over: a sentence still being made here is not needed any more. */
+void voice_stage_stop(void)
+{
+    int pid = atomic_exchange(&piper_child, 0);
+    if (pid > 0) (void)kill(pid, SIGKILL);
+}
+
 static int run(char *const argv[], int input_fd)
 {
     pid_t pid = fork();
@@ -69,7 +79,10 @@ static int run(char *const argv[], int input_fd)
         execv(argv[0], argv);
         _exit(127);
     }
-    return wait_child(pid);
+    if (input_fd >= 0) atomic_store(&piper_child, pid);
+    int result = wait_child(pid);
+    if (input_fd >= 0) atomic_store(&piper_child, 0);
+    return result;
 }
 
 int voice_stage_piper(const char *text_path, const char *output_path)

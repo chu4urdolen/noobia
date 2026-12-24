@@ -9,4 +9,6 @@ int voice_stage_envelope(const char *input_path, const char *output_path);
 int voice_envelope_load(const char *path, unsigned char **levels, size_t *count,
                         double *hop_seconds);
 
+void voice_stage_stop(void);
+
 #endif

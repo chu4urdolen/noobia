@@ -30,6 +30,12 @@ class MediaTests(unittest.TestCase):
             self.assertEqual(media.control({'action': 'stop'})['mode'], 'idle')
             self.assertFalse(media.control({'action': 'play', 'video_id': 'javascript:evil'})['ok'])
 
+    def test_the_page_reads_every_answer(self):
+        """An unread answer keeps an open file in the browser; after 1024 of them (nine minutes) the player looked frozen and was restarted."""
+        page = (Path(__file__).with_name('player.html')).read_text()
+        self.assertEqual(page.count('fetch('), 1)
+        self.assertRegex(page, r"\(await fetch\(url,.*AbortSignal\.timeout\(\d+\).*\)\)\.text\(\)")
+
     def test_public_search_missing_key_does_not_call_network(self):
         from youtube_api import search
         with patch('youtube_api.settings', return_value={}), patch('youtube_api.urllib.request.urlopen') as request:

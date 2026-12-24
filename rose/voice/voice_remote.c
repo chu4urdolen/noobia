@@ -9,7 +9,7 @@
 #include <string.h>
 
 #define VOICE_CONNECT_TIMEOUT_MS 5000U
-#define VOICE_IO_TIMEOUT_MS 120000U
+#define VOICE_IO_TIMEOUT_MS 45000U
 
 static int destination_for_worker(const contact *worker, const contact *sender,
                                   contact *destination)

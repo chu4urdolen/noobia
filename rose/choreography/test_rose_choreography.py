@@ -110,5 +110,33 @@ class RoseChoreographyTests(unittest.TestCase):
         self.assertFalse(out['ok'])
 
 
+class StrictSchemaTests(unittest.TestCase):
+    def test_every_tool_of_rose_is_accepted_by_a_strict_model(self):
+        """One tool with a loose schema makes OpenAI refuse the whole request, so her fallback was dead (24 December 2026)."""
+        import json
+
+        def check(name, schema):
+            kinds = schema.get('type') if isinstance(schema.get('type'), list) else [schema.get('type')]
+            if 'object' in kinds:
+                self.assertIs(schema.get('additionalProperties'), False, name)
+                self.assertEqual(sorted(schema.get('required', [])), sorted(schema.get('properties', {})), name)
+                for key, value in schema.get('properties', {}).items():
+                    check(f'{name}.{key}', value)
+            if 'array' in kinds:
+                check(name + '[]', schema['items'])
+        manifests = sorted((Path(__file__).resolve().parents[1] / 'calls').glob('*.json'))
+        self.assertGreater(len(manifests), 20)
+        for manifest in manifests:
+            meta = json.loads(manifest.read_text())
+            check(manifest.stem, meta['parameters'])
+            self.assertIn(meta.get('protocol'), ('json-stdin', 'command-stdin', 'argv'), manifest.stem)
+
+    def test_nulls_and_args_as_text(self):
+        import rose_choreography as tool
+        with self.assertRaises(ValueError):
+            tool.handle({'action': 'on', 'duration_minutes': 99, 'note': None, 'target': None, 'tool': None, 'args': None})
+        self.assertTrue(tool.handle({'action': 'status', 'duration_minutes': None, 'note': None, 'target': None, 'tool': None, 'args': None})['ok'])
+
+
 if __name__ == '__main__':
     unittest.main()

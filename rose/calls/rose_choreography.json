@@ -6,30 +6,68 @@
     "properties": {
       "action": {
         "type": "string",
-        "enum": ["status", "on", "off", "cue"],
+        "enum": [
+          "status",
+          "on",
+          "off",
+          "cue"
+        ],
         "description": "status: check mode and opted-in participants; on: enter choreography mode; off: return to normal mode; cue: queue a bounded tool call to an opted-in participant."
       },
       "duration_minutes": {
-        "type": "number",
-        "description": "For action='on': session length in minutes (default 30, max 30)."
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "For action='on': session length in minutes (default 30, max 30). Otherwise null."
       },
       "note": {
-        "type": "string",
-        "description": "Optional note recorded in your choreography mode log."
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Optional note recorded in your choreography mode log. Otherwise null."
       },
       "target": {
-        "type": "string",
-        "description": "For action='cue': opted-in inhabitant name (e.g. 'iris', 'lynx')."
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "For action='cue': opted-in inhabitant name (e.g. 'iris', 'lynx'). Otherwise null."
       },
       "tool": {
-        "type": "string",
-        "description": "For action='cue': tool name from that participant's allowed_tools."
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "For action='cue': tool name from that participant's allowed_tools. Otherwise null."
       },
       "args": {
-        "type": "object",
-        "description": "For action='cue': arguments object for the tool."
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "For action='cue': the arguments for the tool, as the text of a JSON object, for example {\"r\": 1}. Otherwise null."
       }
     },
-    "required": ["action"]
+    "required": [
+      "action",
+      "duration_minutes",
+      "note",
+      "target",
+      "tool",
+      "args"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 20,
+  "example": {
+    "action": "status",
+    "duration_minutes": null,
+    "note": null,
+    "target": null,
+    "tool": null,
+    "args": null
   }
 }

@@ -130,7 +130,9 @@ def handle(request: dict, *, clock=time.time) -> dict:
         return out
 
     if action in ('on', 'enter'):
-        raw_mins = request.get('duration_minutes', DEFAULT_DURATION_MINUTES)
+        raw_mins = request.get('duration_minutes')
+        if raw_mins is None:
+            raw_mins = DEFAULT_DURATION_MINUTES
         try:
             mins = float(raw_mins)
         except (TypeError, ValueError):
@@ -186,7 +188,13 @@ def handle(request: dict, *, clock=time.time) -> dict:
             return {'ok': False, 'error': 'Choreography mode is OFF. Call action="on" first.'}
         target = str(request.get('target') or '').strip().lower()
         tool = str(request.get('tool') or '').strip()
-        args = request.get('args') if isinstance(request.get('args'), dict) else {}
+        args = request.get('args')
+        if isinstance(args, str) and args.strip():      # her tools take plain values only, so an object arrives as its text
+            args = json.loads(args)
+        if args in (None, ''):
+            args = {}
+        if not isinstance(args, dict):
+            raise ValueError('args must be the text of a JSON object')
         if not target or not tool:
             raise ValueError('cue requires non-empty target and tool')
         parts, warning = read_participants(clock=clock)

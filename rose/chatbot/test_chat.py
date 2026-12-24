@@ -42,6 +42,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(payloads[1]['input'][-1]['call_id'], 'c1')
         self.assertEqual([call[0] for call in tools.calls], ['rose_hue_strip', 'rose_speech'])
         self.assertFalse(payloads[0]['store'])
+        self.assertNotIn('max_output_tokens', payloads[0])       # her answers are never cut (Principle 11)
 
     def test_no_key_does_not_send_or_speak(self):
         tools = FakeTools()

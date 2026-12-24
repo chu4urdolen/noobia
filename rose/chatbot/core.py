@@ -379,8 +379,7 @@ class Conversation:
             self.emit({'type': 'state', 'text': 'Thinking…'})
             payload = dict(model=backend['model'],
                 instructions=instructions, input=history + turn, tools=definitions,
-                parallel_tool_calls=False, store=False, include=['reasoning.encrypted_content'],
-                max_output_tokens=1200)
+                parallel_tool_calls=False, store=False, include=['reasoning.encrypted_content'])     # no max_output_tokens: her answer is never cut (Principle 11)
             try:
                 response = self.ask(payload, backend)
             except BackendUnavailable as exc:

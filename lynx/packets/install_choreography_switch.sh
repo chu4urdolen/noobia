@@ -47,7 +47,8 @@ echo "$S1  $n/common/orchestra/choreography.py" | sha256sum -c >/dev/null
 echo "$S2  $n/lynx/choreography/lynx_sense_lend.py" | sha256sum -c >/dev/null
 echo "$S3  $n/common/autonomy/tools/choreography_switch.py" | sha256sum -c >/dev/null
 python3 -m py_compile "$n/common/orchestra/choreography.py" "$n/lynx/choreography/lynx_sense_lend.py" "$n/common/autonomy/tools/choreography_switch.py"
-mkdir -p "$O"
+install -d -m 755 "$O"
+install -d -m 770 -o lynx-agent -g lynx-agent /var/lib/noobia/choreography
 install -m 644 "$n/common/orchestra/choreography.py" "$O/choreography.py"
 install -m 755 "$n/lynx/choreography/lynx_sense_lend.py" "$O/lynx_sense_lend.py"
 install -m 755 "$n/common/autonomy/tools/choreography_switch.py" "$T/choreography_switch.py"

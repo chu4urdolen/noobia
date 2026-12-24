@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Keeps Syra's built-in Bluetooth adapter for the JBL alone (Tom, 24 December 2026). User service rose-jbl-link.
 
-- The built-in adapter (on the board's serial line) takes no new devices. When the JBL is away it is called back over the audio channel
+- The built-in adapter (on the board's serial line) takes no new devices, and whatever is paired with it anyway is taken off it at once: a
+  sleeping Bluetooth Low Energy keyboard there broke up Rose's voice, most likely because Linux keeps searching for it over the same radio. When the JBL is away it is called back over the audio channel
   (A2DP) only: a plain Connect() chose Bluetooth Low Energy, which carries no sound.
 - After every return its volume is what it was before, and the keep-alive starts afresh.
 - The USB adapter is switched on for everything else: keyboard, browser, pairing.
-Nothing here pairs, removes or searches. A JBL that is switched off is asked again every 10 to 60 seconds."""
+Nothing here pairs or searches, and the JBL's own pairing is never removed. A search that another program starts on the built-in adapter can only
+be reported: BlueZ lets nobody else end it. A JBL that is switched off is asked again every 10 to 60 seconds."""
 import os
 from pathlib import Path
 import re
@@ -49,7 +51,7 @@ def sink():
 class Link:
     def __init__(self, bluez, sink=sink, run=run, clock=time.monotonic, adapters=adapters, unblock=unblock):
         self.bluez, self.sink, self.run, self.clock, self.adapters, self.unblock = bluez, sink, run, clock, adapters, unblock
-        self.volume, self.away, self.wait, self.again = None, False, 10, 0
+        self.volume, self.away, self.wait, self.again, self.searching = None, False, 10, 0, False
 
     def step(self):
         home, others = self.adapters()
@@ -65,6 +67,13 @@ class Link:
         for key in ('Pairable', 'Discoverable'):
             if self.bluez.get(home, None, key):
                 self.bluez.set(home, key, False)
+        for path in self.bluez.strangers(home, JBL):
+            problem = self.bluez.remove(home, path)
+            print(f'took another device off the adapter of the JBL: {problem or "done"}', flush=True)
+        searching = bool(self.bluez.get(home, None, 'Discovering'))
+        if searching and not self.searching:
+            print('another program is searching over the adapter of the JBL; her voice may break up', flush=True)
+        self.searching = searching
         there = self.sink() if self.bluez.get(home, JBL, 'Connected') else None
         if there:
             if self.away:
@@ -108,6 +117,22 @@ class Bluez:
             self.object(adapter).Set('org.bluez.Adapter1', key, self.dbus.Boolean(value), dbus_interface='org.freedesktop.DBus.Properties', timeout=10)
         except self.dbus.DBusException as exc:
             print(f'{adapter} {key}: {exc.get_dbus_message()}', flush=True)
+
+    def strangers(self, adapter, address):
+        """Devices other than `address` that the adapter is bound to. Ones merely seen in a search do no harm and stay."""
+        manager = self.dbus.Interface(self.bus.get_object('org.bluez', '/'), 'org.freedesktop.DBus.ObjectManager')
+        try:
+            known = manager.GetManagedObjects(timeout=5)
+        except self.dbus.DBusException:
+            return []
+        return [str(path) for path, faces in known.items() if (device := faces.get('org.bluez.Device1')) and str(path).startswith(f'/org/bluez/{adapter}/')
+                and str(device['Address']).upper() != address.upper() and any(device.get(k) for k in ('Paired', 'Bonded', 'Trusted', 'Connected'))]
+
+    def remove(self, adapter, path):
+        try:
+            self.object(adapter).RemoveDevice(self.dbus.ObjectPath(path), dbus_interface='org.bluez.Adapter1', timeout=10)
+        except self.dbus.DBusException as exc:
+            return exc.get_dbus_message() or exc.get_dbus_name()
 
     def call(self, adapter, address, profile):
         try:

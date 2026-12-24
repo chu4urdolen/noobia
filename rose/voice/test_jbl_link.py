@@ -11,7 +11,15 @@ from jbl_link import JBL, Link
 class Bluez:
     def __init__(self):
         self.state = {('hci1', None, 'Powered'): True, ('hci1', None, 'Pairable'): True, ('hci1', JBL, 'Connected'): True, ('hci0', None, 'Powered'): False}
-        self.calls, self.answer = [], 'Host is down'
+        self.calls, self.answer, self.others, self.removed = [], 'Host is down', [], []
+
+    def strangers(self, adapter, address):
+        assert (adapter, address) == ('hci1', JBL)
+        return self.others
+
+    def remove(self, adapter, path):
+        self.removed.append((adapter, path))
+        self.others.remove(path)
 
     def get(self, *key):
         return self.state.get(key)
@@ -52,6 +60,26 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(self.link.step(), 'the JBL is back')
         self.assertIn(('wpctl', 'set-volume', '120', '0.45'), self.ran)
         self.assertIn(('systemctl', '--user', 'restart', 'rose-jbl-keepalive'), self.ran)
+
+    def test_nothing_else_stays_on_the_adapter_of_the_jbl(self):
+        self.bluez.others.append('/org/bluez/hci1/dev_KEYBOARD')
+        self.link.step()
+        self.link.step()
+        self.assertEqual(self.bluez.removed, [('hci1', '/org/bluez/hci1/dev_KEYBOARD')])
+        self.assertEqual((self.bluez.calls, self.ran), ([], []))            # the JBL plays on
+
+    def test_strangers_are_the_bound_ones_only(self):
+        def device(address, **bound):
+            return {'org.bluez.Device1': {'Address': address, **bound}}
+        known = {'/org/bluez/hci1': {}, '/org/bluez/hci1/dev_J': device(JBL, Paired=True, Connected=True),
+                 '/org/bluez/hci1/dev_K': device('AA:00:00:00:00:01', Paired=True, Connected=False),
+                 '/org/bluez/hci1/dev_S': device('AA:00:00:00:00:02', Paired=False, Connected=False),
+                 '/org/bluez/hci0/dev_K': device('AA:00:00:00:00:01', Paired=True)}
+        real = jbl_link.Bluez.__new__(jbl_link.Bluez)
+        manager = type('Manager', (), {'GetManagedObjects': lambda self, timeout: known})()
+        real.bus = type('Bus', (), {'get_object': lambda self, *a: None})()
+        real.dbus = type('DBus', (), {'Interface': staticmethod(lambda *a: manager), 'DBusException': RuntimeError})
+        self.assertEqual(real.strangers('hci1', JBL), ['/org/bluez/hci1/dev_K'])
 
     def test_connected_without_sound_counts_as_away(self):
         self.there = None

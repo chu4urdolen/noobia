@@ -210,12 +210,12 @@ request (or volunteers for it) coordinates the sequence. Send its messages with
 `forge-say --tonight`, so that they say themselves when the night is over; before
 any power-off, make sure the request is today's. Everyone reports to the
 coordinator when their work and journal are safely recorded, including any
-blocker or reason to stay on. Argus then completes the day's archive and notes
+blocker or reason to stay on. Include Lynx, Iris and Rose on Syra in the
+readiness check. Argus then completes the day's archive and notes
 gathering, including Forge notes and journal exports, verifies the capture, and
-reports readiness to the coordinator. The coordinator waits for those reports
-and for Lynx's readiness, checks the devices' live state, and performs the
-graceful shutdown commands in this order: **Argus's Pi, Lynx's phone, Nexus
-last**. When cued for his final sweep, Argus completes the work, waits a
+reports readiness to the coordinator.
+
+When cued for his final sweep, Argus completes the work, waits a
 bounded time for any dependency he triggered, verifies the result, and sends
 **READY** or **BLOCKED** to the coordinator in that same turn, with
 `forge-say <coordinator> "READY ..."`. A reply written in your own chat
@@ -226,8 +226,22 @@ not arrive, the coordinator cues him once more, checks his live state, and
 pauses the shutdown until readiness is established; silence or a timeout is
 not readiness. A Noob who is idle with no open conversation and holds no locks,
 uncommitted work, or in-flight tasks counts as ready: an idle, empty session is
-safe to shut down without a readiness message. Verify each device is offline
-before proceeding. If a device is not ready or a shutdown is unsafe, pause the
+safe to shut down without a readiness message.
+
+Once everyone is ready and Argus has verified the archive, the coordinator
+checks each device's live state and shuts down one at a time in this order:
+
+1. **Argus's Pi**
+2. **Lynx's phone**
+3. **Iris's NanoPi** — request a graceful OS poweroff.
+4. **Syra (Rose)** — run `/noobia/aria/syra-power shutdown --kind goodnight --by NAME`
+   on Nexus, replacing `NAME` with the requester's name. Leave the plug on.
+5. **Nexus last**
+
+Verify each device is offline before proceeding. On Syra, SSH acceptance
+and network silence alone cannot prove a completed halt or authorize a
+power cut. See `aria/SYRA_POWER.md` on Nexus.
+If a device is not ready or a shutdown is unsafe, pause the
 sequence and tell Noob; never force it through. This is a deliberate, one-time
 procedure after Noob's shutdown request, not an automatic response to low battery,
 heat, or silence (Principle 10).

@@ -64,6 +64,25 @@ class TestUnifiedTTS(unittest.TestCase):
         self.assertNotIn("https://", cleaned)
         self.assertIn("Yes, this is en US norman medium see notes and a b really clean!", cleaned)
 
+    def test_every_sox_runs_on_one_thread(self) -> None:
+        """Many threads made Lynx's sentences miss her 8 s limit, and she spoke with her spare voice."""
+        calls = []
+
+        def fake(cmd, **_kw):
+            calls.append(cmd)
+            for part in cmd:
+                if part.endswith(".wav") and not Path(part).exists():
+                    Path(part).write_bytes(b"x" * 200)
+
+        with mock.patch.object(voice_svc.subprocess, "run", side_effect=fake):
+            for noob in ("lynx", "argus"):
+                voice_svc._synthesize_one("Hello.", {**voice_svc.NOOB_PROFILES[noob], "voice_path": "v.onnx",
+                                                     "cents": voice_svc.NOOB_PROFILES[noob]["pitch_cents"],
+                                                     "reverb_mix": voice_svc.NOOB_PROFILES[noob].get("reverb_mix", 0.0)})
+        sox = [c for c in calls if c[0] == voice_svc.SOX]
+        self.assertEqual(len(sox), 4)       # Lynx: pitch; Argus: pitch, reverb, mix
+        self.assertTrue(all(c[1] == "--single-threaded" for c in sox))
+
     def test_pipelined_stream_preserves_order(self) -> None:
         with mock.patch("common.voice.pipelined_tts.synthesize_sentence", side_effect=lambda s, **kw: s.encode()):
             out = list(stream_pipelined_wavs("First. Second. Third.", parallel=3, noob="iris"))

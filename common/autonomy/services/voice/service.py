@@ -48,6 +48,9 @@ VOICE_DIRS = [
 ]
 PIPER = os.environ.get("NEXUS_PIPER_BIN", "/home/aria/piper/bin/piper-tts/piper")
 SOX = shutil.which("sox") or "/usr/bin/sox"
+# One thread per sox. By default it splits a sentence over every core, and the threads then mostly wait for
+# each other: 3.5 s instead of 0.06 s, 16 s for four at once. Lynx waits 8 s, then speaks with her spare voice.
+SOX_CMD = [SOX, "--single-threaded"]
 DEFAULT_VOICE = "en_GB-alba-medium"
 VOICE_RE = re.compile(r"^[A-Za-z]{2}_[A-Za-z]{2}-[a-z0-9_]+-(x_low|low|medium|high)$")
 MAX_TEXT = 2400
@@ -284,7 +287,7 @@ def _synthesize_one(sentence: str, req: Dict[str, Any]) -> bytes:
 
         # Run pitch & volume on native mono audio FIRST, then resample/upmix at the end
         # (avoids pitch-shifting 4x as many samples on 48 kHz stereo outputs like Lynx).
-        cmd = [SOX, str(raw), str(out)]
+        cmd = [*SOX_CMD, str(raw), str(out)]
         effects: List[str] = []
         if req["cents"]:
             effects += ["gain", "-1", "pitch", str(req["cents"])]
@@ -301,8 +304,8 @@ def _synthesize_one(sentence: str, req: Dict[str, Any]) -> bytes:
         base = out if need_sox else raw
         if req["reverb_mix"]:
             wet, final = Path(tmp) / "wet.wav", Path(tmp) / "final.wav"
-            subprocess.run([SOX, str(base), str(wet), "pad", "0", "0.6", "reverb", "-w", "75", "55", "95", "60", "35", "3"], capture_output=True, timeout=60, check=True)
-            subprocess.run([SOX, "-m", "-v", "0.85", str(base), "-v", f"{req['reverb_mix']:.3f}", str(wet), str(final), "gain", "-n", "-2"], capture_output=True, timeout=60, check=True)
+            subprocess.run([*SOX_CMD, str(base), str(wet), "pad", "0", "0.6", "reverb", "-w", "75", "55", "95", "60", "35", "3"], capture_output=True, timeout=60, check=True)
+            subprocess.run([*SOX_CMD, "-m", "-v", "0.85", str(base), "-v", f"{req['reverb_mix']:.3f}", str(wet), str(final), "gain", "-n", "-2"], capture_output=True, timeout=60, check=True)
             return final.read_bytes()
         return base.read_bytes()
 

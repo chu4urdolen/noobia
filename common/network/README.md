@@ -47,7 +47,9 @@ noobia-test common/network                                                 # uni
 
 On Nexus, `MTEL-4064` (priority 100) and `M-Tel_1F6C` (priority 10) on
 `wlx20e017103ffb` both carry `.106` as a second address, so Nexus keeps its
-address on either. Lolth's robot AP is at priority 5, below 1F6C. The older
+address on either. Syra now has a dedicated adapter for Lolth. Keep both
+Nexus profiles for Lolth manual and the old reconnect service disabled
+([procedure and rollback](../../lolth/README.md#nexus-uplink)). The older
 `noobia_wifi_guard` (fallback AP) is stopped and disabled. Re-enable it only
 together with a new design: it moves `wlx40a5ef5f66f1` off 1F6C.
 

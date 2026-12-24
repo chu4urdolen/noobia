@@ -67,21 +67,52 @@ LAFVIN's example reference pose is `135, 45, 135, 45, 45, 135, 45, 135`°
 in that pin order. The Noob firmware reports it in servo state as a reference, not applied
 automatically. Lolth's observed normal angles are in the table above.
 
-The Nexus user service `lolth-wifi-reconnect.service` keeps adapter
-`wlx20e017103ffb` on the saved `Lolth LAFVIN AP` profile. It checks every
-3 seconds while connected and waits 3 seconds between retries for one minute
-after a connection. After that it stops initiating connections and leaves
-ordinary autoconnect to NetworkManager, checking quietly every 10 seconds
-for a new successful Lolth connection. Its script and unit are in
-`tools/`. Check it with `systemctl --user status lolth-wifi-reconnect.service`
-or stop it with `systemctl --user stop lolth-wifi-reconnect.service`.
+## Nexus uplink
+
+Syra reaches Lolth through `Lolth COMFAST` on `wlan1` (2026-12-24).
+Nexus needs `wlx20e017103ffb` for MTEL-4064 and its fallback. The old
+user service can take that adapter back for a minute after losing Lolth.
+Keep both saved robot profiles available for manual use.
+
+Aria on Nexus, no physical attendance. Before applying, check that
+`ssh rose 'hostname -s; ip route get 192.168.4.1'` reports syra and wlan1,
+`nmcli device status` shows MTEL-4064 on the primary adapter, and both
+profiles below are inactive with autoconnect yes. The user unit should
+be enabled and active. Its existing files in `tools/` stay in place (0664):
+
+```text
+8657fba64379465714d8507e3863270140b9a8ef71dfc0f68cd260d0b203a5aa  lolth-wifi-reconnect.service
+1a35758eb68d76c50a079ebf4637dea6580b72019b7a3b3ed05660c971124ed6  lolth_wifi_reconnect.py
+```
+
+Apply after review. If any step fails, restore the original settings below.
+
+```sh
+systemctl --user disable --now lolth-wifi-reconnect.service
+systemctl --user link /noobia/lolth/tools/lolth-wifi-reconnect.service
+sudo -n nmcli connection modify 'Lolth LAFVIN AP' connection.autoconnect no
+sudo -n nmcli connection modify Noobia-Lolth connection.autoconnect no
+```
+
+Disable removes the unit's source link too. The link command restores manual
+access without enabling startup. Verify `systemctl --user is-enabled lolth-wifi-reconnect.service` says linked,
+`systemctl --user is-active lolth-wifi-reconnect.service` says inactive, and
+`nmcli -f NAME,AUTOCONNECT,DEVICE connection show` shows both profiles manual
+and both uplinks still connected. Repeat the Syra route check.
+
+Rollback to the previous automatic behaviour:
+
+```sh
+sudo -n nmcli connection modify Noobia-Lolth connection.autoconnect yes
+sudo -n nmcli connection modify 'Lolth LAFVIN AP' connection.autoconnect yes
+systemctl --user enable --now lolth-wifi-reconnect.service
+```
 
 ## Installed LAFVIN firmware
 
 The LAFVIN-based Noobia build is installed. It exposes **Robot - EC36**
-with password **12345678** and HTTP at **192.168.4.1:80**. The original USB
-Wi-Fi adapter `wlx20e017103ffb` is connected through the NetworkManager
-profile `Lolth LAFVIN AP`; the newer `wlx40a5ef5f66f1` stays on Noobia.
+with password **12345678** and HTTP at **192.168.4.1:80**. Run the tools on
+the machine with the direct route to Lolth (currently Syra).
 
 From `/noobia/lolth`, read-only commands are:
 

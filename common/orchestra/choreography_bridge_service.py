@@ -101,13 +101,22 @@ class SyraTransport:
         return data if isinstance(data, list) else []
 
     def deliver_sense(self, text: str, source: str) -> None:
-        """Append one consented choreography sense item into Rose's SQLite inbox on Syra."""
+        """Append one consented choreography sense item into Rose's SQLite inbox on Syra.
+
+        Respects /etc/noobia/autonomy.disable and /etc/noobia/autonomy.rest so
+        a choreography feed can never bypass Rose's pause or own rest.
+        """
         payload = json.dumps({'text': text, 'source': source}, ensure_ascii=False)
         script = (
-            "python3 -c 'import json, sys; sys.path.insert(0, \"/noobia/rose_tools/chatbot\"); "
-            "from inbox import Inbox, DEFAULT_PATH; "
-            "d = json.loads(sys.stdin.read()); "
-            "Inbox(DEFAULT_PATH, recover=False).put(d[\"text\"], d[\"source\"], kind=\"sense\")'"
+            "python3 -c '\n"
+            "import json, pathlib, sys\n"
+            "if any(pathlib.Path(p).exists() for p in (\"/etc/noobia/autonomy.disable\", \"/etc/noobia/autonomy.rest\")):\n"
+            "    sys.exit(0)\n"
+            "sys.path.insert(0, \"/noobia/rose_tools/chatbot\")\n"
+            "from inbox import Inbox, DEFAULT_PATH\n"
+            "d = json.loads(sys.stdin.read())\n"
+            "Inbox(DEFAULT_PATH, recover=False).put(d[\"text\"], d[\"source\"], kind=\"sense\")\n"
+            "'"
         )
         res = self._ssh(script, stdin_text=payload)
         if res.returncode != 0:

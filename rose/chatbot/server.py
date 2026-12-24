@@ -105,6 +105,10 @@ class App:
             except OSError:
                 pass
 
+    def microphone_off(self):
+        self.mic_phase = 'off'
+        self.emit({'type': 'microphone_state', 'phase': 'off', 'text': 'Microphone off · she hears nothing'})
+
     def accept_transcript(self, event):
         ended = event.get('timestamp', time.time()) - event.get('end_to_text_seconds', 0)
         began = ended - event.get('audio_seconds', 0)
@@ -184,7 +188,7 @@ class App:
                     connection.settimeout(2)
                     connection.connect(str(speech_socket))
                     self.mic_connection = connection
-                    self.emit({'type': 'state', 'text': 'Gathering speech · say “love” to send · English', 'mic': True})
+                    self.emit({'type': 'state', 'text': 'Gathering speech · say “love” to send · English', 'mic': self.mic})
                     pending = b''
                     while self.mic:
                         try:
@@ -199,6 +203,8 @@ class App:
                             event = json.loads(line)
                             if event.get('type') == 'transcript' and self.mic:
                                 self.accept_transcript(event)
+                            elif not self.mic:
+                                break           # switched off meanwhile: a late event must not make it look on
                             elif event.get('type') == 'status' and event.get('phase'):
                                 self.mic_phase = event['phase']
                                 self.emit({'type': 'microphone_state', 'phase': self.mic_phase, 'text': event['message']})
@@ -211,6 +217,7 @@ class App:
                 self.mic = False
                 self.emit({'type': 'error', 'text': 'Speech buffer or input queue is full; microphone stopped'})
                 self.emit({'type': 'state', 'text': 'Microphone stopped', 'mic': False})
+                self.microphone_off()
             except OSError:
                 if self.mic:
                     self.emit({'type': 'state', 'text': 'Waiting for microphone service…', 'mic': True})
@@ -252,12 +259,16 @@ class Handler(socketserver.StreamRequestHandler):
                     self.wfile.flush()
                 elif kind == 'microphone':
                     self.server.app.mic = command.get('enabled') is True
+                    unsent = len(self.server.app.speech_buffer.phrases)
                     config = settings()
                     config['mic_enabled'] = self.server.app.mic
                     save_settings(config)
                     self.server.app.speech_buffer = SpeechBuffer()
                     self.server.app.close_microphone()
-                    self.server.app.emit({'type': 'state', 'text': 'Microphone enabled' if self.server.app.mic else 'Microphone stopped', 'mic': self.server.app.mic})
+                    self.server.app.emit({'type': 'state', 'text': 'Microphone enabled' if self.server.app.mic else 'Microphone stopped' +
+                        (f' · {unsent} unsent phrases dropped' if unsent else ''), 'mic': self.server.app.mic})
+                    if not self.server.app.mic:
+                        self.server.app.microphone_off()
                 elif kind == 'microphone_status':
                     self.wfile.write((json.dumps({'enabled': self.server.app.mic,
                         'phase': getattr(self.server.app, 'mic_phase', 'unknown'),

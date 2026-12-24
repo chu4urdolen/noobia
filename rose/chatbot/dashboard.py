@@ -27,6 +27,8 @@ label { color: #a8eeb8; }
 '''
 
 
+MIC_OFF, MIC_ON = 'Microphone is off · press to speak', '● Rose is listening · press to stop'
+
 class Window(Gtk.Window):
     def __init__(self, start_listener=True):
         super().__init__(title='Rose · Controls')
@@ -54,7 +56,7 @@ class Window(Gtk.Window):
         self.add(outer)
         controls = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, row_spacing=6, column_spacing=6,
                                min_children_per_line=1, max_children_per_line=6)
-        self.mic = Gtk.ToggleButton(label='Microphone · English')
+        self.mic = Gtk.ToggleButton(label=MIC_OFF)
         self.mic_handler = self.mic.connect('toggled', lambda button: self.send(type='microphone', enabled=button.get_active()))
         controls.insert(self.mic, -1)
         for label, handler in [('Stop response', lambda *_: self.send(type='cancel')),
@@ -94,7 +96,7 @@ class Window(Gtk.Window):
         outer.pack_start(self.split, True, True, 0)
         self.timing = Gtk.Label(label='Reply timing and API token counts appear here.', xalign=0)
         outer.pack_start(self.timing, False, False, 0)
-        hint = Gtk.Label(label='Microphone gathers phrases · “love” sends the batch · closing the GUI keeps Rose listening', xalign=0)
+        hint = Gtk.Label(label='Press the microphone once and leave it on · speak · the word “love” sends it · press again to stop · closing the GUI keeps Rose listening', xalign=0)
         hint.set_line_wrap(True)
         outer.pack_start(hint, False, False, 0)
         self.connect('configure-event', lambda *_: self.schedule_save())
@@ -312,6 +314,9 @@ class Window(Gtk.Window):
             if 'mic' in event:
                 self.mic.handler_block(self.mic_handler)
                 self.mic.set_active(event['mic'])
+                self.mic.set_label(MIC_ON if event['mic'] else MIC_OFF)
+                if not event['mic']:
+                    self.mic_status.set_text('Microphone off · she hears nothing')
                 self.mic.handler_unblock(self.mic_handler)
             if event['text'] == 'Conversation cleared':
                 for buffer in (self.inputs.get_buffer(), self.speech.get_buffer(), self.tools_buffer):

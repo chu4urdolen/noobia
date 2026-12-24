@@ -118,11 +118,12 @@ class ChatTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         from server import Server, Handler, SpeechBuffer
+        off = []
         with tempfile.TemporaryDirectory() as folder:
             path = str(Path(folder) / 'chat.sock')
             with Server(path, Handler) as server:
                 server.app = SimpleNamespace(mic=True, speech_buffer=SpeechBuffer(),
-                    close_microphone=lambda: None, emit=lambda *_: None,
+                    close_microphone=lambda: None, emit=lambda *_: None, microphone_off=lambda: off.append(True),
                     lock=threading.Lock(), clients=set())
                 worker = threading.Thread(target=server.serve_forever, daemon=True)
                 worker.start()
@@ -137,6 +138,15 @@ class ChatTests(unittest.TestCase):
                                 self.assertEqual(save.call_args.args[0]['mic_enabled'], enabled)
                 server.shutdown()
                 worker.join()
+        self.assertEqual(off, [True])           # said once, when it was switched off (Tom, 2026-12-24: it looked stuck)
+
+    def test_when_the_microphone_is_off_the_screen_is_told_so(self):
+        from server import App
+        app = App.__new__(App)
+        app.mic_phase, said = 'starting', []
+        app.emit = said.append
+        app.microphone_off()
+        self.assertEqual((app.mic_phase, said[0]['type'], said[0]['phase']), ('off', 'microphone_state', 'off'))
 
     def test_delayed_self_speech_is_filtered_before_love_trigger(self):
         from unittest.mock import Mock

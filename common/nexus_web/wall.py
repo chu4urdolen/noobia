@@ -41,6 +41,7 @@ VITALS = NOOBIA / "common/vitals/vitals.py"
 STATE = Path(os.environ.get("HOME", "/home/aria")) / ".local/state/noobia"
 IRIS_WORDS_YES = Path(os.environ.get("HOME", "/home/aria")) / ".config/noobia/wall-iris-words"
 ROSE_WALL_STYLE = Path(os.environ.get("HOME", "/home/aria")) / ".config/noobia/wall-rose-style.json"
+ROSE_WALL_OFF = Path(os.environ.get("HOME", "/home/aria")) / ".config/noobia/wall-rose-off"
 IRIS_WORDS_EVERY = 60
 ROSE_STATUS_EVERY = 30
 HISTORY_POINTS = 120
@@ -251,45 +252,40 @@ def rose_style(path: Path | None = None) -> dict:
 
 
 def rose_screen(machine: dict | None, wake: dict | None, inbox: dict | None,
-                now: float | None = None, style: dict | None = None) -> dict:
-    """Rose's wall tile: honest machine and service states only. Never conversation, journal, or letters."""
+                now: float | None = None, style: dict | None = None, off: Path | None = None) -> dict:
+    """Rose's wall tile: state words only (awake, talking, paused, Syra off, not answering).
+
+    Argus's four wall rules (2026-12-24):
+    1. State words only from what Syra reports — no interpretation, no durations, no conversation text.
+    2. Stale or unreadable feed says 'not answering', never last-known state.
+    3. Removable at once via wall-rose-off (Rose or Tom outranks the wall).
+    4. Never presents a stale state learned while a display was dark.
+    """
     now = time.time() if now is None else now
     st = style or rose_style()
+    if (off or ROSE_WALL_OFF).exists():
+        return {"noob": "Rose", "kind": "status", "state": "hidden", "color": st["color"], "text": None, "updated": now}
     m = machine or {}
-    fresh = bool(m.get("online")) and 0 <= now - (m.get("checked_at") or 0) < 120
-    up = fresh or inbox is not None
+    checked = m.get("checked_at")
+    fresh = isinstance(checked, (int, float)) and 0 <= now - checked < 120
     w = wake or {}
-    resting = bool(w.get("resting"))
-    paused = bool((inbox or {}).get("autonomy_paused")) or bool(w.get("paused"))
-    busy = bool((inbox or {}).get("busy"))
-    queued = int((inbox or {}).get("open") or 0)
-    if not up:
-        summary = "Syra is off (not reachable)."
-        step = "offline"
-    elif busy:
-        summary = "Syra is up · Rose is awake and in a conversation" + (" (autonomy paused)." if paused else ".")
-        step = "talking"
-    elif resting:
-        summary = "Syra is up · autonomy resting by Rose's own wish."
-        step = "paused"
-    elif paused:
-        summary = "Syra is up · autonomy paused (human conversation open)."
-        step = "paused"
+    if not fresh:
+        step, line = "not answering", "not answering"
+    elif not m.get("online"):
+        step, line = "Syra off", "Syra off"
+    elif inbox is None:
+        step, line = "not answering", "Syra up · not answering"
+    elif inbox.get("busy"):
+        step, line = "talking", "talking" + (" · paused" if inbox.get("autonomy_paused") else "")
+    elif w.get("resting") or inbox.get("autonomy_paused") or w.get("paused"):
+        step, line = "paused", "paused"
     else:
-        summary = f"Syra is up · Rose is awake ({queued} waiting)." if queued else "Syra is up · Rose is awake."
-        step = "awake"
-    lines = [f"{st['emblem']} Rose on Syra — {summary}"]
-    if up:
-        parts = [f"state: {step}"]
-        if w.get("phase"):
-            parts.append(f"boot check: {w['phase']}")
-        if inbox is not None:
-            parts.append(f"chat: {'busy' if busy else 'idle'}, {queued} waiting")
-        lines.append(" · ".join(parts))
+        step, line = "awake", "awake"
+    lines = [f"{st['emblem']} Rose on Syra — {line}"]
+    if fresh and m.get("online"):
         problems = [str(p) for p in (w.get("problems") or []) if p]
         if problems:
             lines.append("attention: " + "; ".join(problems))
-    lines.append("(states only — conversation, journal and letters stay private)")
     return {"noob": "Rose", "kind": "status", "state": step, "color": st["color"],
             "text": "\n".join(lines), "updated": now}
 

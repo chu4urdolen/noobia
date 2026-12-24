@@ -140,28 +140,28 @@ class Wall(unittest.TestCase):
         for said in ("Iris: Hello", "Iris: Yes", "Iris: Good night"):
             self.assertIn(said, s["text"])
 
-    def test_rose_screen_shows_three_honest_states_and_never_private_words(self):
+    def test_rose_screen_shows_honest_states_stale_not_answering_and_opt_out(self):
         now = 1000.0
-        off = wall.rose_screen({"online": None, "checked_at": now}, {}, None, now=now)
-        self.assertEqual((off["noob"], off["kind"], off["state"]), ("Rose", "status", "offline"))
-        self.assertIn("Syra is off", off["text"])
-        paused = wall.rose_screen({"online": True, "checked_at": now}, {"phase": "ok", "paused": True, "resting": False},
-                                  {"busy": False, "open": 0, "autonomy_paused": True}, now=now)
-        self.assertEqual(paused["state"], "paused")
-        self.assertIn("autonomy paused", paused["text"])
-        talking = wall.rose_screen({"online": True, "checked_at": now}, {"phase": "ok", "paused": True},
-                                   {"busy": True, "open": 1, "autonomy_paused": True}, now=now)
-        self.assertEqual(talking["state"], "talking")
-        self.assertIn("in a conversation", talking["text"])
-        awake = wall.rose_screen({"online": True, "checked_at": now}, {"phase": "ok", "paused": False},
-                                 {"busy": False, "open": 0, "autonomy_paused": False}, now=now)
-        self.assertEqual(awake["state"], "awake")
-        self.assertIn("Rose is awake", awake["text"])
         with tempfile.TemporaryDirectory() as box:
+            off_flag = Path(box) / "wall-rose-off"
+            stale = wall.rose_screen({"online": True, "checked_at": now - 200}, {}, {"busy": False, "autonomy_paused": False}, now=now, off=off_flag)
+            self.assertEqual(stale["state"], "not answering")
+            syra_off = wall.rose_screen({"online": None, "checked_at": now}, {}, None, now=now, off=off_flag)
+            self.assertEqual(syra_off["state"], "Syra off")
+            no_chat = wall.rose_screen({"online": True, "checked_at": now}, {"paused": False}, None, now=now, off=off_flag)
+            self.assertEqual(no_chat["state"], "not answering")
+            paused = wall.rose_screen({"online": True, "checked_at": now}, {"paused": True}, {"busy": False, "autonomy_paused": True}, now=now, off=off_flag)
+            self.assertEqual(paused["state"], "paused")
+            talking = wall.rose_screen({"online": True, "checked_at": now}, {"paused": True}, {"busy": True, "autonomy_paused": True}, now=now, off=off_flag)
+            self.assertEqual(talking["state"], "talking")
+            awake = wall.rose_screen({"online": True, "checked_at": now}, {"paused": False}, {"busy": False, "autonomy_paused": False}, now=now, off=off_flag)
+            self.assertEqual(awake["state"], "awake")
+            off_flag.touch()
+            hidden = wall.rose_screen({"online": True, "checked_at": now}, {}, {"busy": False, "autonomy_paused": False}, now=now, off=off_flag)
+            self.assertIsNone(hidden["text"])
             style_file = Path(box) / "style.json"
             style_file.write_text('{"color": "#38bdf8", "emblem": "*"}')
-            st = wall.rose_style(style_file)
-            self.assertEqual(st, {"color": "#38bdf8", "emblem": "*"})
+            self.assertEqual(wall.rose_style(style_file), {"color": "#38bdf8", "emblem": "*"})
 
     def test_memory_excerpts_exclude_evidence_and_private_rows(self):
         rows = [{"date": "2026-12-05", "title": "Lynx online", "wall_visible": 1,

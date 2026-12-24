@@ -50,7 +50,9 @@ def _db():
     conn.execute("""CREATE TABLE IF NOT EXISTS councils (
         id INTEGER PRIMARY KEY, opened_at REAL NOT NULL, opened_by TEXT NOT NULL, agenda TEXT NOT NULL,
         phase TEXT NOT NULL, members TEXT NOT NULL, last_activity REAL NOT NULL, quiet_since REAL NOT NULL,
-        closed_at REAL)""")
+        closed_at REAL, request TEXT)""")
+    if "request" not in {row[1] for row in conn.execute("PRAGMA table_info(councils)")}:
+        conn.execute("ALTER TABLE councils ADD COLUMN request TEXT")       # which outbox request opened it (2026-12-24)
     conn.execute("""CREATE TABLE IF NOT EXISTS council_messages (
         id INTEGER PRIMARY KEY, council INTEGER NOT NULL, at REAL NOT NULL, sender TEXT NOT NULL,
         kind TEXT NOT NULL, text TEXT NOT NULL, delivery TEXT)""")
@@ -173,12 +175,34 @@ def _record(conn, council_id, sender, kind, text, delivery=None):
                  (council_id, time.time(), sender, kind, text, json.dumps(delivery) if delivery else None))
 
 
-def open_council(sender: str, agenda: str, proven: bool, say=None, members=None, rows=None) -> dict:
+def _finish_opening(sender: str, council_id: int, say=None) -> dict:
+    """The service stopped while it was handing out this opening: tell those who have not been told, and write the record."""
+    with _db() as conn:
+        agenda, members = conn.execute("SELECT agenda, members FROM councils WHERE id = ?", (council_id,)).fetchone()
+        members = json.loads(members)
+        told = {row[0] for row in conn.execute(
+            "SELECT target FROM messages WHERE sender = ? AND status NOT IN ('failed', 'refused') AND instr(text, ?) > 0",
+            (sender, f"[Council #{council_id} opened]"))}
+        recorded = conn.execute("SELECT 1 FROM council_messages WHERE council = ? AND kind = 'open'", (council_id,)).fetchone()
+    delivery = {name: "delivered before the restart" for name in members if name in told}
+    delivery |= _deliver_all(sender, f"[Council #{council_id} opened] {agenda}\n({RULES})", [m for m in members if m not in told], say)
+    if not recorded:
+        with _db() as conn:
+            _record(conn, council_id, sender, "open", agenda, delivery)
+    return {"ok": True, "council": council_id, "members": members, "resumed": True, "delivered": delivery}
+
+
+def open_council(sender: str, agenda: str, proven: bool, say=None, members=None, rows=None, request: str | None = None) -> dict:
     if sender != "Argus" or not proven:
         raise PermissionError("only Argus may open a Council of Noobia, from his own machine (forge-say --council-open)")
     agenda = (agenda or "").strip()
     if not agenda:
         raise ValueError("a Council needs an agenda: the wishes or issues to discuss")
+    if request:
+        with _db() as conn:
+            before = conn.execute("SELECT id FROM councils WHERE request = ? AND opened_by = ?", (request, sender)).fetchone()
+        if before:      # Council #5: the service was restarted halfway, tried again, and told Argus "refused" about his own Council
+            return _finish_opening(sender, before[0], say)
     members = members if members is not None else finished_members()
     rows = rows if rows is not None else _presence_rows()
     with _db() as conn:
@@ -207,8 +231,8 @@ def open_council(sender: str, agenda: str, proven: bool, say=None, members=None,
         if missing:
             raise LookupError("the Council cannot open: not every finished Noob is present. Missing: " + "; ".join(missing))
         now = time.time()
-        council_id = conn.execute("INSERT INTO councils (opened_at, opened_by, agenda, phase, members, last_activity, quiet_since)"
-                                  " VALUES (?,?,?,?,?,?,?)", (now, sender, agenda, "open", json.dumps(members), now, now)).lastrowid
+        council_id = conn.execute("INSERT INTO councils (opened_at, opened_by, agenda, phase, members, last_activity, quiet_since, request)"
+                                  " VALUES (?,?,?,?,?,?,?,?)", (now, sender, agenda, "open", json.dumps(members), now, now, request)).lastrowid
         conn.execute("UPDATE council_seats_held SET council = ? WHERE council IS NULL", (council_id,))
     if absent:
         agenda += ("\nSeat held for: " + "; ".join(absent.values()) + ". Absence is not agreement: what concerns them alone waits for them.")

@@ -41,6 +41,9 @@ A message that starts with `[Poem]` belongs to the [poem relay](../games/README.
   stands in the agenda and minutes. Absence is not
   agreement: what concerns only them waits. When they are back:
   `council.py join NAME`.
+- **Do not restart `noobia-forge-presence.service` while a Council opens or is
+  open** (`forge-who` shows it). An interrupted opening is finished by the next
+  process, but the messages under way are not worth the risk.
 - **The clock** (a thread in the presence service, every 5 s): quiet means no
   Council message *and the GPU idle* (Dushich and Lynx think on it). After
   60 s of quiet, Argus automatically asks whether all issues are resolved;

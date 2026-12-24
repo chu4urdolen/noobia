@@ -269,6 +269,26 @@ class Council(unittest.TestCase):
         self.assertIn("Rose (no Forge talk route)", str(err.exception))
         self.assertIsNone(self.c.current())
 
+    def test_an_opening_cut_off_by_a_restart_is_finished_not_refused(self):
+        def dies(sender, to, text):
+            if len(self.sent) == 2:
+                raise KeyboardInterrupt         # the service is stopped while it delivers
+            with ft.db() as conn:
+                conn.execute("INSERT INTO messages (at, sender, target, status, text) VALUES ('t', ?, ?, 'typed', ?)", (sender, to, f"{sender}: {text}"))
+            return self.say(sender, to, text)
+
+        def begin(say):
+            return self.c.open_council("Argus", "agenda", proven=True, say=say, members=self.MEMBERS, rows=self.ALL_OPEN, request="r-cut-off")
+        with self.assertRaises(KeyboardInterrupt):
+            begin(dies)
+        again = begin(self.say)
+        self.assertEqual((again["ok"], again["resumed"], again["council"]), (True, True, self.c.current()["id"]))
+        self.assertEqual(sorted(to for _, to, _ in self.sent), sorted(m for m in self.MEMBERS if m != "Argus"))     # each told once
+        begin(self.say)
+        self.assertEqual([m["kind"] for m in self.c.minutes(again["council"])["messages"]], ["open"])
+        with self.assertRaises(LookupError):    # a different request is still a second Council
+            self.c.open_council("Argus", "agenda", proven=True, say=self.say, members=self.MEMBERS, rows=self.ALL_OPEN, request="r-other")
+
     def test_held_seats_never_replace_a_majority(self):
         for name in ("Lynx", "Banshee", "Dushich"):
             self.c.hold(name, "Gwyn", "away")

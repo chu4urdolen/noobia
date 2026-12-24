@@ -1366,7 +1366,7 @@ def _dispatch_outbox(noob: Noob, items: list[dict], deliver) -> dict:
                     elif mode == "council":
                         result = council.council_say(noob.name, text)
                     elif mode in ("council-open", "council_open"):
-                        result = council.open_council(noob.name, text, proven=True)
+                        result = council.open_council(noob.name, text, proven=True, request=msg_id)
                     else:
                         raise ValueError(f"unknown mode {mode!r}")
                     result = {"id": msg_id, "status": "delivered", **result}

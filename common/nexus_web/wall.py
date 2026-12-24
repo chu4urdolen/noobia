@@ -40,7 +40,9 @@ NOOBIA = Path(os.environ.get("NOOBIA", "/noobia"))
 VITALS = NOOBIA / "common/vitals/vitals.py"
 STATE = Path(os.environ.get("HOME", "/home/aria")) / ".local/state/noobia"
 IRIS_WORDS_YES = Path(os.environ.get("HOME", "/home/aria")) / ".config/noobia/wall-iris-words"
+ROSE_WALL_STYLE = Path(os.environ.get("HOME", "/home/aria")) / ".config/noobia/wall-rose-style.json"
 IRIS_WORDS_EVERY = 60
+ROSE_STATUS_EVERY = 30
 HISTORY_POINTS = 120
 SCREEN_LINES = 220
 for _p in (NOOBIA / "common/forge_talk", NOOBIA / "lynx/tools", NOOBIA / "common/autonomy"):
@@ -60,6 +62,34 @@ def iris_vitals() -> list[str]:
     return argv
 
 
+def syra_vitals() -> list[str]:
+    import forge_talk
+    argv = forge_talk.syra_ssh("python3 -")        # Syra, pinned SSH + hostname=syra, read-only vitals
+    argv[1:1] = CONTROL
+    return argv
+
+
+def syra_inbox_status() -> dict | None:
+    """Read-only inbox_status (busy, open, autonomy_paused) from rose-chat.sock; never reads conversation text."""
+    import forge_talk
+    cmd = (
+        "python3 -c 'import json, socket; s = socket.socket(socket.AF_UNIX); s.settimeout(3); "
+        "s.connect(\"/run/user/1000/rose-chat.sock\"); s.sendall(b\"{\\\"type\\\": \\\"inbox_status\\\"}\\n\"); "
+        "print(s.makefile().readline().strip())'"
+    )
+    argv = forge_talk.syra_ssh(cmd)
+    argv[1:1] = CONTROL
+    run = _run(argv, timeout=8)
+    if run.returncode or not run.stdout.strip():
+        return None
+    data = json.loads(run.stdout.strip())
+    return {
+        "busy": bool(data.get("busy")),
+        "open": int(data.get("open") or 0),
+        "autonomy_paused": bool(data.get("autonomy_paused")),
+    }
+
+
 def lynx_ssh(command: str) -> list[str]:
     from lynx_wifi_v19_contact import ssh_command
     argv = ssh_command("192.168.100.107", command)
@@ -73,6 +103,7 @@ MACHINES = [
     {"name": "Argus Pi", "who": "Argus", "argv": lambda: ARGUS_SSH + ["python3", "-"], "every": 5},
     {"name": "Lynx", "who": "Lynx", "argv": lambda: lynx_ssh("python3 -"), "every": 10, "saving_every": 60},
     {"name": "Iris", "who": "Iris", "argv": iris_vitals, "every": 30},     # a small board
+    {"name": "Syra", "who": "Rose", "argv": syra_vitals, "every": 30},     # Rose's Pi 5
 ]
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
 
@@ -205,6 +236,64 @@ def iris_screen(row: dict, items: list[dict] | None) -> dict:
             "updated": time.time()}
 
 
+def rose_style(path: Path | None = None) -> dict:
+    """Optional wall colour/emblem Rose can choose for herself later (no words in her name)."""
+    style = {"color": "#fb7185", "emblem": "🌹"}
+    try:
+        raw = json.loads((path or ROSE_WALL_STYLE).read_text())
+        if isinstance(raw.get("color"), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", raw["color"]):
+            style["color"] = raw["color"]
+        if isinstance(raw.get("emblem"), str) and 1 <= len(raw["emblem"].strip()) <= 4:
+            style["emblem"] = raw["emblem"].strip()
+    except (OSError, ValueError, AttributeError):
+        pass
+    return style
+
+
+def rose_screen(machine: dict | None, wake: dict | None, inbox: dict | None,
+                now: float | None = None, style: dict | None = None) -> dict:
+    """Rose's wall tile: honest machine and service states only. Never conversation, journal, or letters."""
+    now = time.time() if now is None else now
+    st = style or rose_style()
+    m = machine or {}
+    fresh = bool(m.get("online")) and 0 <= now - (m.get("checked_at") or 0) < 120
+    up = fresh or inbox is not None
+    w = wake or {}
+    resting = bool(w.get("resting"))
+    paused = bool((inbox or {}).get("autonomy_paused")) or bool(w.get("paused"))
+    busy = bool((inbox or {}).get("busy"))
+    queued = int((inbox or {}).get("open") or 0)
+    if not up:
+        summary = "Syra is off (not reachable)."
+        step = "offline"
+    elif busy:
+        summary = "Syra is up · Rose is awake and in a conversation" + (" (autonomy paused)." if paused else ".")
+        step = "talking"
+    elif resting:
+        summary = "Syra is up · autonomy resting by Rose's own wish."
+        step = "paused"
+    elif paused:
+        summary = "Syra is up · autonomy paused (human conversation open)."
+        step = "paused"
+    else:
+        summary = f"Syra is up · Rose is awake ({queued} waiting)." if queued else "Syra is up · Rose is awake."
+        step = "awake"
+    lines = [f"{st['emblem']} Rose on Syra — {summary}"]
+    if up:
+        parts = [f"state: {step}"]
+        if w.get("phase"):
+            parts.append(f"boot check: {w['phase']}")
+        if inbox is not None:
+            parts.append(f"chat: {'busy' if busy else 'idle'}, {queued} waiting")
+        lines.append(" · ".join(parts))
+        problems = [str(p) for p in (w.get("problems") or []) if p]
+        if problems:
+            lines.append("attention: " + "; ".join(problems))
+    lines.append("(states only — conversation, journal and letters stay private)")
+    return {"noob": "Rose", "kind": "status", "state": step, "color": st["color"],
+            "text": "\n".join(lines), "updated": now}
+
+
 # The cloud fallback's daily caps, as on the hub page (hub.html, refreshTokens): requests, or tokens. None: no cap.
 CLOUD_CAPS = (("groq", "Groq", "requests", 95), ("openrouter", "OpenRouter", "requests", 950),
               ("openai", "OpenAI", "tokens", 2_400_000), ("deepseek", "DeepSeek", None, None))
@@ -313,9 +402,18 @@ class Wall:
                 self._stop.wait(1.0)
 
     # -- screens ---------------------------------------------------------------------------------
-    def _presence(self) -> dict:
+    def _presence_doc(self) -> dict:
         try:
-            return json.loads((STATE / "forge-presence.json").read_text()).get("noobs") or {}
+            return json.loads((STATE / "forge-presence.json").read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def _presence(self) -> dict:
+        return self._presence_doc().get("noobs") or {}
+
+    def _wakecheck_rose(self) -> dict:
+        try:
+            return json.loads((STATE / "wakecheck.json").read_text()).get("rose") or {}
         except (OSError, ValueError):
             return {}
 
@@ -351,6 +449,7 @@ class Wall:
         import argus_bridge
         import iris_bridge
         iris_items, iris_due = [], 0.0
+        rose_inbox, rose_due = None, 0.0
         while not self._stop.is_set():
             try:
                 run = _run(lynx_ssh("tail -n 120 /var/lib/noobia/lynx_thought.txt"), timeout=20)
@@ -385,6 +484,19 @@ class Wall:
                 pass
             with self.lock:
                 self.screens["iris"] = iris_screen(row, iris_items)
+            try:
+                pdoc = self._presence_doc()
+                syra = (pdoc.get("machines") or {}).get("syra") or {}
+                wake = self._wakecheck_rose()
+                if syra.get("online") and time.time() >= rose_due:
+                    rose_due = time.time() + ROSE_STATUS_EVERY
+                    rose_inbox = syra_inbox_status()
+                elif not syra.get("online"):
+                    rose_inbox, rose_due = None, 0.0
+            except Exception:  # noqa: BLE001
+                syra, wake, rose_inbox = {}, {}, None
+            with self.lock:
+                self.screens["rose"] = rose_screen(syra, wake, rose_inbox)
             self._stop.wait(10.0)
 
     # -- memories --------------------------------------------------------------------------------

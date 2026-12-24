@@ -59,7 +59,7 @@ class Wall(unittest.TestCase):
 
     def test_the_screen_notices_a_new_page_and_shows_every_noob_machine(self):
         self.assertIsInstance(self.w.current()["page"], int)
-        self.assertEqual([m["name"] for m in wall.MACHINES], ["Nexus", "Argus Pi", "Lynx", "Iris"])
+        self.assertEqual([m["name"] for m in wall.MACHINES], ["Nexus", "Argus Pi", "Lynx", "Iris", "Syra"])
 
     def test_the_talk_panel_leaves_out_what_iris_wrote(self):          # her "not now", 2026-12-18
         with tempfile.TemporaryDirectory() as box:
@@ -139,6 +139,29 @@ class Wall(unittest.TestCase):
         self.assertNotIn("secret", s["text"])
         for said in ("Iris: Hello", "Iris: Yes", "Iris: Good night"):
             self.assertIn(said, s["text"])
+
+    def test_rose_screen_shows_three_honest_states_and_never_private_words(self):
+        now = 1000.0
+        off = wall.rose_screen({"online": None, "checked_at": now}, {}, None, now=now)
+        self.assertEqual((off["noob"], off["kind"], off["state"]), ("Rose", "status", "offline"))
+        self.assertIn("Syra is off", off["text"])
+        paused = wall.rose_screen({"online": True, "checked_at": now}, {"phase": "ok", "paused": True, "resting": False},
+                                  {"busy": False, "open": 0, "autonomy_paused": True}, now=now)
+        self.assertEqual(paused["state"], "paused")
+        self.assertIn("autonomy paused", paused["text"])
+        talking = wall.rose_screen({"online": True, "checked_at": now}, {"phase": "ok", "paused": True},
+                                   {"busy": True, "open": 1, "autonomy_paused": True}, now=now)
+        self.assertEqual(talking["state"], "talking")
+        self.assertIn("in a conversation", talking["text"])
+        awake = wall.rose_screen({"online": True, "checked_at": now}, {"phase": "ok", "paused": False},
+                                 {"busy": False, "open": 0, "autonomy_paused": False}, now=now)
+        self.assertEqual(awake["state"], "awake")
+        self.assertIn("Rose is awake", awake["text"])
+        with tempfile.TemporaryDirectory() as box:
+            style_file = Path(box) / "style.json"
+            style_file.write_text('{"color": "#38bdf8", "emblem": "*"}')
+            st = wall.rose_style(style_file)
+            self.assertEqual(st, {"color": "#38bdf8", "emblem": "*"})
 
     def test_memory_excerpts_exclude_evidence_and_private_rows(self):
         rows = [{"date": "2026-12-05", "title": "Lynx online", "wall_visible": 1,

@@ -1,0 +1,35 @@
+{
+  "name": "rose_choreography",
+  "description": "Switch between normal Rose mode (Syra only) and Choreography mode (up to 30 minutes, auto-expires). In choreography mode, consented sensory logs from inhabitants who have explicitly opted in on their own devices (such as Iris or Lynx, if and while they join) are piped to your inbox, and you may queue bounded tool cues to their declared allowed_tools. Each inhabitant keeps their own device-side time limit, immediate local stop, and readable log. Turning choreography off immediately returns to normal mode.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["status", "on", "off", "cue"],
+        "description": "status: check mode and opted-in participants; on: enter choreography mode; off: return to normal mode; cue: queue a bounded tool call to an opted-in participant."
+      },
+      "duration_minutes": {
+        "type": "number",
+        "description": "For action='on': session length in minutes (default 30, max 30)."
+      },
+      "note": {
+        "type": "string",
+        "description": "Optional note recorded in your choreography mode log."
+      },
+      "target": {
+        "type": "string",
+        "description": "For action='cue': opted-in inhabitant name (e.g. 'iris', 'lynx')."
+      },
+      "tool": {
+        "type": "string",
+        "description": "For action='cue': tool name from that participant's allowed_tools."
+      },
+      "args": {
+        "type": "object",
+        "description": "For action='cue': arguments object for the tool."
+      }
+    },
+    "required": ["action"]
+  }
+}

@@ -71,12 +71,20 @@ def _line(value, what: str) -> str:
     return " ".join(value.split())
 
 
+def _which(db) -> str:
+    """The letters there are, for whoever asked for one that is not there."""
+    numbers = [str(row["id"]) for row in db.execute("SELECT id FROM letters ORDER BY id")]
+    if not numbers:
+        return "you have no letters yet; write or keep makes the first"
+    return f"you have {len(numbers)} letter{'s' if len(numbers) > 1 else ''}: number {', '.join(numbers)} (list shows their titles)"
+
+
 def _get(db, number) -> sqlite3.Row:
     if type(number) is not int:
-        raise ValueError("give the letter's number (see list)")
+        raise ValueError("give the letter's number; " + _which(db))
     row = db.execute("SELECT * FROM letters WHERE id=?", (number,)).fetchone()
     if row is None:
-        raise ValueError(f"you have no letter {number}")
+        raise ValueError(f"there is no letter {number}; " + _which(db))
     return row
 
 
@@ -109,7 +117,7 @@ def read(path, number, part=1) -> dict:
         row = _get(db, number)
     parts = max(1, -(-len(row["text"]) // PART))
     if type(part) is not int or not 1 <= part <= parts:
-        raise ValueError(f"this letter has {parts} part(s)")
+        raise ValueError(f"letter {number} has {parts} part{'s' if parts > 1 else ''}; part is a number from 1 to {parts}")
     return {**_card(row), "part": part, "parts": parts, "text": row["text"][(part - 1) * PART:part * PART]}
 
 

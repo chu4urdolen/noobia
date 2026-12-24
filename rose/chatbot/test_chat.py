@@ -376,5 +376,46 @@ class LongStoryTests(unittest.TestCase):
         self.assertTrue(1900 < len(last) <= 2000 and len(early) + len(last) + 1 == 8999)
 
 
+class HelpfulErrorTests(unittest.TestCase):
+    """Rose could not read her letter because one field that did not matter was left out, and nothing told her so (Tom, 24 December 2026)."""
+    def run_letters(self, arguments, name='rose_letters'):
+        import os
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, ROSE_LETTERS_PATH=f'{folder}/letters.sqlite3'):
+            words = dict(action='write', number=None, text='Snow on the balcony.', to='Tom', title='Snow', part=None, sure=None)
+            words['from'] = None
+            self.assertTrue(Tools().run('rose_letters', words)['ok'])
+            return Tools().run(name, arguments)
+
+    def test_the_call_that_failed_now_works_and_says_what_was_left_out(self):
+        asked = {'action': 'read', 'number': 1, 'part': 1, 'text': None, 'to': None, 'from': None, 'title': None}
+        result = self.run_letters(asked)
+        self.assertTrue(result['ok'], result)
+        self.assertIn('Snow on the balcony.', result['output'])
+        self.assertIn('sure', result['note'])
+
+    def test_removing_still_needs_a_yes(self):
+        result = self.run_letters({'action': 'remove', 'number': 1})
+        self.assertFalse(result['ok'])
+
+    def test_a_wrong_number_names_the_letters_there_are(self):
+        result = self.run_letters({'action': 'read', 'number': 9})
+        self.assertFalse(result['ok'])
+        self.assertIn('you have 1 letter: number 1', result['output'])
+
+    def test_wrong_arguments_say_what_is_wrong_and_how_it_is_used(self):
+        result = self.run_letters({'action': 'open', 'number': 'one', 'secret words': 'private'})
+        for words in ('action must be one of: write, keep, list, read', 'number must be integer or null', 'unknown: secret words'):
+            self.assertIn(words, result['error'])
+        self.assertIn('Example: {"action": "list"', result['usage'])
+        self.assertNotIn('private', result['error'].replace('private, ready', ''))
+        self.assertIn('missing: action', self.run_letters({})['error'])
+
+    def test_an_unknown_tool_names_the_tools_there_are(self):
+        result = self.run_letters({}, name='read_letter')
+        self.assertIn('there is no read_letter', result['error'])
+        self.assertIn('rose_letters', result['error'])
+
+
 if __name__ == '__main__':
     unittest.main()

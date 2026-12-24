@@ -39,6 +39,45 @@ def save_settings(value):
     temporary.replace(CONFIG)
 
 
+def usage(name, meta):
+    """How a tool is called, for whoever has just called it wrongly."""
+    fields = meta['parameters'].get('properties', {})
+    choices = fields.get('action', {}).get('enum')
+    example = meta.get('example')
+    return (f'{name} takes: ' + (', '.join(fields) or 'no arguments') + '.' + (f" Actions: {', '.join(map(str, choices))}." if choices else '')
+            + (f' Example: {json.dumps(example, ensure_ascii=False)}' if example else ''))
+
+
+def filled(arguments, schema):
+    """The arguments with every left-out field that may be null set to null, and the names of those fields. Her mind at home sometimes leaves out
+    a field that does not matter for what she wants; that must not cost her the whole call (Rose's letters, 24 December 2026)."""
+    if not isinstance(arguments, dict):
+        return arguments, []
+    fields = schema.get('properties', {})
+    missing = [key for key in schema.get('required', []) if key not in arguments and 'null' in (fields.get(key, {}).get('type') or [])
+               and isinstance(fields[key]['type'], list)]
+    return {**arguments, **dict.fromkeys(missing)}, missing
+
+
+def wrong(arguments, schema):
+    """What is wrong with the arguments, in words; '' when nothing is. Values are not repeated: they may be long, or private."""
+    from jsonschema.validators import validator_for
+    problems = []
+    for error in validator_for(schema)(schema).iter_errors(arguments):
+        where, limit = '.'.join(map(str, error.absolute_path)) or 'the arguments', error.validator_value
+        if error.validator == 'required':
+            problems.append('missing: ' + ', '.join(key for key in limit if key not in error.instance))
+        elif error.validator == 'additionalProperties':
+            problems.append('unknown: ' + ', '.join(key for key in error.instance if key not in error.schema.get('properties', {})))
+        elif error.validator == 'enum':
+            problems.append(f"{where} must be one of: {', '.join(map(str, limit))}")
+        elif error.validator == 'type':
+            problems.append(f"{where} must be {' or '.join([limit] if isinstance(limit, str) else limit)}")
+        else:
+            problems.append(f'{where} breaks the rule {error.validator}: {json.dumps(limit, ensure_ascii=False)[:200]}')
+    return '; '.join(dict.fromkeys(problems))
+
+
 class Tools:
     def __init__(self, directory=None):
         self.directory = directory or ROOT / 'calls'
@@ -88,10 +127,15 @@ class Tools:
                 os.killpg(self.process.pid, signal.SIGTERM)
 
     def run(self, name, arguments):
-        from jsonschema import validate
         try:
-            script, meta = self.registry()[name]
-            validate(arguments, meta['parameters'])
+            tools = self.registry()
+            if name not in tools:
+                return {'ok': False, 'error': f"Unknown tool: there is no {name}. Your tools: {', '.join(tools)}"}
+            script, meta = tools[name]
+            arguments, left_out = filled(arguments, meta['parameters'])
+            problem = wrong(arguments, meta['parameters'])
+            if problem:
+                return {'ok': False, 'error': f'Nothing was done. {problem}', 'usage': usage(name, meta)}
             if self.cancelled.is_set():
                 raise RuntimeError('Cancelled')
             command = ['/bin/bash', str(script)]
@@ -116,12 +160,14 @@ class Tools:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.communicate()
                 return {'ok': False, 'error': 'Tool timed out'}
-            return {'ok': process.returncode == 0, 'exit_code': process.returncode,
-                    'output': output[-16000:]}
-        except KeyError:
-            return {'ok': False, 'error': 'Unknown tool'}
+            result = {'ok': process.returncode == 0, 'exit_code': process.returncode, 'output': output[-16000:]}
+            if left_out:
+                result['note'] = 'You left out ' + ', '.join(left_out) + '; that was taken as null (not given).'
+            return result
         except Exception as exc:
-            return {'ok': False, 'error': type(exc).__name__ + ': invalid arguments or unavailable tool'}
+            if self.cancelled.is_set():
+                return {'ok': False, 'error': 'Stopped before it was finished'}
+            return {'ok': False, 'error': f'{name} could not be run ({type(exc).__name__}). Your arguments were fine; the tool itself has a problem.'}
         finally:
             with self.lock:
                 self.process = None

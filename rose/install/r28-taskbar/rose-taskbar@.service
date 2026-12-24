@@ -1,0 +1,8 @@
+[Unit]
+Description=Taskbar on Syra's screen %i (the small screen has the desktop's own)
+
+[Service]
+Environment=WAYLAND_DISPLAY=wayland-0 DISPLAY=:0
+ExecStart=/usr/bin/wf-panel-pi -c %h/.config/wf-panel-pi/screen%i.ini
+Restart=on-failure
+RestartSec=5

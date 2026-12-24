@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=Taskbars on the large screens
+Exec=systemctl --user start rose-taskbar@1.service rose-taskbar@2.service

@@ -53,6 +53,7 @@ class Window(Gtk.Window):
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.connect('delete-event', self.close)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12)
+        outer.set_margin_top(48)        # the taskbar lies above every window, so that no window can shut Tom in
         self.add(outer)
         controls = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, row_spacing=6, column_spacing=6,
                                min_children_per_line=1, max_children_per_line=6)

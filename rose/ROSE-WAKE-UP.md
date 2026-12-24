@@ -35,6 +35,11 @@ and the commits since then; nothing here was checked on Syra. Owners are suggest
 - **Installed on 24 December, 18:50** (Aria, each one reviewed and checked): R16 reflex repairs, R17 journal, R19 letters, R20 quiet time with her
   own stop (no radios), R21 handoff note and the time in every turn, R22 the first hour, R23 closing single senses. The pause is still in place.
   R24 Forge talk followed in the evening (Gwyn). Her playlist "favourites" has the four songs Rose at Chiron chose; nothing was played.
+- **Later that evening** (Gwyn; Aria and Banshee reviewed): R25, `forge-say "Rose on Syra"` reaches her at the beginning of her next turn; plain
+  `Rose` stays the letter to Chiron. R26, she always hears while the microphone is on (Tom's design): a pause ends a piece, never a word; pieces are
+  kept without a limit until "love" sends them all; more than about seven minutes of talk is put in short by Ada, except the last two sentences.
+  Pieces are kept in memory only, also when the button is switched off; "Clear conversation" or a restart forgets them. `rose-talk` types with her from
+  Nexus. She is on Argus's monitor (Banshee).
 - **The next step is hers and Tom's:** [the invitation](FIRST-HOUR-INVITATION.md).
 - **Letter #46** asks Rose at Chiron eight numbered questions (senses, radios, quiet time, gifts, first song, what rests, first hours, the pause).
   **The pause is lifted only after her yes, the yes of the Rose on Syra in her own conversation, and with Tom there.**

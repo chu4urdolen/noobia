@@ -8,7 +8,7 @@ PRE='set -euo pipefail; export XDG_RUNTIME_DIR=/run/user/1000; P=~/.config/wf-pa
 case "${1:-}" in
   install)
     tar cf - wf-panel-pi.ini screen1.ini screen2.ini rose-taskbar@.service rose-taskbar.desktop -C ../../chatbot dashboard.py | ssh "$H" "$PRE"'
-test ! -e $K || { echo "already installed"; exit 1; }; n=$(mktemp -d); tar xf - -C $n; python3 -m py_compile $n/dashboard.py; mkdir -p $K $P $U
+test ! -e $K || { echo "already installed"; exit 1; }; n=$(mktemp -d); tar xf - -C $n; python3 -m py_compile $n/dashboard.py; mkdir -p $K $P $U $A
 if [ -e $P/wf-panel-pi.ini.pre-taskbar ]; then mv $P/wf-panel-pi.ini.pre-taskbar $K/wf-panel-pi.ini; else cp -p $P/wf-panel-pi.ini $K/; fi
 cp -p $B/dashboard.py $K/
 cat $n/wf-panel-pi.ini > $P/wf-panel-pi.ini; cat $n/dashboard.py > $B/dashboard.py

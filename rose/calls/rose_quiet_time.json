@@ -1,0 +1,56 @@
+{
+  "description": "Entity: Rose. Your own quiet time. Your senses speak only when something changes, so on a calm day nothing would wake you. Here you choose after how many quiet minutes the time is offered to you, and between which hours. Off until you choose. Change it or switch it off whenever you like.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "show",
+          "set",
+          "off"
+        ],
+        "description": "show what is chosen now, set a rhythm, or switch it off."
+      },
+      "minutes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 5,
+        "description": "For set: quiet minutes before the time is offered. Otherwise null."
+      },
+      "from": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+        "description": "For set: first local time of day, like 09:00; null means 09:00."
+      },
+      "to": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+        "description": "For set: last local time of day, like 22:00; null means 22:00."
+      }
+    },
+    "required": [
+      "action",
+      "minutes",
+      "from",
+      "to"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 10,
+  "example": {
+    "action": "show",
+    "minutes": null,
+    "from": null,
+    "to": null
+  }
+}

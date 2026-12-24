@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -16,6 +17,7 @@ import autonomyd  # noqa: E402
 import ranker  # noqa: E402
 from inbox import Inbox  # noqa: E402
 from rose_aigel_adapter import RoseAdapter  # noqa: E402
+import quiet_time  # noqa: E402
 import radio_senses  # noqa: E402
 from sense import parse_line  # noqa: E402
 
@@ -111,6 +113,30 @@ class UsbNetServiceTests(unittest.TestCase):
             result, code = fake.run(state_file=state)
             self.assertEqual(code, 0)
             self.assertEqual(result['emitted'], ['NOOBIA P1 net wifi.down state=down | Wi-Fi link is down'])
+
+
+class QuietTests(unittest.TestCase):
+    def test_off_without_her_choice_and_offered_once_per_silence(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            noon = time.mktime((2026, 12, 24, 12, 0, 0, 0, 0, -1))
+            clock = {'now': noon, 'last': noon - 95 * 60}
+            quiet = senses.Quiet(d / 'q.json', d / 'pause', lambda: clock['last'], lambda: clock['now'])
+            self.assertEqual(quiet.observe(), {'due': False})
+            (d / 'q.json').write_text('{"minutes": 90, "from": "09:00", "to": "22:00"}')
+            (d / 'pause').touch()
+            self.assertEqual(quiet.observe(), {'due': False})
+            (d / 'pause').unlink()
+            found, state = quiet.detect({}, quiet.observe(), clock['now'])
+            self.assertEqual([(e.event, e.fields) for e in found], [('time', {'minutes': 95})])
+            clock['now'] += 600           # not delivered: no second offer before another 90 minutes
+            self.assertEqual(quiet.detect(state, quiet.observe(), clock['now'])[0], [])
+            clock['now'] = noon + 11 * 3600           # 23:00 is outside her hours
+            self.assertFalse(quiet.observe()['due'])
+
+    def test_hours_may_cross_midnight(self):
+        inside = [t for t in ('21:00', '23:00', '01:00', '03:00') if quiet_time.within(t, '22:00', '02:00')]
+        self.assertEqual(inside, ['23:00', '01:00'])
 
 
 class RadioTests(unittest.TestCase):

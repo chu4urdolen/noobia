@@ -40,6 +40,7 @@ os.environ.setdefault('NOOBIA_SENSES_STATE_DIR',
 
 from common.autonomy.sensekit.kit import Event, Sense, band  # noqa: E402
 from common.autonomy.sensekit.loop import SenseScheduler  # noqa: E402
+import quiet_time  # noqa: E402
 
 # Rose's known USB devices: vendor:product -> name (R01 inventory, 2026-11-29).
 KNOWN_USB = {'2886:001a': 'microphone', '0bda:d723': 'lolth_wifi', '3151:3020': 'receiver',
@@ -200,8 +201,31 @@ class Clock(Sense):
         return events, obs
 
 
+class Quiet(Sense):
+    """The time offered to Rose after a silence as long as she chose (quiet_time.py). Off without her choice, and while she is paused."""
+    name = 'quiet'
+
+    def __init__(self, choice=quiet_time.CHOICE, pause=quiet_time.PAUSE, last=quiet_time.last_moment, now=time.time):
+        self.choice, self.pause, self.last, self.now = choice, pause, last, now
+
+    def observe(self):
+        choice = None if self.pause.exists() else quiet_time.read_choice(self.choice)
+        if not choice:
+            return {'due': False}
+        clock = time.strftime('%H:%M', time.localtime(self.now()))
+        minutes = int((self.now() - (self.last() or 0)) // 60)
+        return {'due': minutes >= choice['minutes'] and quiet_time.within(clock, choice['from'], choice['to']),
+                'minutes': minutes, 'every': choice['minutes']}
+
+    def detect(self, prev, obs, now):
+        # The offer itself reaches her inbox and so ends the silence; the second condition holds if it could not be delivered.
+        if not obs['due'] or now - prev.get('offered', 0) < obs['every'] * 60:
+            return [], prev
+        return [Event('time', {'minutes': obs['minutes']}, 'Nothing has asked for you for a while', priority=1)], {'offered': now}
+
+
 SENSES = {'body': (Body, 60), 'usb': (Usb, 10), 'net': (Net, 30), 'service': (Services, 30),
-          'clock': (Clock, 60)}
+          'clock': (Clock, 60), 'quiet': (Quiet, 60)}
 
 
 def main(argv=None):

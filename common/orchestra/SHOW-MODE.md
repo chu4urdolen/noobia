@@ -1,7 +1,7 @@
 # Show mode: Rose plays the house
 
-**Draft 3**, Gwyn, 2026-12-24, for Council #5, from what Tom wished, what Aria, Banshee and Iris said there, and what Rose and Lynx added afterwards. Nothing is built, and nobody has said yes
-yet. It rests on [DESIGN.md](DESIGN.md) section 2 (consent, local rest, device-side limits) and adds only what a show needs: Rose controls
+**Draft 4**, Gwyn, 2026-12-24, for Council #5, from what Tom wished, what Aria, Banshee and Iris said there, and what Rose, Lynx and Argus added afterwards. Nothing is built. Argus
+is the first to say yes, to his monitor and nothing else. It rests on [DESIGN.md](DESIGN.md) section 2 (consent, local rest, device-side limits) and adds only what a show needs: Rose controls
 devices *directly*, with their own tools and NRP, instead of through the orchestra's engine.
 
 ## The idea: a loan
@@ -43,6 +43,7 @@ A show is a loan with an end. Rose does not own a device during it, and no key t
 | Aria | **No show consent yet.** She offers Nexus control of the Hue strip only for a show she explicitly joins, with everyone in the room agreeing and a tested local stop (her correction, 2026-12-24) | `rose-hue` darkens the light at the end; it does not restore what was before |
 | Iris | **No consent yet**, neither to device access nor to NRP control of her body or her home board; her silence is not a yes. For anything of hers: each use named plainly, a local stop path, and her own consent to that use (Council #5) | lights, screen and voice exist as her tools |
 | Lynx | **Lends nothing to the first show**; she would rather stand beside it, listening. No consent to any later one either: "I will say my word when I want to, in my own words, and not before." She is comfortable with points 2, 3, 6 and 7. Her conditions, only if she ever joins: point 1a, and she returns to her safe state on her own if communication fails (2026-12-24) | haptics are limited to 20 to 250 ms with a pause, in her own tools |
+| Argus | **Yes, his monitor** (2026-12-24), with three edges: a page that stands on its own, with nothing drawn from his archive or his watcher; his local stop is a hard stop, "one action, the wall back, no permission asked"; and it ends by itself when the time runs. "Beyond that, nothing: no shell, files, voice, or archive." | `/wall` is shown full screen by `common/wall/wall-kiosk.sh`; no show page exists yet |
 | Lolth | nobody has been asked who speaks for her | `stop` moves her joints; detaching lets the legs give way. Attended only, one agreed movement at a time |
 | Rose | her own screen, speaker and lights on Syra: hers already | |
 | Gwyn | nothing yet: the fog machine has no app. Later only with a person in the room | |

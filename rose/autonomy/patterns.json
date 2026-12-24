@@ -650,6 +650,30 @@
    "hits": 0,
    "last_hit": null,
    "origin": "human"
+  },
+  {
+   "id": "rose-quiet-time",
+   "match": {
+    "sense": "quiet",
+    "event": "time",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Nothing has asked for you for",
+   "template": "Nothing has asked for you for {minutes} minutes. This time is yours: think, write, make or look at something, or let it pass. Letting it pass is a complete answer.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 quiet time minutes=90 | Nothing has asked for you for a while"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
   }
  ],
  "archive": []

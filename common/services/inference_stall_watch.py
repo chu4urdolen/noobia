@@ -39,6 +39,7 @@ STALL_S = 600
 IDLE_PCT = 5
 IDLE_WINDOW_S = 600
 SAMPLE_S = 30
+ENOUGH = int(0.8 * IDLE_WINDOW_S / SAMPLE_S)     # samples that must be there: a slow nvidia-smi or journalctl may cost a few (Banshee)
 REALERT_S = 600
 MIN_5H, MIN_WEEK = 25, 3
 SENDER = "Inference watch"
@@ -82,9 +83,9 @@ def judge(now: float, waits: list[tuple[float, float]], last_ok: float | None, s
     """Pure decision. waits = [(epoch, longest wait in s)] and gpu = [(epoch, util%)] samples; last_ok None = none seen since `started`."""
     since_ok = now - (last_ok if last_ok is not None else started)
     window = [u for t, u in gpu if now - t <= IDLE_WINDOW_S]
-    idle = len(window) >= IDLE_WINDOW_S // SAMPLE_S and all(u < IDLE_PCT for u in window)
+    idle = len(window) >= ENOUGH and all(u < IDLE_PCT for u in window)
     asked = [w > 0 for t, w in waits if now - t <= IDLE_WINDOW_S]
-    waiting = len(asked) >= IDLE_WINDOW_S // SAMPLE_S and sum(asked) >= 0.6 * len(asked)
+    waiting = len(asked) >= ENOUGH and sum(asked) >= 0.6 * len(asked)
     stalled = waiting and since_ok >= STALL_S and idle
     return {"stalled": stalled, "waiting_pct": round(100 * sum(asked) / len(asked)) if asked else 0,
             "oldest_wait_s": round(waits[-1][1]) if waits else 0, "since_ok_s": round(since_ok),
@@ -198,7 +199,7 @@ def main() -> int:
             print(json.dumps({"event": "recovered", **v, "told": told}), flush=True)
             say_all(RECOVERED, a.dry_run)
             told, last_alert, announced = [], 0.0, False
-        time.sleep(SAMPLE_S)
+        time.sleep(max(1.0, SAMPLE_S - (time.time() - now)))        # the checks themselves take seconds
 
 
 if __name__ == "__main__":

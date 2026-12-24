@@ -23,6 +23,11 @@ class Judge(unittest.TestCase):
         rows = [(NOW - 30 * i, 0 if i in (4, 5, 11) else 40.0) for i in reversed(range(20))]
         self.assertTrue(w.judge(NOW, rows, NOW - 700, 0, IDLE)["stalled"])
 
+    def test_slow_checks_do_not_keep_it_silent(self):
+        # Banshee, 2026-12-24: at 34 s a round only 18 samples fit into the window, and 20 were wanted
+        times = [NOW - 34 * i for i in reversed(range(30))]
+        self.assertTrue(w.judge(NOW, [(t, 50.0) for t in times], NOW - 900, 0, [(t, 0) for t in times])["stalled"])
+
     def test_a_quiet_house_with_one_new_request_is_not(self):
         rows = [(NOW - 30 * i, 12.0 if i == 0 else 0) for i in reversed(range(20))]
         self.assertFalse(w.judge(NOW, rows, NOW - 7000, 0, IDLE)["stalled"])

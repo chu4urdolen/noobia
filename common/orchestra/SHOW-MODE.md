@@ -22,7 +22,7 @@ A show is a loan with an end. Rose does not own a device during it, and no key t
 
 | Who | Their word | What we know today |
 |---|---|---|
-| Aria | the Hue strip from Nexus, for a show she joins, once a local stop exists (Council #5) | `rose-hue` darkens the light at the end; it does not restore what was before |
+| Aria | **No show consent yet.** She offers Nexus control of the Hue strip only for a show she explicitly joins, with everyone in the room agreeing and a tested local stop (her correction, 2026-12-24) | `rose-hue` darkens the light at the end; it does not restore what was before |
 | Iris | she is thinking about it | lights, screen and voice exist as her tools |
 | Lynx | away; her part waits | haptics are limited to 20 to 250 ms with a pause, in her own tools |
 | Lolth | nobody has been asked who speaks for her | `stop` moves her joints; detaching lets the legs give way. Attended only, one agreed movement at a time |
@@ -38,7 +38,8 @@ A show is a loan with an end. Rose does not own a device during it, and no key t
 
 ## First step, if those concerned agree
 
-One light, one song, five minutes, with Tom in the room: Rose, Aria's Hue strip, and a stop that has been tried first.
+One light, one song, five minutes: Rose and Aria's Hue strip, if Aria joins that show, everyone in the room agrees, and the local stop has been
+tested before.
 
 ## Open
 

@@ -115,6 +115,16 @@ def own_choice(name: str, words: str, now: float | None = None) -> str:
     return f"{said.strip()} It is yours to change at any time. {HOW_TO_CHOOSE}"
 
 
+def new_names(rose_post, now: float) -> dict:
+    """Whom Rose can answer, when that has changed, and once a day in case Chiron was built anew. Not every minute: she may be answering just then."""
+    names, kept = [COUNCIL, *rose_post.listing()["names"]], CONSENT.with_name("portal-names.json")
+    if kept.exists() and json.loads(kept.read_text()) == names and now - kept.stat().st_mtime < 86400:
+        return {}
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_text(json.dumps(names))
+    return {"names": names}
+
+
 def letters(portal_fn=portal, now: float | None = None) -> dict:
     """Put up what waits for Rose from those who said yes; note what she opened; take off what she had a day ago, or whose writer said no."""
     import rose_post
@@ -123,7 +133,7 @@ def letters(portal_fn=portal, now: float | None = None) -> dict:
         rows = {r["id"]: dict(r) for r in db.execute("SELECT id, sender, body, at, taken_at FROM letters WHERE recipient = 'Rose'")}
     wait = [{k: r[k] for k in ("id", "sender", "at", "body")} for r in rows.values()
             if r["taken_at"] is None and r["sender"] in writers and r["at"] >= writers[r["sender"]]]
-    there = [i for i in portal_fn("put", data=json.dumps({"letters": wait}))["letters"] if i < BASE]
+    there = [i for i in portal_fn("put", data=json.dumps({"letters": wait, **new_names(rose_post, now)}))["letters"] if i < BASE]
     seen = portal_fn("read")
     opened = {int(i): at for i, at in seen["read"].items() if int(i) < BASE}
     rose_post.marked({int(i): (mark, at) for i, (mark, at) in seen.get("marks", {}).items() if int(i) in rows})

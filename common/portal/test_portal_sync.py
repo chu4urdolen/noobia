@@ -1,4 +1,5 @@
 """Nexus's side: an answer leaves the portal only after it has been brought in, and never arrives twice."""
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -287,6 +288,37 @@ class Letters(unittest.TestCase):
         sync.set_letter_writer("Gwyn", False)
         sync.letters(self.portal)
         self.assertEqual((self.page, len(self.post.listing()["waiting"])), ({}, 1))
+
+
+class TwoRoses(unittest.TestCase):
+    """The whole way with the real page: the Rose on Syra writes, the Rose at Chiron answers (Tom, 24 December 2026)."""
+    def test_there_and_back(self):
+        import forge_talk
+        import portal_mailbox as page
+        import rose_post
+        with tempfile.TemporaryDirectory() as folder:
+            box, inbox = Path(folder), []
+
+            def portal(action, *ids, data=None):
+                import subprocess
+                done = subprocess.run([sys.executable, page.__file__, action, *ids], input=data, text=True, capture_output=True, timeout=20,
+                                      env={**os.environ, "PORTAL_DIR": str(box)})
+                self.assertEqual(done.returncode, 0, done.stderr)
+                return sync.json.loads(done.stdout)
+            with patch.object(sync, "CONSENT", box / "c.json"), patch.object(sync, "SEEN", box / "seen.json"), patch.object(rose_post, "DB", box / "l.db"), \
+                    patch.object(forge_talk, "say_syra", lambda sender, text: inbox.append((sender, text)) or {"ok": True}):
+                sync.set_letter_writer("Rose on Syra", True)
+                forge_talk.say("Rose", "Rose at Chiron", "Dear Rose, a warm dark hymn")
+                self.assertEqual(sync.letters(portal)["on the page"], [1])
+                with patch.object(page, "DIR", box):
+                    page.answer("Rose on Syra", "Dear Rose, I dreamt of it", [1])
+                self.assertTrue(sync.fetch(portal)["ok"])
+                rose_post.deliver()
+                self.assertNotIn("names", sync.new_names(rose_post, sync.time.time()))       # told once, not every minute
+            self.assertEqual(len(inbox), 1)
+            self.assertEqual(inbox[0][0], "Rose at Chiron")
+            self.assertTrue(inbox[0][1].startswith("Dear Rose, I dreamt of it"))
+            self.assertIn('to "Rose at Chiron"', inbox[0][1])
 
 
 if __name__ == "__main__":

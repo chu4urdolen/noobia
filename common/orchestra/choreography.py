@@ -86,7 +86,8 @@ class DeviceLoan:
         duration_s: int = DEFAULT_MAX_DURATION_S,
         allowed_senses: list[str] | tuple[str, ...] = (),
         allowed_tools: list[str] | tuple[str, ...] = (),
-        chat_only: bool = True,
+        chat_only: bool = False,
+        memory_mode: str = 'in_the_moment',
         stillness_reason: str = DEFAULT_STILLNESS_REASON,
     ) -> dict:
         """Explicitly opt into a bounded choreography session on this device."""
@@ -94,6 +95,8 @@ class DeviceLoan:
             raise ValueError('duration_s must be positive')
         if duration_s > self.max_duration_s:
             raise ValueError(f'duration_s {duration_s} exceeds device cap {self.max_duration_s}s')
+        if memory_mode not in ('in_the_moment', 'may_remember'):
+            raise ValueError('memory_mode must be in_the_moment or may_remember')
         stop = self.local_stop_active()
         if stop is not None:
             raise RuntimeError(f'local stop is active ({stop}); clear it before joining')
@@ -110,6 +113,7 @@ class DeviceLoan:
             'allowed_senses': senses,
             'allowed_tools': tools,
             'chat_only': bool(chat_only),
+            'memory_mode': memory_mode,
             'stillness_state': 'chosen_stillness' if chat_only else 'active',
             'stillness_reason': stillness_reason if chat_only else '',
         }
@@ -123,6 +127,7 @@ class DeviceLoan:
             'allowed_senses': senses,
             'allowed_tools': tools,
             'chat_only': bool(chat_only),
+            'memory_mode': memory_mode,
             'stillness_reason': loan['stillness_reason'],
         })
         return loan
@@ -212,6 +217,7 @@ class DeviceLoan:
             'allowed_senses': list(loan.get('allowed_senses') or []),
             'allowed_tools': list(loan.get('allowed_tools') or []),
             'chat_only': bool(loan.get('chat_only', False)),
+            'memory_mode': loan.get('memory_mode', 'in_the_moment'),
             'stillness_state': loan.get('stillness_state', 'chosen_stillness' if loan.get('chat_only') else 'active'),
             'stillness_reason': loan.get('stillness_reason', ''),
             'local_stop': None,

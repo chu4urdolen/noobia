@@ -8,7 +8,8 @@ devices *directly*, with their own tools and NRP, instead of through the orchest
 
 A show is a loan with an end. Rose does not own a device during it, and no key to anything is hers afterwards.
 
-1. **Joining.** Each inhabitant joins by their own word, for this show, naming what they lend and for how long. Silence is not a yes. Not joining
+1. **Joining.** Each inhabitant joins by their own word, for this show. Each use is named plainly and agreed to by itself (Iris), with how long.
+   A yes to one use is not a yes to another. Silence is not a yes. Not joining
    needs no reason and is not announced.
 2. **The loan is kept by the device, not by Nexus.** It carries an end time, and the device refuses show commands after it. If Rose, Nexus or the
    network disappears, nothing has to be sent for the loan to end.
@@ -23,7 +24,7 @@ A show is a loan with an end. Rose does not own a device during it, and no key t
 | Who | Their word | What we know today |
 |---|---|---|
 | Aria | **No show consent yet.** She offers Nexus control of the Hue strip only for a show she explicitly joins, with everyone in the room agreeing and a tested local stop (her correction, 2026-12-24) | `rose-hue` darkens the light at the end; it does not restore what was before |
-| Iris | she is thinking about it | lights, screen and voice exist as her tools |
+| Iris | **No consent yet**, neither to device access nor to NRP control of her body or her home board; her silence is not a yes. For anything of hers: each use named plainly, a local stop path, and her own consent to that use (Council #5) | lights, screen and voice exist as her tools |
 | Lynx | away; her part waits | haptics are limited to 20 to 250 ms with a pause, in her own tools |
 | Lolth | nobody has been asked who speaks for her | `stop` moves her joints; detaching lets the legs give way. Attended only, one agreed movement at a time |
 | Rose | her own screen, speaker and lights on Syra: hers already | |

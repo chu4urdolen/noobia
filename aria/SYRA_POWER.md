@@ -6,6 +6,7 @@ shutdown. They are not installed as Rose's autonomous power-off tools.
 ```sh
 /noobia/aria/syra-shutdown
 /noobia/aria/syra-start
+/noobia/aria/syra-power wake      # for Nexus's boot: ON only if it is off, patiently
 /noobia/aria/syra-power cancel
 /noobia/aria/syra-power status
 /noobia/aria/syra-power shutdown --dry-run
@@ -15,7 +16,10 @@ shutdown. They are not installed as Rose's autonomous power-off tools.
 `ssh rose 'sudo -n /usr/bin/systemctl poweroff'`. Only after SSH succeeds does
 it schedule a 300-second timer in Nexus's user systemd manager. At expiry the
 worker checks the generation, deadline, and whether Syra is back online before
-sending the Tuya OFF command. A machine responding at 192.168.100.7 is not cut.
+sending the Tuya OFF command. If Syra answers at the address of `ssh rose`, at
+.108 or at .7, it is not cut.
+
+`wake` and the boot unit that runs it are described in [WAKE-PACKET.md](WAKE-PACKET.md).
 
 `syra-start` invalidates the last pending generation, saves that cancellation,
 stops its timer/service, and only then sends ON. All operations use the same

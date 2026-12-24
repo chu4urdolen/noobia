@@ -18,7 +18,8 @@ class PowerTests(unittest.TestCase):
         self.events = []
         self.power = Power(self.directory, clock=lambda: self.now,
             command=lambda command: self.events.append(('command', command)),
-            relay=lambda config, action: self.events.append(('relay', action)) or {'on': action == 'on'})
+            relay=lambda config, action: self.events.append(('relay', action)) or {'on': action == 'on'},
+            sleep=lambda seconds: self.events.append(('sleep', seconds)))
 
     def tearDown(self):
         self.folder.cleanup()
@@ -47,7 +48,7 @@ class PowerTests(unittest.TestCase):
         self.now = 1400
         self.assertNotEqual(first['generation'], second['generation'])
         self.assertEqual(self.power.cut(first['generation'])['status'], 'ignored')
-        with patch('syra_power.subprocess.run', return_value=SimpleNamespace(returncode=1)):
+        with patch('syra_power.subprocess.run', return_value=SimpleNamespace(returncode=1, stdout='')):
             self.assertEqual(self.power.cut(second['generation'])['status'], 'completed')
         self.assertEqual(self.events[-1], ('relay', 'off'))
 
@@ -55,7 +56,7 @@ class PowerTests(unittest.TestCase):
         state = self.power.shutdown()
         self.assertEqual(self.power.cut(state['generation'])['status'], 'ignored')
         self.now = 1300
-        with patch('syra_power.subprocess.run', return_value=SimpleNamespace(returncode=0)):
+        with patch('syra_power.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout='')):
             self.assertEqual(self.power.cut(state['generation'])['status'], 'cancelled')
         self.assertNotIn(('relay', 'off'), self.events)
 
@@ -65,6 +66,74 @@ class PowerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'local key is missing'):
             self.power.shutdown()
         self.assertFalse(self.events)
+
+    def test_a_machine_answering_on_any_known_address_is_not_cut(self):
+        for answering in ('192.168.100.7', '192.168.100.108', '10.9.9.9'):
+            with self.subTest(answering):
+                state = self.power.shutdown()
+                self.now += 300
+                def run(command, **_):
+                    if command[0] == 'ssh':
+                        return SimpleNamespace(returncode=0, stdout='user rose\nhostname 10.9.9.9\n')
+                    return SimpleNamespace(returncode=0 if command[-1] == answering else 1)
+                with patch('syra_power.subprocess.run', side_effect=run):
+                    self.assertEqual(self.power.cut(state['generation'])['status'], 'cancelled')
+        self.assertNotIn(('relay', 'off'), self.events)
+
+    def test_wake_switches_on_only_when_off_and_never_off(self):
+        self.assertEqual(self.power.wake()['status'], 'switched_on')
+        self.assertEqual(self.events, [('relay', 'status'), ('relay', 'on')])
+        self.events.clear()
+        self.power.relay = lambda config, action: self.events.append(('relay', action)) or {'on': True}
+        self.assertEqual(self.power.wake()['status'], 'already_on')
+        self.assertEqual(self.events, [('relay', 'status')])
+
+    def test_wake_keeps_trying_while_the_plug_is_silent_then_says_so(self):
+        def relay(config, action):
+            self.events.append(('relay', action))
+            if len(self.events) < 5:
+                raise RuntimeError('no answer')
+            return {'on': False}
+        self.power.relay = relay
+        self.assertEqual(self.power.wake()['attempts'], 3)
+        self.power.relay = lambda config, action: (_ for _ in ()).throw(RuntimeError('no answer'))
+        with self.assertRaisesRegex(RuntimeError, r'in 2 attempts \(no answer\)'):
+            self.power.wake(attempts=2)
+
+    def test_wake_respects_the_opt_out(self):
+        (self.directory / 'syra-wake-off').touch()
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.assertFalse(self.events)
+
+    def test_wake_without_credentials_stops_at_once_and_changes_nothing(self):
+        pending = self.power.shutdown()
+        self.events.clear()
+        self.now += 1
+        (self.directory / 'smartplug.json').write_text(json.dumps(
+            {'backend': 'tuya', 'powers_syra': True, 'device_id': 'fake', 'local_key': ''}))
+        with self.assertRaisesRegex(RuntimeError, 'local key is missing'):
+            self.power.wake()
+        (self.directory / 'smartplug.json').unlink()
+        with self.assertRaisesRegex(RuntimeError, 'missing or unreadable'):
+            self.power.wake()
+        self.assertFalse(self.events)
+        self.assertEqual(self.power.read(), pending)
+
+    def test_wake_revokes_an_old_cut_but_a_newer_shutdown_wins(self):
+        old = self.power.shutdown()
+        self.now += 10
+        self.assertTrue(self.power.wake()['pending_shutdown_revoked'])
+        self.now = old['cut_at'] + 1
+        self.assertEqual(self.power.cut(old['generation'])['status'], 'ignored')
+        self.power.relay = lambda config, action: (_ for _ in ()).throw(RuntimeError('no answer'))
+        def shutdown_meanwhile(_):
+            self.now += 1
+            self.power.relay = lambda config, action: self.events.append(('relay', action)) or {'on': True}
+            self.power.shutdown()
+        self.power.sleep = shutdown_meanwhile
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.assertEqual(self.power.read()['status'], 'pending')
+        self.assertNotIn(('relay', 'on'), self.events[-3:])
 
     def test_concurrent_turn_on_and_timer_worker_cannot_reintroduce_a_cut(self):
         import threading

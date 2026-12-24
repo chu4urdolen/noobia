@@ -98,6 +98,18 @@ class CodeTests(unittest.TestCase):
         self.assertIn('inner/.git', record['answer'])
         self.assertFalse(trap.exists())
 
+    def test_links_that_lead_outside_are_taken_away(self):
+        key = Path(self.dir.name) / 'nexus.key'
+        self.fake.write_text(f'#!/bin/sh\nln -s {key} out.txt; mkdir d; ln -s ../../nexus.key d/up; ln -s d dd; ln -s blink.sh ok; echo x > blink.sh\n')
+        _, record = self.run_job()
+        self.assertEqual(sorted(p.name for p in self.ws.rglob('*') if p.is_symlink() and '.git' not in p.parts), ['dd', 'ok'])
+        self.assertIn('out.txt -> ', record['answer'])
+        self.assertIn('A\tok', record['changed'])
+        self.assertEqual(key.read_text(), 'secret-key\n')
+
+    def test_a_task_that_looks_like_an_option_stays_a_task(self):
+        self.assertEqual(rose_code.codex_command('--help me')[-2:], ['--', '--help me'])
+
     def test_a_long_answer_arrives_whole(self):
         self.fake.write_text('#!/bin/sh\necho; echo codex; seq 1 5000; echo tokens used\n')
         self.run_job()

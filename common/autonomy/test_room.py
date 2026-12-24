@@ -99,6 +99,34 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(seen, [("/v1/responses", "Bearer " + KEY, b"{}")])
         self.assertEqual((brain.asked, brain.refused), (1, 4))
 
+    def test_only_a_few_questions_at_once(self):
+        now, most, lock = [0], [0], threading.Lock()
+
+        class Mind(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                with lock:
+                    now[0] += 1
+                    most[0] = max(most[0], now[0])
+                time.sleep(0.2)
+                with lock:
+                    now[0] -= 1
+                self.send_response(200)
+                self.end_headers()
+
+        mind = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mind)
+        threading.Thread(target=mind.serve_forever, daemon=True).start()
+        self.addCleanup(mind.server_close)
+        self.addCleanup(mind.shutdown)
+        subprocess.run(["git", "init", "-q", str(self.ws)], check=True)
+        brain = Brain(f"http://127.0.0.1:{mind.server_port}", KEY)
+        self.sh("python3 - <<'P'\nimport threading,urllib.request as u\n"
+                "t=[threading.Thread(target=lambda:u.urlopen('http://127.0.0.1:8080/v1/responses',data=b'{}').read()) for _ in range(12)]\n"
+                "[x.start() for x in t]; [x.join() for x in t]\nP", Room(self.ws, brain=brain))
+        self.assertEqual((brain.asked, most[0]), (12, 4))
+
     def test_it_ends_in_time_with_everything_it_started(self):
         mark = f"31{os.getpid()}"
         began = time.monotonic()

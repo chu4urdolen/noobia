@@ -16,7 +16,7 @@ unrestricted shell, access to other inhabitants' private files, credentials, sys
 | No credentials | The Nexus key stays with a gate outside, which passes only questions to the mind. The ChatGPT login is not used at all |
 | No administration, no deployment | No root, no network, no devices, no way to a service. Her own Git configuration is read-only inside |
 | Ordinary limits | 15 minutes, one job at a time, 2 of 4 processors, 128 processes, 3 GB of memory, 1 GB of workspace |
-| A record | Every job is one commit; Git itself runs in a room too. A repository made inside the workspace is not touched, and she is told |
+| A record | Every job is one commit; Git itself runs in a room too. A repository made inside the workspace is not touched, and she is told. Links that lead out of the workspace are taken away, and she is told |
 
 Not covered: the kernel is shared (a room is not a virtual machine), and whatever lies in `~/rose-code` can be sent to Nexus as part of a
 question. Memory and workspace totals are looked at every second, so they can be passed for a moment.

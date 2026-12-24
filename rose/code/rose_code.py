@@ -117,6 +117,23 @@ def inner_repositories():
             if name.lower() == '.git' and Path(folder) != WORKSPACE]
 
 
+def drop_outside_links():
+    """A link to a place outside the workspace is harmless in the room, where that place does not exist. Outside, whoever reads the
+    workspace would follow it, perhaps to a key (Banshee). The link goes; what it points to is not touched."""
+    dropped, home = [], os.path.realpath(WORKSPACE)
+    for folder, folders, files in os.walk(WORKSPACE):
+        if folder == str(WORKSPACE):
+            folders[:] = [name for name in folders if name != '.git']
+        for name in folders + files:
+            path = os.path.join(folder, name)
+            if os.path.islink(path):
+                target = os.readlink(path)
+                if os.path.isabs(target) or not (os.path.realpath(path) + '/').startswith(home + '/'):
+                    os.unlink(path)
+                    dropped.append(f'{os.path.relpath(path, WORKSPACE)} -> {target}')
+    return dropped
+
+
 def nexus_available():
     if not NEXUS_KEY.is_file():
         return False
@@ -132,7 +149,7 @@ def codex_command(task):
     return [CODEX, 'exec', '--cd', '/work', '--dangerously-bypass-approvals-and-sandbox',
             '-c', 'model_provider=nexus',
             '-c', 'model_providers.nexus={name="Nexus",base_url="http://127.0.0.1:' + str(INSIDE_PORT) + '/v1",wire_api="responses"}',
-            '-m', NEXUS_MODEL, task]
+            '-m', NEXUS_MODEL, '--', task]
 
 
 def start(task, spawn=True):
@@ -180,6 +197,10 @@ def execute(job_id, inbox_path=None, available=nexus_available):
         record.update(state='failed' if done.code else 'finished', exit_code=done.code, answer=answer)
         if done.ended == 'stopped on request':
             record['state'] = 'stopped'
+        dropped = drop_outside_links()
+        if dropped:
+            answer += '\nLinks to places outside the workspace were taken away: ' + ', '.join(dropped)
+            record['answer'] = answer
         inner = inner_repositories()
         if inner:
             record.update(state='failed', answer=answer + '\nNOT recorded: there is another Git repository inside the workspace ('

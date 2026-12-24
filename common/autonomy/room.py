@@ -44,6 +44,7 @@ class Brain:
     def __init__(self, url: str, key: str, path: str = "/v1/responses", timeout: float = 600):
         self.to, self.key, self.path, self.timeout = urlsplit(url), key, path, timeout
         self.asked = self.refused = 0
+        self.places = threading.BoundedSemaphore(4)     # questions at once: their bodies lie in memory outside the room's limits (Banshee)
 
     def open(self, where: Path) -> ThreadingHTTPServer:
         gate = self
@@ -62,6 +63,10 @@ class Brain:
             do_GET = do_PUT = do_DELETE = do_HEAD = do_PATCH = do_OPTIONS = refuse
 
             def do_POST(self):
+                with gate.places:
+                    self.ask()
+
+            def ask(self):
                 length = self.headers.get("Content-Length", "")
                 if self.path != gate.path or not length.isdigit() or int(length) > 32 * MB:
                     return self.refuse()

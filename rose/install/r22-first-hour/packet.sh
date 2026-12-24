@@ -12,7 +12,7 @@ cd "${NOOBIA:-/noobia}"
 OLD=a000b5bb
 CHANGED="chatbot/core.py chatbot/server.py chatbot/inbox.py"
 NEW="chatbot/own_turns.py"
-TOOLS='["rose_note", "rose_memory", "rose_journal", "rose_handoff", "rose_quiet_time", "rose_display_status", "syra_devices"]'
+TOOLS='["rose_note", "rose_memory", "rose_journal", "rose_handoff", "rose_quiet_time", "rose_senses", "rose_display_status", "syra_devices"]'
 r() { timeout 90 ssh -o BatchMode=yes -o ConnectTimeout=10 "${ROSE_SSH_HOST:-rose}" "CHANGED='$CHANGED' NEW='$NEW' SUMS='$(cd rose && sha256sum $CHANGED $NEW)' bash -c '$REMOTE
 $1'"; }
 REMOTE='set -Eeuo pipefail; export XDG_RUNTIME_DIR=/run/user/1000; TAG=pre-r22; T=/noobia/rose_tools; cd $T

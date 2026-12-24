@@ -36,13 +36,16 @@ def stands(stops):
     """Whether her own turns are allowed at this moment. stops[0] is the ordinary pause; it returns when the time is over, also while she rests."""
     choice = agreement()
     if choice and time.time() >= choice['until']:
-        stops[0].touch()
+        if not stops[0].exists():
+            stops[0].touch()
         return False
     return bool(choice) and SYNCED.exists() and not any(stop.exists() for stop in stops)
 
 
 def may_begin(inbox, stops):
-    return stands(stops) and inbox.own_turns_since(time.time() - 3600) < agreement()['per_hour']
+    choice = agreement()                    # read once; it may be taken away while we count
+    room = bool(choice) and inbox.own_turns_since(time.time() - 3600) < choice['per_hour']
+    return stands(stops) and room           # last, so that a stop during the count holds, and always, so that the end is kept
 
 
 def offered(definitions, kind):

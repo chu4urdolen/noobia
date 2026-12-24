@@ -336,6 +336,41 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.inbox.own_turns_since(0), 3)
         self.assertFalse(app.process_one())
 
+    def test_a_pause_during_the_count_holds_and_people_are_still_answered(self):
+        chat = FakeConversation()
+        app = self.app(chat)
+        app.submit('motion seen', 'camera', 'sense')
+
+        def paused_meanwhile(moment):
+            self.stop.touch()
+            self.choice.unlink(missing_ok=True)
+            return 0
+        with mock.patch.object(self.inbox, 'own_turns_since', paused_meanwhile):
+            self.assertFalse(app.process_one())
+        self.stop.unlink()
+        self.agree()
+        app.submit('hello', 'keyboard')
+        with mock.patch.object(self.inbox, 'own_turns_since', side_effect=OSError):
+            self.assertTrue(app.process_one())
+        self.assertEqual([s[0] for s in chat.seen], ['hello'])
+
+    def test_after_the_end_the_pause_is_made_once(self):
+        app = self.app(FakeConversation())
+        self.agree(until=time.time() - 1, per_hour=1)
+        self.inbox.put('hot', 'body', kind='sense')
+        self.inbox.next(('sense',))                         # the count is used up as well
+        app.process_one()
+        made = self.stop.stat().st_mtime_ns
+        app.process_one()
+        self.assertEqual(self.stop.stat().st_mtime_ns, made)
+
+    def test_a_tool_that_appears_in_the_middle_is_not_reached(self):
+        tools = FakeTools()                                 # offers nothing, would run anything
+        answers = iter([{'status': 'completed', 'output': [{'type': 'function_call', 'name': 'brand_new', 'call_id': '1', 'arguments': '{}'}]},
+                        CoreFramingTests().reply('QUIET')({}, 'k')])
+        Conversation(tools, lambda payload, key: next(answers)).respond('hot', 'body', config={'api_key': 'k'}, kind='sense')
+        self.assertEqual(tools.calls, [])
+
     def test_nothing_is_used_up_while_ada_is_away(self):
         chat = FakeConversation()
         chat.reachable = lambda: False

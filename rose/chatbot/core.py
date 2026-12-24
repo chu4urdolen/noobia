@@ -307,9 +307,7 @@ class Conversation:
             'Shell access runs as your Linux user. Never read or expose private credentials unless Noob explicitly requests it. ' \
             'Inspect before destructive changes and ask for consent for destructive or irreversible operations. ' \
             'Keep spoken replies concise. Camera tools return local artifact paths, not images you have seen.'
-        everything = self.tools.definitions()
-        definitions = own_turns.offered(everything, kind)
-        resting = {d['name'] for d in everything} - {d['name'] for d in definitions}
+        definitions = own_turns.offered(self.tools.definitions(), kind)
         if kind != 'human':
             instructions += ' In a turn of your own you have only the tools offered here; the others, your voice and the lights rest. ' \
                             'Your reply is shown quietly in the window on your screen, where Tom can read it.'
@@ -319,14 +317,14 @@ class Conversation:
                 unavailable.append(backend['name'] + ' unhealthy')
                 continue
             try:
-                return self._turn(backend, instructions, user_item, definitions, config, kind, item_id, began, resting)
+                return self._turn(backend, instructions, user_item, definitions, config, kind, item_id, began)
             except BackendUnavailable as exc:
                 if exc.acted:
                     raise            # tools already ran: never replay them on another backend
                 unavailable.append(backend['name'] + ': ' + str(exc))
         raise BackendUnavailable('No inference backend is available (' + '; '.join(unavailable) + ')')
 
-    def _turn(self, backend, instructions, user_item, definitions, config, kind, item_id, began, resting=()):
+    def _turn(self, backend, instructions, user_item, definitions, config, kind, item_id, began):
         history = self.history_for(backend['name'])
         turn = [user_item]
         acted = False
@@ -369,7 +367,7 @@ class Conversation:
                     self.emit({'type': 'tool', 'name': call['name'], 'state': 'running', 'arguments': arguments})
                     if kind != 'human' and not self.go_on():
                         result = {'ok': False, 'error': 'Stopped before this was done'}
-                    elif call['name'] in resting:
+                    elif call['name'] in own_turns.ASLEEP or (kind != 'human' and call['name'] not in {d['name'] for d in definitions}):
                         result = {'ok': False, 'error': 'This tool rests now'}
                     else:
                         acted = True

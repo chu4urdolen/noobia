@@ -165,7 +165,11 @@ class App:
 
     def process_one(self):
         """Run one inbox item through the single agent. Returns False when idle."""
-        may = own_turns.may_begin(self.inbox, (AUTONOMY_STOP, OWN_REST))       # asked every time: it also ends the agreed hour
+        try:
+            may = own_turns.may_begin(self.inbox, (AUTONOMY_STOP, OWN_REST))       # asked every time: it also ends the agreed hour
+        except Exception as exc:
+            may = False                 # whatever is wrong with her own turns, people are answered
+            print('own turns:', type(exc).__name__, flush=True)
         item = self.inbox.next(('human',), self.retry_at)       # people first; what she senses can wait for them
         if item is None and may and self.ada_answers():
             item = self.inbox.next(KINDS, self.retry_at)

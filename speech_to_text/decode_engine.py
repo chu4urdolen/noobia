@@ -21,6 +21,6 @@ class Decoder:
         started = time.monotonic()
         segments, info = self.model.transcribe(audio, language=self.language, beam_size=1,
             vad_filter=True, condition_on_previous_text=False)
-        text = ' '.join(segment.text.strip() for segment in segments).strip()
-        return {'text': text, 'language': info.language,
+        parts = [[segment.start, segment.end, segment.text.strip()] for segment in segments]
+        return {'text': ' '.join(part[2] for part in parts).strip(), 'segments': parts, 'language': info.language,
                 'worker_decode_seconds': time.monotonic() - started}

@@ -11,7 +11,10 @@ import zlib
 import numpy as np
 from decode_engine import Decoder
 
+LONGEST = 330 * 16000 * 2      # bytes: live.py sends at most five minutes in one piece
 SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))) / 'noobia-transcribe.sock'
+
+LINE = LONGEST * 3 // 2
 
 
 def decode_request(request, decoder):
@@ -23,11 +26,11 @@ def decode_request(request, decoder):
     pcm = base64.b64decode(encoded, validate=True)
     if 'pcm_zlib' in request:
         inflater = zlib.decompressobj()
-        pcm = inflater.decompress(pcm, 960001)
+        pcm = inflater.decompress(pcm, LONGEST + 1)
         if not inflater.eof or inflater.unconsumed_tail or inflater.unused_data:
             raise ValueError('Invalid or oversized compressed audio')
-    if not pcm or len(pcm) % 2 or len(pcm) > 16000 * 2 * 30:
-        raise ValueError('Audio must be 16 kHz mono PCM, at most 30 seconds')
+    if not pcm or len(pcm) % 2 or len(pcm) > LONGEST:
+        raise ValueError('Audio must be 16 kHz mono PCM, at most 330 seconds')
     audio = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768
     return {'ok': True, **decoder.decode(audio)}
 
@@ -36,10 +39,10 @@ class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         self.request.settimeout(120)
         while True:
-            line = self.rfile.readline(1400001)
+            line = self.rfile.readline(LINE + 1)
             if not line:
                 return
-            if len(line) > 1400000 or not line.endswith(b'\n'):
+            if len(line) > LINE or not line.endswith(b'\n'):
                 return
             try:
                 request = json.loads(line)

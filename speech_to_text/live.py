@@ -37,10 +37,53 @@ def speed_summary(measurements):
             'p95_end_to_text_seconds': delays[max(0, int(np.ceil(len(delays) * .95)) - 1)]}
 
 
-def quietest(phrase, tail=10):
-    """Where to cut someone who does not pause: before the quietest half second of the last five, never simply where the time ran out."""
-    first = max(1, len(phrase) - tail)
-    return min(range(first, len(phrase)), key=lambda i: float(np.mean(phrase[i] * phrase[i])))
+RATE = 16000
+# After so many seconds of talking without a real pause, a shorter silence between two words is enough. Early on it must be a clear one.
+BREATHS = ((60, .3), (25, .6))
+LONGEST = 300       # no pause at all for five minutes is a machine or music; only then it is cut, at the quietest place
+
+
+def breath(audio, least):
+    """The middle of the longest silence between words in the last ten seconds, or None. Speech is only ever parted in silence."""
+    start = max(0, len(audio) - 10 * RATE)
+    spans = get_speech_timestamps(audio[start:], VadOptions(min_speech_duration_ms=100, min_silence_duration_ms=int(least * 1000), speech_pad_ms=0))
+    gaps = [(after['start'] - before['end'], (after['start'] + before['end']) // 2) for before, after in zip(spans, spans[1:])]
+    gap = max(gaps, default=(0, 0))
+    return start + gap[1] if gap[0] >= least * RATE else None
+
+
+def quietest(audio):
+    """The quietest half second of the last five."""
+    size = RATE // 2
+    return min(range(max(size, len(audio) - 10 * size), len(audio) - size + 1, size), key=lambda i: float(np.mean(audio[i:i + size] ** 2)))
+
+
+def phrases(blocks, silence_blocks, longest=LONGEST, clock=time.monotonic, heard=lambda audio, speech: None):
+    """Half-second blocks in, whole phrases out: (audio, when its last sample came, when its last word came). A phrase ends where the speaker
+    pauses, however long it is; after a while a breath is enough, so that a long story is understood while it is still being told."""
+    options = VadOptions(min_speech_duration_ms=100, min_silence_duration_ms=100)
+    phrase, before, silence, last_voice = np.zeros(0, np.float32), np.zeros(0, np.float32), 0, None
+    for audio in blocks:
+        speech, now = bool(get_speech_timestamps(audio, options)), clock()
+        heard(audio, speech)
+        if speech:
+            last_voice = now
+        if speech or len(phrase):
+            phrase = np.concatenate([phrase, audio] if len(phrase) else [before, audio])
+            silence = 0 if speech else silence + 1
+            if silence >= silence_blocks:
+                yield phrase, now, last_voice
+                phrase, silence = phrase[:0], 0
+            elif len(phrase) >= BREATHS[-1][0] * RATE:
+                least = next(silent for talked, silent in BREATHS if len(phrase) >= talked * RATE)
+                cut = breath(phrase, least) or (quietest(phrase) if len(phrase) >= longest * RATE else None)
+                if cut:
+                    ended = now - (len(phrase) - cut) / RATE
+                    yield phrase[:cut], ended, min(last_voice, ended)
+                    phrase = phrase[cut:]
+        before = audio
+    if len(phrase):
+        yield phrase, clock(), last_voice
 
 
 def main(speed_test=False):
@@ -58,8 +101,6 @@ def main(speed_test=False):
     parser.add_argument('--argus-config', type=pathlib.Path,
         default=pathlib.Path.home() / '.config/noobia-speech/argus.json',
         help='Optional private third worker configuration; absent disables Argus')
-    parser.add_argument('--chunk-seconds', type=float, default=25,
-        help='Longest phrase without a pause (the workers take at most 30); it is then cut at its quietest place')
     parser.add_argument('--pause-seconds', type=float, default=1, help='Silence before decoding, rounded to half-second blocks')
     if speed_test:
         parser.add_argument('--report', type=pathlib.Path, help='Save metrics and transcripts as JSON to this new file')
@@ -74,13 +115,10 @@ def main(speed_test=False):
             builtins.print(message, **kwargs)
     if args.duration < 0:
         parser.error('duration must be nonnegative')
-    if not np.isfinite(args.chunk_seconds) or not .5 <= args.chunk_seconds <= 30:
-        parser.error('chunk-seconds must be between 0.5 and 30')
     if not np.isfinite(args.pause_seconds) or not .5 <= args.pause_seconds <= 10:
         parser.error('pause-seconds must be between 0.5 and 10')
     if speed_test and args.report and args.report.exists():
         parser.error('report already exists; choose a new filename')
-    max_blocks = int(np.ceil(args.chunk_seconds * 2))
     silence_blocks = int(np.ceil(args.pause_seconds * 2))
     measurements = []
     interrupted = False
@@ -103,8 +141,7 @@ def main(speed_test=False):
         local.prepare()
     else:
         print('Nexus-first transcription; local fallback ready on demand.', flush=True)
-    vad_options = VadOptions(min_speech_duration_ms=100, min_silence_duration_ms=100)
-    pending = queue.Queue(maxsize=8)
+    pending = queue.Queue()        # no limit: if the decoders fall behind, what was said waits
     stop = threading.Event()
     errors = []
     command = ['arecord', '-q', '-D', args.device, '-t', 'raw', '-f', 'S16_LE',
@@ -120,49 +157,23 @@ def main(speed_test=False):
         recorder.terminate()
     signal.signal(signal.SIGUSR1, finish)
 
+    def blocks():
+        while not stop.is_set():
+            raw = recorder.stdout.read(32000)  # half a second, stereo
+            raw = raw[:len(raw) // 4 * 4]
+            if len(raw) < 4096:       # the end, or the last crumb after the microphone closed
+                return
+            yield np.frombuffer(raw, dtype='<i2').reshape(-1, 2)[:, args.channel].astype(np.float32) / 32768
+
+    def heard(audio, speech):
+        if args.json_events:
+            event('audio', level=float(np.sqrt(np.mean(audio * audio))), speech=speech)
+
     def capture():
-        phrase = []
-        preroll = collections.deque(maxlen=1)
-        silence = 0
-        last_voice = None
-        continued = False
-
-        def enqueue(rest=0):
-            pending.put_nowait((np.concatenate(phrase), time.monotonic(), last_voice and last_voice - rest / 2))
-
         try:
-            while not stop.is_set():
-                raw = recorder.stdout.read(32000)  # half a second, stereo
-                if not raw:
-                    break
-                raw = raw[:len(raw) // 4 * 4]
-                if len(raw) < 4096:       # the last crumb after the microphone closed
-                    break
-                audio = np.frombuffer(raw, dtype='<i2').reshape(-1, 2)[:, args.channel].astype(np.float32) / 32768
-                speech = bool(get_speech_timestamps(audio, vad_options))
-                if args.json_events:
-                    event('audio', level=float(np.sqrt(np.mean(audio * audio))), speech=speech)
-                if speech:
-                    last_voice = time.monotonic()
-                if speech and not phrase and not continued:
-                    phrase.extend(preroll)
-                if speech or phrase:
-                    phrase.append(audio)
-                    silence = 0 if speech else silence + 1
-                    if silence >= silence_blocks or len(phrase) >= max_blocks:
-                        continued = silence < silence_blocks
-                        rest = []
-                        if continued and len(phrase) > 1:       # still talking: what follows the cut begins the next piece
-                            cut = quietest(phrase)
-                            phrase, rest = phrase[:cut], phrase[cut:]
-                        enqueue(len(rest))
-                        phrase = rest
-                        silence = min(silence, len(rest))
-                elif not speech:
-                    continued = False
-                preroll.append(audio)
-            if phrase and not stop.is_set():
-                enqueue()
+            for phrase in phrases(blocks(), silence_blocks, heard=heard):
+                if not stop.is_set():
+                    pending.put(phrase)
             if not stop.is_set() and recorder.wait() != 0 and not finishing.is_set():
                 raise RuntimeError('Audio capture failed; check device availability.')
         except Exception as exc:
@@ -201,7 +212,10 @@ def main(speed_test=False):
                    'end_to_text_seconds': released-(last_voice or captured)}
             measurements.append(row)
             if args.json_events:
-                event('transcript', **{**row, 'audio_seconds': spoken})
+                # When each sentence was said, by the wall clock: so the chat can leave out exactly what was Rose's own voice.
+                began = time.time() - (time.monotonic() - captured) - len(audio) / RATE
+                event('transcript', **{**row, 'audio_seconds': spoken}, segments=[
+                    [began + start, began + end, text] for start, end, text in decoded.get('segments', [])])
             rtf = elapsed/row['audio_seconds']
             wpm = f"{row['words']*60/voice:.0f}" if voice else 'n/a'
             print(f"  SPEED: RTF {rtf:.3f} ({1/rtf:.1f}× realtime); "

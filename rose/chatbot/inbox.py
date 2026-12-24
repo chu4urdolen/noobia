@@ -101,8 +101,10 @@ class Inbox:
     def put(self, text, source, kind='human', priority=5):
         if kind not in KINDS:
             raise ValueError('Unknown input kind')
-        if not isinstance(text, str) or not text.strip() or len(text) > 8000:
-            raise ValueError('Input must be 1–8000 characters')
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError('Input must not be empty')
+        if kind != 'human' and len(text) > 8000:        # what a person says is never refused for its length
+            raise ValueError('An observation has 1–8000 characters')
         if not isinstance(source, str) or not source or len(source) > 40:
             raise ValueError('Source name must be 1–40 characters')
         with self.lock:

@@ -47,7 +47,7 @@ class Remote:
             if not data:
                 raise ConnectionError('Nexus transcription disconnected')
             self.buffer += data
-            if len(self.buffer) > 65536:
+            if len(self.buffer) > 1024 * 1024:
                 raise ValueError('Nexus response exceeds size limit')
         line, self.buffer = self.buffer.split(b'\n', 1)
         response = json.loads(line)
@@ -78,7 +78,7 @@ class Remote:
         self.connect()
         pcm = (np.clip(audio, -1, 1) * 32767).astype('<i2').tobytes()
         result = self.exchange({'type': 'transcribe',
-            'pcm_zlib': base64.b64encode(zlib.compress(pcm, 1)).decode('ascii')}, timeout=8)
+            'pcm_zlib': base64.b64encode(zlib.compress(pcm, 1)).decode('ascii')}, timeout=8 + len(audio) / 16000 / 2)        # a long story takes longer
         if not isinstance(result.get('text'), str) or result.get('language') != self.language:
             raise ValueError('Invalid Nexus transcript')
         result['executor'] = self.name

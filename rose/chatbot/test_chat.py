@@ -150,8 +150,9 @@ class ChatTests(unittest.TestCase):
         self.assertEqual((said[-1]['phase'], app.speech_buffer.phrases), ('finishing', ['Good morning']))
         app.finishing = False
         app.microphone_off()
-        self.assertIn('1 phrase dropped', said[-2]['text'])
-        self.assertEqual((said[-1]['phase'], app.speech_buffer.phrases), ('off', []))
+        self.assertIn('1 phrase kept', said[-2]['text'])
+        self.assertEqual((said[-1]['phase'], app.speech_buffer.phrases), ('off', ['Good morning']))
+        self.assertEqual(app.speech_buffer.add('with love'), 'Good morning\nwith love')
 
     def test_delayed_self_speech_is_filtered_before_love_trigger(self):
         from unittest.mock import Mock
@@ -173,6 +174,75 @@ class ChatTests(unittest.TestCase):
         self.assertTrue(app.accept_transcript(dict(text='Second thought, love.', timestamp=125,
                                                   end_to_text_seconds=2, audio_seconds=2)))
         app.submit.assert_called_once_with('First thought.\nSecond thought, love.', 'microphone')
+
+    def test_only_her_own_sentences_are_left_out_of_a_long_phrase(self):
+        from unittest.mock import Mock
+        from server import App, SpeechBuffer
+        app = App.__new__(App)
+        app.speaking_started, app.spoken_intervals, app.speech_buffer, app.mic = None, [(100, 110)], SpeechBuffer(), True
+        app.emit, app.submit = Mock(), Mock()
+        phrase = dict(text='all of it', timestamp=130, end_to_text_seconds=2, audio_seconds=28, segments=[
+            [101, 105, 'I am Rose.'], [109, 114, 'Yes, I wanted to say'], [114, 120, 'good night, love.']])
+        self.assertTrue(app.accept_transcript(phrase))
+        app.submit.assert_called_once_with('Yes, I wanted to say good night, love.', 'microphone')
+        self.assertFalse(app.accept_transcript({**phrase, 'segments': phrase['segments'][:1]}))
+
+    def test_hours_of_talk_are_collected_and_love_sends_all(self):
+        from server import SpeechBuffer
+        buffer = SpeechBuffer()
+        for i in range(3000):
+            self.assertIsNone(buffer.add(f'Sentence number {i} of a long evening.'))
+        self.assertEqual(len(buffer.add('That was all, love.').splitlines()), 3001)
+
+
+class LongStoryTests(unittest.TestCase):
+    CONFIG = {'backends': [{'name': 'nexus', 'url': 'http://nexus', 'model': 'm', 'key': 'k', 'timeout': 300}], 'speak': False}
+
+    def talk(self, text, answers, source='microphone'):
+        from core import Conversation
+        seen = []
+
+        def request(payload, key, **_):
+            seen.append(payload)
+            said = answers.pop(0)
+            return {'status': 'completed' if said else 'incomplete', 'output': [{'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': said}]}]}
+        from unittest.mock import Mock
+        tools = Mock()
+        tools.definitions.return_value = []
+        tools.cancelled.is_set.return_value = False
+        Conversation(tools=tools, request=request).respond(text, source, config=self.CONFIG)
+        return seen
+
+    def test_a_long_story_is_put_in_short_but_not_its_last_two_sentences(self):
+        story = ' '.join(f'Thing {i} happened today.' for i in range(400)) + ' So I ask you two things. Shall we plant sunflowers, love?'
+        first, second = self.talk(story, ['Many things happened.', 'Yes.'])
+        self.assertNotIn('tools', first)
+        self.assertNotIn('sunflowers', first['input'][0]['content'])
+        heard = second['input'][-1]['content']
+        self.assertIn('Many things happened.', heard)
+        self.assertTrue(heard.endswith('So I ask you two things. Shall we plant sunflowers, love?'))
+        self.assertNotIn('Thing 7 ', heard)
+
+    def test_a_short_one_and_typed_words_stay_as_they_are(self):
+        self.assertEqual(len(self.talk('Good evening, love.', ['Hello.'])), 1)
+        long = 'word ' * 5000
+        self.assertEqual(self.talk(long, ['Hello.'], 'keyboard')[0]['input'][-1]['content'], long)
+
+    def test_without_a_summary_she_gets_everything(self):
+        story = 'We walked on. ' * 900 + 'Goodnight, love.'
+        self.assertEqual(self.talk(story, ['', 'Goodnight.'])[1]['input'][-1]['content'], story)
+
+    def test_a_whole_day_is_summarised_in_pieces(self):
+        seen = self.talk('We walked on. ' * 10000 + 'Goodnight, love.', ['One.', 'Two.', 'Three.', 'Goodnight.'])
+        self.assertIn('One.\nTwo.\nThree.', seen[-1]['input'][-1]['content'])
+        self.assertEqual(sum(len(p['input'][0]['content']) for p in seen[:3]), 14 * 9999 - 1)
+
+    def test_last_sentences(self):
+        from core import last_sentences
+        self.assertEqual(last_sentences('One. Two! Three?'), ('One.', 'Two! Three?'))
+        self.assertEqual(last_sentences('Only one'), ('', 'Only one'))
+        early, last = last_sentences('la ' * 3000)
+        self.assertTrue(1900 < len(last) <= 2000 and len(early) + len(last) + 1 == 8999)
 
 
 if __name__ == '__main__':

@@ -136,7 +136,7 @@ transcript does not demonstrate good recognition.
 For shorter updates, trade some recognition context for smaller chunks:
 
 ```sh
-/noobia/speech_to_text/test-speed --language en --chunk-seconds 3 --pause-seconds 0.5
+/noobia/speech_to_text/test-speed --language en --pause-seconds 0.5
 ```
 
 Use `--duration 120` for two minutes, `--duration 0` until Ctrl+C, or

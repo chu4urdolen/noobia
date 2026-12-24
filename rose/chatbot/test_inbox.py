@@ -102,7 +102,7 @@ class InboxTests(unittest.TestCase):
 
     def test_validation(self):
         box = Inbox(self.path)
-        for bad in [('', 'k', 'human'), ('x' * 8001, 'k', 'human'), ('x', '', 'human'),
+        for bad in [('', 'k', 'human'), ('x' * 8001, 'k', 'sense'), ('x', '', 'human'),
                     ('x', 'k' * 41, 'human'), ('x', 'k', 'gossip')]:
             with self.assertRaises(ValueError):
                 box.put(*bad)

@@ -30,7 +30,7 @@ class RoutingTests(unittest.TestCase):
 
     def test_worker_rejects_invalid_or_oversized_pcm_without_decoding(self):
         decoder = Mock()
-        for raw in [b'', b'x', b'\0' * (960000 + 2)]:
+        for raw in [b'', b'x', b'\0' * (330 * 32000 + 2)]:
             with self.assertRaises(ValueError):
                 decode_request({'type': 'transcribe', 'pcm': base64.b64encode(raw).decode()}, decoder)
         decoder.decode.assert_not_called()
@@ -64,7 +64,7 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(result['text'], 'hello')
         with self.assertRaises(ValueError):
             decode_request({'type': 'transcribe', 'pcm_zlib':
-                base64.b64encode(zlib.compress(b'\0' * 1000000)).decode()}, decoder)
+                base64.b64encode(zlib.compress(b'\0' * (330 * 32000 + 2))).decode()}, decoder)
 
 
 if __name__ == '__main__':

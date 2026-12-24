@@ -23,13 +23,11 @@ PRUNE_SECONDS = 3600   # closed inbox items older than its retention are deleted
 
 
 class SpeechBuffer:
-    """Gather all finalized phrases; 'love' in the latest phrase sends the batch."""
+    """Everything heard since the last sending, however much; 'love' in the latest phrase sends all of it."""
     def __init__(self):
         self.phrases = []
 
     def add(self, text):
-        if len('\n'.join(self.phrases + [text])) > 8000:
-            raise ValueError('Speech buffer is full. Stop microphone and start a new batch.')
         self.phrases.append(text)
         if re.search(r'\blove\b', text, re.IGNORECASE):
             result = '\n'.join(self.phrases)
@@ -119,21 +117,23 @@ class App:
             self.mic_phase = 'finishing'
             self.emit({'type': 'microphone_state', 'phase': 'finishing', 'text': 'Microphone off · understanding your last words…'})
             return
-        unsent, self.speech_buffer = len(self.speech_buffer.phrases), SpeechBuffer()
+        unsent = len(self.speech_buffer.phrases)
         if unsent:
-            self.emit({'type': 'state', 'text': f'Not sent, I heard no “love” · {unsent} phrase{"s" * (unsent > 1)} dropped', 'mic': self.mic})
+            self.emit({'type': 'state', 'text': f'Not sent yet, I heard no “love” · {unsent} phrase{"s" * (unsent > 1)} kept for the next time', 'mic': self.mic})
         self.mic_phase = 'off'
         self.emit({'type': 'microphone_state', 'phase': 'off', 'text': 'Microphone off · she hears nothing'})
 
     def accept_transcript(self, event):
-        ended = event.get('timestamp', time.time()) - event.get('end_to_text_seconds', 0)
-        began = ended - event.get('audio_seconds', 0)
         intervals = list(self.spoken_intervals)
         if self.speaking_started is not None:
             intervals.append((self.speaking_started, time.time() + .5))
-        if any(began <= stop and ended >= start for start, stop in intervals):
-            return False
-        text = event['text'].strip()
+        if event.get('segments'):       # every sentence has its own time: leave out only what was mostly her own voice
+            text = ' '.join(said for began, ended, said in event['segments']
+                            if sum(max(0, min(ended, stop) - max(began, start)) for start, stop in intervals) <= (ended - began) / 2).strip()
+        else:
+            ended = event.get('timestamp', time.time()) - event.get('end_to_text_seconds', 0)
+            began = ended - event.get('audio_seconds', 0)
+            text = '' if any(began <= stop and ended >= start for start, stop in intervals) else event['text'].strip()
         if not text:
             return False
         self.emit({'type': 'heard', 'text': text})

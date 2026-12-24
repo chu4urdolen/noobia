@@ -148,12 +148,22 @@ class RadioTests(unittest.TestCase):
         self.assertEqual(gone, [('device.detached', 1, {'device': 'ubertooth'})])
 
     def test_a_hung_receiver_is_told_once_and_again_when_it_is_back(self):
-        health, state, said = radio_senses.Receivers(), {}, []
+        health, state, said = radio_senses.Receivers(lambda: 3), {}, []
         for ok in (False, False, False, False, True, True):
             health.note('Ubertooth', ok)
             found, state = events(health, state, health.observe())
             said.append([f[0] for f in found])
         self.assertEqual(said, [[], [], ['receiver.silent'], [], ['receiver.back'], []])
+
+
+    def test_how_many_misses_mean_silent_is_her_own_rule(self):
+        with tempfile.TemporaryDirectory() as td:
+            rule = Path(td) / 'radio.json'
+            self.assertEqual(radio_senses.misses(rule), 3)
+            rule.write_text('{"misses": 5}')
+            self.assertEqual(radio_senses.misses(rule), 5)
+            rule.write_text('{"misses": "many"}')
+            self.assertEqual(radio_senses.misses(rule), 3)
 
 
 class PatternTests(unittest.TestCase):

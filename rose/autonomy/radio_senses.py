@@ -5,8 +5,9 @@
     rose-radio-senses                      # loop until SIGTERM
 
 A process of its own: the Ubertooth listens for ten seconds at a time and must not hold up her body senses. Only levels and changes leave it
-(common/autonomy/senses/air.py, gnss.py): no position, no address, no name. A receiver that fails three times in a row is told
-once as `radio receiver.silent`, because a hung antenna otherwise looks exactly like a quiet evening (2026-12-24).
+(common/autonomy/senses/air.py, gnss.py): no position, no address, no name. A receiver that fails several times in a row is told
+once as `radio receiver.silent`, because a hung antenna otherwise looks exactly like a quiet evening (2026-12-24). How many times is Rose's own
+rule (Lynx, Council #6): {"misses": 3} in ~/.config/rose-chat/radio.json, read anew every time; without the file it is 3.
 """
 import argparse
 import json
@@ -25,7 +26,17 @@ from common.autonomy.senses.gnss import GnssSense  # noqa: E402
 from common.autonomy.sensekit.kit import Event, Sense  # noqa: E402
 from common.autonomy.sensekit.loop import SenseScheduler  # noqa: E402
 
-FAILURES = 3
+RULE = Path.home() / '.config/rose-chat/radio.json'
+
+
+def misses(path=None):
+    try:
+        chosen = json.loads((path or RULE).read_text())['misses']
+        return chosen if type(chosen) is int and chosen >= 1 else 3
+    except (OSError, ValueError, KeyError, TypeError):
+        return 3
+
+
 RECEIVERS = {'satellite receiver': (GnssSense, 60), 'Ubertooth': (ble_air, 300),
              'Wi-Fi antenna': (lambda: wifi_air('2357:0141'), 300)}
 
@@ -34,8 +45,8 @@ class Receivers(Sense):
     """Which receivers have stopped answering. note() counts, detect() tells a change once."""
     name = 'radio'
 
-    def __init__(self):
-        self.failed = {}
+    def __init__(self, rule=misses):
+        self.failed, self.rule = {}, rule
 
     def note(self, receiver, ok):
         self.failed[receiver] = 0 if ok else self.failed.get(receiver, 0) + 1
@@ -44,9 +55,9 @@ class Receivers(Sense):
         return {'failed': dict(self.failed)}
 
     def detect(self, prev, obs, now):
-        silent, events = set(prev.get('silent', [])), []
+        silent, events, limit = set(prev.get('silent', [])), [], self.rule()
         for receiver, count in obs['failed'].items():
-            if count >= FAILURES and receiver not in silent:
+            if count >= limit and receiver not in silent:
                 silent.add(receiver)
                 events.append(Event('receiver.silent', {'receiver': receiver}, f'The {receiver} does not answer', priority=1))
             elif count == 0 and receiver in silent:

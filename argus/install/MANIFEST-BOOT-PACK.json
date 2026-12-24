@@ -14,7 +14,7 @@
   {
    "path": "common/wakecheck/wakecheck.py",
    "sha256": "0c7c5a3ee111b563a80a6e238d6bae002e5e12b5e94bf3a60ce3ae5941f735ec",
-   "mode": "0664"
+   "mode": "0775"
   },
   {
    "path": "common/wakecheck/test_wakecheck.py",
@@ -24,7 +24,7 @@
   {
    "path": "argus/install/PACKET-BOOT-PACK.md",
    "sha256": "bb6ee93cfbb008114fb6edf843e8d4741d34c37129703d8a9c4b78d94cdf96cb",
-   "mode": "0664"
+   "mode": "0644"
   }
  ]
 }

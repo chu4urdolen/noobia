@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for Rose's Hue bridge soon after the start and every five minutes
+
+[Timer]
+OnStartupSec=20s
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

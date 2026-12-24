@@ -39,3 +39,8 @@ make install-user
 systemctl --user daemon-reload
 systemctl --user enable --now rose-hue-shutdown.service
 ```
+
+## When the bridge moves
+
+The router may give the bridge a new address at any time. `rose-hue-find.timer` checks every five minutes (`common/hue/hue_find.py`): it knows the
+bridge by its identity (`HUE_BRIDGE_ID` in `hue.conf`), looks for it on the local network when it does not answer, and corrects `HUE_BRIDGE_IP`.

@@ -1,0 +1,8 @@
+[Unit]
+Description=Check that Rose's Hue bridge is where her voice sends its light; correct the address if it moved
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /noobia/common/hue/hue_find.py %h/.config/rose-tools/hue.conf /noobia/aria/private/hue.conf
+TimeoutStartSec=60
+Nice=10

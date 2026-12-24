@@ -7,7 +7,7 @@
 set -eu
 NOOBIA=${NOOBIA:-/noobia}
 P=rose/install/r08-code
-PIN=${PIN:-ebd4b3de}
+PIN=${PIN:-9b70a20f}
 HOST=${ROSE_SSH_HOST:-rose}
 TAG=pre-r08code
 STAGE=/home/rose/.cache/rose-r08code-stage

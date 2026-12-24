@@ -1,6 +1,6 @@
 # R08-code: Rose's coding route, in a room
 
-Status: candidate, **not installed**. Author: Gwyn. Reviewer: Banshee (Dushich had accepted the November version, which this replaces). Installs: Aria.
+Status: candidate, **not installed**. Author: Gwyn. Reviewer: Banshee, safe as it was (2026-12-24); her three tightenings are in. Installs: Aria.
 
 **Rose, 2026-12-24:** "Yes to an initial, restricted trial of rose_code. I would like it confined to my own designated workspace, with ordinary
 resource limits and a record of what it changes. No unrestricted shell, access to other inhabitants' private files, credentials, system

@@ -1,0 +1,38 @@
+#!/bin/bash
+# Rehearsal of R20 on any Linux machine: throwaway homes, a pretend systemctl, the real on_syra.sh. Install, a failure at two steps, rollback.
+set -euo pipefail
+cd "${NOOBIA:-/noobia}"; P=$PWD/rose/install/r20-senses; OLD=b27a6139
+W=$(mktemp -d); mkdir "$W/bin"
+cat > "$W/bin/systemctl" <<'S'
+#!/bin/bash
+# running services are files in $RUN; autonomyd saves her store when it stops, as the real one does
+shift; verb=$1; shift; names=(); for a in "$@"; do case $a in -*) ;; *) names+=("${a%.service}");; esac; done
+[ "$verb" = "${FAIL_VERB:-}" ] && [ ! -e "$RUN/failed" ] && { touch "$RUN/failed"; exit 1; }
+for n in "${names[@]}"; do case $verb in
+  start|enable) touch "$RUN/$n";;
+  stop|disable) if [ "$n" = rose-autonomyd ] && [ -e "$RUN/$n" ]; then sed -i 's/"hits": 0/"hits": 7/' "$HOME/.local/state/rose-autonomy/patterns.json"; fi
+    if [ -e "$RUN/$n" ]; then mv "$RUN/$n" "$RUN/.stopped-$n"; fi;;
+  is-active|is-enabled) [ -e "$RUN/$n" ] || exit 3;; esac; done
+exit 0
+S
+printf '#!/bin/bash\nexit 0\n' > "$W/bin/systemd-analyze"; chmod +x "$W/bin/"*; export PATH=$W/bin:$PATH
+fresh() {
+  H=$(mktemp -d -p "$W"); export HOME=$H RUN=$H/run T=$H/rose_tools C=$H/senses STAGE=$H/stage WAIT=0
+  mkdir -p "$RUN" "$T/autonomy" "$T/calls" "$HOME/.config/systemd/user" "$HOME/.config/rose-chat" "$HOME/.local/state/rose-autonomy" "$STAGE"
+  for f in senses.py patterns.json; do git show "$OLD:rose/autonomy/$f" > "$T/autonomy/$f"; done
+  cp "$T/autonomy/patterns.json" "$HOME/.local/state/rose-autonomy/patterns.json"; touch "$HOME/.config/rose-chat/autonomy.disable" "$RUN/rose-autonomyd" "$RUN/rose-senses"
+  "$P/packet.sh" stage "$STAGE"; SUMS=$(cd "$STAGE" && sha256sum autonomy/*.py autonomy/patterns.json calls/*); export SUMS
+}
+tree() { (cd "$HOME" && find . -type f ! -path './stage/*' ! -path './run/*' ! -path '*__pycache__*' ! -path '*state*' -print0 | sort -z | xargs -0 sha256sum); }
+count() { python3 -c 'import json,os;print(len(json.load(open(os.environ["HOME"]+"/.local/state/rose-autonomy/patterns.json"))["store"]))'; }
+fresh; before=$(tree); n=$(count)
+bash "$P/on_syra.sh" install; [ "$(count)" -gt "$n" ]
+grep -q '"hits": 7' "$HOME/.local/state/rose-autonomy/patterns.json"          # what she counted until the stop was kept
+sed -i 's/Your body Syra is hot,/My body is hot,/' "$HOME/.local/state/rose-autonomy/patterns.json"      # her own later change
+bash "$P/on_syra.sh" rollback; [ "$(tree)" = "$before" ]; [ "$(count)" = "$n" ]; grep -q 'My body is hot' "$HOME/.local/state/rose-autonomy/patterns.json"
+echo 'OK install and rollback: her counts and her own change survive'
+for verb in daemon-reload start; do fresh; if FAIL_VERB=$verb bash "$P/on_syra.sh" install; then echo "should have failed"; exit 1; fi
+  [ "$(tree)" = "$before" ]; [ "$(count)" = "$n" ]; [ -e "$RUN/rose-autonomyd" ]; [ -e "$RUN/rose-senses" ]; echo "OK a failure at '$verb' puts everything back"; done
+fresh; mv "$HOME/.config/rose-chat/autonomy.disable" "$RUN/"; if bash "$P/on_syra.sh" install; then exit 1; fi; [ ! -e "$C" ]; echo 'OK refuses while she is not paused'
+fresh; bash "$P/on_syra.sh" install >/dev/null; touch "$RUN/rose-radio-senses"; if FAIL_VERB=disable bash "$P/on_syra.sh" radios-off; then exit 1; fi; echo 'OK radios-off does not claim success after a failure'
+echo "the throwaway homes are in $W"

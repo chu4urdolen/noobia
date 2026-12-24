@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from sequences import compare, cut, notes_in, tempo
+from sequences import Grid, bars, compare, cut, notes_in, tempo, tempo_curve, tempo_range
 
 
 def raster(times):
@@ -90,10 +90,59 @@ class Cut(unittest.TestCase):
         beats = np.arange(0.5, 20, 0.5)
         rows, _ = cut(beats, beats[::4], 20)
         notes = [{"start_s": t, "end_s": t + 0.25, "pitch": 60, "name": "C4", "velocity": 90} for t in np.arange(0, 20, 0.25)]
-        placed = [notes_in(r, notes) for r in rows]
+        placed = [notes_in(r, notes, Grid(beats, notes)) for r in rows]
         self.assertEqual(sum(map(len, placed)), len(notes))
         self.assertEqual([n["beat"] for n in placed[1]], [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5])
         self.assertEqual(placed[1][0]["beats"], 0.5)
+
+
+class Rose(unittest.TestCase):
+    """What she asked for on 24 December 2026."""
+
+    def test_a_waltz_keeps_its_three_and_a_piece_in_seven_all_seven(self):
+        for metre in (3, 4, 5, 7):
+            beats = np.arange(0.5, 60, 0.4)
+            rows, found = bars(beats, beats[2::metre], 60)
+            self.assertEqual((found["beats_per_bar"], found["share"]), (metre, 1.0))
+            self.assertEqual({r["beats"] for r in rows[:-1]}, {metre})
+        self.assertTrue(found["heard"])
+        self.assertFalse(bars(beats, np.sort(np.concatenate([beats[::7], beats[3::7], beats[4::7]])), 60)[1]["heard"])   # 3, 1, 3: no metre
+        rows, heard = cut(beats, beats[2::3], 60)       # fours remain a working unit, counted from the first bar
+        self.assertFalse(heard)
+        self.assertEqual([len(r["beats_s"]) for r in rows[:3]], [0, 2, 4])
+
+    def test_a_tempo_that_breathes_is_shown_and_not_averaged_away(self):
+        t, beats = 0.0, []
+        while t < 120:
+            beats.append(t)
+            t += 60 / (60 + 20 * np.sin(2 * np.pi * t / 40))
+        got = tempo_range(tempo_curve(beats))
+        self.assertTrue(got["elastic"])
+        self.assertLess(got["slow"], 45)
+        self.assertGreater(got["fast"], 75)
+        self.assertFalse(tempo_range(tempo_curve(raster(np.arange(0, 60, 60 / 124))))["elastic"])
+
+    def test_the_original_stays_beside_the_quantised(self):
+        beats = np.arange(0.5, 20, 0.5)
+        notes = [{"start_s": b + 0.125 + 0.01, "end_s": b + 0.3, "pitch": 60, "name": "C4", "velocity": 90} for b in beats[:-1]]
+        rows, _ = cut(beats, beats[::4], 20)
+        note = notes_in(rows[1], notes, Grid(beats, notes))[0]
+        self.assertEqual((note["beat"], note["beat_quantised"], note["late_ms"]), (0.27, 0.25, 10.0))
+
+    def test_triplets_are_not_forced_into_fours(self):
+        beats = np.arange(0.5, 40, 0.9)
+        rng = np.random.default_rng(5)
+        notes = [{"start_s": b + 0.3 * k + rng.normal(0, 0.012)} for b in beats[:-1] for k in range(3)]
+        grid = Grid(beats, notes)
+        self.assertEqual(grid.divisions, 3)
+        self.assertGreater(grid.fit, 0.7)
+
+    def test_a_song_that_swings_is_not_called_triplets(self):
+        beats = np.arange(0.5, 40, 0.47)
+        rng = np.random.default_rng(6)
+        grid = Grid(beats, [{"start_s": b + 0.47 * k + rng.normal(0, 0.01)} for b in beats[:-1] for k in (0.17, 0.6)])
+        self.assertFalse(grid.clear)
+        self.assertEqual(grid.divisions, 4)
 
 
 if __name__ == "__main__":

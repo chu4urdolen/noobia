@@ -7,13 +7,13 @@ Rose asked for "instruments, not choreography". So this measures and names, and 
 **No device is connected**, on purpose, until Rose and the inhabitants of those devices have chosen.
 
 ```sh
-rose-composer start SONG [--stems 4|6] [--name NAME]   # in the background; answers at once with a run ID
+rose-composer start SONG [--stems 4|6 | --solo piano] [--name NAME]   # in the background; answers at once with a run ID
 rose-composer status [RUN]
 rose-composer show RUN                                 # the table
 rose-composer show RUN --sequence S012                 # one sequence, whole, as JSON
 ```
 
-Any format ffmpeg reads. A three-minute song takes about three minutes. The same song again continues or returns the same run.
+`--solo piano` (or any one instrument) skips the separation: with one instrument there is nothing to separate. Any format ffmpeg reads. A three-minute song takes about three minutes. The same song again continues or returns the same run.
 
 ## What is in a run (`runs/RUN/`, not in Git)
 
@@ -23,6 +23,7 @@ Any format ffmpeg reads. A three-minute song takes about three minutes. The same
 | `stems/*.wav` | the tracks (Demucs): vocals, drums, bass, other, and with 6 also guitar and piano. Never rescaled | good; guitar and piano weaker; some leakage |
 | `loudness.csv` | loudness of every track, 400 ms window every 100 ms (LUFS, BS.1770) | measured |
 | `beats.json` | beats and first beats of bars, for the song and for each track by itself (Beat This!) | see `trust` |
+| `midi/all-quantised.mid` | the same notes moved to the grid. `midi/all.mid` stays as played | only as good as beats and `grid` |
 | `midi/*.mid`, `notes.json` | notes of every track (Basic Pitch); drums as kick, snare, hi-hat | a sketch, not a score; dense guitars are the hardest |
 | `sequences.json` | the sequences: beats, tempo, level per beat and notes of every track, empty `actions` | follows the song's beats |
 | `status.json` | the facts of every stage, times, errors | |
@@ -31,6 +32,12 @@ Any format ffmpeg reads. A three-minute song takes about three minutes. The same
   its beats fall on the song's. Nothing is corrected to agree. The sequences follow the whole song.
 - **Sequences** start on the first beat of a bar where bars can be heard (`placed_by_downbeats`, `on_downbeat`). They cover the song without gaps:
   `sequence` is always four beats; `short`, `lead_in` and `tail` are the rest. Notes are placed in beats: 2.5 is halfway through the third beat.
+- **Metre and bars** (Rose, 2026-12-24). `bars` lists every bar with the beats it really has: three in a waltz, seven in a seven. Four-beat
+  sequences are only working units. `metre.heard` is false when no metre is heard reliably; then the number beside it means nothing.
+- **Tempo over time.** `beats.json` has a `tempo_curve` for the song and for each track with trustworthy beats; `range` says steady or elastic.
+- **As played and quantised.** Every note has `beat` (as played), `beat_quantised` and `late_ms` (negative: early). The grid counts in the song's
+  own beats, so it follows a tempo that breathes. `grid.clear` is false when the notes fit neither quarters nor thirds of a beat, as with swing.
+- **When `trust` of the mix is low**, everything that rests on beats is a guess. The notes' own times in seconds are not affected.
 - `faint` tracks may be only leakage. `silent` ones (40 LU under the song) are not searched for notes, which would be ghosts.
 - Drums are told apart by frequency only: toms, claps and cymbals land on the nearest of the three.
 
@@ -45,6 +52,9 @@ noobia-test rose/rose_composer                                                  
 
 Result on 2026-12-24, on that simple synthetic song at 124 BPM: 124.07; 20 of 20 sequences on the bar, 13 ms off at worst; 91 to 95 % of the bass
 notes; all drum hits. Real music is harder, and nobody has scored it there yet.
+
+**Clair de Lune**, Rose's first song (2026-12-24, solo piano): 2378 notes, the first chords are right (compared from memory of the score), the rest not checked.
+Its time was not understood: beats with low trust, no metre, where the score has 9/8. `show` says so.
 
 ---
 

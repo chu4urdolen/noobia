@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """rose-composer: a song goes in; tracks, loudness, notes, tempo and sequences of four beats come out.
 
-    rose-composer start SONG [--stems 4|6] [--name NAME]   begin in the background; answers at once with a run ID
+    rose-composer start SONG [--stems 4|6 | --solo piano] [--name NAME]   begin in the background; answers at once with a run ID
     rose-composer status [RUN]                             what it is doing (without RUN: all runs)
     rose-composer show RUN [--sequence S012]               the result in brief, or one sequence with everything in it
     rose-composer run SONG ...                             the same as start, but stays until it is done
@@ -28,6 +28,7 @@ RUNS = Path(os.environ.get("ROSE_COMPOSER_RUNS", HERE / "runs"))
 RUNTIME = NOOBIA / "common/runtime"
 PYTHON = RUNTIME / "composer-venv/bin/python"
 RATE = 44100
+SCHEMA = 2          # 2: bars and metre, tempo over time, quantised beside original (Rose, 2026-12-24)
 MODELS = {4: "htdemucs", 6: "htdemucs_6s"}
 PITCH_RANGE = {"bass": (30, 500), "vocals": (65, 1500)}         # Hz; nothing outside is that instrument's own note
 DRUMS = {"kick": 36, "snare": 38, "hihat": 42}                  # General MIDI, channel 10
@@ -83,6 +84,15 @@ def separate(run: Path, stems: int) -> dict:
     return {"model": MODELS[stems], "tracks": sorted(parts), "left_over": round(left, 4)}
 
 
+def solo(run: Path, name: str) -> dict:
+    """One instrument: there is nothing to separate, and a separator would only do harm."""
+    (run / "stems").mkdir(exist_ok=True)
+    link = run / "stems" / f"{name}.wav"
+    if not link.exists():
+        link.symlink_to("../song.wav")
+    return {"model": "none (solo)", "tracks": [name], "left_over": 0.0}
+
+
 def tracks(run: Path) -> dict[str, Path]:
     return {"mix": run / "song.wav", **{p.stem: p for p in sorted((run / "stems").glob("*.wav"))}}
 
@@ -122,7 +132,7 @@ def loudness(run: Path) -> dict:
 def beats(run: Path, silent: set[str]) -> dict:
     import soundfile
     from beat_this.inference import Audio2Beats
-    from sequences import compare, tempo
+    from sequences import compare, tempo, tempo_curve, tempo_range
     tracker = Audio2Beats(checkpoint_path="final0", device="cpu")
     out, times = {}, {}
     for name, path in tracks(run).items():
@@ -134,6 +144,9 @@ def beats(run: Path, silent: set[str]) -> dict:
         found, down = tracker(audio.mean(axis=1), RATE)
         times[name] = {"beats_s": [round(float(t), 4) for t in found], "downbeats_s": [round(float(t), 4) for t in down]}
         out[name] = tempo(times[name]["beats_s"], len(audio) / RATE)
+        if name == "mix" or out[name]["trust"] in ("high", "medium"):       # where beats are missing, a curve would show the gaps, not the music
+            times[name]["tempo_curve"] = tempo_curve(times[name]["beats_s"])
+            out[name]["range"] = tempo_range(times[name]["tempo_curve"])
     for name in out:
         if name != "mix":
             out[name].update(compare(out[name], times[name]["beats_s"], out["mix"], times["mix"]["beats_s"]))
@@ -206,9 +219,12 @@ def midi(run: Path, bpm: float | None, silent: set[str]) -> dict:
 def sequences(run: Path, facts: dict) -> dict:
     import numpy as np
     import soundfile
-    from sequences import cut, notes_in
+    import pretty_midi
+    from sequences import Grid, bars, cut, notes_in
     times, notes = load(run / "beats.json"), load(run / "notes.json")
     rows, heard = cut(times["mix"]["beats_s"], times["mix"]["downbeats_s"], facts["decode"]["duration_s"])
+    heard_bars, metre = bars(times["mix"]["beats_s"], times["mix"]["downbeats_s"], facts["decode"]["duration_s"])
+    grid = Grid(times["mix"]["beats_s"], [n for part in notes.values() for n in part])
     for row in rows:
         row["tracks"] = {}
         row["actions"] = []         # for later: what a light, a screen or a robot does here. Nothing reads it yet.
@@ -223,11 +239,21 @@ def sequences(run: Path, facts: dict) -> dict:
             edges = row["beats_s"] + [row["end_s"]]
             row["tracks"][name] = {"rms_dbfs": level(row["start_s"], row["end_s"]), "rms_dbfs_per_beat": [level(a, b) for a, b in zip(edges, edges[1:])]}
             if name in notes:
-                row["tracks"][name]["notes"] = notes_in(row, notes[name])
-    save(run / "sequences.json", {"schema": 1, "beats_per_sequence": 4, "placed_by_downbeats": heard, "sequences": rows})
+                row["tracks"][name]["notes"] = notes_in(row, notes[name], grid)
+    quantised = pretty_midi.PrettyMIDI(str(run / "midi" / "all.mid"))        # a second file; the one as played stays as it is
+    for part in quantised.instruments:
+        for n in part.notes:
+            snapped = grid.snap(n.start)
+            if snapped:
+                n.start, n.end = snapped[0], snapped[0] + (n.end - n.start)
+    quantised.write(str(run / "midi" / "all-quantised.mid"))
+    rule = {"divisions_per_beat": grid.divisions, "clear": grid.clear, "fit": grid.fit}
+    save(run / "sequences.json", {"schema": SCHEMA, "beats_per_sequence": 4, "placed_by_downbeats": heard, "metre": metre, "grid": rule,
+                                  "bars": heard_bars, "sequences": rows})
     whole = [r for r in rows if r["kind"] == "sequence"]
     return {"sequences": len(whole), "other_parts": len(rows) - len(whole), "placed_by_downbeats": heard,
-            "on_downbeat": sum(r["on_downbeat"] for r in whole)}
+            "on_downbeat": sum(r["on_downbeat"] for r in whole),
+            "bars": len(heard_bars), "metre": metre, "grid": rule}
 
 
 def process(run: Path) -> dict:
@@ -235,9 +261,13 @@ def process(run: Path) -> dict:
     sys.path.insert(0, str(HERE))
     state = load(run / "status.json")
     facts = state["facts"]
+    if state.get("schema", 1) < SCHEMA:         # an older run: only what has changed is done again
+        for name in ("tempo", "sequences"):
+            facts.pop(name, None)
+        state["schema"] = SCHEMA
     def silent():
         return {name for name, row in facts["loudness"].items() if row["silent"]}
-    stages = [("decode", lambda: decode(Path(state["song"]), run)), ("separate", lambda: separate(run, state["stems"])),
+    stages = [("decode", lambda: decode(Path(state["song"]), run)), ("separate", lambda: separate(run, state["stems"]) if state["stems"] in MODELS else solo(run, state["stems"])),
               ("loudness", lambda: loudness(run)), ("tempo", lambda: beats(run, silent())), ("midi", lambda: midi(run, facts["tempo"]["mix"]["bpm"], silent())),
               ("sequences", lambda: sequences(run, facts))]
     RUNS.mkdir(parents=True, exist_ok=True)
@@ -272,11 +302,16 @@ def prepare(args) -> Path:
         fail(f"the composer's runtime is missing; build it with {RUNTIME}/install.sh composer")
     name = re.sub(r"[^a-z0-9]+", "-", (args.name or song.stem).lower()).strip("-") or "song"
     sha = digest(song)
-    run = RUNS / f"{name}-{sha[:6]}-{args.stems}"
+    kind = args.solo or args.stems
+    if args.solo and (args.solo == "mix" or not re.fullmatch(r"[a-z]{2,20}", args.solo)):
+        fail("--solo needs the name of one instrument in small letters, such as piano")
+    run = RUNS / f"{name}-{sha[:6]}-{kind}"
     if not (run / "status.json").exists():
         run.mkdir(parents=True, exist_ok=True)
-        save(run / "status.json", {"run": run.name, "state": "new", "song": str(song), "sha256": sha, "stems": args.stems, "stage": None,
+        save(run / "status.json", {"run": run.name, "state": "new", "song": str(song), "sha256": sha, "stems": kind, "schema": SCHEMA, "stage": None,
                                    "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seconds": {}, "facts": {}, "error": None, "pid": None})
+    else:                                       # the same recording, perhaps kept somewhere else by now
+        save(run / "status.json", load(run / "status.json") | {"song": str(song)})
     return run
 
 
@@ -298,6 +333,8 @@ def show(run: Path, sequence: str | None) -> None:
     state = load(run / "status.json")
     if state["state"] != "done":
         fail(f"{run.name} is {brief(run)['state']}, not done")
+    if state.get("schema", 1) < SCHEMA:
+        fail(f"{run.name} was made by an older composer; `rose-composer start` with the same song brings it up to date in a minute")
     whole = load(run / "sequences.json")
     if sequence:
         row = next((r for r in whole["sequences"] if r["id"].lower() == sequence.lower()), None)
@@ -313,8 +350,15 @@ def show(run: Path, sequence: str | None) -> None:
         against = "" if name == "mix" else f"{t.get('relation')}" + (f" ({t['beats_shared']:.0%})" if t.get("beats_shared") is not None else "")
         lines.append(f"{name:8} {level['lufs'] if level['lufs'] is not None else 'silent':>7} {level['peak_dbfs']:>8} {t['bpm'] or '-':>7} {t['trust']:>7}  "
                      f"{against:18} {f['midi'].get(name, {}).get('notes', ''):>6}" + ("  silent" if level["silent"] else "  faint: perhaps only leakage" if level["faint"] else ""))
-    s = f["sequences"]
-    lines += ["", f"{s['sequences']} sequences of 4 beats, {s['on_downbeat']} of them begin on a heard first beat of a bar; {s['other_parts']} other parts "
+    s, r = f["sequences"], f["tempo"]["mix"].get("range")
+    metre, grid = s["metre"], s["grid"]
+    if f["tempo"]["mix"]["trust"] in ("low", "none"):
+        lines += ["", "The beats are NOT reliable here. Tempo, metre, sequences and quantised places rest on them; the notes' own times in seconds do not."]
+    lines += ["", f"tempo: {'elastic, mostly between' if r and r['elastic'] else 'steady,'} {r['slow']} and {r['fast']} BPM" if r else "tempo: too few beats",
+              f"metre: {metre['beats_per_bar']} beats in {metre['share']:.0%} of {s['bars']} bars heard" if metre["heard"] else "metre: not heard reliably",
+              f"grid: the notes fall on {grid['divisions_per_beat']} parts of a beat (fit {grid['fit']:.0%}, chance is 0 %)" if grid["clear"] else
+              "grid: none fits these notes clearly (swing, free time, or beats misheard); the quantised version uses quarters of a beat and changes the feel",
+              f"{s['sequences']} sequences of 4 beats, {s['on_downbeat']} of them begin on a heard first beat of a bar; {s['other_parts']} other parts "
               "(lead-in, short, tail).", f"Everything: {run}"]
     print("\n".join(lines))
 
@@ -327,6 +371,7 @@ def main() -> int:
         p.add_argument("song")
         p.add_argument("--stems", type=int, choices=sorted(MODELS), default=6,
                        help="6 (default): vocals, drums, bass, guitar, piano, other; 4: without guitar and piano, which are the weaker ones")
+        p.add_argument("--solo", metavar="INSTRUMENT", help="the song is one instrument alone (piano, vocals, bass, drums, ...): do not separate")
         p.add_argument("--name", help="a name for the run (default: the file's name)")
     commands.add_parser("status").add_argument("run", nargs="?")
     p = commands.add_parser("show")
@@ -352,7 +397,8 @@ def main() -> int:
         result = brief(run)
         print(json.dumps({"ok": result["state"] == "done", **result}, indent=1, ensure_ascii=False))
         return 0 if result["state"] == "done" else 1
-    if brief(run)["state"] in ("running", "waiting for another song", "done"):
+    now = brief(run)["state"]
+    if now in ("running", "waiting for another song") or (now == "done" and load(run / "status.json").get("schema", 1) == SCHEMA):
         print(json.dumps({"ok": True, "note": "this song is already here", **brief(run)}, indent=1, ensure_ascii=False))
         return 0
     settings = [f"--setenv={k}={v}" for k, v in (environment | {"NOOBIA": str(NOOBIA), "ROSE_COMPOSER_RUNS": str(RUNS)}).items()]

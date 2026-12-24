@@ -42,6 +42,72 @@ def tempo(beats, duration: float) -> dict:
     return {"bpm": round(60 / float(best), 2), "beats": len(beats), "steady": round(steady, 3), "coverage": round(min(1.0, coverage), 3), "trust": trust}
 
 
+def tempo_curve(beats, window: int = 6) -> list[list[float]]:
+    """[seconds, BPM] at every beat, each from the few beats around it: where the music hurries and where it waits."""
+    beats = np.asarray(beats, float)
+    out = []
+    for i in range(len(beats) if len(beats) > window else 0):
+        a = max(0, min(i - window // 2, len(beats) - 1 - window))
+        out.append([round(float(beats[i]), 3), round(60 * window / float(beats[a + window] - beats[a]), 1)])
+    return out
+
+
+def tempo_range(curve) -> dict | None:
+    """The slowest and fastest tempo it stays at for a while (10th and 90th percentile), and whether that is one tempo or an elastic one."""
+    if not curve:
+        return None
+    low, high = np.percentile([bpm for _, bpm in curve], [10, 90])
+    return {"slow": round(float(low), 1), "fast": round(float(high), 1), "elastic": bool(high / low > 1.12)}
+
+
+def bars(beats, downbeats, duration: float) -> tuple[list[dict], dict]:
+    """The bars as heard, each with the beats it really has: a waltz has three. And the metre most of them share."""
+    beats = np.asarray(beats, float)
+    down = sorted({int(np.abs(beats - d).argmin()) for d in downbeats}) if len(beats) else []
+    rows = []
+    for n, i in enumerate(down):
+        last = n + 1 == len(down)
+        end = beats[down[n + 1]] if not last else duration
+        rows.append({"id": f"B{n + 1:03d}", "start_s": round(float(beats[i]), 4), "end_s": round(float(end), 4),
+                     "beats": int((down[n + 1] if not last else len(beats)) - i)})
+    counts = [r["beats"] for r in rows[:-1]]            # the last one runs into the ending
+    if len(counts) < 3:
+        return rows, {"heard": False, "beats_per_bar": None, "share": None}
+    common = max(set(counts), key=counts.count)
+    share = counts.count(common) / len(counts)
+    return rows, {"heard": common > 1 and share >= 0.7, "beats_per_bar": common, "share": round(share, 3)}
+
+
+class Grid:
+    """Positions counted in the song's own beats, so that a quantised note still follows a tempo that breathes."""
+
+    def __init__(self, beats, notes=()):
+        self.beats = np.asarray(beats, float)
+        self.divisions, self.fit, self.clear = 4, None, False
+        if len(self.beats) < 2:
+            return
+        inside = np.array([n["start_s"] for n in notes if self.beats[0] <= n["start_s"] <= self.beats[-1]], float)
+        if len(inside) >= 16:
+            place = self.at(inside)
+            # 1.0 is what notes scattered by chance would give; 0 is every note exactly on the grid
+            miss = {d: float(np.abs(place * d - np.round(place * d)).mean() / 0.25) for d in (4, 3)}
+            best = min(miss, key=miss.get)
+            self.fit = round(max(0.0, 1 - miss[best]), 3)
+            self.clear = self.fit >= 0.5        # a song that swings, or beats heard wrongly, fits neither: then quarters, and say so
+            self.divisions = best if self.clear else 4
+
+    def at(self, seconds):
+        return np.interp(seconds, self.beats, np.arange(len(self.beats)))
+
+    def snap(self, seconds: float):
+        """(the quantised time, how many milliseconds late the note really came), or None where no beats are."""
+        if len(self.beats) < 2 or not self.beats[0] - 0.05 <= seconds <= self.beats[-1] + 0.05:
+            return None
+        place = round(float(self.at(seconds)) * self.divisions) / self.divisions
+        when = float(np.interp(place, np.arange(len(self.beats)), self.beats))
+        return round(when, 4), round(1000 * (seconds - when), 1)
+
+
 def compare(track: dict, track_beats, mix: dict, mix_beats, window: float = 0.07) -> dict:
     """How a track's own beats relate to those of the whole song. Both are kept; neither is corrected."""
     if not track["bpm"] or not mix["bpm"]:
@@ -64,8 +130,8 @@ def phases(beats, downbeats, agree: int = 3) -> tuple[np.ndarray, bool]:
     down = sorted({int(np.abs(beats - d).argmin()) for d in downbeats}) if len(beats) else []
     want = [i % BEATS for i in down]
     runs = [(down[k], want[k]) for k in range(len(down) - agree + 1) if len(set(want[k:k + agree])) == 1]
-    if not runs:
-        return np.arange(len(beats)) % BEATS, False
+    if not runs:        # no bars of four: count in fours from the first bar that was heard, and leave the bars themselves to bars()
+        return (np.arange(len(beats)) - (down[0] if down else 0)) % BEATS, False
     offset = np.empty(len(beats), int)
     offset[:] = runs[0][1]                          # before the first agreed bar: count back from it
     for index, value in runs:
@@ -106,8 +172,11 @@ def cut(beats, downbeats, duration: float) -> tuple[list[dict], bool]:
     return out, heard
 
 
-def notes_in(sequence: dict, notes: list[dict]) -> list[dict]:
-    """Notes that begin inside a sequence, placed in beats: 0 is its first beat, 2.5 is halfway between the third and the fourth."""
+def notes_in(sequence: dict, notes: list[dict], grid: Grid) -> list[dict]:
+    """Notes that begin inside a sequence, placed in beats: 0 is its first beat, 2.5 is halfway between the third and the fourth.
+
+    `beat` is as played. `beat_quantised` is the nearest place on the grid, and `late_ms` what lies between them (negative: early).
+    """
     start, end = sequence["start_s"], sequence["end_s"]
     edges = sequence["beats_s"] + [end] if sequence["beats_s"] else [start, end]
     count = np.arange(len(edges))
@@ -115,6 +184,10 @@ def notes_in(sequence: dict, notes: list[dict]) -> list[dict]:
     out = []
     for n in notes:
         if start <= n["start_s"] < end:
+            snapped = grid.snap(n["start_s"])
             out.append({"beat": round(float(np.interp(n["start_s"], edges, count)), 3), "beats": round((n["end_s"] - n["start_s"]) / step, 3),
-                        "pitch": n["pitch"], "name": n["name"], "velocity": n["velocity"]})
+                        "pitch": n["pitch"], "name": n["name"], "velocity": n["velocity"],
+                        # counted from this sequence's first beat, so a note played just before it may be 0 in the next: then this is 4
+                        "beat_quantised": round(float(grid.at(snapped[0]) - grid.at(start)), 3) if snapped and sequence["beats_s"] else None,
+                        "late_ms": snapped[1] if snapped else None})
     return out

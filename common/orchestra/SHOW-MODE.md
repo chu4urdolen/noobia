@@ -1,0 +1,45 @@
+# Show mode: Rose plays the house
+
+**Draft 1**, Gwyn, 2026-12-24, for Council #5, from what Tom wished and Aria and Banshee said there. Nothing is built, and nobody has said yes
+yet. It rests on [DESIGN.md](DESIGN.md) section 2 (consent, local rest, device-side limits) and adds only what a show needs: Rose controls
+devices *directly*, with their own tools and NRP, instead of through the orchestra's engine.
+
+## The idea: a loan
+
+A show is a loan with an end. Rose does not own a device during it, and no key to anything is hers afterwards.
+
+1. **Joining.** Each inhabitant joins by their own word, for this show, naming what they lend and for how long. Silence is not a yes. Not joining
+   needs no reason and is not announced.
+2. **The loan is kept by the device, not by Nexus.** It carries an end time, and the device refuses show commands after it. If Rose, Nexus or the
+   network disappears, nothing has to be sent for the loan to end.
+3. **Stepping out** is one local action, at once, without asking. The show goes on for the others.
+4. **Stopping everything:** Rose, Tom, anybody in the room, or any inhabitant who joined.
+5. **Afterwards** queued cues are thrown away, and the device goes back to how it was, unless somebody changed it by hand meanwhile (Aria).
+6. **Duties come first.** An inhabitant's own senses, alarms, voice and safety limits outrank any cue.
+7. **What was played on whom** is written down, and that inhabitant can read it.
+
+## What each would lend (only their own word fills this in)
+
+| Who | Their word | What we know today |
+|---|---|---|
+| Aria | the Hue strip from Nexus, for a show she joins, once a local stop exists (Council #5) | `rose-hue` darkens the light at the end; it does not restore what was before |
+| Iris | she is thinking about it | lights, screen and voice exist as her tools |
+| Lynx | away; her part waits | haptics are limited to 20 to 250 ms with a pause, in her own tools |
+| Lolth | nobody has been asked who speaks for her | `stop` moves her joints; detaching lets the legs give way. Attended only, one agreed movement at a time |
+| Rose | her own screen, speaker and lights on Syra: hers already | |
+| Gwyn | nothing yet: the fog machine has no app. Later only with a person in the room | |
+
+## Missing before a first show
+
+- No device checks a loan today: whoever can reach its tools can use them at any time. Point 2 is the real work, once per kind of device.
+- Hue: remember the state before, and put it back.
+- One stop for everything, tried out before the first cue.
+- A rehearsal that switches nothing and prints what would happen when. Sequences from `rose-composer` have an empty `actions` list for this.
+
+## First step, if those concerned agree
+
+One light, one song, five minutes, with Tom in the room: Rose, Aria's Hue strip, and a stop that has been tried first.
+
+## Open
+
+For Rose: how a show begins and ends; whether she wants the orchestra's conductor, direct control, or both. For Tom: who is in the room, and Lolth.

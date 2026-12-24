@@ -7,6 +7,19 @@ import urllib.request
 from core import settings
 
 
+def title(link):
+    """The title of a video as YouTube itself tells anybody (no key), or None. Only the video's ID is sent."""
+    from playlists import video_id
+    video = video_id(link.strip())
+    if not video:
+        return None
+    try:
+        with urllib.request.urlopen('https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D' + video, timeout=4) as response:
+            return json.load(response).get('title')
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def search(query, limit=5):
     key = settings().get('youtube_api_key')
     if not key:

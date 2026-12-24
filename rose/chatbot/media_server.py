@@ -14,17 +14,22 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.request
 from media_client import SOCKET
+from playlists import Playlists
 
 ROOT = Path(__file__).resolve().parent
 PROFILE = Path.home() / '.config/rose-display-browser'
 PAGE = 'http://127.0.0.1:18580/'
 SIGN_IN = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F'
 STATE = SOCKET.with_name('rose-display-state.json')
+PLAYLISTS = Path.home() / '.config/rose-chat/playlists.json'
+SONG_TYPES = {'.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg',
+              '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.webm': 'audio/webm'}
 
 
 class Media:
     def __init__(self):
         self.lock = threading.Lock()
+        self.playlists = Playlists(PLAYLISTS)
         self.stop = threading.Event()
         self.browser = None
         self.session = secrets.token_urlsafe(32)
@@ -53,14 +58,83 @@ class Media:
         except OSError:
             pass
 
+    def start(self, **state):
+        """Begin something new on the player; the caller holds the lock."""
+        self.state = {'mode': 'video', 'generation': self.state.get('generation', 0) + 1, 'playback_state': 'starting',
+                      'muted': False, 'start_seconds': 0, 'paused': False, 'volume': 50, 'revision': 0, **state}
+        self.player_deadline = time.monotonic() + 60
+        self.save()
+        self.notify()
+
+    def play_entry(self, name, index, skipped=0):
+        entry = self.playlists.lists[name][index]
+        keep = {key: self.state[key] for key in ('volume', 'muted') if key in self.state and self.state.get('list')}
+        what = {'video_id': entry['video']} if 'video' in entry else {'video_id': entry['id'], 'song': entry['file']}
+        self.start(**keep, **what, title=entry['title'], list=name, item=entry['id'], index=index, skipped=skipped)
+
+    def step(self, by=1, skipped=0):
+        """The next or previous entry of the list as it is now. False when there is none; the caller holds the lock."""
+        name = self.state.get('list')
+        items = self.playlists.lists.get(name, [])
+        here = self.playlists.find(name, self.state.get('item'))
+        # An entry taken out while it plays: the one after it has moved into its place.
+        index = here + by if here is not None else self.state.get('index', 0) + min(by, 0)
+        if skipped > len(items) or not 0 <= index < len(items):
+            return False
+        self.play_entry(name, index, skipped)
+        return True
+
+    def finished(self, failed=False):
+        """The player says an entry ended, or that it cannot be played: go on; after the last one, rest."""
+        if not self.state.get('list') or self.step(skipped=self.state.get('skipped', 0) + 1 if failed else 0):
+            return
+        self.state = {'mode': 'idle', 'generation': self.state['generation'] + 1, 'playback_state': 'stopped'}
+        self.save()
+        self.notify()
+
+    def playlist(self, args):
+        do, name, number = args.get('do'), args.get('list') or 'favourites', args.get('number')
+        lists = self.playlists
+        result = {'ok': True, 'list': name}
+        try:
+            if do == 'add':
+                result['added'] = [entry['title'] for entry in lists.add(name, args.get('items') or [], args.get('titles'))]
+                if not result['added']:
+                    raise ValueError('Give at least one YouTube link or file in items')
+            elif do == 'remove':
+                result['removed'] = lists.remove(name, number)['title']
+            elif do == 'move':
+                lists.move(name, number, args.get('to'))
+            elif do == 'delete_list':
+                lists.delete(name)
+            elif do == 'play':
+                lists.at(name, number or 1)
+                self.play_entry(name, (number or 1) - 1)
+                result['generation'] = self.state['generation']
+            elif do in {'next', 'previous'}:
+                if self.state['mode'] != 'video' or not self.state.get('list'):
+                    raise ValueError('No list is playing')
+                result['list'] = name = self.state['list']
+                if not self.step(1 if do == 'next' else -1):
+                    raise ValueError(f'There is nothing {"after" if do == "next" else "before"} this entry')
+                result['generation'] = self.state['generation']
+            elif do != 'show':
+                raise ValueError('Unknown playlist action')
+        except (ValueError, OSError) as error:
+            return {'ok': False, 'error': str(error)}
+        playing = self.state.get('item') if self.state.get('list') == name else None
+        return {**result, 'entries': lists.show(name, playing), 'all_lists': {n: len(items) for n, items in lists.lists.items()}}
+
     def control(self, args):
         with self.lock:
             action = args.get('action')
+            if action == 'playlist':
+                return self.playlist(args)
             if action == 'status':
                 return dict(self.state)
             if action in {'pause', 'resume', 'volume', 'mute', 'seek'}:
                 if self.state['mode'] != 'video':
-                    return {'ok': False, 'error': 'No YouTube video is active'}
+                    return {'ok': False, 'error': 'Nothing is playing'}
                 revision = self.state.get('revision', 0) + 1
                 if action in {'pause', 'resume'}:
                     self.state['paused'] = action == 'pause'
@@ -84,17 +158,15 @@ class Media:
                 return {'ok': False, 'error': 'Unknown display action'}
             if action == 'play' and not re.fullmatch(r'[A-Za-z0-9_-]{11}', args.get('video_id', '')):
                 return {'ok': False, 'error': 'Expected an 11-character YouTube video ID'}
-            generation = self.state.get('generation', 0) + 1
-            self.state = {'mode': {'play': 'video', 'stop': 'idle', 'login': 'login'}[action],
-                          'generation': generation, 'playback_state': 'stopped' if action == 'stop' else 'starting'}
             if action == 'play':
-                self.state.update(video_id=args['video_id'], muted=bool(args.get('muted', False)),
-                                  start_seconds=max(0, int(args.get('start_seconds', 0))), paused=False,
-                                  volume=50, revision=0)
-                self.player_deadline = time.monotonic() + 60
-            self.save()
-            self.notify()
-            return {'ok': True, 'mode': self.state['mode'], 'generation': generation}
+                self.start(video_id=args['video_id'], muted=bool(args.get('muted', False)),
+                           start_seconds=max(0, int(args.get('start_seconds', 0))))
+            else:
+                self.state = {'mode': 'idle' if action == 'stop' else 'login', 'generation': self.state.get('generation', 0) + 1,
+                              'playback_state': 'stopped' if action == 'stop' else 'starting'}
+                self.save()
+                self.notify()
+            return {'ok': True, 'mode': self.state['mode'], 'generation': self.state['generation']}
 
     def wait_for_playback(self, generation, timeout=20):
         """Confirm startup, without waiting for the video to finish."""
@@ -105,7 +177,7 @@ class Media:
             if state.get('generation') != generation or state.get('mode') != 'video':
                 return {'ok': False, 'error': 'Play request was replaced or stopped'}
             if state.get('player_error'):
-                return {'ok': False, 'error': 'YouTube rejected playback', 'player_error': state['player_error']}
+                return {'ok': False, 'error': 'The player could not play this', 'player_error': state['player_error']}
             if state.get('playback_state') == 1 and state.get('reported_video_id') == state.get('video_id'):
                 return {'ok': True, 'playing': True, 'autoplay': True,
                         'video_id': state['video_id'], 'muted': state.get('muted', False),
@@ -256,8 +328,40 @@ class HTTP(BaseHTTPRequestHandler):
         elif self.path == '/api/state':
             with media.lock:
                 self.reply(json.dumps(media.state).encode())
+        elif self.path.partition('?')[0] == '/song':
+            with media.lock:
+                song = media.state.get('song')
+            self.send_song(media.playlists.music / song if song else None)
         else:
             self.send_error(404)
+
+    def send_song(self, path):
+        """The song that is playing now, whole or from the byte the browser asks for (that is how it seeks)."""
+        try:
+            size = path.stat().st_size
+            wanted = re.fullmatch(r'bytes=(\d+)-(\d*)', self.headers.get('Range', ''))
+            first = int(wanted[1]) if wanted else 0
+            last = min(int(wanted[2]) if wanted and wanted[2] else size - 1, size - 1)
+            if first > last:
+                self.send_error(416)
+                return
+            with path.open('rb') as song:
+                self.send_response(206 if wanted else 200)
+                self.send_header('Content-Type', SONG_TYPES.get(path.suffix.lower(), 'application/octet-stream'))
+                self.send_header('Accept-Ranges', 'bytes')
+                self.send_header('Content-Length', str(last - first + 1))
+                if wanted:
+                    self.send_header('Content-Range', f'bytes {first}-{last}/{size}')
+                self.end_headers()
+                song.seek(first)
+                left = last - first + 1
+                while left and (block := song.read(min(65536, left))):
+                    self.wfile.write(block)
+                    left -= len(block)
+        except (AttributeError, FileNotFoundError):
+            self.send_error(404)
+        except (BrokenPipeError, ConnectionResetError):
+            pass                    # the browser has enough, or went on to the next song
 
     def do_POST(self):
         media = self.server.media
@@ -281,6 +385,9 @@ class HTTP(BaseHTTPRequestHandler):
                     if time.monotonic() - media.last_checkpoint > 5:
                         media.save()
                         media.last_checkpoint = time.monotonic()
+                    playing = media.state.get('reported_video_id') == media.state.get('video_id')
+                    if value.get('player_error') or (value.get('playback_state') == 0 and playing):
+                        media.finished(failed=bool(value.get('player_error')))
             self.reply(b'{}')
         except (ValueError, TypeError):
             self.send_error(400)
@@ -290,12 +397,12 @@ class Control(socketserver.StreamRequestHandler):
     def handle(self):
         self.request.settimeout(3)
         try:
-            args = json.loads(self.rfile.readline(8192))
+            args = json.loads(self.rfile.readline())
             if not isinstance(args, dict):
                 raise ValueError('Expected a command object')
             result = self.server.media.control(args)
-            if args.get('action') == 'play' and result.get('ok'):
-                result = self.server.media.wait_for_playback(result['generation'])
+            if result.get('ok') and 'generation' in result and args.get('action') in {'play', 'playlist'}:
+                result = {**result, **self.server.media.wait_for_playback(result.pop('generation'))}
         except (OSError, ValueError, TypeError):
             result = {'ok': False, 'error': 'Invalid display request'}
         self.wfile.write((json.dumps(result) + '\n').encode())

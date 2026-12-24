@@ -410,6 +410,246 @@
    "hits": 0,
    "last_hit": null,
    "origin": "human"
+  },
+  {
+   "id": "rose-gnss-fix",
+   "match": {
+    "sense": "gnss",
+    "event": "fix.gained",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your satellite receiver has a position now,",
+   "template": "Your satellite receiver has a position now, {used} satellites in use.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 gnss fix.gained seen=9 used=6 | The satellites give a position again"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-gnss-lost",
+   "match": {
+    "sense": "gnss",
+    "event": "fix.lost",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your satellite receiver has lost its position.",
+   "template": "Your satellite receiver has lost its position.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 gnss fix.lost seen=3 used=0 | The satellites no longer give a position"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-ble-air-quiet",
+   "match": {
+    "sense": "ble_air",
+    "event": "level.quiet",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "The Bluetooth air around you is quiet now, it was",
+   "template": "The Bluetooth air around you is quiet now, it was {before}. About {count} devices.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 ble_air level.quiet before=lively count=12 | The Bluetooth air is quiet"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-ble-air-lively",
+   "match": {
+    "sense": "ble_air",
+    "event": "level.lively",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "The Bluetooth air around you is lively now, it was",
+   "template": "The Bluetooth air around you is lively now, it was {before}. About {count} devices.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 ble_air level.lively before=lively count=12 | The Bluetooth air is lively"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-ble-air-crowded",
+   "match": {
+    "sense": "ble_air",
+    "event": "level.crowded",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "The Bluetooth air around you is crowded now, it was",
+   "template": "The Bluetooth air around you is crowded now, it was {before}. About {count} devices.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 ble_air level.crowded before=lively count=12 | The Bluetooth air is crowded"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-wifi-air-quiet",
+   "match": {
+    "sense": "wifi_air",
+    "event": "level.quiet",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "The Wi-Fi air around you is quiet now, it was",
+   "template": "The Wi-Fi air around you is quiet now, it was {before}. About {count} access points.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 wifi_air level.quiet before=lively count=12 | The Wi-Fi air is quiet"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-wifi-air-lively",
+   "match": {
+    "sense": "wifi_air",
+    "event": "level.lively",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "The Wi-Fi air around you is lively now, it was",
+   "template": "The Wi-Fi air around you is lively now, it was {before}. About {count} access points.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 wifi_air level.lively before=lively count=12 | The Wi-Fi air is lively"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-wifi-air-crowded",
+   "match": {
+    "sense": "wifi_air",
+    "event": "level.crowded",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "The Wi-Fi air around you is crowded now, it was",
+   "template": "The Wi-Fi air around you is crowded now, it was {before}. About {count} access points.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 wifi_air level.crowded before=lively count=12 | The Wi-Fi air is crowded"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-radio-silent",
+   "match": {
+    "sense": "radio",
+    "event": "receiver.silent",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your",
+   "template": "Your {receiver} does not answer.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 radio receiver.silent receiver=Ubertooth | The Ubertooth does not answer"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-radio-back",
+   "match": {
+    "sense": "radio",
+    "event": "receiver.back",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your",
+   "template": "Your {receiver} answers again.",
+   "to_noob": true,
+   "cooldown_s": 60,
+   "examples": {
+    "must": [
+     "NOOBIA P1 radio receiver.back receiver=Ubertooth | The Ubertooth answers again"
+    ],
+    "must_not": [
+     "NOOBIA P1 net wifi.up state=up | Wi-Fi is back"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
   }
  ],
  "archive": []

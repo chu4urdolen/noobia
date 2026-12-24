@@ -1,5 +1,5 @@
 {
-  "description": "Entity: Rose. Play a YouTube video immediately on the HDMI screen with autoplay enabled. Replaces the current video; there is no queue. Confirms that this video is playing, or returns a startup error within 20 seconds. Does not wait for the video to finish; continue the conversation and other tools.",
+  "description": "Entity: Rose. Play a YouTube video immediately on the HDMI screen with autoplay enabled. Replaces whatever plays now, also a playlist; for several in a row use rose_playlist. Confirms that this video is playing, or returns a startup error within 20 seconds. Does not wait for the video to finish; continue the conversation and other tools.",
   "parameters": {
     "type": "object",
     "properties": {

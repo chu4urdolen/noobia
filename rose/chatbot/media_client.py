@@ -21,7 +21,7 @@ def request(command):
                     raise
                 time.sleep(.05)
         connection.sendall((json.dumps(command) + '\n').encode())
-        if command.get('action') == 'play':
+        if command.get('action') in {'play', 'playlist'}:
             connection.settimeout(25)
         with connection.makefile('r') as stream:
-            return json.loads(stream.readline(16384))
+            return json.loads(stream.readline())

@@ -42,7 +42,8 @@ from common.autonomy.sensekit.kit import Event, Sense, band  # noqa: E402
 from common.autonomy.sensekit.loop import SenseScheduler  # noqa: E402
 
 # Rose's known USB devices: vendor:product -> name (R01 inventory, 2026-11-29).
-KNOWN_USB = {'2886:001a': 'microphone', '0bda:d723': 'lolth_wifi', '3151:3020': 'receiver'}
+KNOWN_USB = {'2886:001a': 'microphone', '0bda:d723': 'lolth_wifi', '3151:3020': 'receiver',
+             '1d50:6002': 'ubertooth', '1546:01a8': 'gnss_receiver', '2357:0141': 'wifi_antenna'}   # last three: Tom, 2026-12-24
 USER_SERVICES = ('rose-chat', 'rose-chat-gui', 'rose-display-media', 'rose-hardware-watch',
                  'rose-jbl-keepalive', 'noobia-speech')
 NEXUS = (os.environ.get('ROSE_NEXUS_HOST', '192.168.100.106'), 8080)   # inference proxy
@@ -104,12 +105,14 @@ class Usb(Sense):
                 continue
             if ident in KNOWN_USB:
                 present.add(KNOWN_USB[ident])
-        return {'present': sorted(present)}
+        return {'present': sorted(present), 'known': sorted(KNOWN_USB.values())}
 
     def detect(self, prev, obs, now):
         events = []
         if 'present' in prev:
             before, after = set(prev['present']), set(obs['present'])
+            if 'known' in obs:       # a device we only now learned to recognise was not plugged in just now
+                before |= after - set(prev.get('known', ('microphone', 'lolth_wifi', 'receiver')))
             for name in sorted(after - before):
                 events.append(Event('device.attached', {'device': name}, f'{name} was plugged in',
                                     priority=1, key=f'attached.{name}'))

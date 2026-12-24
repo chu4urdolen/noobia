@@ -28,6 +28,15 @@ def dispatch(name, args):
         result = request(dict(args, action=action))
         print(json.dumps(result))
         return 0 if result.get('ok', True) else 1
+    if name == 'rose_playlist':
+        from media_client import request
+        from youtube_api import title
+        command = dict(args, action='playlist', do=args['action'])
+        if args['action'] == 'add':
+            command['titles'] = {item: known for item in args['items'] if (known := title(item))}
+        result = request(command)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result.get('ok', True) else 1
     if name.startswith('lolth_'):
         command = ['/usr/bin/python3', '/noobia/lolth/tools/lafvinctl.py']
         action = name.removeprefix('lolth_')

@@ -1,0 +1,68 @@
+{
+  "description": "Entity: Rose. Your playlists: YouTube links and songs from ~/Music, mixed in any order, each list with a name. A list goes on by itself to the next entry and skips what cannot be played. Every answer shows the list as it is now, with numbers. Pause, resume, volume, mute, seek and stop are the rose_youtube tools; they work for songs too.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "show",
+          "add",
+          "play",
+          "next",
+          "previous",
+          "remove",
+          "move",
+          "delete_list"
+        ]
+      },
+      "list": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Name of the list; null means favourites. A new name makes a new list."
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "For add: YouTube links or video IDs, song files in ~/Music, or a folder there (adds all its songs). Otherwise empty."
+      },
+      "number": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "description": "Entry number for play (null starts at the first), remove, or move."
+      },
+      "to": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "description": "For move: the new number. Otherwise null."
+      }
+    },
+    "required": [
+      "action",
+      "list",
+      "items",
+      "number",
+      "to"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 60,
+  "example": {
+    "action": "show",
+    "list": null,
+    "items": [],
+    "number": null,
+    "to": null
+  }
+}

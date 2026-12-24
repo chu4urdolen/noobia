@@ -11,11 +11,12 @@ NOOBIA = Path(os.environ.get('NOOBIA', '/noobia'))
 sys.path[:0] = [str(HERE), str(NOOBIA), str(NOOBIA / 'common/autonomy'), str(NOOBIA / 'rose/chatbot')]
 os.environ.setdefault('NOOBIA_VIEWS_SINK', 'null')
 
+import senses  # noqa: E402  (first: common/autonomy has a package of the same name, and autonomyd puts it in front)
 import autonomyd  # noqa: E402
 import ranker  # noqa: E402
 from inbox import Inbox  # noqa: E402
 from rose_aigel_adapter import RoseAdapter  # noqa: E402
-import senses  # noqa: E402
+import radio_senses  # noqa: E402
 from sense import parse_line  # noqa: E402
 
 PATTERNS = HERE / 'patterns.json'
@@ -73,7 +74,7 @@ class UsbNetServiceTests(unittest.TestCase):
             (dev / 'idVendor').write_text('2886\n')
             (dev / 'idProduct').write_text('001a\n')
             usb = senses.Usb(root=Path(td))
-            self.assertEqual(usb.observe(), {'present': ['microphone']})
+            self.assertEqual(usb.observe()['present'], ['microphone'])
         usb = senses.Usb()
         found, _ = events(usb, {'present': ['microphone', 'receiver']}, {'present': ['receiver', 'lolth_wifi']})
         self.assertEqual(found, [('device.attached', 1, {'device': 'lolth_wifi'}),
@@ -110,6 +111,23 @@ class UsbNetServiceTests(unittest.TestCase):
             result, code = fake.run(state_file=state)
             self.assertEqual(code, 0)
             self.assertEqual(result['emitted'], ['NOOBIA P1 net wifi.down state=down | Wi-Fi link is down'])
+
+
+class RadioTests(unittest.TestCase):
+    def test_a_newly_known_device_is_not_told_as_plugged_in(self):
+        usb = senses.Usb()
+        now = {'present': ['microphone', 'ubertooth'], 'known': ['microphone', 'ubertooth']}
+        self.assertEqual(events(usb, {'present': ['microphone']}, now)[0], [])
+        gone = events(usb, now, {**now, 'present': ['microphone']})[0]
+        self.assertEqual(gone, [('device.detached', 1, {'device': 'ubertooth'})])
+
+    def test_a_hung_receiver_is_told_once_and_again_when_it_is_back(self):
+        health, state, said = radio_senses.Receivers(), {}, []
+        for ok in (False, False, False, False, True, True):
+            health.note('Ubertooth', ok)
+            found, state = events(health, state, health.observe())
+            said.append([f[0] for f in found])
+        self.assertEqual(said, [[], [], ['receiver.silent'], [], ['receiver.back'], []])
 
 
 class PatternTests(unittest.TestCase):

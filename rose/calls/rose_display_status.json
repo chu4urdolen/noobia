@@ -1,5 +1,5 @@
 {
-  "description": "Entity: Rose. Read current player mode, video ID, player state, position and errors. State 1 means playing, 2 paused, 3 buffering, 0 ended. No video queue exists.",
+  "description": "Entity: Rose. Read current player mode, video ID, player state, position and errors. State 1 means playing, 2 paused, 3 buffering, 0 ended. With a playlist also its name, the entry and the title.",
   "parameters": {
     "type": "object",
     "properties": {},

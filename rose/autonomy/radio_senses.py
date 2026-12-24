@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Rose's radio senses on Syra: GNSS, the Bluetooth air (Ubertooth) and the Wi-Fi air (spare adapter).
+
+    rose-radio-senses --once --dry-run     # one pass: what each receiver hears, nothing emitted or saved
+    rose-radio-senses                      # loop until SIGTERM
+
+A process of its own: the Ubertooth listens for ten seconds at a time and must not hold up her body senses. Only levels and changes leave it
+(common/autonomy/senses/air.py, gnss.py): no position, no address, no name. A receiver that fails three times in a row is told
+once as `radio receiver.silent`, because a hung antenna otherwise looks exactly like a quiet evening (2026-12-24).
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+
+NOOBIA = Path(os.environ.get('NOOBIA', '/noobia'))
+for extra in (NOOBIA, NOOBIA / 'common/autonomy'):
+    if str(extra) not in sys.path:
+        sys.path.append(str(extra))        # append: common/autonomy also has something called senses
+os.environ.setdefault('NOOBIA_SENSES_STATE_DIR', str(Path.home() / '.local/state/rose-senses'))
+
+from common.autonomy.senses.air import ble_air, wifi_air  # noqa: E402
+from common.autonomy.senses.gnss import GnssSense  # noqa: E402
+from common.autonomy.sensekit.kit import Event, Sense  # noqa: E402
+from common.autonomy.sensekit.loop import SenseScheduler  # noqa: E402
+
+FAILURES = 3
+RECEIVERS = {'satellite receiver': (GnssSense, 60), 'Ubertooth': (ble_air, 300),
+             'Wi-Fi antenna': (lambda: wifi_air('2357:0141'), 300)}
+
+
+class Receivers(Sense):
+    """Which receivers have stopped answering. note() counts, detect() tells a change once."""
+    name = 'radio'
+
+    def __init__(self):
+        self.failed = {}
+
+    def note(self, receiver, ok):
+        self.failed[receiver] = 0 if ok else self.failed.get(receiver, 0) + 1
+
+    def observe(self):
+        return {'failed': dict(self.failed)}
+
+    def detect(self, prev, obs, now):
+        silent, events = set(prev.get('silent', [])), []
+        for receiver, count in obs['failed'].items():
+            if count >= FAILURES and receiver not in silent:
+                silent.add(receiver)
+                events.append(Event('receiver.silent', {'receiver': receiver}, f'The {receiver} does not answer', priority=1))
+            elif count == 0 and receiver in silent:
+                silent.remove(receiver)
+                events.append(Event('receiver.back', {'receiver': receiver}, f'The {receiver} answers again', priority=1))
+        return events, {'silent': sorted(silent)}
+
+
+def listen(receiver, sense, health, sense_mod):
+    result, _ = sense.run(sense_mod=sense_mod)
+    health.note(receiver, result['ok'])
+    if not result['ok']:
+        print(json.dumps({'receiver': receiver, 'error': result['error']}), flush=True)
+    health.run(sense_mod=sense_mod)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('--once', action='store_true')
+    parser.add_argument('--dry-run', action='store_true')
+    args = parser.parse_args()
+    if args.once or args.dry_run:
+        good = True
+        for receiver, (make, _) in RECEIVERS.items():
+            try:
+                print(receiver, json.dumps(make().observe()))
+            except Exception as error:
+                good = False
+                print(receiver, 'ERROR', error)
+        return 0 if good else 1
+    import sense as sense_mod  # common/autonomy/sense.py: journald, ident noobia-sense
+    health, scheduler = Receivers(), SenseScheduler()
+    for receiver, (make, interval) in RECEIVERS.items():
+        scheduler.register(receiver, lambda r=receiver, s=make(): listen(r, s, health, sense_mod), interval)
+    scheduler.run_forever()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

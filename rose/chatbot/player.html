@@ -1,10 +1,23 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Rose Display</title>
-<style>html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}#player{width:100vw;height:100vh;border:0}</style>
-</head><body><div id="player"></div><script>
+<style>html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}#player{width:100vw;height:100vh;border:0}
+#song{display:none;position:fixed;inset:0;background:#000;color:#9fe8b4;font:300 5vw sans-serif;align-items:center;justify-content:center;text-align:center;padding:8vw}</style>
+</head><body><div id="player"></div><div id="song"></div><audio id="audio"></audio><script>
 let player, ready=false, generation=-1, revision=-1, seekRevision=-1, pending, autoplayUntil=0;
 async function report(value){try{await fetch('/api/player',{method:'POST',headers:{'Content-Type':'application/json','X-Rose-Session':'SESSION_TOKEN'},body:JSON.stringify({...value,generation})})}catch{}}
-function apply(load=true){if(!ready||!pending)return;const s=pending;generation=s.generation;revision=s.revision||0;
+const audio=document.getElementById('audio'),song=document.getElementById('song');let playing=null;
+// A song from her own disk needs neither YouTube nor the internet: a plain audio element, with the title on the screen.
+function applySong(load){const s=pending;generation=s.generation;revision=s.revision||0;playing=s;
+ audio.volume=(s.volume===undefined?50:s.volume)/100;audio.muted=!!s.muted;
+ if(load){if(ready)player.stopVideo();song.textContent=s.title||s.song;song.style.display='flex';seekRevision=s.seek_revision||-1;
+  audio.src='/song?'+s.generation;audio.currentTime=s.start_seconds||0;}
+ else if(s.seek_revision!==undefined&&s.seek_revision!==seekRevision){audio.currentTime=s.seek_seconds;seekRevision=s.seek_revision;}
+ if(s.paused)audio.pause();else audio.play().catch(()=>{});}
+audio.onended=()=>{if(playing)report({playback_state:0,video_id:playing.video_id})};
+audio.onerror=()=>{if(playing)report({player_error:audio.error?audio.error.code:1})};
+function apply(load=true){if(!pending)return;if(pending.song)return applySong(load);if(!ready)return;
+ const s=pending;generation=s.generation;revision=s.revision||0;
+ if(playing){playing=null;audio.pause();audio.removeAttribute('src');song.style.display='none';}
  player.setVolume(s.volume===undefined?50:s.volume);
  if(s.muted)player.mute();else player.unMute();
  if(load){seekRevision=s.seek_revision||-1;
@@ -20,7 +33,8 @@ function onYouTubeIframeAPIReady(){player=new YT.Player('player',{width:'100%',h
 async function poll(){try{const s=await(await fetch('/api/state',{cache:'no-store'})).json();
  if(s.mode==='video'&&s.generation!==generation){pending=s;apply()}
  else if(s.mode==='video'&&(s.revision||0)!==revision){pending=s;apply(false)}
- if(ready&&player.getCurrentTime){const state=player.getPlayerState();
+ if(playing){if(!audio.ended)await report({position:audio.currentTime,playback_state:audio.paused?2:audio.readyState<3?3:1,video_id:playing.video_id});}
+ else if(ready&&player.getCurrentTime){const state=player.getPlayerState();
   if(state===1)autoplayUntil=0;
   else if(!s.paused&&Date.now()<autoplayUntil&&(state===2||state===5||state===-1))player.playVideo();
   await report({position:player.getCurrentTime(),playback_state:state,video_id:player.getVideoData().video_id});}}catch{}

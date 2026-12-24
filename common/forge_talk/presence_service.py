@@ -192,12 +192,12 @@ class Service:
                 ft.deliver_syra_mail()
             except Exception as exc:
                 print(f"Syra inbox: {type(exc).__name__}", file=sys.stderr, flush=True)
-        if noob.key == "iris":
+        if noob.key in ("iris", "lynx"):
             try:
-                for msg_id in ft.collect_iris_replies():
-                    print(f"Iris answered #{msg_id}", flush=True)
+                for msg_id in ft.collect_replies(noob.name):
+                    print(f"{noob.name} answered #{msg_id}", flush=True)
             except Exception as exc:
-                print(f"Iris's replies: {exc}", file=sys.stderr, flush=True)
+                print(f"{noob.name}'s replies: {exc}", file=sys.stderr, flush=True)
 
     def quota_loop(self) -> None:
         """Token limits of the cloud agents for the Forge badge, the wall, and prompt hooks."""

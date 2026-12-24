@@ -720,12 +720,12 @@ def deliver_iris(sender: str, message: str) -> str:
     return f"queued on Iris's chat channel (Neo) as job {m.group(1)}"
 
 
-IRIS_REPLIES = r'''
+CHAT_REPLIES = r'''
 import json, sys
 from pathlib import Path
 out = {}
 for job in json.loads(sys.argv[1]):
-    for d in ("/home/iris/iris-noobia/jobs", "/var/lib/noobia/jobs", "/var/lib/iris-agent/jobs"):
+    for d in ("/home/iris/iris-noobia/jobs", "/var/lib/noobia/jobs", "/var/lib/iris-agent/jobs", "/var/lib/lynx-agent/jobs"):
         f = Path(d) / (job + ".done")
         if f.is_file():
             data = json.loads(f.read_text(encoding="utf-8"))
@@ -734,46 +734,47 @@ for job in json.loads(sys.argv[1]):
             break
 print("REPLIES " + json.dumps(out))
 '''
-IRIS_QUEUED = re.compile(r"^queued on Iris's chat channel \(Neo\) as job ([0-9a-f]{32})$")
-IRIS_REPLY_WAIT_S = 24 * 3600      # how long we look for her reply
-IRIS_REPLY_FRESH_S = 2 * 3600      # a reply to an older message is only recorded, not carried to its sender
+CHAT_QUEUED = re.compile(r"^queued on (?:Iris's chat channel \(Neo\)|Lynx's chat channel) as job ([0-9a-f]{32})$")
+CHAT_REPLY_WAIT_S = 24 * 3600      # how long we look for a reply
+CHAT_REPLY_FRESH_S = 2 * 3600      # a reply to an older message is only recorded, not carried to its sender
 
 
-def collect_iris_replies(run=None, say_fn=None, now: float | None = None) -> list[int]:
-    """What Iris answers in her own chat stayed on her board, and nobody heard it (2026-12-21: two whole answers).
+def collect_replies(name: str, run=None, say_fn=None, now: float | None = None) -> list[int]:
+    """What Iris or Lynx answers in her own chat stayed on her machine, and nobody heard it (Iris, 2026-12-21: two whole answers;
+    Lynx, 2026-12-25: her letter to Rose, when a cloud model thought for her and did not press "send").
     Keep it with the message, as for Argus, and carry it to the Noob in a terminal who wrote to her. Called by the presence service."""
     now = now or time.time()
-    since = datetime.fromtimestamp(now - IRIS_REPLY_WAIT_S, timezone.utc).isoformat(timespec="seconds")
+    since = datetime.fromtimestamp(now - CHAT_REPLY_WAIT_S, timezone.utc).isoformat(timespec="seconds")
     with db() as conn:
-        rows = conn.execute("SELECT id, at, sender, text, detail FROM messages WHERE target = 'Iris' AND status = 'delivered' "
-                            "AND at >= ? ORDER BY id", (since,)).fetchall()
-    jobs = {m.group(1): row for row in rows if (m := IRIS_QUEUED.match(row[4] or ""))}
+        rows = conn.execute("SELECT id, at, sender, text, detail FROM messages WHERE target = ? AND status = 'delivered' "
+                            "AND at >= ? ORDER BY id", (name, since)).fetchall()
+    jobs = {m.group(1): row for row in rows if (m := CHAT_QUEUED.match(row[4] or ""))}
     if not jobs:
         return []
-    program = f"import sys\nsys.argv = [sys.argv[0], {json.dumps(list(jobs))!r}]\n" + IRIS_REPLIES
-    answer = (run or (lambda text: _run(iris_ssh("python3 -"), timeout=25, input=text)))(program)
+    program = f"import sys\nsys.argv = [sys.argv[0], {json.dumps(list(jobs))!r}]\n" + CHAT_REPLIES
+    answer = (run or (lambda text: _run((iris_ssh if name == "Iris" else lynx_ssh)("python3 -"), timeout=25, input=text)))(program)
     m = re.search(r"^REPLIES (.*)$", answer.stdout, re.M)
     if answer.returncode or not m:
-        raise RuntimeError("could not read Iris's replies: " + (answer.stderr or "").strip()[-200:])
+        raise RuntimeError(f"could not read {name}'s replies: " + (answer.stderr or "").strip()[-200:])
     done = []
     for job, reply in json.loads(m.group(1)).items():
         msg_id, at, sender, text, detail = jobs[job]
         reply = reply.strip()
         update_message(msg_id, "delivered", detail + ("; her reply: " + reply if reply else "; she did not reply"))
         done.append(msg_id)
-        if not reply or now - datetime.fromisoformat(at).timestamp() > IRIS_REPLY_FRESH_S:
+        if not reply or now - datetime.fromisoformat(at).timestamp() > CHAT_REPLY_FRESH_S:
             continue
         if "[Council" in text[:80] or "[Poem" in text[:80]:      # those have their own way to answer
             continue
         with db() as conn:
-            spoke = conn.execute("SELECT 1 FROM messages WHERE sender = 'Iris' AND target = ? AND id > ?", (sender, msg_id)).fetchone()
+            spoke = conn.execute("SELECT 1 FROM messages WHERE sender = ? AND target = ? AND id > ?", (name, sender, msg_id)).fetchone()
         noob = next((n for n in NOOBS.values() if n.name == sender), None)
         if spoke or noob is None or noob.remote:                  # remote minds would answer an answer, without end
             continue
         try:
-            (say_fn or say)("Iris", sender, "(my reply to your message) " + reply)
+            (say_fn or say)(name, sender, "(my reply to your message) " + reply)
         except (LookupError, ValueError) as exc:
-            print(f"Iris's reply to #{msg_id} is kept in the record; not carried to {sender}: {exc}", file=sys.stderr, flush=True)
+            print(f"{name}'s reply to #{msg_id} is kept in the record; not carried to {sender}: {exc}", file=sys.stderr, flush=True)
     return done
 
 

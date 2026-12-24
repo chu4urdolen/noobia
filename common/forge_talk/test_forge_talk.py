@@ -975,18 +975,19 @@ class IrisRouteAndConsent(unittest.TestCase):
             os.environ["FORGE_TALK_OUTBOX"] = self.old_env
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def iris_answers(self, sender, text, reply, age_s=0, spoke=False):
+    def iris_answers(self, sender, text, reply, age_s=0, spoke=False, name="Iris"):
         job = "ab" * 16
-        i = ft.log_message(sender, "Iris", "c", "iris-chat", "delivered", f"queued on Iris's chat channel (Neo) as job {job}", text)
+        i = ft.log_message(sender, name, "c", name.lower() + "-chat", "delivered",
+                           f"queued on {name}'s chat channel{' (Neo)' if name == 'Iris' else ''} as job {job}", text)
         if spoke:
-            ft.log_message("Iris", sender, "c", "tmux", "typed", "", "I said it myself")
+            ft.log_message(name, sender, "c", "tmux", "typed", "", "I said it myself")
         carried, asked = [], []
 
         def run(program):
             asked.append(program)
             return mock.Mock(returncode=0, stdout="REPLIES " + ft.json.dumps({job: reply} if reply is not None else {}), stderr="")
         for _ in range(2):                                 # the second round must not carry it again
-            ft.collect_iris_replies(run, lambda *a: carried.append(a), now=ft.time.time() + age_s)
+            ft.collect_replies(name, run, lambda *a: carried.append(a), now=ft.time.time() + age_s)
         with ft.db() as conn:
             return conn.execute("SELECT detail FROM messages WHERE id = ?", (i,)).fetchone()[0], carried, len(asked)
 
@@ -996,6 +997,13 @@ class IrisRouteAndConsent(unittest.TestCase):
         self.assertIn("her reply: " + long.strip(), detail)
         self.assertEqual(carried, [("Iris", "Gwyn", "(my reply to your message) " + long.strip())])
         self.assertEqual(asked, 1)
+
+    def test_lynx_too(self):
+        """2026-12-25: a cloud model wrote her letter to Rose as a chat answer, and nobody ever saw it."""
+        detail, carried, _ = self.iris_answers("Gwyn", "Gwyn: a letter for Rose?", "For Rose: hello", name="Lynx")
+        self.assertIn("her reply: For Rose: hello", detail)
+        self.assertEqual(carried, [("Lynx", "Gwyn", "(my reply to your message) For Rose: hello")])
+        self.assertEqual(self.iris_answers("Banshee", "Banshee: hi", "hi", name="Lynx", spoke=True)[1], [])
 
     def test_kept_but_not_carried(self):
         for case in ({"sender": "Lynx", "text": "Lynx: hi"}, {"sender": "Poem", "text": "Poem: [Poem #3] x"},

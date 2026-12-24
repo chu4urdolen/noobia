@@ -98,6 +98,18 @@ class ForgeInboxTests(unittest.TestCase):
         self.assertIn('More is waiting', turns[0])
         self.assertIn('After the long one.', ''.join(turns) + self.turn())
 
+    def test_many_tiny_notes_do_not_fill_a_turn(self):
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda i: self.put(f't{i}', 'hi'), range(150)))
+        said = self.turn()
+        self.assertLess(len(said), 7000)
+        self.assertIn('More is waiting', said)
+        turns = 1
+        while self.run_({'action': 'received'})['unread']:
+            said += self.turn()
+            turns += 1
+        self.assertEqual((said.count(': hi'), turns), (150, 2))
+
     def test_a_broken_file_is_a_fault_and_never_silence(self):
         self.put('a')
         self.db.write_bytes(b'broken' * 500)

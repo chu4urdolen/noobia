@@ -66,7 +66,9 @@ class ChoreographyBridge:
             return False, f'{loan.inhabitant} has not lent sense {sense_name!r}'
         source = f'choreography:{loan.inhabitant.lower()}:{sense_name}'
         text = f'[Choreography sense from {loan.inhabitant} / {sense_name}] {summary}'
-        self.deliver_to_rose(text, source)
+        res = self.deliver_to_rose(text, source)
+        if isinstance(res, tuple):
+            return res
         return True, 'piped'
 
     def dispatch_cue(self, inhabitant: str, tool: str, args: dict | None = None) -> dict:
@@ -78,22 +80,27 @@ class ChoreographyBridge:
         loan = self.loans.get(key)
         if loan is None:
             return {'ok': False, 'error': f'unknown participant {inhabitant!r}'}
-        ok, reason = loan.authorize_cue(conductor='Rose', tool=tool, args=args or {})
-        if not ok:
-            return {'ok': False, 'error': reason}
         executor = self.executors.get(key)
         if executor is None:
             return {'ok': False, 'error': f'no executor registered for {loan.inhabitant}'}
+        ok, reason = loan.authorize_cue(conductor='Rose', tool=tool, args=args or {})
+        if not ok:
+            return {'ok': False, 'error': reason}
         result = executor(tool, args or {})
         return {'ok': True, 'inhabitant': loan.inhabitant, 'tool': tool, 'result': result}
 
     def process_queued_cue(self, cue: dict) -> dict:
         """Re-validate a queued cue from Syra against current mode, session start, age, and device loan."""
+        if not isinstance(cue, dict):
+            return {'ok': False, 'dropped': True, 'error': 'discarded: cue is not a JSON object'}
         active, state = self.is_choreography_active()
         if not active:
             return {'ok': False, 'dropped': True, 'error': 'discarded: Rose is in normal mode'}
         now = float(self.clock())
-        created_at = float(cue.get('created_at') or 0)
+        try:
+            created_at = float(cue.get('created_at') or 0)
+        except (TypeError, ValueError):
+            return {'ok': False, 'dropped': True, 'error': 'discarded: invalid created_at'}
         started_at = float(state.get('started_at') or 0)
         if created_at < started_at:
             return {'ok': False, 'dropped': True, 'error': 'discarded: cue predates current choreography session'}

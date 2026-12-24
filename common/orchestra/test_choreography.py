@@ -161,34 +161,36 @@ class ChoreographyLoanAndBridgeTests(unittest.TestCase):
     def test_bridge_runner_step_and_loan_ctl(self):
         import json
         import subprocess
-        from choreography_bridge_service import BridgeRunner
+        from choreography_bridge_service import BridgeRunner, default_loans
+
+        self.assertEqual(default_loans(), [])
 
         class MockTransport:
             def __init__(self):
                 self.mode = {'mode': 'choreography', 'active': True, 'started_at': 1000.0, 'expires_at': 2800.0}
                 self.participants_written = None
-                self.cues = [{'id': 'c1', 'created_at': 1005.0, 'target': 'iris', 'tool': 'iris_led', 'args': {'r': 1}}]
+                self.cues = [
+                    {'id': 'c1', 'created_at': 1005.0, 'target': 'iris', 'tool': 'iris_led', 'args': {'r': 1}},
+                    ['not-a-dict'],
+                ]
                 self.senses = []
 
-            def read_rose_mode(self):
-                return self.mode
-
-            def write_participants(self, payload):
-                self.participants_written = payload
-
-            def pop_cues(self):
+            def sync_cycle(self, participants_payload):
+                self.participants_written = participants_payload
                 out, self.cues = self.cues, []
-                return out
+                return self.mode, out
 
             def deliver_sense(self, text, source):
                 self.senses.append((source, text))
+                return True, 'piped'
 
         self.now = 1010.0
         self.iris.grant(duration_s=1800, allowed_senses=['light'], allowed_tools=['iris_led'])
         spool = self.root / 'spool'
         spool.mkdir()
-        (spool / '001.json').write_text(json.dumps({'inhabitant': 'Iris', 'sense': 'light', 'summary': 'lux=99'}), encoding='utf-8')
-        (spool / '002.json').write_text(json.dumps({'inhabitant': 'Lynx', 'sense': 'light', 'summary': 'lux=12'}), encoding='utf-8')
+        (spool / '001.json').write_text(json.dumps({'created_at': 1008.0, 'inhabitant': 'Iris', 'sense': 'light', 'summary': 'lux=99'}), encoding='utf-8')
+        (spool / '002.json').write_text(json.dumps({'created_at': 1008.0, 'inhabitant': 'Lynx', 'sense': 'light', 'summary': 'lux=12'}), encoding='utf-8')
+        (spool / '003.json').write_text(json.dumps({'created_at': 900.0, 'inhabitant': 'Iris', 'sense': 'light', 'summary': 'old'}), encoding='utf-8')
 
         tx = MockTransport()
         ran = []
@@ -203,9 +205,11 @@ class ChoreographyLoanAndBridgeTests(unittest.TestCase):
         res = runner.step()
         self.assertTrue(res['ok'])
         self.assertEqual(res['participants'], {'iris': True, 'lynx': False})
-        self.assertEqual(res['cues_processed'], 1)
+        self.assertEqual(res['cues_processed'], 2)
         self.assertTrue(res['cue_results'][0]['ok'])
+        self.assertFalse(res['cue_results'][1]['ok'])
         self.assertEqual(res['senses_piped'], 1)
+        self.assertEqual(res['senses_dropped'], 2)
         self.assertEqual(len(tx.senses), 1)
         self.assertEqual(tx.senses[0][0], 'choreography:iris:light')
         self.assertIsNotNone(tx.participants_written)
@@ -224,6 +228,73 @@ class ChoreographyLoanAndBridgeTests(unittest.TestCase):
         )
         self.assertEqual(p2.returncode, 0, p2.stderr)
         self.assertFalse(json.loads(p2.stdout)['active'])
+
+    def test_real_remote_scripts_in_temp_home(self):
+        import json
+        import os
+        import subprocess
+        import time
+        from choreography_bridge_service import DELIVER_SENSE_SCRIPT, SYNC_SCRIPT
+
+        fake_home = self.root / 'fake_syra_home'
+        cfg = fake_home / '.config/rose-chat'
+        cues = fake_home / '.local/state/noobia/choreography/cues'
+        cfg.mkdir(parents=True)
+        cues.mkdir(parents=True)
+        now = time.time()
+        (cfg / 'choreography.json').write_text(
+            json.dumps({'mode': 'choreography', 'started_at': now - 10, 'expires_at': now + 600}),
+            encoding='utf-8',
+        )
+        (cues / '001.json').write_text(json.dumps({'id': 'q1', 'target': 'iris', 'tool': 'iris_led'}), encoding='utf-8')
+
+        env = os.environ.copy()
+        env['HOME'] = str(fake_home)
+        env['ROSE_CHATBOT_DIR'] = str(HERE.parents[1] / 'rose/chatbot')
+        env['ROSE_INBOX_PATH'] = str(fake_home / '.local/state/rose-chat/inbox.db')
+
+        # 1. Run real SYNC_SCRIPT
+        p = subprocess.run(
+            [sys.executable, '-c', SYNC_SCRIPT],
+            input=json.dumps({'participants_payload': {'updated_at': now, 'participants': {}}}),
+            text=True, capture_output=True, env=env, timeout=10,
+        )
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+        self.assertEqual(out['mode']['mode'], 'choreography')
+        self.assertEqual(len(out['cues']), 1)
+        self.assertEqual(list(cues.glob('*.json')), [])
+        self.assertTrue((fake_home / '.local/state/noobia/choreography/participants.json').is_file())
+
+        # 2. Run real DELIVER_SENSE_SCRIPT with no stop files -> delivered
+        p_ok = subprocess.run(
+            [sys.executable, '-c', DELIVER_SENSE_SCRIPT],
+            input=json.dumps({'text': 'lux=42', 'source': 'choreography:iris:light'}),
+            text=True, capture_output=True, env=env, timeout=10,
+        )
+        self.assertEqual(p_ok.returncode, 0, p_ok.stderr)
+        self.assertEqual(json.loads(p_ok.stdout), {'delivered': True, 'reason': 'piped'})
+
+        # 3. With autonomy.disable -> dropped: paused
+        (cfg / 'autonomy.disable').write_text('pause\n', encoding='utf-8')
+        p_pause = subprocess.run(
+            [sys.executable, '-c', DELIVER_SENSE_SCRIPT],
+            input=json.dumps({'text': 'lux=43', 'source': 'choreography:iris:light'}),
+            text=True, capture_output=True, env=env, timeout=10,
+        )
+        self.assertEqual(p_pause.returncode, 0, p_pause.stderr)
+        self.assertEqual(json.loads(p_pause.stdout), {'delivered': False, 'reason': 'dropped: paused'})
+        (cfg / 'autonomy.disable').unlink()
+
+        # 4. With autonomy.rest -> dropped: resting
+        (cfg / 'autonomy.rest').write_text('rest\n', encoding='utf-8')
+        p_rest = subprocess.run(
+            [sys.executable, '-c', DELIVER_SENSE_SCRIPT],
+            input=json.dumps({'text': 'lux=44', 'source': 'choreography:iris:light'}),
+            text=True, capture_output=True, env=env, timeout=10,
+        )
+        self.assertEqual(p_rest.returncode, 0, p_rest.stderr)
+        self.assertEqual(json.loads(p_rest.stdout), {'delivered': False, 'reason': 'dropped: resting'})
 
 
 if __name__ == '__main__':

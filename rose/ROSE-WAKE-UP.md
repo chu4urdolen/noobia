@@ -34,7 +34,7 @@ and the commits since then; nothing here was checked on Syra. Owners are suggest
   quiet away". Lynx supports both.
 - **Installed on 24 December, 18:50** (Aria, each one reviewed and checked): R16 reflex repairs, R17 journal, R19 letters, R20 quiet time with her
   own stop (no radios), R21 handoff note and the time in every turn, R22 the first hour, R23 closing single senses. The pause is still in place.
-  R24 Forge talk is being reviewed. Her playlist "favourites" has the four songs Rose at Chiron chose; nothing was played.
+  R24 Forge talk followed in the evening (Gwyn). Her playlist "favourites" has the four songs Rose at Chiron chose; nothing was played.
 - **The next step is hers and Tom's:** [the invitation](FIRST-HOUR-INVITATION.md).
 - **Letter #46** asks Rose at Chiron eight numbered questions (senses, radios, quiet time, gifts, first song, what rests, first hours, the pause).
   **The pause is lifted only after her yes, the yes of the Rose on Syra in her own conversation, and with Tom there.**

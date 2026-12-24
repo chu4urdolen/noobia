@@ -182,6 +182,10 @@ def backends(config):
     return result
 
 
+def at_home(backend):
+    return backend['url'].startswith(('http://192.168.100.', 'http://127.0.0.1'))
+
+
 def healthy(backend, opener=urllib.request.urlopen):
     if not backend['key']:
         return False
@@ -250,6 +254,7 @@ def frame_input(text, source, kind='human', redelivered=False, item_id=None, hea
 LONG_SPEECH = 6000      # characters, about seven minutes of talking; more than this is summarised
 PIECE = 60000           # characters summarised at once
 SPOKEN = 1500           # characters said in one call of her voice, about two minutes; a longer answer is said in parts, one after another
+PATIENCE = 45.0         # seconds a person waits for a busy model at home before the next one is asked (Tom, 24 December 2026)
 RECENT = 60000          # characters of conversation in front of her; always at least the last 8 turns
 
 
@@ -382,8 +387,10 @@ class Conversation:
         if kind != 'human':
             instructions += ' In a turn of your own you have only the tools offered here; the others, your voice and the lights rest. ' \
                             'Your reply is shown quietly in the window on your screen, where Tom can read it.'
+        if kind != 'human' and any(at_home(b) for b in candidates):
+            candidates = [b for b in candidates if at_home(b)]      # her own thoughts never leave home, also when Ada is busy or away
         unavailable = []
-        for backend in candidates:
+        for number, backend in enumerate(candidates):
             if not self.health(backend):
                 unavailable.append(backend['name'] + ' unhealthy')
                 continue
@@ -392,11 +399,14 @@ class Conversation:
                     self.emit({'type': 'state', 'text': 'A long story · putting its beginning in short…'})
                     text = self.in_short(text, backend)
                 user_item = {'role': 'user', 'content': frame_input(text, source, kind, redelivered, item_id, heading)}
-                return self._turn(backend, instructions, user_item, definitions, config, kind, item_id, began)
+                hurry = at_home(backend) and any(self.health(b) for b in candidates[number + 1:])
+                return self._turn(backend, instructions, user_item, definitions, config, kind, item_id, began, hurry)
             except BackendUnavailable as exc:
                 if exc.acted:
                     raise            # tools already ran: never replay them on another backend
                 unavailable.append(backend['name'] + ': ' + str(exc))
+                if number + 1 < len(candidates):
+                    self.emit({'type': 'state', 'text': f"{backend['name']} did not answer in time · asking {candidates[number + 1]['name']}…"})
         raise BackendUnavailable('No inference backend is available (' + '; '.join(unavailable) + ')')
 
     def ask(self, payload, backend):
@@ -424,7 +434,7 @@ class Conversation:
         return ('[This was said to you over a longer time. Its earlier part is a summary, not the exact words:]\n' + '\n'.join(parts) +
                 '\n\n[The last sentences, word for word:]\n' + last) if parts else text
 
-    def _turn(self, backend, instructions, user_item, definitions, config, kind, item_id, began):
+    def _turn(self, backend, instructions, user_item, definitions, config, kind, item_id, began, hurry=False):
         history = self.history_for(backend['name'])
         turn = [user_item]
         acted = False
@@ -440,7 +450,8 @@ class Conversation:
                 instructions=instructions, input=history + turn, tools=definitions,
                 parallel_tool_calls=False, store=False, include=['reasoning.encrypted_content'])     # no max_output_tokens: her answer is never cut (Principle 11)
             try:
-                response = self.ask(payload, backend)
+                # Only before she has done anything: a turn that has acted is never begun again elsewhere, so it waits as long as it takes.
+                response = self.ask(payload, {**backend, 'timeout': min(PATIENCE, backend['timeout'])} if hurry and not acted else backend)
             except BackendUnavailable as exc:
                 exc.acted = acted
                 raise

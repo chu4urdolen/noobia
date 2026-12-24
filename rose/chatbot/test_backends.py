@@ -80,7 +80,7 @@ class FallbackTests(unittest.TestCase):
         r = Recorder({NEXUS['url']: [message('From Nexus.')]})
         c = chat(r)
         self.assertEqual(c.respond('Hi', config=CONFIG), 'From Nexus.')
-        self.assertEqual(r.seen[0][:3], (NEXUS['url'], 'qwen3.8-27b', 300.0))
+        self.assertEqual(r.seen[0][:3], (NEXUS['url'], 'qwen3.8-27b', 45.0))
 
     def test_unhealthy_nexus_is_skipped(self):
         r = Recorder({core.OPENAI_URL: [message('From OpenAI.')]})

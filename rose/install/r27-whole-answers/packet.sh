@@ -2,6 +2,7 @@
 # Install packet R27 for Rose on Syra (Tom, 24 December 2026: "her answer looks cut off"): every answer of hers stopped at 1200 tokens. The limit is
 # gone (Principle 11), a long answer is spoken in parts, and from now on the recent conversation is kept in ~/.local/state/rose-chat/conversation.json
 # (0600) over a restart. No sudo, keeps the pause. This one restart still forgets the open conversation: only when Tom has finished talking.
+# When a model far away is allowed too, a person waits 45 s for a busy Ada before it is asked; her own turns stay at home.
 # A rollback leaves conversation.json where it is; the older chat does not read it.
 #   rose/install/r27-whole-answers/packet.sh preflight|install|verify|rollback
 set -euo pipefail

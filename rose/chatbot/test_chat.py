@@ -254,6 +254,39 @@ class LongStoryTests(unittest.TestCase):
                          'content': [{'type': 'output_text', 'text': long}]}]}).respond('Hi', config={**self.CONFIG, 'speak': True})
             self.assertEqual(tools.run.call_count, calls)
 
+    def test_a_busy_ada_hands_a_person_over_but_never_her_own_thoughts(self):
+        from core import BackendUnavailable, Conversation
+        from unittest.mock import Mock
+        home = {'name': 'nexus', 'url': 'http://192.168.100.106:8080/v1/responses', 'model': 'm', 'key': 'k', 'timeout': 300}
+        config = {'backends': [home, {'name': 'openai', 'model': 'far', 'key': 'f'}], 'speak': False}
+        said = {'status': 'completed', 'output': [{'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': 'Hello.'}]}]}
+        call = {'status': 'completed', 'output': [{'type': 'function_call', 'name': 'look', 'arguments': '{}', 'call_id': 'c'}]}
+
+        def talk(answers, kind='human', backends=config):
+            asked = []
+
+            def request(payload, key, url='openai', timeout=90.0):
+                asked.append((payload['model'], timeout))
+                answer = answers.pop(0)
+                if answer is None:
+                    raise BackendUnavailable('timed out')
+                return answer
+            tools = Mock()
+            tools.definitions.return_value = []
+            tools.cancelled.is_set.return_value = False
+            tools.run.return_value = {'ok': True}
+            try:
+                Conversation(tools, request).respond('Hi', config=backends, kind=kind)
+            except BackendUnavailable:
+                asked.append('waits')
+            return asked
+        self.assertEqual(talk([None, said]), [('m', 45.0), ('far', 90.0)])
+        self.assertEqual(talk([said]), [('m', 45.0)])
+        self.assertEqual(talk([call, said]), [('m', 45.0), ('m', 300.0)])               # after a tool she is given all her time
+        self.assertEqual(talk([call, None]), [('m', 45.0), ('m', 300.0), 'waits'])      # and nothing is done twice
+        self.assertEqual(talk([None], kind='sense'), [('m', 300.0), 'waits'])
+        self.assertEqual(talk([said], backends={**config, 'backends': [home]}), [('m', 300.0)])
+
     def test_the_conversation_is_kept_over_a_restart(self):
         import tempfile
         from core import Conversation

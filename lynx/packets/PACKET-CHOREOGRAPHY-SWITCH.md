@@ -12,7 +12,7 @@ Requires:
 | --- | --- | --- |
 | `common/orchestra/choreography.py` | `/usr/local/lib/noobia/orchestra/choreography.py` | `0644` |
 | `lynx/choreography/lynx_sense_lend.py` | `/usr/local/lib/noobia/orchestra/lynx_sense_lend.py` | `0755` |
-| `common/autonomy/tools/choreography_switch.py` | `/usr/local/lib/noobia/autonomy/tools/choreography_switch.py` | `0755` |
+| `common/autonomy/tools/choreography_switch.py` | `/var/lib/noobia/tools/choreography_switch.py` | `0755` |
 
 ## Safety & Consent Invariants
 - **Nothing runs automatically and nothing is lent by default.** No OpenRC service is started by this packet; no network traffic occurs.

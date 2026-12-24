@@ -16,7 +16,7 @@ S1="$(sha256sum < "$REPO/$F1" | cut -c1-64)"
 S2="$(sha256sum < "$REPO/$F2" | cut -c1-64)"
 S3="$(sha256sum < "$REPO/$F3" | cut -c1-64)"
 
-PRE="set -euo pipefail; O=/usr/local/lib/noobia/orchestra; T=/usr/local/lib/noobia/autonomy/tools; S1=$S1; S2=$S2; S3=$S3; "
+PRE="set -euo pipefail; O=/usr/local/lib/noobia/orchestra; T=/var/lib/noobia/tools; S1=$S1; S2=$S2; S3=$S3; "
 
 case "${1:-}" in
   preflight)

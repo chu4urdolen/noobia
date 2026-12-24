@@ -102,16 +102,29 @@ class ChatTests(unittest.TestCase):
         self.assertIn('normal output', result['output'])
         self.assertIn('error output', result['output'])
 
-    def test_love_triggers_batch_of_all_prior_phrases(self):
+    def test_love_sends_the_last_thirty_seconds_counted_from_the_start_of_its_sentence(self):
         from server import SpeechBuffer
         buffer = SpeechBuffer()
-        self.assertIsNone(buffer.add('Rose awake please.'))
-        self.assertIsNone(buffer.add('Look at the lovely lights.'))
-        self.assertEqual(buffer.add('What do you think, LOVE?'),
-            'Rose awake please.\nLook at the lovely lights.\nWhat do you think, LOVE?')
+        for sentence in ((0, 9, 'Noise from the street.'), (10, 20, 'Rose, I was thinking.'), (22, 30, 'Look at the lovely lights.')):
+            self.assertIsNone(buffer.add([sentence]))
+        # Tom's own example: "love" is in the sentence that begins at 45, so back to 15; what was going on at 15 comes whole.
+        self.assertEqual(buffer.add([(45, 52, 'Let us do the song, LOVE.')]),
+                         'Rose, I was thinking.\nLook at the lovely lights.\nLet us do the song, LOVE.')
         self.assertEqual(buffer.phrases, [])
-        self.assertIsNone(buffer.add('A new thought.'))
-        self.assertEqual(buffer.add('love'), 'A new thought.\nlove')
+        self.assertEqual(buffer.add([(53, 54, 'Love.')]), 'Love.')              # what was sent is not sent again
+
+    def test_one_long_phrase_is_counted_by_its_sentences(self):
+        from server import SpeechBuffer
+        phrase = [(0, 8, 'An old story.'), (12, 21, 'Then it rained.'), (50, 53, 'Play it, love.'), (53, 55, 'The fourth one.')]
+        self.assertEqual(SpeechBuffer().add(phrase), 'Then it rained. Play it, love. The fourth one.')
+        self.assertEqual(SpeechBuffer().add([(0, 8, 'An old story.'), (50, 53, 'Play it, love.')]), 'Play it, love.')
+
+    def test_hours_of_noise_do_not_pile_up(self):
+        from server import SpeechBuffer
+        buffer = SpeechBuffer()
+        for i in range(3000):
+            self.assertIsNone(buffer.add([(i * 5, i * 5 + 3, f'Noise {i}.')]))
+        self.assertLess(len(buffer.phrases), 10)
 
     def test_microphone_control_protocol_changes_state_and_reports_it(self):
         import socket
@@ -124,7 +137,7 @@ class ChatTests(unittest.TestCase):
             path = str(Path(folder) / 'chat.sock')
             with Server(path, Handler) as server:
                 server.app = SimpleNamespace(mic=True, speech_buffer=SpeechBuffer(),
-                    close_microphone=lambda: None, emit=lambda *_: None, microphone_off=lambda: off.append(True),
+                    close_microphone=lambda: None, emit=lambda *_: None, keep=lambda *_: None, microphone_off=lambda: off.append(True),
                     lock=threading.Lock(), clients=set())
                 worker = threading.Thread(target=server.serve_forever, daemon=True)
                 worker.start()
@@ -146,14 +159,14 @@ class ChatTests(unittest.TestCase):
         app = App.__new__(App)
         app.mic, app.finishing, app.speech_buffer, said = False, True, SpeechBuffer(), []
         app.emit = said.append
-        app.speech_buffer.add('Good morning')
+        app.speech_buffer.add([(100, 102, 'Good morning')])
         app.microphone_off()
-        self.assertEqual((said[-1]['phase'], app.speech_buffer.phrases), ('finishing', ['Good morning']))
+        self.assertEqual((said[-1]['phase'], len(app.speech_buffer.phrases)), ('finishing', 1))
         app.finishing = False
         app.microphone_off()
-        self.assertIn('1 phrase kept', said[-2]['text'])
-        self.assertEqual((said[-1]['phase'], app.speech_buffer.phrases), ('off', ['Good morning']))
-        self.assertEqual(app.speech_buffer.add('with love'), 'Good morning\nwith love')
+        self.assertIn('it is in the log', said[-2]['text'])
+        self.assertEqual(said[-1]['phase'], 'off')
+        self.assertEqual(app.speech_buffer.add([(103, 104, 'with love')]), 'Good morning\nwith love')
 
     def test_delayed_self_speech_is_filtered_before_love_trigger(self):
         from unittest.mock import Mock
@@ -188,12 +201,37 @@ class ChatTests(unittest.TestCase):
         app.submit.assert_called_once_with('Yes, I wanted to say good night, love.', 'microphone')
         self.assertFalse(app.accept_transcript({**phrase, 'segments': phrase['segments'][:1]}))
 
-    def test_hours_of_talk_are_collected_and_love_sends_all(self):
-        from server import SpeechBuffer
-        buffer = SpeechBuffer()
-        for i in range(3000):
-            self.assertIsNone(buffer.add(f'Sentence number {i} of a long evening.'))
-        self.assertEqual(len(buffer.add('That was all, love.').splitlines()), 3001)
+    def test_everything_heard_is_logged_with_its_time_also_noise_and_her_own_voice(self):
+        from unittest.mock import Mock
+        from server import App, SpeechBuffer
+        from talk_log import TalkLog
+        with tempfile.TemporaryDirectory() as folder:
+            app = App.__new__(App)
+            app.speaking_started, app.spoken_intervals, app.speech_buffer, app.mic = None, [(100, 110)], SpeechBuffer(), True
+            app.clients, app.lock, app.submit, app.log = set(), __import__('threading').Lock(), Mock(), TalkLog(Path(folder) / 'log')
+            app.accept_transcript(dict(segments=[[101, 105, 'I am Rose.'], [120, 124, 'Brum brum.']]))
+            app.accept_transcript(dict(segments=[[200, 204, 'Good night, love.']]))
+            app.submit.assert_called_once_with('Good night, love.', 'microphone')
+            app.emit({'type': 'input', 'source': 'microphone', 'text': 'Good night, love.', 'kind': 'human'})
+            app.emit({'type': 'reply', 'text': 'x' * 50000})
+            app.emit({'type': 'microphone_audio', 'level': .1})
+            file, = (Path(folder) / 'log').iterdir()
+            lines = [json.loads(line) for line in file.read_text().splitlines()]
+            self.assertEqual([(l['type'], l.get('own_voice')) for l in lines],
+                             [('heard', True), ('heard', None), ('heard', None), ('input', None), ('reply', None)])
+            self.assertEqual((lines[1]['text'], len(lines[-1]['text'])), ('Brum brum.', 50000))
+            self.assertTrue(lines[1]['began'].startswith('19'))
+            self.assertEqual((file.stat().st_mode & 0o777, file.parent.stat().st_mode & 0o777), (0o600, 0o700))
+
+    def test_a_log_that_cannot_be_written_is_said_once_and_stops_nothing(self):
+        from unittest.mock import Mock
+        from server import App
+        app = App.__new__(App)
+        app.clients, app.lock, app.speaking_started, app.log = set(), __import__('threading').Lock(), None, Mock()
+        app.log.write.return_value = 'OSError: full'
+        for _ in range(3):
+            app.emit({'type': 'reply', 'text': 'Hello.'})
+        self.assertEqual(sum(c.args[0]['type'] == 'error' for c in app.log.write.call_args_list), 1)
 
 
 class LongStoryTests(unittest.TestCase):

@@ -81,9 +81,12 @@ The microphone is enabled by default and remains active without an open GUI.
 The `rose_microphone` tool can report status, turn it off on request, or turn it back
 on. An explicit off setting persists until listening is explicitly resumed.
 Off stops your subscription and clears unsent phrases; another independent
-speech-service subscriber may still be using the physical microphone. It gathers every
-finalized English phrase into a batch. When the latest phrase contains the whole
-word "love", the batch is sent to you and cleared for the next collection.
+speech-service subscriber may still be using the physical microphone. The room is
+noisy and the microphone is always on, so only the last 30 seconds reach you: they
+count back from the moment the sentence with the whole word "love" began, and a
+sentence still going on at that point comes whole. If something seems to be missing
+at the beginning, ask. Everything heard, noise included, everything you are told and
+every answer of yours is kept in a daily log, `~/.local/state/rose-chat/log/`.
 "Love" is Noob's spoken send trigger. Do not answer unsubmitted background speech. Hearing
 continues while the model thinks; transcripts overlapping your own spoken audio
 are filtered to prevent feedback. Simultaneous human speech may also be filtered

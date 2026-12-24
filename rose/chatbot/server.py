@@ -12,6 +12,7 @@ import time
 from core import BackendUnavailable, Conversation, settings, save_settings, handoff
 from inbox import Inbox, InboxFull, KINDS
 import own_turns
+from talk_log import TalkLog
 
 SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))) / 'rose-chat.sock'
 # Present = autonomy paused: human input is still answered, other items wait.
@@ -23,17 +24,29 @@ PRUNE_SECONDS = 3600   # closed inbox items older than its retention are deleted
 
 
 class SpeechBuffer:
-    """Everything heard since the last sending, however much; 'love' in the latest phrase sends all of it."""
-    def __init__(self):
-        self.phrases = []
+    """'love' sends what was said in the last 30 seconds (Tom, 24 December 2026: the microphone is always on and the room is noisy).
+    The 30 seconds count back from the moment the sentence with 'love' began, not from when it was understood. A sentence that was still
+    going on at that point is sent whole. Everything else stays in the log only."""
+    REACH = 30.0
 
-    def add(self, text):
-        self.phrases.append(text)
-        if re.search(r'\blove\b', text, re.IGNORECASE):
-            result = '\n'.join(self.phrases)
-            self.phrases.clear()
-            return result
-        return None
+    def __init__(self):
+        self.phrases = []       # (phrase number, began, ended, text), in the order it was said
+        self.count = 0
+
+    def add(self, sentences):
+        """`sentences`: [(began, ended, text), ...] of one phrase, by the wall clock. The text to send, or None."""
+        self.count += 1
+        self.phrases += [(self.count, began, ended, text.strip()) for began, ended, text in sentences if text.strip()]
+        called = [began for number, began, _, text in self.phrases if number == self.count and re.search(r'\blove\b', text, re.IGNORECASE)]
+        since = (called[0] if called else self.phrases[-1][1] if self.phrases else 0) - self.REACH
+        self.phrases = [p for p in self.phrases if p[2] >= since]
+        if not called:
+            return None
+        lines = {}
+        for number, _, _, text in self.phrases:
+            lines.setdefault(number, []).append(text)
+        self.phrases = []
+        return '\n'.join(' '.join(said) for said in lines.values())
 
 
 class App:
@@ -55,6 +68,7 @@ class App:
                                                          go_on=lambda: own_turns.stands((AUTONOMY_STOP, OWN_REST)),
                                                          kept_in=self.inbox.path.with_name('conversation.json'))
         self.asked_ada = 0
+        self.log = TalkLog(self.inbox.path.with_name('log'))
         if start_threads:
             threading.Thread(target=self.worker, daemon=True).start()
             threading.Thread(target=self.microphone, daemon=True).start()
@@ -88,6 +102,7 @@ class App:
             self.spoken_intervals = self.spoken_intervals[-32:]
             self.speaking_started = None
         event = dict(event, timestamp=time.time())
+        self.keep(event)
         packet = (json.dumps(event) + '\n').encode()
         with self.lock:
             for client in list(self.clients):
@@ -99,6 +114,18 @@ class App:
                         client.shutdown(socket.SHUT_RDWR)
                     except OSError:
                         pass
+
+    def keep(self, event):
+        """Write it into the log of the day. A log that cannot be written stops nothing, but it is said on the screen."""
+        log = getattr(self, 'log', None)
+        problem = log.write({k: v for k, v in event.items() if k != 'timestamp'}) if log else None
+        if problem:
+            print('log:', problem, flush=True)
+            if not getattr(self, 'log_failed', False):
+                self.log_failed = True
+                self.emit({'type': 'error', 'text': 'The conversation log cannot be written: ' + problem})
+        elif log and event.get('type') in ('heard', 'input', 'reply'):
+            self.log_failed = False
 
     def submit(self, text, source, kind='human'):
         """Commit an input durably; the worker picks it up. Raises instead of dropping."""
@@ -120,7 +147,7 @@ class App:
             return
         unsent = len(self.speech_buffer.phrases)
         if unsent:
-            self.emit({'type': 'state', 'text': f'Not sent yet, I heard no “love” · {unsent} phrase{"s" * (unsent > 1)} kept for the next time', 'mic': self.mic})
+            self.emit({'type': 'state', 'text': f'Not sent yet, I heard no “love” · it is in the log', 'mic': self.mic})
         self.mic_phase = 'off'
         self.emit({'type': 'microphone_state', 'phase': 'off', 'text': 'Microphone off · she hears nothing'})
 
@@ -129,20 +156,24 @@ class App:
         if self.speaking_started is not None:
             intervals.append((self.speaking_started, time.time() + .5))
         if event.get('segments'):       # every sentence has its own time: leave out only what was mostly her own voice
-            text = ' '.join(said for began, ended, said in event['segments']
-                            if sum(max(0, min(ended, stop) - max(began, start)) for start, stop in intervals) <= (ended - began) / 2).strip()
+            said = [(began, ended, text, sum(max(0, min(ended, stop) - max(began, start)) for start, stop in intervals) > (ended - began) / 2)
+                    for began, ended, text in event['segments']]
         else:
             ended = event.get('timestamp', time.time()) - event.get('end_to_text_seconds', 0)
             began = ended - event.get('audio_seconds', 0)
-            text = '' if any(began <= stop and ended >= start for start, stop in intervals) else event['text'].strip()
-        if not text:
+            said = [(began, ended, event['text'], any(began <= stop and ended >= start for start, stop in intervals))]
+        for began, ended, text, own in said:
+            if own and text.strip():
+                self.keep({'type': 'heard', 'text': text.strip(), 'began': began, 'ended': ended, 'own_voice': True})
+        said = [(began, ended, text) for began, ended, text, own in said if not own and text.strip()]
+        if not said:
             return False
-        self.emit({'type': 'heard', 'text': text})
-        batch = self.speech_buffer.add(text)
+        self.emit({'type': 'heard', 'text': ' '.join(text.strip() for _, _, text in said), 'began': said[0][0], 'ended': said[-1][1]})
+        batch = self.speech_buffer.add(said)
         if batch is not None:
             self.submit(batch, 'microphone')
         else:
-            self.emit({'type': 'state', 'text': 'Gathering speech · ' + str(len(self.speech_buffer.phrases)) + ' phrases · say “love” to send', 'mic': self.mic})
+            self.emit({'type': 'state', 'text': 'Listening · say “love” to send the last 30 seconds', 'mic': self.mic})
         return True
 
     def worker(self):
@@ -306,6 +337,7 @@ class Handler(socketserver.StreamRequestHandler):
                     self.wfile.flush()
                 elif kind == 'microphone':
                     self.server.app.mic = command.get('enabled') is True
+                    self.server.app.keep({'type': 'microphone', 'enabled': self.server.app.mic})
                     config = settings()
                     config['mic_enabled'] = self.server.app.mic
                     save_settings(config)

@@ -10,7 +10,7 @@
           "on",
           "off"
         ],
-        "description": "status reports enabled state and buffered phrase count; off stops this agent\u2019s subscription and clears unsent speech; on resumes collection with love as the send trigger."
+        "description": "status reports enabled state and buffered phrase count; off stops this agent\u2019s subscription and clears unsent speech; on resumes listening; love sends you what was said in the last 30 seconds."
       }
     },
     "required": [

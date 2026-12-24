@@ -1,5 +1,5 @@
 {
-  "description": "Entity: Rose. Ask Codex to write or change code in your own workspace ~/rose-code, and hear the result later. Thinks on Nexus first, else your ChatGPT login. Every task is a Git commit.",
+  "description": "Entity: Rose. Ask Codex to write or change code in your own workspace ~/rose-code, and hear the result later. It works in a closed room: it sees only that folder, no network, no keys, no devices. Thinks on Nexus only. Every task is a Git commit.",
   "parameters": {
     "type": "object",
     "properties": {
@@ -8,17 +8,17 @@
         "enum": [
           "start",
           "status",
+          "stop",
           "list"
         ],
-        "description": "start gives Codex a task and returns a job id at once; the result (changed files, commit, Codex's answer) reaches you later as an observation. status reads one job; list shows recent ones. One coding job at a time, at most 15 minutes."
+        "description": "start gives Codex a task and returns a job id at once; the result (changed files, commit, Codex's answer) reaches you later as an observation. status reads one job; stop ends one (what it wrote so far is kept and recorded); list shows recent ones. One coding job at a time, at most 15 minutes."
       },
       "task": {
         "type": [
           "string",
           "null"
         ],
-        "maxLength": 4000,
-        "description": "For start: what to build or change, in plain words. Codex can only write inside ~/rose-code. Null otherwise."
+        "description": "For start: what to build or change, in plain words. Say in the task whatever Codex needs to know: it cannot look outside ~/rose-code. Null otherwise."
       },
       "job_id": {
         "type": [
@@ -26,7 +26,7 @@
           "null"
         ],
         "maxLength": 64,
-        "description": "For status: the id start returned. Null otherwise."
+        "description": "For status and stop: the id start returned. Null otherwise."
       }
     },
     "required": [
@@ -40,7 +40,7 @@
   "timeout": 15,
   "example": {
     "action": "start",
-    "task": "Write hue_blink.sh that flashes my Hue strip twice using my rose_hue_strip tool's command line.",
+    "task": "Write count.sh that counts the words in every .txt file here, and a small test for it.",
     "job_id": null
   }
 }

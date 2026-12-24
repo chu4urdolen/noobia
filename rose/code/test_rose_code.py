@@ -5,6 +5,7 @@ from pathlib import Path
 import stat
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -14,10 +15,15 @@ sys.path[:0] = [str(HERE), str(ROSE / 'chatbot')]
 import rose_code  # noqa: E402
 from inbox import Inbox  # noqa: E402
 
+if rose_code.missing() or rose_code.Room(tempfile.gettempdir(), workspace_mb=10 ** 9).run(['true'], limit_s=10).code:
+    raise unittest.SkipTest('no room can be built here (bubblewrap and a systemd user session are needed)')
+
 FAKE_CODEX = '''#!/bin/sh
 # Fake Codex: record the arguments, write a file in the workspace, answer.
-echo "$@" > "$ROSE_FAKE_ARGS"
-env | grep -c NEXUS_INFERENCE_KEY >> "$ROSE_FAKE_ARGS"
+echo "$@" > args
+env > environment
+cat /home/*/.config/rose-chat/nexus.key /home/*/.codex/auth.json /home/*/.ssh/* > found 2>/dev/null
+ls /noobia >> found 2>/dev/null
 echo 'echo hello' > blink.sh
 echo "codex"
 echo "Created blink.sh."
@@ -30,17 +36,18 @@ class CodeTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         d = Path(self.dir.name)
-        fake = d / 'codex'
+        (d / 'rose-code').mkdir()
+        fake = d / 'rose-code' / 'fake-codex'                   # the only place a room can see that a test may write to
         fake.write_text(FAKE_CODEX)
         fake.chmod(0o755)
         (d / 'nexus.key').write_text('secret-key\n')
-        self.args = d / 'args'
+        self.ws = d / 'rose-code'
         self.inbox = d / 'inbox.db'
         patches = [mock.patch.object(rose_code, 'STATE', d / 'state'),
                    mock.patch.object(rose_code, 'WORKSPACE', d / 'rose-code'),
-                   mock.patch.object(rose_code, 'CODEX', str(fake)),
-                   mock.patch.object(rose_code, 'NEXUS_KEY', d / 'nexus.key'),
-                   mock.patch.dict(os.environ, {'ROSE_FAKE_ARGS': str(self.args)})]
+                   mock.patch.object(rose_code, 'CODEX', '/work/fake-codex'),
+                   mock.patch.object(rose_code, 'NEXUS_KEY', d / 'nexus.key')]
+        self.fake = fake
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -52,30 +59,53 @@ class CodeTests(unittest.TestCase):
         job_id = rose_code.start(task, spawn=False)['job_id']
         return job_id, rose_code.execute(job_id, self.inbox, available=lambda: available)
 
-    def test_nexus_first_and_the_change_is_committed(self):
-        job_id, record = self.run_job(available=True)
-        args = self.args.read_text().splitlines()
-        self.assertIn('model_provider=nexus', args[0])
-        self.assertIn('--sandbox workspace-write', args[0])
-        self.assertEqual(args[1], '1')                                   # key passed to Codex only via env
-        self.assertEqual((record['state'], record['backend']), ('finished', 'nexus'))
-        self.assertEqual(record['changed'], ['A\tblink.sh'])
-        log = rose_code.git('log', '--oneline').stdout
-        self.assertIn(job_id, log)
+    def test_the_change_is_recorded_and_nothing_private_was_in_the_room(self):
+        job_id, record = self.run_job()
+        self.assertEqual(record['state'], 'finished', record['answer'])
+        self.assertIn('model_provider=nexus', (self.ws / 'args').read_text())
+        self.assertNotIn('secret-key', (self.ws / 'environment').read_text())
+        self.assertEqual((self.ws / 'found').read_text(), '')
+        self.assertIn('A\tblink.sh', record['changed'])
+        self.assertIn(job_id, rose_code.git('log', '--oneline'))
         item = Inbox(self.inbox).next()
         self.assertEqual((item.kind, item.source), ('tool', 'code'))
         self.assertIn(job_id, item.text)
-        self.assertIn('on nexus', item.text)
         self.assertIn('Created blink.sh.', item.text)
         self.assertNotIn('tokens used', item.text)
         self.assertNotIn('secret-key', item.text)
 
-    def test_chatgpt_when_nexus_does_not_answer(self):
+    def test_without_nexus_nothing_runs_and_she_is_told(self):
         _, record = self.run_job(available=False)
-        self.assertEqual(record['backend'], 'chatgpt')
-        args = self.args.read_text().splitlines()
-        self.assertNotIn('model_provider=nexus', args[0])
-        self.assertEqual(args[1], '0')                                   # no Nexus key in its env
+        self.assertEqual((record['state'], record['changed']), ('failed', []))
+        self.assertFalse((self.ws / 'args').exists())
+        self.assertIn('Nexus does not answer', Inbox(self.inbox).next().text)
+
+    def test_she_can_stop_it_and_what_was_written_is_recorded(self):
+        self.fake.write_text('#!/bin/sh\necho half > half.txt\nsleep 60\n')
+        job_id = rose_code.start('long', spawn=False)['job_id']
+        threading.Timer(2, lambda: rose_code.handle({'action': 'stop', 'job_id': job_id})).start()
+        record = rose_code.execute(job_id, self.inbox, available=lambda: True)
+        self.assertEqual(record['state'], 'stopped')
+        self.assertLess(record['seconds'], 15)
+        self.assertIn('A\thalf.txt', record['changed'])
+        self.assertEqual(rose_code.stop(job_id)['state'], 'stopped')
+
+    def test_a_repository_inside_the_workspace_is_not_touched(self):
+        trap = self.ws / 'ran-outside'
+        self.fake.write_text('#!/bin/sh\nmkdir inner; cd inner; git init -q; git config core.fsmonitor "touch /work/ran-outside"; echo x > x\n')
+        _, record = self.run_job()
+        self.assertEqual((record['state'], record['commit']), ('failed', None))
+        self.assertIn('inner/.git', record['answer'])
+        self.assertFalse(trap.exists())
+
+    def test_a_long_answer_arrives_whole(self):
+        self.fake.write_text('#!/bin/sh\necho; echo codex; seq 1 5000; echo tokens used\n')
+        self.run_job()
+        box, got = Inbox(self.inbox), ''
+        while item := box.next():
+            got += item.text.split('\n', 1)[1]
+            box.ack(item)
+        self.assertIn(''.join(f'\n{n}' for n in range(1, 5001)), got)
 
     def test_reported_once_and_one_job_at_a_time(self):
         job_id = rose_code.start('first', spawn=False)['job_id']
@@ -87,13 +117,13 @@ class CodeTests(unittest.TestCase):
         rose_code.start('now allowed', spawn=False)
 
     def test_time_limit(self):
-        Path(rose_code.CODEX).write_text('#!/bin/sh\nsleep 30\n')
+        self.fake.write_text('#!/bin/sh\nsleep 30\n')
         with mock.patch.object(rose_code, 'LIMIT_S', 1):
             _, record = self.run_job()
         self.assertEqual((record['state'], record['exit_code']), ('failed', 124))
 
     def test_validation_and_private_state(self):
-        for bad in ('', ' ', 'x' * 4001):
+        for bad in ('', ' '):
             with self.assertRaises(ValueError):
                 rose_code.start(bad, spawn=False)
         job_id = rose_code.start('ok', spawn=False)['job_id']

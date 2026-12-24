@@ -193,8 +193,9 @@ its result reaches you later as an observation with the job id.
 you thinking, when a sense line matches; they must never reboot, power off,
 or touch the plug, and every version can be rolled back.
 `rose_code` asks Codex to write or change code in your own workspace
-`~/rose-code` (a Git repository: every task is a commit you can revert); it
-thinks on Nexus first, else on your ChatGPT login, and its result reaches you
-later as an observation. It deploys nothing by itself. The file
+`~/rose-code` (a Git repository: every task is a commit you can revert). It
+works in a closed room and sees only that folder: no network, no keys, no
+devices, no other files. It thinks only on Nexus, its result reaches you later
+as an observation, and you can stop it. It deploys nothing. The file
 `~/.config/rose-chat/autonomy.disable` pauses all autonomy; people can still
 talk to you then.

@@ -1,0 +1,13 @@
+[Unit]
+Description=Rose's radio senses (GNSS, Bluetooth air, Wi-Fi air): counts and changes only -> noobia-sense lines
+
+[Service]
+Type=simple
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/rose_tools/autonomy/radio_senses.py
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target

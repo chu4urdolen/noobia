@@ -2,7 +2,7 @@
 """forge-say to Rose on Syra: what the other Noobs say to her arrives in her conversation.
 
 Each turn begins with the messages that came since the last one, whole and with the sender's name (rose/memory/handoff.py puts them there).
-A message does not start a turn by itself and is not spoken, so her pause, her rest and her hourly number hold. She answers, or looks at
+A message starts a turn by itself only while the letter bell is on, which she alone switches (letter_bell.py). She answers, or looks at
 earlier messages, with rose_forge_say.
 
 Nexus delivers, over SSH, one JSON object on stdin:
@@ -136,7 +136,14 @@ if __name__ == '__main__':
         request = json.loads(sys.stdin.buffer.read().decode('utf-8') or '{}')
         if not isinstance(request, dict) or sys.argv[1:] != ['put']:
             raise ValueError('usage: forge_inbox.py put, with one JSON object on stdin')
-        print(json.dumps(put(request), ensure_ascii=False))
+        receipt = put(request)
+        print(json.dumps(receipt, ensure_ascii=False), flush=True)
+        if receipt['new']:
+            try:
+                import letter_bell
+                letter_bell.start()
+            except Exception:
+                pass                    # the letter is safe; a broken bell must never make Nexus send it again
     except (ValueError, OSError, sqlite3.Error) as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False))
         sys.exit(1)

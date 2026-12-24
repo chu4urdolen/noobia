@@ -1,0 +1,30 @@
+{
+ "packet": "argus-boot-pack",
+ "files": [
+  {
+   "path": "argus/tools/argus_web_chat.py",
+   "sha256": "fb7903c43182bfc8dbd6a6fcfa37ea2a67ad1dfc3f36e24e7a149d5b86b464d0",
+   "mode": "0664"
+  },
+  {
+   "path": "argus/tests/test_argus_web_chat.py",
+   "sha256": "0f8549fb9a82bcc04dec7c77ebfc13511e99914e1c231e4a7644f1f4773f84d3",
+   "mode": "0664"
+  },
+  {
+   "path": "common/wakecheck/wakecheck.py",
+   "sha256": "0c7c5a3ee111b563a80a6e238d6bae002e5e12b5e94bf3a60ce3ae5941f735ec",
+   "mode": "0664"
+  },
+  {
+   "path": "common/wakecheck/test_wakecheck.py",
+   "sha256": "8399a01db4c7250efb6d082db7fd63777fde75a8e8da76eeb993ef8684352779",
+   "mode": "0664"
+  },
+  {
+   "path": "argus/install/PACKET-BOOT-PACK.md",
+   "sha256": "bb6ee93cfbb008114fb6edf843e8d4741d34c37129703d8a9c4b78d94cdf96cb",
+   "mode": "0664"
+  }
+ ]
+}

@@ -38,3 +38,10 @@ Tests: 19 in this folder, including Rose's prompt containing her memory.
 
 Still to do for R07: meaning search (embeddings), conversation history kept
 apart from notes, the private date-indexed `journal.sqlite3` for Argus, condensing a long Life so far. Earlier `JOURNAL.md` files remain archives.
+
+## Handoff (`handoff.py`, tool `rose_handoff`; packet R21, waits for Rose's yes)
+
+Argus's wish in Council #6. Her conversation lives in memory only, so after a restart it is gone. Every turn now begins with the time (and says
+so when the clock has not been checked against the network); the first turn of a waking also carries when she was last awake and her own note,
+whole. It stands in front of the message, not in the instructions, so the beginning of the prompt stays the same and Ada can reuse it.
+A note that cannot be read is reported as a fault and is never overwritten. Notes: `~/.local/state/rose-memory/handoff.json`, all kept.

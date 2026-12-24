@@ -9,7 +9,7 @@ import socket
 import socketserver
 import threading
 import time
-from core import BackendUnavailable, Conversation, settings, save_settings
+from core import BackendUnavailable, Conversation, settings, save_settings, handoff
 from inbox import Inbox, InboxFull, KINDS
 
 SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))) / 'rose-chat.sock'
@@ -332,6 +332,7 @@ def main():
     with Server(str(SOCKET), Handler) as server:
         SOCKET.chmod(0o600)
         server.app = App()
+        server.app.conversation.handoff = handoff      # only the real chat keeps when she was last awake
         def terminate(*_):
             server.app.mic = False
             server.app.close_microphone()

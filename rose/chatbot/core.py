@@ -220,9 +220,20 @@ def life_story():
         return ''
 
 
-def frame_input(text, source, kind='human', redelivered=False, item_id=None):
+def handoff(name, *arguments):
+    """rose/memory/handoff.py, or '' without it: the clock and her note must never stop her from answering."""
+    try:
+        memory_dir = str(ROOT / 'memory')
+        if memory_dir not in __import__('sys').path:
+            __import__('sys').path.append(memory_dir)
+        return getattr(__import__('handoff'), name)(*arguments) or ''
+    except Exception:
+        return ''
+
+
+def frame_input(text, source, kind='human', redelivered=False, item_id=None, heading=''):
     """Label what reaches the model, so observed text is never mistaken for a request."""
-    notes = []
+    notes = [heading] if heading else []
     if redelivered:
         notes.append('This input was interrupted by a restart and is delivered again. Tools may '
                      'already have acted on it: check the current state before repeating any physical action.')
@@ -244,6 +255,7 @@ class Conversation:
         self.turns = []
         self.turn_backends = []
         self.health = healthy
+        self.handoff = lambda *_: ''    # the server gives the real one; a test must never write when Rose was last awake
 
     def clear(self):
         self.turns.clear()
@@ -266,7 +278,8 @@ class Conversation:
         began = time.monotonic()
         self.emit({'type': 'input', 'source': source, 'text': text, 'kind': kind,
                    'item': item_id, 'redelivered': redelivered})
-        user_item = {'role': 'user', 'content': frame_input(text, source, kind, redelivered, item_id)}
+        user_item = {'role': 'user', 'content': frame_input(text, source, kind, redelivered, item_id,
+                                                             self.handoff('heading', not self.turns))}
         persona_path = Path(__file__).with_name('agent.md')
         persona = persona_path.read_text() if persona_path.exists() else 'You are Rose of Noobia.'
         memory = life_story()
@@ -351,6 +364,7 @@ class Conversation:
                 raise RuntimeError('API returned no reply')
             self.turns.append(turn)
             self.turn_backends.append(backend['name'])
+            self.handoff('turn_done')
             self.turns, self.turn_backends = self.turns[-8:], self.turn_backends[-8:]
             self.emit({'type': 'reply', 'text': answer, 'seconds': time.monotonic() - began,
                        'kind': kind, 'item': item_id, 'backend': backend['name'], 'model': backend['model']})

@@ -1,0 +1,12 @@
+[Unit]
+Description=Keeps the built-in Bluetooth adapter connected to the JBL, and to nothing else
+After=pipewire.service wireplumber.service
+
+[Service]
+ExecStart=/usr/bin/python3 -u /noobia/rose_tools/voice/jbl_link.py
+Restart=always
+RestartSec=10s
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

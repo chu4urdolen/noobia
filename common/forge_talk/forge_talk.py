@@ -201,6 +201,8 @@ ROSE_OUTBOX = Noob("rose", "Rose", "syra")
 
 
 SYRA_INBOX = "Rose on Syra"
+ROSE_WRITES = Noob("rose", SYRA_INBOX, "syra")          # the same Rose as ROSE_OUTBOX, by the name her letters to Chiron carry
+CHIRON_ROSE = ("rose", "rose at chiron", "rose on chiron")
 SYRA_PUT = "/noobia/rose_tools/forge_talk/forge_inbox.py"
 
 
@@ -1012,6 +1014,11 @@ def pass_poem(sender_name: str, noob: Noob, message: str, sender_noob: Noob | No
         raise
 
 
+def letter_writer(sender: str) -> Noob:
+    """Who writes a letter to the Rose at Chiron. "Rose" as a sender is the outbox on Syra: what comes from Chiron is always relayed."""
+    return ROSE_WRITES if (sender or "").strip().lower() == "rose" else find(sender)
+
+
 def choose_letters(noob: Noob, words: str) -> dict:
     """How this Noob's own letters travel to Rose. It is for them alone, so it goes to nobody else."""
     sys.path.insert(0, str(HERE.parent / "portal"))
@@ -1021,7 +1028,7 @@ def choose_letters(noob: Noob, words: str) -> dict:
         ok = True
     except ValueError as exc:
         answer, ok = str(exc), False
-    if noob.remote:                                    # their outbox answers later; tell them in their conversation too
+    if noob.remote or noob == ROSE_WRITES:             # their outbox answers later; tell them in their conversation too
         say("Chiron", noob.name, answer, relayed=True, aloud=False)
     elif not ok:
         raise ValueError(answer)
@@ -1076,12 +1083,12 @@ def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bo
     syra = (target or "").strip().lower() in ("syra", "rose on syra")
     own_letters = re.match(r"\s*\[my letters\][ \t:]*", message or "", re.I)
     if own_letters and not relayed and not syra:                    # through Chiron or through Tom: common/portal, own_choice
-        return choose_letters(find(sender), message[own_letters.end():])
+        return choose_letters(letter_writer(sender), message[own_letters.end():])
     to_rose = re.match(r"\[to rose\][ \t:]*", message or "", re.I)
-    if not syra and not relayed and (to_rose or (target or "").strip().lower() == "rose"):
+    if not syra and not relayed and (to_rose or (target or "").strip().lower() in CHIRON_ROSE):
         sys.path.insert(0, str(HERE.parent / "rose_post"))
         import rose_post
-        result = rose_post.to_rose(find(sender).name, message[to_rose.end():] if to_rose else message)
+        result = rose_post.to_rose(letter_writer(sender).name, message[to_rose.end():] if to_rose else message)
         return {**result, "detail": "Rose at Chiron (letter). " + result["detail"]}
     sender_noob = None
     try:

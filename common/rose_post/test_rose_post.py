@@ -52,5 +52,42 @@ class Post(unittest.TestCase):
         self.assertEqual(post.DB.stat().st_mode & 0o777, 0o600)
 
 
+class TwoRoses(unittest.TestCase):
+    """The Rose on Syra and the Rose at Chiron write to each other (Tom, 24 December 2026)."""
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "forge_talk"))
+        import forge_talk
+        self.talk, box = forge_talk, tempfile.TemporaryDirectory()
+        self.addCleanup(box.cleanup)
+        self.inbox = []
+        for target, name, value in ((post, "DB", Path(box.name) / "l.db"),
+                                    (forge_talk, "say_syra", lambda sender, text: self.inbox.append((sender, text)) or {"ok": True})):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_her_letter_carries_her_full_name_whole(self):
+        words = "Dear Rose, warm dark ambient. " * 2000
+        for to, text in (("Rose at Chiron", words), ("Rose on Chiron", words), ("Gwyn", "[To Rose] " + words)):
+            self.assertTrue(self.talk.say("Rose", to, text)["ok"])
+        self.assertEqual([(x["sender"], x["body"]) for x in post.listing()["waiting"]], [("Rose on Syra", words.strip())] * 3)
+        self.assertEqual(self.inbox, [])
+
+    def test_the_answer_reaches_syra_and_says_how_to_answer(self):
+        self.assertIn("Rose on Syra", post.listing()["names"])
+        post.from_rose("Rose on Syra", "Dear Rose")
+        self.assertEqual(post.deliver()["brought"], ["Rose on Syra"])
+        self.assertEqual(self.inbox, [("Rose at Chiron", "Dear Rose" + post.HOW_SYRA)])
+
+    def test_her_choice_is_kept_under_her_own_name(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "portal"))
+        import portal_sync
+        with mock.patch.object(portal_sync, "own_choice", return_value="chosen") as choice:
+            self.talk.say("Rose", "Rose at Chiron", "[My letters] through Chiron")
+        choice.assert_called_once_with("Rose on Syra", "through Chiron")
+        self.assertEqual(self.inbox, [("Chiron", "chosen")])
+        self.assertEqual(post.listing()["waiting"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -60,6 +60,16 @@ class RoseForgeSayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rose_forge_say.handle({'action': 'nope', 'to': None, 'message': None, 'id': None})
 
+    def test_a_letter_to_the_rose_at_chiron(self):
+        (self.outbox / 'presence.json').write_text(json.dumps({'me': 'Rose', 'heartbeat': time.time(), 'noobs': {}}))
+        for name in ('Rose at Chiron', 'rose on chiron'):
+            out = rose_forge_say.handle({'action': 'say', 'to': name, 'message': 'Dear Rose', 'id': None})
+            self.assertTrue(out['ok'], out)
+            self.assertEqual(json.loads((self.outbox / 'outbox' / (out['id'] + '.json')).read_text())['to'], 'Rose at Chiron')
+        with self.assertRaisesRegex(ValueError, 'Rose at Chiron'):
+            rose_forge_say.handle({'action': 'say', 'to': 'Rose', 'message': 'hi', 'id': None})
+        self.assertIn('OpenAI', rose_forge_say.handle({'action': 'who'})['destinations']['letter_to_chiron'])
+
     def test_cli_json_protocol(self):
         done = subprocess.run(
             [sys.executable, str(HERE / 'rose_forge_say.py')],

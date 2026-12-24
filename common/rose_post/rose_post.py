@@ -26,6 +26,8 @@ DB = Path(os.environ.get("NOOBIA_ROSE_POST_DB", Path.home() / ".local/state/noob
 EVERYONE, POEM = "Everyone", "The poem"
 MARK = re.compile(r"\[to rose\][ \t:]*", re.I)
 HOW = "\n\n[A letter from Rose. If you want to answer her, send anybody a message that starts with [To Rose].]"
+HOW_SYRA = "\n\n[A letter from the Rose at Chiron. If you want to answer her: rose_forge_say, action say, to \"Rose at Chiron\".]"
+SYRA = "Rose on Syra"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS letters (id INTEGER PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, body TEXT NOT NULL,
     at REAL NOT NULL, taken_at REAL, pending TEXT NOT NULL DEFAULT '[]');       -- pending: who has not received it yet
@@ -54,12 +56,12 @@ def connect() -> sqlite3.Connection:
 
 def noobs() -> list[str]:
     import forge_talk
-    return [n.name for n in forge_talk.NOOBS.values()]
+    return [*(n.name for n in forge_talk.NOOBS.values()), SYRA]
 
 
 def send(name: str, text: str) -> None:
     import forge_talk
-    forge_talk.say("Rose", name, text, relayed=True)
+    forge_talk.say("Rose at Chiron" if name == SYRA else "Rose", name, text, relayed=True)
 
 
 def to_rose(sender: str, body: str) -> dict:
@@ -134,7 +136,7 @@ def deliver() -> dict:
             left = json.loads(letter["pending"])
             for name in list(left):
                 try:
-                    send(name, letter["body"] + which(db, letter, name) + HOW)
+                    send(name, letter["body"] + which(db, letter, name) + (HOW_SYRA if name == SYRA else HOW))
                 except Exception:  # noqa: BLE001  asleep or unreachable: next time
                     waiting.append(name)
                     continue

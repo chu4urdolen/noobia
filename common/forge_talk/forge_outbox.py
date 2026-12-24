@@ -57,11 +57,11 @@ def presence(base: Path) -> dict | None:
 def say(to: str, message: str, mode: str = "say") -> dict:
     base = home_dir()
     key = (to or "").strip().lower() if mode == "say" else ""
-    letter = key == "rose"
+    letter = key in ("rose", "rose at chiron", "rose on chiron")
     if key in ("rose on syra", "syra"):
         name = "Rose on Syra"
     elif letter:
-        name = "Rose"
+        name = "Rose" if key == "rose" else "Rose at Chiron"         # on Syra "Rose" alone would be herself
     else:
         name = target_name(to) if mode == "say" else "*"
     if not name:
@@ -73,7 +73,7 @@ def say(to: str, message: str, mode: str = "say") -> dict:
     view = presence(base)
     note = ""
     if view:
-        if view.get("me") == name or (view.get("me") == "Rose" and name == "Rose on Syra"):
+        if (view.get("me") == name and not (letter and key != "rose")) or (view.get("me") == "Rose" and name == "Rose on Syra"):
             return {"ok": False, "error": "that is you: Forge talk sends to another Noob"}
         row = (view.get("noobs") or {}).get(name.lower()) if mode == "say" else None
         if row and not row.get("conversation_id"):

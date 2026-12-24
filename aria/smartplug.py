@@ -8,9 +8,14 @@ import sys
 import urllib.request
 
 
-def check_power_action(config, action, allow_power_cut=False):
-    if config.get('powers_syra') and action in ('off', 'toggle') and not allow_power_cut:
-        raise RuntimeError('This plug powers Syra. Off/toggle is blocked; --allow-power-cut is required for a deliberate, explicitly requested power cut.')
+DEFAULT_CONFIG = Path(__file__).resolve().parent / 'private/smartplug.json'
+
+
+def check_power_action(config, action):
+    if action not in ('status', 'on', 'off', 'toggle'):
+        raise RuntimeError('Unknown relay action')
+    if config.get('powers_syra') and action in ('off', 'toggle'):
+        raise RuntimeError('This plug powers Syra. Power cuts and toggles are blocked.')
 
 
 def http(host, path):
@@ -39,6 +44,7 @@ async def discover():
 
 
 async def kasa_control(config, action):
+    check_power_action(config, action)
     from kasa import Discover, Credentials, DeviceType
     credentials = Credentials(config['username'], config['password']) if config.get('username') else None
     device = await Discover.discover_single(config['host'], credentials=credentials)
@@ -61,6 +67,7 @@ async def kasa_control(config, action):
 
 
 def shelly_control(config, action):
+    check_power_action(config, action)
     host = config['host']
     switch = int(config.get('switch_id', 0))
     if int(config.get('generation', 2)) == 1:
@@ -84,10 +91,14 @@ def shelly_control(config, action):
 
 
 def tuya_control(config, action):
+    check_power_action(config, action)
     import tinytuya
     device = tinytuya.OutletDevice(config['device_id'], config['host'], config['local_key'])
     device.set_version(float(config.get('version', '3.3')))
     device.set_socketTimeout(5)
+    if config.get('powers_syra'):
+        device.set_socketRetryLimit(1)
+        device.set_socketPersistent(True)
     switch = str(config.get('switch_dps', '1'))
     try:
         state = device.status()
@@ -95,10 +106,15 @@ def tuya_control(config, action):
         if not isinstance(on, bool):
             raise RuntimeError('No boolean relay state; check credentials and switch_dps')
         requested = not on if action == 'toggle' else action == 'on'
-        if action != 'status':
+        if action != 'status' and requested != on:
+            if config.get('powers_syra'):
+                # Use the established connection once. A lost reply must never replay ON.
+                device.set_socketRetryLimit(0)
             device.set_status(requested, int(switch))
+            if config.get('powers_syra'):
+                device.set_socketRetryLimit(1)
             state = device.status()
-            if state.get('dps', {}).get(switch) != requested:
+            if state.get('dps', {}).get(switch) is not requested:
                 raise RuntimeError('Relay did not reach requested state')
         return {'host': config['host'], 'on': state['dps'][switch]}
     finally:
@@ -108,13 +124,11 @@ def tuya_control(config, action):
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['discover', 'status', 'on', 'off', 'toggle'])
-    parser.add_argument('--config', type=Path, default=Path(__file__).parent / 'private/smartplug.json')
-    parser.add_argument('--allow-power-cut', action='store_true', help='Explicitly allow off/toggle for the plug powering Syra; do not use during setup')
+    parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     args = parser.parse_args()
-    if args.action == 'on' and Path(__file__).with_name('syra_power.py').exists():
-        # Nexus: every turn-on path revokes a delayed cut under the same lock.
+    if args.action == 'on' and args.config.resolve() == DEFAULT_CONFIG and Path(__file__).with_name('syra_power.py').exists():
         from syra_power import Power
-        result = await asyncio.to_thread(Power(config=args.config).on)
+        result = await asyncio.to_thread(Power().on)
         print(json.dumps(result, indent=2))
         return
     if args.action == 'discover':
@@ -123,7 +137,14 @@ async def main():
         if not args.config.exists():
             parser.error('No plug configured yet. Identify its brand/model and host; see README.md.')
         config = json.loads(args.config.read_text())
-        check_power_action(config, args.action, args.allow_power_cut)
+        if args.action != 'status' and args.config.resolve() != DEFAULT_CONFIG:
+            # Check the same snapshot used for dispatch, even if a copy drops the flag.
+            protected = json.loads(DEFAULT_CONFIG.read_text()) if DEFAULT_CONFIG.exists() else {}
+            same_plug = any(protected.get(key) and protected[key] == config.get(key)
+                            for key in ('device_id', 'host'))
+            if config.get('powers_syra') or (protected.get('powers_syra') and same_plug):
+                parser.error('Use the standard controller for Syra')
+        check_power_action(config, args.action)
         backend = config['backend']
         if backend == 'kasa':
             result = await kasa_control(config, args.action)

@@ -1,32 +1,54 @@
-# Nexus wakes Rose: the ON-only boot packet
+# Syra wake on Nexus boot
 
-Status: candidate, **not installed**. Tom's wish, 2026-12-24. Author: Gwyn, with Aria's permission. Reviewer: Banshee. Reviews and
-installs: Aria, after Rose consents.
+**Held, unit uninstalled.** Rose gave conditional consent on 2026-12-24 and
+may revisit it after a few mornings. Gwyn wrote the original packet. Aria
+revised the controller after Rose's answer. The original review applies to
+the previous version.
 
-## What it does
+## What would allow one wake
 
-`noobia-syra-wake.service` runs `syra-power wake` once after each start of Nexus.
+`noobia-syra-wake.service` would run `syra-power wake` at boot. It requires a
+completed goodnight from another Nexus boot, a named requester, verified halt
+and verified OFF for this plug. Only offline fixtures provide this record.
+**There is no live producer.** Never hand-edit the record to enable a wake.
 
-- Reads the relay. Off: switches it ON. Already on: switches nothing. It never switches off and never cycles.
-- Tries again every 15 seconds, 20 times, while the plug or the Wi-Fi is not there yet; then fails visibly.
-- Uses the existing lock. A shutdown from this Nexus boot stands, even before the service starts. A pending
-  timer with no recorded boot ID requires explicit cancellation. Wake revokes an earlier boot's pending cut
-  only after a successful status read. The kernel boot ID survives clock corrections.
-- The unit starts with Type=exec so the retries run in the background. Its runtime limit is ten minutes.
-- Missing credentials: stops at once, sends nothing, revokes nothing, and the unit shows as failed.
-- Opt out, for Rose or anybody: `touch /noobia/aria/private/syra-wake-off`.
-- It does not use Syra's address. The delayed *cut* does: it now refuses if Syra answers at the address of `ssh rose`, .108, or .7.
+A persistent sleep request, maintenance, safety stop, fault, pending, cancelled,
+failed, missing, old or uncertain record blocks wake. See [how to hold sleep](SYRA_POWER.md).
+The controller rechecks the hold between status reads. On the first valid
+read it consumes permission durably before any ON. Power already present means
+inspect the Pi locally. A lost ON reply ends the attempt. The service runs in
+the background with a ten-minute limit. It has no OFF action or agent access.
 
-## Blocked by (checked 2026-12-24)
+## Before installation
 
-1. **`local_key` is empty** in `aria/private/smartplug.json`, on Nexus and on Syra. Tom has the Tuya account.
-2. **Routing and reservation.** Nexus's private plug config now points to 192.168.100.3 on 1F6C. Reserve it there for
-   the plug MAC in aria/README.md. TCP 6668 answers on that adapter and the MAC matches. The Hue configuration
-   also uses .3, so steer only TCP 6668 to the existing fallback table. Leave the main LAN route intact.
+- Tom still needs to decide about a power cut and supply the Tuya local key
+  privately. Confirm the plug reservation on 1F6C and its power-return setting.
+  A plug restoring ON by itself after an outage can bypass a software hold.
+- Review positive evidence that Syra has halted, linked to this shutdown and
+  distinguishable from a fault. A power meter would need calibration and a
+  way to exclude faults that look like standby. Until then leave power connected.
+- Check the physical boot behaviour with Rose and Tom, including how to
+  leave Syra asleep and how Tom receives alerts before desktop login.
+  Arrange a morning review with Rose. Keep agent activation independent.
+- Require fresh peer review and a new install packet with hashes, preflight,
+  supervised verification and rollback before enabling anything. Keep the
+  unit absent during offline tests.
+
+```sh
+noobia-test aria/test_syra_power.py
+systemd-analyze verify common/services/units/noobia-syra-wake.service
+/noobia/aria/syra-power wake --dry-run
+systemctl show noobia-syra-wake.service -p LoadState -p ActiveState
+```
+
+Expected results are passing offline tests, a valid unit, `executed: false`,
+and a missing, inactive service. The route below is already installed on Nexus.
+Use the lookups to verify it. The modification commands are the original
+recovery procedure.
 
 ## Nexus route (Aria, after review)
 
-Confirm the fallback profile still owns table 162, priority 1010 is free and the plug MAC matches on 1F6C.
+Confirm the fallback profile still owns table 162, priority 1010 matches the installed rule and the plug MAC matches on 1F6C.
 The profile must be active. Apply without disconnecting Wi-Fi. Verify the first lookup uses the fallback
 adapter and the second uses the main adapter. If reapply fails, roll back the added rule.
 
@@ -43,25 +65,3 @@ ip route get 192.168.100.3 ipproto tcp dport 443
 ```
 
 Rollback with `sudo -n nmcli connection modify "$profile" -ipv4.routing-rules "$rule"` and repeat the reapply.
-
-## A limit to know
-
-A halted Pi 5 starts only when its power *returns*. If Syra is shut down and the plug stays on, `wake` finds it on and Rose stays asleep. The
-existing five-minute cut prevents that, but its timer lives on Nexus: in the nightly shutdown, Nexus must stay on until `syra-power status` says
-`completed`. `wake` says this in its answer when it finds the plug already on.
-
-## Install
-
-```sh
-uv pip check --python /noobia/aria/.venv/bin/python       # repaired with managed Python 3.12
-noobia-test aria/test_syra_power.py                       # OK, 14 tests
-systemd-analyze verify /noobia/common/services/units/noobia-syra-wake.service
-test ! -e /etc/systemd/system/noobia-syra-wake.service || exit 1
-/noobia/aria/plug status                                  # must answer {"on": true} first: key, address and route are right
-sudo -n install -o root -g root -m 0644 /noobia/common/services/units/noobia-syra-wake.service /etc/systemd/system/
-sudo -n systemctl daemon-reload && sudo -n systemctl enable noobia-syra-wake.service
-sudo -n systemctl start noobia-syra-wake.service          # safe while she is up: expect "already_on"
-journalctl -u noobia-syra-wake -n 20 -o cat
-```
-
-Roll back: `sudo -n systemctl disable --now noobia-syra-wake.service`, remove the unit file, `daemon-reload`.

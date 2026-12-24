@@ -1,194 +1,265 @@
-"""Race/order checks using fake SSH, fake scheduler, and fake relay only."""
+"""Offline policy tests. No real network, SSH, notifications or hardware."""
+import asyncio
 import json
 from pathlib import Path
-from types import SimpleNamespace
+import sys
 import tempfile
 import unittest
-from unittest.mock import patch
-from syra_power import Power
+from unittest.mock import Mock, patch
+
+import smartplug
+import syra_power
+from syra_power import BOOT_ID, OPT_OUT, Power
+
+PREVIOUS = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 
 
 class PowerTests(unittest.TestCase):
     def setUp(self):
-        self.folder = tempfile.TemporaryDirectory()
-        self.directory = Path(self.folder.name)
-        (self.directory / 'smartplug.json').write_text(json.dumps(
-            {'backend': 'tuya', 'powers_syra': True, 'local_key': 'fake-test-only', 'device_id': 'fake'}))
-        self.now = 1000
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.directory = Path(folder.name)
+        self.config = dict(backend='tuya', powers_syra=True, local_key='fake-test-only',
+                           device_id='fake', host='test.invalid', version='3.5')
+        self.path = self.directory / 'smartplug.json'
+        self.path.write_text(json.dumps(self.config))
         self.events = []
-        self.power = Power(self.directory, clock=lambda: self.now,
-            command=lambda command: self.events.append(('command', command)),
-            relay=lambda config, action: self.events.append(('relay', action)) or {'on': action == 'on'},
-            sleep=lambda seconds: self.events.append(('sleep', seconds)))
+        self.power = Power(self.directory, clock=lambda: 1000,
+                           command=lambda cmd: self.events.append(cmd[0]),
+                           relay=self.relay, sleep=lambda seconds: self.events.append('sleep'))
+        self.goodnight = dict(status='completed', kind='goodnight', boot_id=PREVIOUS,
+                              by='Rose', halt_verified=True, off_verified=True, device_id='fake')
 
-    def tearDown(self):
-        self.folder.cleanup()
+    def relay(self, config, action):
+        self.events.append(action)
+        self.assertIn(action, ('status', 'on'))
+        return {'on': action == 'on'}
 
-    def test_shutdown_verifies_relay_then_ssh_then_exact_five_minute_timer(self):
-        state = self.power.shutdown()
-        self.assertEqual(self.events[0], ('relay', 'status'))
-        self.assertEqual(self.events[1][1][0], 'ssh')
-        self.assertEqual(self.events[1][1][-1], 'sudo -n /usr/bin/systemctl poweroff')
-        self.assertEqual(state['cut_at'], 1300)
-        self.assertIn('--on-active=300s', self.events[2][1])
+    def test_idle_legacy_and_incomplete_records_stay_quiet(self):
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        for status in ('pending', 'cancelled', 'failed', 'unverified', 'unknown', 'manual_on'):
+            self.power.write(dict(self.goodnight, status=status))
+            self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.power.write(dict(status='completed', boot_id=PREVIOUS))
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        for field in self.goodnight:
+            state = self.goodnight.copy()
+            del state[field]
+            self.assertFalse(self.power.eligible(state) and state.get('device_id') == 'fake')
+        self.assertEqual(self.events, [])
 
-    def test_on_revokes_pending_cut_before_relay_and_stale_worker_cannot_cut(self):
-        state = self.power.shutdown()
-        self.events.clear()
+    def test_maintenance_fault_safety_and_sleep_never_wake(self):
+        for kind in ('maintenance', 'fault', 'safety', 'sleep', 'unknown'):
+            self.power.write(dict(self.goodnight, kind=kind))
+            self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.assertEqual(self.events, [])
+
+    def test_corrupt_state_blocks_wake(self):
+        self.power.state_file.write_text('{')
+        with self.assertRaises(ValueError):
+            self.power.wake()
+        self.assertEqual(self.events, [])
+
+    def test_proof_requires_an_earlier_boot_and_real_booleans(self):
+        for change in (dict(boot_id=BOOT_ID), dict(boot_id='bad'), dict(by=' '),
+                       dict(halt_verified=1), dict(off_verified='true')):
+            self.power.write(dict(self.goodnight, **change))
+            self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.power.write(dict(self.goodnight, device_id='other'))
+        with self.assertRaises(RuntimeError):
+            self.power.wake()
+        self.assertEqual(self.events, [])
+
+    def test_persistent_hold_allows_emergency_stop_and_survives_it(self):
+        self.power.write(self.goodnight)
+        hold = self.power.asleep('Rose', 'quiet morning')
+        with patch('syra_power.BOOT_ID', PREVIOUS):
+            self.assertEqual(self.power.cancel(), hold)
+            result = self.power.shutdown('safety', 'Tom')
+            self.assertEqual(self.power.wake()['status'], 'skipped')
+            self.assertEqual(self.power.read(), dict(hold, last_shutdown=result))
+            self.assertEqual(result['by'], 'Tom')
+            self.assertEqual(result['kind'], 'safety')
+        self.assertEqual(self.events, ['ssh'])
         self.power.on()
-        self.assertEqual(self.power.read()['status'], 'cancelled')
-        self.assertEqual(self.events[-1], ('relay', 'on'))
-        self.now = 1400
-        self.assertEqual(self.power.cut(state['generation'])['status'], 'ignored')
-        self.assertNotIn(('relay', 'off'), self.events)
+        self.assertEqual(self.power.read()['status'], 'manual_on')
+        self.assertEqual(self.events, ['ssh', 'status', 'on'])
 
-    def test_repeated_shutdown_invalidates_first_timer(self):
-        first = self.power.shutdown()
-        second = self.power.shutdown()
-        self.now = 1400
-        self.assertNotEqual(first['generation'], second['generation'])
-        self.assertEqual(self.power.cut(first['generation'])['status'], 'ignored')
-        with patch('syra_power.subprocess.run', return_value=SimpleNamespace(returncode=1, stdout='')):
-            self.assertEqual(self.power.cut(second['generation'])['status'], 'completed')
-        self.assertEqual(self.events[-1], ('relay', 'off'))
-
-    def test_cannot_cut_early_or_cut_a_machine_back_online(self):
-        state = self.power.shutdown()
-        self.assertEqual(self.power.cut(state['generation'])['status'], 'ignored')
-        self.now = 1300
-        with patch('syra_power.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout='')):
-            self.assertEqual(self.power.cut(state['generation'])['status'], 'cancelled')
-        self.assertNotIn(('relay', 'off'), self.events)
-
-    def test_missing_key_prevents_ssh_shutdown(self):
-        (self.directory / 'smartplug.json').write_text(json.dumps(
-            {'backend': 'tuya', 'powers_syra': True, 'device_id': 'fake', 'local_key': ''}))
-        with self.assertRaisesRegex(RuntimeError, 'local key is missing'):
-            self.power.shutdown()
-        self.assertFalse(self.events)
-
-    def test_a_machine_answering_on_any_known_address_is_not_cut(self):
-        for answering in ('192.168.100.7', '192.168.100.108', '10.9.9.9'):
-            with self.subTest(answering):
-                state = self.power.shutdown()
-                self.now += 300
-                def run(command, **_):
-                    if command[0] == 'ssh':
-                        return SimpleNamespace(returncode=0, stdout='user rose\nhostname 10.9.9.9\n')
-                    return SimpleNamespace(returncode=0 if command[-1] == answering else 1)
-                with patch('syra_power.subprocess.run', side_effect=run):
-                    self.assertEqual(self.power.cut(state['generation'])['status'], 'cancelled')
-        self.assertNotIn(('relay', 'off'), self.events)
-
-    def test_wake_switches_on_only_when_off_and_never_off(self):
-        self.assertEqual(self.power.wake()['status'], 'switched_on')
-        self.assertEqual(self.events, [('relay', 'status'), ('relay', 'on')])
-        self.events.clear()
-        self.power.relay = lambda config, action: self.events.append(('relay', action)) or {'on': True}
-        self.assertEqual(self.power.wake()['status'], 'already_on')
-        self.assertEqual(self.events, [('relay', 'status')])
-
-    def test_wake_keeps_trying_while_the_plug_is_silent_then_says_so(self):
-        def relay(config, action):
-            self.events.append(('relay', action))
-            if len(self.events) < 5:
-                raise RuntimeError('no answer')
-            return {'on': False}
-        self.power.relay = relay
-        self.assertEqual(self.power.wake()['attempts'], 3)
-        self.power.relay = lambda config, action: (_ for _ in ()).throw(RuntimeError('no answer'))
-        with self.assertRaisesRegex(RuntimeError, r'in 2 attempts \(no answer\)'):
-            self.power.wake(attempts=2)
-
-    def test_wake_respects_the_opt_out(self):
-        (self.directory / 'syra-wake-off').touch()
+    def test_failed_emergency_stop_does_not_clear_hold(self):
+        self.power.asleep('Rose', 'quiet morning')
+        self.power.command = Mock(side_effect=TimeoutError)
+        with self.assertRaises(TimeoutError):
+            self.power.shutdown('safety', 'Tom')
+        self.assertEqual(self.power.read()['status'], 'asleep')
+        self.assertEqual(self.power.read()['last_shutdown']['status'], 'failed')
         self.assertEqual(self.power.wake()['status'], 'skipped')
-        self.assertFalse(self.events)
+        self.assertEqual(self.events, [])
 
-    def test_wake_without_credentials_stops_at_once_and_changes_nothing(self):
-        with patch('syra_power.BOOT_ID', 'previous'):
-            pending = self.power.shutdown()
-        self.events.clear()
-        self.now += 1
-        (self.directory / 'smartplug.json').write_text(json.dumps(
-            {'backend': 'tuya', 'powers_syra': True, 'device_id': 'fake', 'local_key': ''}))
-        with self.assertRaisesRegex(RuntimeError, 'local key is missing'):
-            self.power.wake()
-        (self.directory / 'smartplug.json').unlink()
-        with self.assertRaisesRegex(RuntimeError, 'missing or unreadable'):
-            self.power.wake()
-        self.assertFalse(self.events)
-        self.assertEqual(self.power.read(), pending)
+    def test_failed_manual_on_preserves_hold(self):
+        hold = self.power.asleep('Rose', 'quiet morning')
+        for response in (None, 1, False):
+            with patch.object(self.power, 'relay', return_value={'on': response}):
+                with self.assertRaises(RuntimeError):
+                    self.power.on()
+                self.assertEqual(self.power.read(), hold)
 
-    def test_wake_respects_shutdown_before_service_start_even_if_clock_advances(self):
-        pending = self.power.shutdown()
-        self.now += 10
-        self.events.clear()
+    def test_legacy_marker_survives_until_confirmed_on(self):
+        marker = self.directory / OPT_OUT
+        marker.touch()
+        self.power.write(self.goodnight)
         self.assertEqual(self.power.wake()['status'], 'skipped')
-        self.assertEqual(self.power.read(), pending)
-        del pending['boot_id']
-        self.power.write(pending)
-        self.assertEqual(self.power.wake()['status'], 'skipped')
-        self.assertFalse(self.events)
+        self.assertEqual(self.events, [])
+        with patch.object(self.power, 'relay', return_value={'on': True}) as relay:
+            self.power.on()
+            relay.assert_called_once_with(self.config, 'status')
+        self.assertFalse(marker.exists())
+
+    def test_cancel_revokes_goodnight(self):
+        self.power.write(self.goodnight)
         self.power.cancel()
-        self.assertEqual(self.power.wake()['status'], 'switched_on')
-
-    def test_wake_waits_for_status_before_revoking_and_reports_revocation_after_retry(self):
-        with patch('syra_power.BOOT_ID', 'previous'):
-            pending = self.power.shutdown()
-        with patch.object(self.power, 'relay', side_effect=RuntimeError('offline')):
-            with self.assertRaisesRegex(RuntimeError, 'offline'):
-                self.power.wake(attempts=1)
-        self.assertEqual(self.power.read(), pending)
-        with patch.object(self.power, 'relay', side_effect=[
-                {'on': False}, RuntimeError('lost reply'), {'on': True}]):
-            result = self.power.wake(attempts=2)
-        self.assertTrue(result['pending_shutdown_revoked'])
-        self.assertEqual(result['attempts'], 2)
-
-    def test_wake_revokes_an_old_cut_but_a_newer_shutdown_wins(self):
-        with patch('syra_power.BOOT_ID', 'previous'):
-            old = self.power.shutdown()
-        self.now += 10
-        self.assertTrue(self.power.wake()['pending_shutdown_revoked'])
-        self.now = old['cut_at'] + 1
-        self.assertEqual(self.power.cut(old['generation'])['status'], 'ignored')
-        self.power.relay = lambda config, action: (_ for _ in ()).throw(RuntimeError('no answer'))
-        def shutdown_meanwhile(_):
-            self.now += 1
-            self.power.relay = lambda config, action: self.events.append(('relay', action)) or {'on': True}
-            self.power.shutdown()
-        self.power.sleep = shutdown_meanwhile
         self.assertEqual(self.power.wake()['status'], 'skipped')
-        self.assertEqual(self.power.read()['status'], 'pending')
-        self.assertNotIn(('relay', 'on'), self.events[-3:])
+        self.assertEqual(self.events, [])
 
-    def test_concurrent_turn_on_and_timer_worker_cannot_reintroduce_a_cut(self):
-        import threading
-        state = self.power.shutdown()
-        self.now = 1400
-        entered = threading.Event()
-        release = threading.Event()
-        results = []
-        original = self.power.relay
-        def relay(config, action):
+    def test_old_worker_cannot_cut_even_long_after_deadline(self):
+        self.power.write(dict(status='pending', generation='old', cut_at=1))
+        self.assertEqual(self.power.cut('wrong')['status'], 'ignored')
+        self.assertEqual(self.power.cut('old')['status'], 'blocked')
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.assertEqual(self.events, [])
+
+    def test_explicit_shutdown_leaves_power_connected_and_unverified(self):
+        for kind in ('goodnight', 'sleep', 'maintenance', 'safety'):
+            self.events.clear()
+            self.power.relay = lambda cfg, action: self.events.append(action) or {'on': True}
+            state = self.power.shutdown(kind, 'Rose')
+            self.assertEqual(state['kind'], kind)
+            self.assertEqual(state['status'], 'unverified')
+            with patch('syra_power.BOOT_ID', PREVIOUS):
+                self.assertEqual(self.power.wake()['status'], 'skipped')
+            self.assertEqual(self.events, ['ssh'])
+
+    def test_missing_key_or_plug_does_not_block_ssh(self):
+        self.power.write(self.goodnight)
+        self.path.write_text(json.dumps(dict(self.config, local_key='')))
+        self.power.relay = Mock(side_effect=AssertionError('shutdown must never touch a plug'))
+        for kind in ('maintenance', 'safety'):
+            result = self.power.shutdown(kind, 'Tom')
+            self.assertEqual(result['relay'], 'unknown')
+            self.assertEqual(self.power.read()['status'], 'unverified')
+            self.assertEqual(self.power.wake()['status'], 'skipped')
+            self.path.unlink(missing_ok=True)
+        self.power.relay.assert_not_called()
+        self.assertEqual(self.events, ['ssh', 'ssh'])
+
+    def test_failed_ssh_leaves_no_wake_permission(self):
+        self.power.write(self.goodnight)
+        self.power.relay = Mock(return_value={'on': True})
+        self.power.command = Mock(side_effect=TimeoutError)
+        with self.assertRaises(TimeoutError):
+            self.power.shutdown('goodnight', 'Rose')
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.power.relay.assert_not_called()
+
+    def test_wake_consumes_verified_goodnight_exactly_once(self):
+        self.power.write(self.goodnight)
+        self.assertEqual(self.power.wake()['status'], 'switched_on')
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.assertEqual(self.events, ['status', 'on'])
+
+    def test_already_on_never_cycles_or_rearms(self):
+        self.power.write(self.goodnight)
+        self.power.relay = Mock(return_value={'on': True})
+        self.assertEqual(self.power.wake()['status'], 'already_on')
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.power.relay.assert_called_once_with(self.config, 'status')
+
+    def test_lost_on_reply_cannot_repeat_write(self):
+        self.power.write(self.goodnight)
+        def lost_reply(config, action):
+            self.events.append(action)
             if action == 'on':
-                entered.set()
-                self.assertTrue(release.wait(2))
-            return original(config, action)
-        self.power.relay = relay
-        on = threading.Thread(target=self.power.on)
-        on.start()
-        self.assertTrue(entered.wait(2))
-        worker = threading.Thread(target=lambda: results.append(self.power.cut(state['generation'])))
-        worker.start()
-        release.set()
-        on.join(2)
-        worker.join(2)
-        self.assertFalse(on.is_alive())
-        self.assertFalse(worker.is_alive())
-        self.assertEqual(results[0]['status'], 'ignored')
-        self.assertNotIn(('relay', 'off'), self.events)
+                self.assertFalse(self.power.eligible(self.power.read()))
+                raise TimeoutError
+            return {'on': False}
+        self.power.relay = lost_reply
+        with self.assertRaises(TimeoutError):
+            self.power.wake()
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.assertEqual(self.events, ['status', 'on'])
+
+    def test_only_status_can_retry(self):
+        self.power.write(self.goodnight)
+        self.power.relay = Mock(side_effect=[TimeoutError(), {'on': False}, {'on': True}])
+        self.assertEqual(self.power.wake()['attempts'], 2)
+        self.assertEqual([call.args[1] for call in self.power.relay.call_args_list], ['status', 'status', 'on'])
+
+    def test_exhausted_status_reads_block_future_boot(self):
+        self.power.write(self.goodnight)
+        self.power.relay = Mock(return_value={'on': None})
+        with self.assertRaises(RuntimeError):
+            self.power.wake(attempts=2)
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.assertEqual(self.power.relay.call_count, 2)
+
+    def test_hold_during_wifi_wait_wins(self):
+        self.power.write(self.goodnight)
+        self.power.relay = Mock(side_effect=TimeoutError)
+        self.power.sleep = lambda seconds: self.power.asleep('Rose', 'stay asleep')
+        self.assertEqual(self.power.wake()['status'], 'skipped')
+        self.power.relay.assert_called_once_with(self.config, 'status')
+
+    def test_routine_skip_is_quiet_but_uncertain_shutdown_reports_to_tom(self):
+        with patch.object(syra_power, 'Power', return_value=self.power), patch('sys.stdout'), \
+                patch.object(syra_power, 'tell_tom') as notice, patch('syra_power.os.uname') as uname:
+            uname.return_value.nodename = 'Nexus'
+            with patch.object(sys, 'argv', ['syra-power', 'wake']):
+                syra_power.main()
+            notice.assert_not_called()
+            self.power.asleep('Rose', 'quiet morning')
+            with patch.object(sys, 'argv', ['syra-power', 'shutdown', '--kind', 'safety', '--by', 'Tom']):
+                syra_power.main()
+            notice.assert_called_once_with(self.power.read()['last_shutdown']['reason'])
+            self.assertEqual(self.events, ['ssh'])
+
+    def test_generic_relay_refuses_off_toggle_unknown_before_network(self):
+        for action in ('off', 'toggle', 'unexpected'):
+            for fn in (smartplug.tuya_control, smartplug.shelly_control):
+                with self.assertRaises(RuntimeError):
+                    fn(self.config, action)
+            with self.assertRaises(RuntimeError):
+                asyncio.run(smartplug.kasa_control(self.config, action))
+        smartplug.check_power_action({}, 'off')
+
+    def test_other_plug_can_turn_on_but_relabelled_copy_is_refused(self):
+        other = self.directory / 'other.json'
+        with patch.object(smartplug, 'DEFAULT_CONFIG', self.path), patch('sys.stderr'), \
+                patch('sys.stdout'), patch.object(smartplug, 'tuya_control', return_value={'on': True}) as relay, \
+                patch.object(sys, 'argv', ['plug', 'on', '--config', str(other)]):
+            other.write_text(json.dumps(dict(self.config, powers_syra=False)))
+            with self.assertRaises(SystemExit):
+                asyncio.run(smartplug.main())
+            relay.assert_not_called()
+            distinct = dict(self.config, device_id='other', host='other.invalid', powers_syra=False)
+            other.write_text(json.dumps(distinct))
+            asyncio.run(smartplug.main())
+            relay.assert_called_once_with(distinct, 'on')
+
+    def test_legacy_override_cannot_force_cut(self):
+        with patch.object(sys, 'argv', ['plug', 'off', '--allow-power-cut']), patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
+                asyncio.run(smartplug.main())
+
+    def test_tuya_uses_one_send_with_retries_disabled(self):
+        library = Mock()
+        device = library.OutletDevice.return_value
+        device.status.side_effect = [{'dps': {'1': False}}, {'dps': {'1': True}}]
+        def check(value, switch):
+            self.assertIs(value, True)
+            device.set_socketRetryLimit.assert_called_with(0)
+        device.set_status.side_effect = check
+        with patch.dict(sys.modules, tinytuya=library):
+            self.assertTrue(smartplug.tuya_control(self.config, 'on')['on'])
+        device.set_status.assert_called_once_with(True, 1)
 
 
 if __name__ == '__main__':

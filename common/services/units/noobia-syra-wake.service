@@ -1,5 +1,5 @@
 [Unit]
-Description=Wake Rose: make sure the plug that powers Syra is on after Nexus starts (only ever ON; opt out: touch /noobia/aria/private/syra-wake-off)
+Description=Syra power after verified goodnight (ON only, syra-power asleep to hold)
 After=network.target
 
 [Service]

@@ -236,8 +236,8 @@ Noob confirmed both the direct light test and the subsequent spoken animation.
 The same controller files are also installed under `/noobia/aria` on Syra,
 with their own ARM64 environment and Rose's existing private Hue configuration.
 
-Noob paired a T34/Tuya plug to the 1F6C network. It is now identified at
-`192.168.100.4`, protocol 3.5, device ID `bf521c4b0f2c6228442a9p`.
+Noob paired a T34/Tuya plug to the 1F6C network. Nexus reaches it at
+`192.168.100.3` using protocol 3.5.
 This was verified through its UDP identity broadcast and TCP port 6668.
 The Bluetooth address seen earlier ends in `77`; the plug's Wi-Fi MAC is
 `20:f1:b2:3c:44:76`, consistent with the same module, though Bluetooth control
@@ -245,31 +245,19 @@ has not been attempted. **The local encryption key is still missing**, so
 authenticated status and relay operations cannot run yet. Its ID and version
 are saved in private configuration on Nexus and Syra, with an empty local key.
 
-**The plug powers Syra. Noob explicitly instructed us not to shut her down.**
-Configuration sets `powers_syra: true`; off and toggle commands are rejected
-before any network operation unless `--allow-power-cut` is explicitly supplied.
-That override is for a future deliberate power cut requested by Noob, never a
-setup or regression test. The protection logic passed entirely offline; no
-off/toggle relay command has been sent.
+**The plug powers Syra.** Nexus blocks OFF and toggle, including the former
+override. The Nexus controller routes deliberate ON through the shared sleep
+policy. The old timer is retired. A requested OS shutdown leaves mains connected.
+Automatic wake is held pending independent halt evidence and Tom's decision.
+The previously installed copy on Syra predates this policy.
 
 ```sh
-/noobia/aria/plug discover
-/noobia/aria/plug status
-/noobia/aria/plug on
-/noobia/aria/plug off
-/noobia/aria/plug toggle
+/noobia/aria/syra-power status
+/noobia/aria/syra-power asleep --by Rose --why 'Stay asleep until deliberately awakened'
 ```
 
-On Nexus, `start-plug` and `syra-start` revoke a pending delayed cut before ON.
-`stop-plug` and `syra-shutdown` use the graceful controller: verify Tuya access,
-send SSH poweroff, then schedule OFF after five minutes. `syra-power cancel`
-revokes it without a relay command. A shared file lock and generation checks
-prevent stale timers from cutting power after an ON request. No shutdown/cut
-has been executed during setup. See [SYRA_POWER.md](SYRA_POWER.md).
-Syra's original local plug helpers retain their protected off/toggle behavior;
-the delayed controller belongs on Nexus. The missing Tuya key blocks actual
-power operations before any SSH shutdown. Nothing runs automatically unless
-Noob explicitly requests the graceful shutdown command.
+See [Syra power](SYRA_POWER.md) for deliberate ON, the hold and OS shutdown.
+[The wake packet](WAKE-PACKET.md) records the route and remaining prerequisites.
 
 The controller requires an ignored `private/smartplug.json` file (mode 0600).
 Use the backend that matches the identified plug, not a guessed address.

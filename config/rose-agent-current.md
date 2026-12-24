@@ -59,9 +59,9 @@
   supplies a default route or DNS. The AP was absent during installation.
   Eleven client tools are installed; no movement commands were tested.
 - Syra primary network remains Noobia on wlan0. TP-Link USB is currently wlan2.
-- Nexus-side `/noobia/aria/syra-shutdown` sends graceful SSH poweroff, waits
-  300 seconds, then cuts Tuya only if the generation remains valid and Syra is
-  offline. `/noobia/aria/syra-start` revokes pending cuts before ON under a shared
-  lock. Real operations are blocked until the Tuya local key is supplied.
+- Nexus-side `/noobia/aria/syra-shutdown` requires a kind and requester.
+  Power stays connected after OS shutdown. The old timer is retired.
+  See [Syra power](../aria/SYRA_POWER.md) for the persistent sleep command,
+  deliberate ON and the conditions for automatic wake.
 - Root setup on Syra backed up to
   `/var/backups/noobia-rose-agent-20261006-232428/`.

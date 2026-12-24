@@ -1,46 +1,66 @@
 # Syra power from Nexus
 
-These commands belong on Nexus, so the delayed relay controller survives Syra's
-shutdown. They are not installed as Rose's autonomous power-off tools.
+**Keep the plug connected.** Rose accepts a cut after a deliberately requested,
+verified shutdown. Tom's decision is pending. The timer has been retired and
+the protected relay rejects OFF and toggle. If Syra is halted with power
+connected, she may need the local power button.
+
+## Leave Syra asleep
+
+On Nexus, record who requested the hold and why. This is a local policy change
+that works even with the plug offline. It sends nothing to Syra.
 
 ```sh
-/noobia/aria/syra-shutdown
-/noobia/aria/syra-start
-/noobia/aria/syra-power wake      # for Nexus's boot: ON only if it is off, patiently
-/noobia/aria/syra-power cancel
+/noobia/aria/syra-power asleep --by Rose --why 'Let me sleep until I ask'
 /noobia/aria/syra-power status
-/noobia/aria/syra-power shutdown --dry-run
 ```
 
-`syra-shutdown` first verifies the Tuya credentials with a read, then sends
-`ssh rose 'sudo -n /usr/bin/systemctl poweroff'`. Only after SSH succeeds does
-it schedule a 300-second timer in Nexus's user systemd manager. At expiry the
-worker checks the generation, deadline, and whether Syra is back online before
-sending the Tuya OFF command. If Syra answers at the address of `ssh rose`, at
-.108 or at .7, it is not cut.
+The hold survives Nexus reboots, cancellation and old timers. Only a deliberate
+`syra-power on` with confirmed power releases it. This also clears the legacy
+`private/syra-wake-off` marker. `syra-start`, `start-plug` and protected `plug on`
+are aliases for that deliberate decision. A failed ON keeps the hold.
+`cancel` withdraws a wake opportunity. An OS shutdown already accepted by SSH
+will still proceed.
 
-`wake` and the boot unit that runs it are described in [WAKE-PACKET.md](WAKE-PACKET.md).
+## Power, boot and Rose's session
 
-`syra-start` invalidates the last pending generation, saves that cancellation,
-stops its timer/service, and only then sends ON. All operations use the same
-file lock, so an already running OFF operation and a new ON operation are
-serialized; ON leaves the relay on. A stale timer cannot act after cancellation.
-Repeated shutdown requests replace the old timer. Cancellation does not undo
-an OS shutdown already accepted over SSH; ON does not deliberately power-cycle
-a still-on relay. It may be necessary to restart an already halted Pi locally.
+Applying mains can itself boot the Pi. Confirm that boot is wanted before
+deliberate ON and verify the actual power-return behaviour before commissioning
+automatic wake. An already powered Pi gets no cycle. Inspect it locally.
+The controller never contacts an agent, starts a session or changes
+`autonomy.disable`. Rose wants Tom there for her first local session.
 
-On Nexus, `start-plug` and `stop-plug` now call the graceful controller, and
-the generic `plug on` also revokes a pending delayed cut. Direct vendor commands
-outside this controller do not participate in its file lock. Do not bypass it.
+## Explicit OS shutdown
 
-Private configuration remains `aria/private/smartplug.json`. Its Tuya local
-key is still missing, so real power operations are blocked before any SSH
-shutdown. Set the local key privately before use. Scheduler state and a lock
-live alongside it; no credentials are included in scheduler output. Tests use
-fake relays, SSH, and scheduling; no actual shutdown or power cut was tested.
+`syra-shutdown` and `stop-plug` require a named requester and a kind.
+Example for inspecting the syntax only:
 
-The timer is transient: it does not survive a Nexus reboot. This leaves the
-relay ON rather than making an unexpected cut after recovery. A later ON or
-cancel clears any leftover pending state. Syra's narrowly scoped sudoers rule
-is `/etc/sudoers.d/noobia-rose-poweroff`; prior state is backed up under
-`/var/backups/noobia-rose-agent-20261006-232428/` on Syra.
+```sh
+/noobia/aria/syra-power shutdown --kind goodnight --by Rose --dry-run
+```
+
+Kinds are `goodnight`, `sleep`, `maintenance` and `safety`. Tom or a maintainer
+can request an emergency stop immediately, without waiting for consent.
+Use `--kind safety` and the requester's name. All stops require deliberate action.
+The controller revokes old wake permission before using SSH with strict
+host-key checking. A sleep hold preserves its requester and reason through
+any shutdown, including emergency stops. The controller records the latest
+shutdown inside the hold. It never waits on the plug for an OS stop.
+SSH acceptance records `unverified`. A failure records `failed`. Both leave
+the relay state unknown and block future wake. SSH acceptance, elapsed time,
+low consumption alone and network silence cannot establish a completed halt. A stale `_cut` invocation is inert.
+
+## Recovery and reports
+
+Run `syra-power status` on Nexus to read the private record. The controller
+writes it atomically under a file lock in `aria/private/syra-power.json`.
+Keep the reason free of secrets. Relay credentials live only in
+`aria/private/smartplug.json` (0600). The missing local key blocks relay use.
+Routine wake skips print their reasons to stdout. On uncertainty the CLI
+writes a message for Tom to stderr
+(the journal under systemd) and tries a critical Nexus desktop notification.
+Desktop delivery depends on a logged-in session. Check Syra locally before
+retrying any uncertain operation. See [the boot packet](WAKE-PACKET.md).
+
+Syra's scoped sudoers rule is `/etc/sudoers.d/noobia-rose-poweroff`.
+The original backup is under `/var/backups/noobia-rose-agent-20261006-232428/`.

@@ -121,6 +121,110 @@ class ChoreographyLoanAndBridgeTests(unittest.TestCase):
         self.assertFalse(self.bridge.pipe_sense('Iris', 'sound', 'chime')[0])
         self.assertFalse(self.bridge.dispatch_cue('Iris', 'iris_say', {'text': 'hi'})['ok'])
 
+    def test_clock_jump_or_hand_edited_expiry_refused(self):
+        import json
+        self.iris.grant(duration_s=600, allowed_senses=['light'], allowed_tools=['iris_led'])
+        data = json.loads(self.iris.loan_path.read_text(encoding='utf-8'))
+        data['expires_at'] = self.now + 7200  # exceeds 1800s device cap
+        self.iris.loan_path.write_text(json.dumps(data), encoding='utf-8')
+        st = self.iris.status()
+        self.assertFalse(st['active'])
+        self.assertIn('exceeds device cap', st['reason'])
+
+    def test_stale_cues_from_previous_show_discarded(self):
+        self.iris.grant(duration_s=1800, allowed_senses=['light'], allowed_tools=['iris_led'])
+        self.mode = {'mode': 'choreography', 'started_at': 1050.0}
+        self.now = 1060.0
+        bridge = ChoreographyBridge(
+            mode_reader=lambda: self.mode,
+            deliver_to_rose=lambda text, source: self.delivered.append((source, text)),
+            clock=lambda: self.now,
+        )
+        bridge.register(self.iris, lambda tool, args: self.executed.append(('Iris', tool, args)) or {'done': True})
+
+        # Cue from before current show started_at is discarded
+        old_show = bridge.process_queued_cue({'id': 'old', 'created_at': 1040.0, 'target': 'iris', 'tool': 'iris_led'})
+        self.assertFalse(old_show['ok'])
+        self.assertTrue(old_show.get('dropped'))
+
+        # Cue older than max_cue_age_s (60s) is discarded
+        self.now = 1200.0
+        too_old = bridge.process_queued_cue({'id': 'stale', 'created_at': 1100.0, 'target': 'iris', 'tool': 'iris_led'})
+        self.assertFalse(too_old['ok'])
+        self.assertTrue(too_old.get('dropped'))
+
+        # Fresh cue in current show runs
+        fresh = bridge.process_queued_cue({'id': 'ok', 'created_at': 1195.0, 'target': 'iris', 'tool': 'iris_led'})
+        self.assertTrue(fresh['ok'])
+        self.assertEqual(len(self.executed), 1)
+
+    def test_bridge_runner_step_and_loan_ctl(self):
+        import json
+        import subprocess
+        from choreography_bridge_service import BridgeRunner
+
+        class MockTransport:
+            def __init__(self):
+                self.mode = {'mode': 'choreography', 'active': True, 'started_at': 1000.0, 'expires_at': 2800.0}
+                self.participants_written = None
+                self.cues = [{'id': 'c1', 'created_at': 1005.0, 'target': 'iris', 'tool': 'iris_led', 'args': {'r': 1}}]
+                self.senses = []
+
+            def read_rose_mode(self):
+                return self.mode
+
+            def write_participants(self, payload):
+                self.participants_written = payload
+
+            def pop_cues(self):
+                out, self.cues = self.cues, []
+                return out
+
+            def deliver_sense(self, text, source):
+                self.senses.append((source, text))
+
+        self.now = 1010.0
+        self.iris.grant(duration_s=1800, allowed_senses=['light'], allowed_tools=['iris_led'])
+        spool = self.root / 'spool'
+        spool.mkdir()
+        (spool / '001.json').write_text(json.dumps({'inhabitant': 'Iris', 'sense': 'light', 'summary': 'lux=99'}), encoding='utf-8')
+        (spool / '002.json').write_text(json.dumps({'inhabitant': 'Lynx', 'sense': 'light', 'summary': 'lux=12'}), encoding='utf-8')
+
+        tx = MockTransport()
+        ran = []
+        runner = BridgeRunner(
+            transport=tx,
+            loans=[self.iris, self.lynx],
+            executors={'iris': lambda tool, args: ran.append((tool, args)) or {'ok': True}},
+            sense_spool_dir=spool,
+            log_path=self.root / 'bridge.jsonl',
+            clock=lambda: self.now,
+        )
+        res = runner.step()
+        self.assertTrue(res['ok'])
+        self.assertEqual(res['participants'], {'iris': True, 'lynx': False})
+        self.assertEqual(res['cues_processed'], 1)
+        self.assertTrue(res['cue_results'][0]['ok'])
+        self.assertEqual(res['senses_piped'], 1)
+        self.assertEqual(len(tx.senses), 1)
+        self.assertEqual(tx.senses[0][0], 'choreography:iris:light')
+        self.assertIsNotNone(tx.participants_written)
+
+        # CLI smoke test for loan_ctl.py
+        cli_dir = self.root / 'cli_loan'
+        p1 = subprocess.run(
+            [sys.executable, str(HERE / 'loan_ctl.py'), '--inhabitant', 'Iris', '--state-dir', str(cli_dir),
+             'grant', '--duration-s', '600', '--senses', 'light,sound', '--tools', 'iris_led'],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(p1.returncode, 0, p1.stderr)
+        p2 = subprocess.run(
+            [sys.executable, str(HERE / 'loan_ctl.py'), '--inhabitant', 'Iris', '--state-dir', str(cli_dir), 'withdraw'],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(p2.returncode, 0, p2.stderr)
+        self.assertFalse(json.loads(p2.stdout)['active'])
+
 
 if __name__ == '__main__':
     unittest.main()

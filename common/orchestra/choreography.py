@@ -192,6 +192,17 @@ class DeviceLoan:
                 'allowed_tools': [],
                 'local_stop': None,
             }
+        if expires_at - now > self.max_duration_s + 5:
+            return {
+                'inhabitant': self.inhabitant,
+                'active': False,
+                'reason': f'expires_at exceeds device cap ({self.max_duration_s}s)',
+                'chat_only': False,
+                'stillness_state': 'active',
+                'allowed_senses': [],
+                'allowed_tools': [],
+                'local_stop': None,
+            }
         return {
             'inhabitant': self.inhabitant,
             'active': True,

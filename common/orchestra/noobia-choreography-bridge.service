@@ -1,0 +1,13 @@
+[Unit]
+Description=Noobia opt-in choreography bridge between Nexus and Rose on Syra
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /noobia/common/orchestra/choreography_bridge_service.py
+Restart=on-failure
+RestartSec=10s
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

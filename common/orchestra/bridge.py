@@ -17,8 +17,11 @@ devices that have an active, unexpired DeviceLoan:
 from __future__ import annotations
 
 from typing import Callable
+import time
 
 from choreography import DeviceLoan
+
+MAX_CUE_AGE_S = 60.0
 
 
 class ChoreographyBridge:
@@ -28,11 +31,15 @@ class ChoreographyBridge:
         mode_reader: Callable[[], dict],
         deliver_to_rose: Callable[[str, str], None],
         executors: dict[str, Callable[[str, dict], dict]] | None = None,
+        clock: Callable[[], float] = time.time,
+        max_cue_age_s: float = MAX_CUE_AGE_S,
     ):
         self.mode_reader = mode_reader
         self.deliver_to_rose = deliver_to_rose
         self.loans: dict[str, DeviceLoan] = {}
         self.executors: dict[str, Callable[[str, dict], dict]] = dict(executors or {})
+        self.clock = clock
+        self.max_cue_age_s = float(max_cue_age_s)
 
     def register(self, loan: DeviceLoan, executor: Callable[[str, dict], dict] | None = None) -> None:
         key = loan.inhabitant.lower()
@@ -79,3 +86,23 @@ class ChoreographyBridge:
             return {'ok': False, 'error': f'no executor registered for {loan.inhabitant}'}
         result = executor(tool, args or {})
         return {'ok': True, 'inhabitant': loan.inhabitant, 'tool': tool, 'result': result}
+
+    def process_queued_cue(self, cue: dict) -> dict:
+        """Re-validate a queued cue from Syra against current mode, session start, age, and device loan."""
+        active, state = self.is_choreography_active()
+        if not active:
+            return {'ok': False, 'dropped': True, 'error': 'discarded: Rose is in normal mode'}
+        now = float(self.clock())
+        created_at = float(cue.get('created_at') or 0)
+        started_at = float(state.get('started_at') or 0)
+        if created_at < started_at:
+            return {'ok': False, 'dropped': True, 'error': 'discarded: cue predates current choreography session'}
+        age = now - created_at
+        if age > self.max_cue_age_s or age < -30.0:
+            return {'ok': False, 'dropped': True, 'error': f'discarded: cue age {age:.1f}s outside limit'}
+        target = str(cue.get('target') or '').strip()
+        tool = str(cue.get('tool') or '').strip()
+        args = cue.get('args') if isinstance(cue.get('args'), dict) else {}
+        if not target or not tool:
+            return {'ok': False, 'dropped': True, 'error': 'discarded: missing target or tool'}
+        return self.dispatch_cue(target, tool, args)

@@ -1,0 +1,57 @@
+{
+  "description": "Entity: Rose. Add, read, or tidy entries in your own private date-indexed journal on Syra. Private by default: nothing is shared unless you choose to share it. Actions: add (text, optional date), list (all entries or one date), days (counts per day), condense (join several entries of ONE day into a summary you write; originals stay in your archive, never lost), archived (read archived entries).",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "add",
+          "list",
+          "days",
+          "condense",
+          "archived"
+        ]
+      },
+      "text": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "For add: your journal entry. For condense: your summary replacing the joined entries. Null otherwise."
+      },
+      "date": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Optional YYYY-MM-DD date (defaults to today for add, or all days for list/archived). Null otherwise."
+      },
+      "ids": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "integer"
+        },
+        "description": "For condense: entry ids from list, all from one day. Null otherwise."
+      }
+    },
+    "required": [
+      "action",
+      "text",
+      "date",
+      "ids"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 10,
+  "example": {
+    "action": "list",
+    "text": null,
+    "date": null,
+    "ids": null
+  }
+}

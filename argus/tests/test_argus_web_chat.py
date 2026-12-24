@@ -36,7 +36,7 @@ class NewConversationTest(ChatFiles):
     def codex(self, *replies):
         replies = list(replies)
 
-        def run(session, message):
+        def run(session, message, limit_s=None):
             self.turns.append((session, message))
             reply = replies.pop(0)
             if isinstance(reply, Exception):
@@ -109,6 +109,38 @@ class NewConversationTest(ChatFiles):
                              (True, True, "My own handoff"))
             self.assertIsNone(chat.saved_session())
             self.assertEqual(len(self.turns), 1)                 # did not generate a competing handoff
+
+    def test_boot_pack_empty_handoff_is_failure_and_keeps_old(self):
+        with self.codex("Hello", "   \n  "):
+            chat.chat("Hello")
+            res = chat.boot_pack("boot-empty")
+            self.assertEqual((res["packed"], res["kept_old"]), (False, True))
+            self.assertIn("empty", res["problem"])
+            self.assertEqual(chat.saved_session(), OLD)
+
+    def test_boot_pack_ignores_stale_mid_session_handoff_and_names_it(self):
+        import os as _os
+        with self.codex("Hello", "Later turn", "# Fresh handoff\nIncludes later work."):
+            chat.chat("Hello")
+            chat.HANDOFFS.mkdir(parents=True, exist_ok=True)
+            mid = chat.HANDOFFS / "early.md"
+            mid.write_text("Early handoff\nBefore later turns.\n")
+            past = chat.LOG.stat().st_mtime - 7200
+            _os.utime(mid, (past, past))
+            chat.chat("Later")
+            res = chat.boot_pack("boot-mid")
+            self.assertEqual((res["packed"], res["title"]), (True, "Fresh handoff"))
+            self.assertIn(str(mid), self.turns[-1][1])
+
+    def test_long_handoff_is_kept_whole_without_truncation(self):
+        long_text = "Long title\n" + ("Detailed record line. " * 600)
+        self.assertGreater(len(long_text), 12000)
+        with self.codex("Hello", long_text):
+            chat.chat("Hello")
+            res = chat.boot_pack("boot-long")
+            self.assertTrue(res["packed"])
+            self.assertEqual(Path(res["path"]).read_text().strip(), long_text.strip())
+            self.assertEqual(chat.history(0)["items"][-1]["handoff"], long_text.strip())
 
     def test_failed_manual_handoff_warns_not_to_trust_stale_handoff_and_unchecked_clock(self):
         with self.codex("One", "First handoff\nDetails.", "Two", ValueError("offline"), "Three"):

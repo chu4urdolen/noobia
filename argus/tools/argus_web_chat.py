@@ -190,7 +190,7 @@ def new_conversation():
         if not session:
             return {"closed": False, "why": "the conversation is already new"}
         try:
-            handoff = run_turn(session, HANDOFF_REQUEST)[1].strip()[:8000]
+            handoff = run_turn(session, HANDOFF_REQUEST)[1].strip()
             problem = None
         except (OSError, ValueError) as exc:  # out of tokens or no answer: the button must still work
             handoff, problem = "", str(exc)
@@ -227,11 +227,12 @@ def _read_boot_state():
         return {}
 
 
-def boot_pack(boot_id=None):
+def boot_pack(boot_id=None, limit_s=240):
     """Once per boot_id (never on a service restart): pack the previous conversation and start fresh.
 
-    Never interrupts a running turn. If Argus already wrote a handoff this session, records it instead of
-    generating a competing one. If the handoff turn fails, keeps the old conversation intact and says so plainly.
+    Never interrupts a running turn. Uses an existing handoff written this session only if no turn came
+    more than 5 minutes after it; otherwise asks for a fresh one (naming the earlier file). Empty or
+    failed handoffs keep the old conversation intact and say so plainly. Never truncates handoffs.
     """
     bid = (boot_id or current_boot_id()).strip()
     if not bid:
@@ -250,27 +251,37 @@ def boot_pack(boot_id=None):
         if not session:
             _save_boot_state({"boot_id": bid, "at": time.time(), "status": "already_new"})
             return {"packed": False, "boot_id": bid, "why": "the conversation is already new"}
-        _, _, last_closed_at = last_log_info()
-        existing = [p for p in (sorted(HANDOFFS.glob("*.md")) if HANDOFFS.is_dir() else [])
-                    if p.stat().st_mtime > last_closed_at + 5]
-        if existing:
-            path = existing[-1]
-            handoff = path.read_text(encoding="utf-8").strip()[:8000]
-            first = handoff.splitlines()[0].strip("#*_ \t") if handoff else ""
-            title = first[:80] or path.stem
-            number = append_turn("", "", event="closed", title=title, handoff=handoff,
-                                 session_id=session, boot_id=bid, existing_handoff=str(path))
-            STATE.unlink()
-            OPEN.unlink(missing_ok=True)
-            _save_boot_state({"boot_id": bid, "at": time.time(), "status": "existing_handoff", "handoff": str(path)})
-            return {"packed": True, "existing_handoff": True, "n": number, "title": title,
-                    "path": str(path), "boot_id": bid}
+        last_turn_at, _, last_closed_at = last_log_info()
+        session_handoffs = [p for p in (sorted(HANDOFFS.glob("*.md")) if HANDOFFS.is_dir() else [])
+                            if p.stat().st_mtime > last_closed_at + 5]
+        fresh_existing = [p for p in session_handoffs
+                          if last_turn_at is None or p.stat().st_mtime >= last_turn_at - 300]
+        if fresh_existing:
+            path = fresh_existing[-1]
+            handoff = path.read_text(encoding="utf-8").strip()
+            if handoff:
+                first = handoff.splitlines()[0].strip("#*_ \t")
+                title = first[:80] or path.stem
+                number = append_turn("", "", event="closed", title=title, handoff=handoff,
+                                     session_id=session, boot_id=bid, existing_handoff=str(path))
+                STATE.unlink()
+                OPEN.unlink(missing_ok=True)
+                _save_boot_state({"boot_id": bid, "at": time.time(), "status": "existing_handoff", "handoff": str(path)})
+                return {"packed": True, "existing_handoff": True, "n": number, "title": title,
+                        "path": str(path), "boot_id": bid}
+        prompt = HANDOFF_REQUEST
+        if session_handoffs:
+            prompt += f"\nNote: you wrote an earlier handoff at {session_handoffs[-1]} before later turns in this session."
         try:
-            handoff = run_turn(session, HANDOFF_REQUEST)[1].strip()[:8000]
+            handoff = run_turn(session, prompt, limit_s=limit_s)[1].strip()
         except (OSError, ValueError) as exc:
             _save_boot_state({"boot_id": bid, "at": time.time(), "status": "failed", "problem": str(exc)})
             return {"packed": False, "kept_old": True, "boot_id": bid, "problem": str(exc)}
-        first = handoff.splitlines()[0].strip("#*_ \t") if handoff else ""
+        if not handoff:
+            problem = "Argus returned an empty handoff"
+            _save_boot_state({"boot_id": bid, "at": time.time(), "status": "failed", "problem": problem})
+            return {"packed": False, "kept_old": True, "boot_id": bid, "problem": problem}
+        first = handoff.splitlines()[0].strip("#*_ \t")
         title = first[:80] or "Conversation"
         HANDOFFS.mkdir(mode=0o700, exist_ok=True)
         path = HANDOFFS / f"{time.strftime('%Y-%m-%d-%H%M%S')}.md"
@@ -291,8 +302,9 @@ def writable():
             for arg in ("--add-dir", str(folder))]
 
 
-def run_turn(session, message):
+def run_turn(session, message, limit_s=None):
     """One Codex turn; returns the session id and Argus's reply."""
+    limit = TURN_LIMIT_S if limit_s is None else limit_s
     if session:
         command = [str(CODEX), "exec", "-s", "workspace-write", *writable(),
                    "resume", "--json", "--skip-git-repo-check",
@@ -303,7 +315,7 @@ def run_turn(session, message):
                    "-c", 'approval_policy="never"', "-C", str(NOOBIA / "argus"), "-"]
     try:
         run = subprocess.run(command, input=message, text=True, capture_output=True,
-                             timeout=TURN_LIMIT_S, check=False)
+                             timeout=limit, check=False)
     except subprocess.TimeoutExpired as exc:
         out = exc.stdout or ""
         if isinstance(out, bytes):  # TimeoutExpired keeps bytes even with text=True
@@ -415,9 +427,20 @@ def main():
         if sys.argv[1:] == ["--new"]:
             print(json.dumps(new_conversation(), ensure_ascii=False))
             return 0
-        if len(sys.argv) in (2, 3) and sys.argv[1] == "--boot-pack":
-            bid = sys.argv[2] if len(sys.argv) == 3 else None
-            print(json.dumps(boot_pack(bid), ensure_ascii=False))
+        if sys.argv[1:2] == ["--boot-pack"]:
+            rest = sys.argv[2:]
+            bid, limit_s = None, 240
+            i = 0
+            while i < len(rest):
+                if rest[i] == "--limit-s" and i + 1 < len(rest):
+                    limit_s = int(rest[i + 1])
+                    i += 2
+                elif bid is None and not rest[i].startswith("--"):
+                    bid = rest[i]
+                    i += 1
+                else:
+                    raise ValueError("unknown option")
+            print(json.dumps(boot_pack(bid, limit_s=limit_s), ensure_ascii=False))
             return 0
         if len(sys.argv) == 3 and sys.argv[1] == "--history":
             print(json.dumps(history(int(sys.argv[2])), ensure_ascii=False))

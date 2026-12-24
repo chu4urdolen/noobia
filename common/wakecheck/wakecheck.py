@@ -127,17 +127,23 @@ def ago(seconds: float) -> str:
 
 
 def pack_boot(key: str, boot_id: str) -> dict:
-    """Pack up Argus's previous conversation once per boot_id before the wake line lands."""
+    """Pack up Argus's previous conversation once per boot_id before the wake line lands.
+
+    Inner Codex limit (240 s) is strictly shorter than outer SSH timeout (300 s), so a slow turn
+    exits cleanly with kept_old=True before SSH can time out. If SSH itself fails, report status
+    unknown rather than claiming the old conversation was kept.
+    """
     if key != "argus":
         return {"packed": False}
-    argv = ft.ARGUS_SSH + ["python3", str(NOOBIA / "argus/tools/argus_web_chat.py"), "--boot-pack", boot_id]
+    argv = ft.ARGUS_SSH + ["python3", str(NOOBIA / "argus/tools/argus_web_chat.py"),
+                           "--boot-pack", boot_id, "--limit-s", "240"]
     run = ft._run(argv, timeout=300)
     if run.returncode or not run.stdout.strip():
-        return {"packed": False, "kept_old": True, "problem": (run.stderr.strip() or f"exit {run.returncode}")[-200:]}
+        return {"packed": False, "unknown": True, "problem": (run.stderr.strip() or f"exit {run.returncode}")[-200:]}
     try:
         return json.loads(run.stdout.strip())
     except ValueError:
-        return {"packed": False, "kept_old": True, "problem": "invalid JSON from argus_web_chat --boot-pack"}
+        return {"packed": False, "unknown": True, "problem": "invalid JSON from argus_web_chat --boot-pack"}
 
 
 def wake_line(found: dict, slept_s: float | None, told: str | None, power_cut: bool = False,
@@ -203,6 +209,19 @@ class WakeCheck:
             s.update(phase="confirming", next=now + CONFIRM_S)
             return
         first_result, was_bad = s["phase"] in ("starting", "confirming"), s["phase"] == "bad"
+        pack_note = ""
+        if first_result and NOOBS[key].get("write_sense", True) and NOOBS[key].get("boot_pack"):
+            try:
+                packed = self.pack(key, found["boot_id"])
+            except Exception as exc:
+                packed = {"packed": False, "unknown": True, "problem": type(exc).__name__}
+            if packed.get("busy"):
+                s["next"] = now + CONFIRM_S
+                return                      # Argus is still answering: retry at next check before writing wake line
+            if packed.get("kept_old") and packed.get("problem"):
+                pack_note = f"Boot conversation pack-up failed ({packed['problem'][:160]}); your previous conversation was kept."
+            elif packed.get("unknown") and packed.get("problem"):
+                pack_note = f"Boot conversation pack-up status unknown ({packed['problem'][:160]}); check web_chat_boot.json."
         s.update(problems=bad, checked_at=ft.now_iso())
         if bad:
             s.update(phase="bad", next=now + RECHECK_S)
@@ -218,14 +237,6 @@ class WakeCheck:
                 self.tell(name, f"{name} is well now; the problems from the wake check are gone.", first=s["told"])
         print(f"wake check {name}: {'; '.join(bad) or 'well'} (told: {s['told'] or '-'})", flush=True)
         if first_result and NOOBS[key].get("write_sense", True):
-            pack_note = ""
-            if NOOBS[key].get("boot_pack"):
-                try:
-                    packed = self.pack(key, found["boot_id"])
-                    if packed.get("kept_old") and packed.get("problem"):
-                        pack_note = f"Boot conversation pack-up failed ({packed['problem'][:160]}); your previous conversation was kept."
-                except Exception as exc:
-                    pack_note = f"Boot conversation pack-up failed ({type(exc).__name__}); your previous conversation was kept."
             boot_at = now - found["uptime_s"]
             slept = boot_at - s["slept_from"] if s.get("slept_from") else None
             self.write(key, wake_line(found, slept, s["told"], after_cut(name, s.get("slept_from")), pack_note))

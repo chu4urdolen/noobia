@@ -19,6 +19,6 @@ transcript_claude.py (current then legacy folder, #89).
 **State:** running; Gwyn is one of the four Forge panes.
 
 **Open work:** the 2026-11-20 privacy audit finding (#22) is still
-unresolved: ~10 public-repo commits carry the author "Rose
-<todor.v.dimitrov@gmail.com>" (real full name + personal mail), plus a
+unresolved: ~10 public-repo commits carry a real name and a personal
+mail address in the author line, plus a
 medium/low cluster of serials and MACs. Noob's call how to handle it.

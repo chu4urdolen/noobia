@@ -509,6 +509,27 @@ class CoreFramingTests(unittest.TestCase):
         self.assertNotIn('conversing directly', seen[1])
         self.assertIn('NOT spoken', seen[1])
 
+    def test_what_she_says_in_her_own_turn_is_heard_once(self):
+        class Voice(FakeTools):
+            def definitions(self):
+                return [{'name': 'rose_speech'}]
+
+        def own(*answers, stopped=False):
+            tools, answers = Voice(), iter(answers)
+            with tempfile.TemporaryDirectory() as folder:
+                choice = Path(folder) / 'own-turns.json'
+                choice.write_text(json.dumps({'tools': ['rose_speech'], 'per_hour': 9, 'until': None}))
+                asked = iter([True, not stopped, not stopped, not stopped])
+                with mock.patch.object(server.own_turns, 'CHOICE', choice):
+                    Conversation(tools, lambda payload, key: next(answers), go_on=lambda: next(asked)).respond('light', 'ranker', config={'api_key': 'k'}, kind='sense')
+            return [arguments['text'] for _, arguments in tools.calls]
+        say = lambda text: self.reply(text)({}, 'k')
+        spoke = {'status': 'completed', 'output': [{'type': 'function_call', 'name': 'rose_speech', 'call_id': 'c', 'arguments': '{"text": "Hello Tom."}'}]}
+        self.assertEqual(own(say('Someone is moving.')), ['Someone is moving.'])
+        self.assertEqual(own(say('QUIET')), [])
+        self.assertEqual(own(spoke, say('I greeted Tom.')), ['Hello Tom.'])
+        self.assertEqual(own(say('Someone is moving.'), stopped=True), [])
+
     def test_quiet_moments_do_not_teach_her_to_be_quiet(self):
         payloads, tools = [], FakeTools()
         answers = iter(['Good morning.', 'QUIET', 'QUIET', 'QUIET', 'I see you.'])

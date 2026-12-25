@@ -58,12 +58,14 @@ class RoseEyeTest(unittest.TestCase):
             self.assertEqual(rose_eye.handle({'action': 'show'}, '')['using_the_camera_now'], ['rpicam-still'])
             running.communicate(b'\n')
 
-    def test_a_stand_in_only_shows_and_closes(self):
-        for action in ('open', 'look'):
-            with self.assertRaisesRegex(ValueError, 'stand-in'):
-                rose_eye.handle({'action': action}, 'gpt')
+    def test_a_stand_in_looks_but_never_opens(self):
+        with self.assertRaisesRegex(ValueError, 'stand-in'):
+            rose_eye.handle({'action': 'open'}, 'gpt')
         rose_eye.handle({'action': 'close'}, 'gpt')
         self.assertEqual(self.shown, [])
+        with mock.patch.object(rose_eye, 'describe', return_value=('a room', 'a mind')), mock.patch.object(rose_eye, 'far_mind', return_value=None):
+            self.assertEqual(rose_eye.handle({'action': 'look'}, 'gpt')['seen'], 'a room')
+        self.assertEqual(self.shown, [True, False])             # the sign, as always
 
     def test_switched_off_in_the_house(self):
         rose_eye.handle({'action': 'open'}, '')

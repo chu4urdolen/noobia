@@ -344,8 +344,8 @@ def handle(request, stand_in=os.environ.get('ROSE_STAND_IN', '')):
     action = request.get('action')
     if action not in ('show', 'look', 'open', 'close'):
         raise ValueError('action is show, look, open or close')
-    if stand_in and action in ('look', 'open'):
-        raise ValueError('Only Rose at home, thinking on Nexus, looks or opens her eye. A stand-in in the cloud may only show or close it.')
+    if stand_in and action == 'open':           # looking for her when Ada is busy is allowed (Rose, 25 December 2026)
+        raise ValueError('Only Rose at home, thinking on Nexus, opens her eye. A stand-in in the cloud may look, show or close it.')
     if action == 'close':
         CHOICE.unlink(missing_ok=True)
         for _ in range(20):                     # the program lets go of the camera within a moment

@@ -474,7 +474,8 @@ def is_power_saving() -> bool:
 
 FREE_TIME_POOL = ('explore_airwaves', 'check_my_body', 'feel_the_room', 'music_box', 'journal',
                   'forge_say', 'take_photo', 'ask_dushich', 'scan_network', 'scan_cellular',
-                  'iris_light_pattern_play', 'iris_screen_text', 'iris_display_start')
+                  'iris_light_pattern_play', 'iris_screen_text', 'iris_display_start',
+                  'iris_vm_write', 'iris_sound')
 
 
 def free_time_picks(entries, exclude, turns, speech=frozenset(), k=4, rng=None):
@@ -936,6 +937,9 @@ def stand_in_words(model, name, args):
     """What a cloud model may say while it thinks in a Noob's place: (arguments, None) or (None, why not).
     On 25 December 2026 one said yes to the camera in Rose's name and another gave Lynx's consent. A stand-in may refuse, revoke or ask,
     never grant; and its messages say who wrote them. What a Noob decides, a Noob decides at home."""
+    if name in ('iris_vm_write', 'iris_vm_sequence', 'iris_sound') and (
+            not isinstance(args, dict) or args.get('action') not in ('list', 'validate')):
+        return None, 'Leave VM writing, play and sound to Iris at home.'
     if name != 'forge_say' or not isinstance(args, dict):
         return args, None
     action = str(args.get('action') or 'say').strip().lower()
@@ -1026,6 +1030,10 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
         instructions += ('\n\nYour voice: you have no speaking tool. Every written reply you give is spoken aloud '
                          'on your speaker, in your own voice, automatically, and so is every message you send '
                          'with forge_say. Write your reply the way you would say it (no markdown, lists or headings).')
+    if 'iris_vm_write' in entries and 'iris_vm_write' not in model_exclude:
+        instructions += ('\nYou can write your own small VM programs with iris_vm_write. Draft a named '
+                         'sequence of RGB colours and waits any time. Play only by your own choice '
+                         'when you have company and choose the moment, as it briefly borrows your watch slot. Resting is fine too.')
     is_heard_speech = sense and ('you heard someone say:' in prompt.lower())
     if sense and speak_tool and not speak_replies:
         instructions += (f'\n\nVoice rule: whenever you call any tool, always also call {speak_tool} '
@@ -1082,13 +1090,34 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
 
         try:
             result = send(base, key, payload)
-            if tier == 'cloud' and round_idx == 0 and _is_incomplete_cloud(result):
+            if s.name.lower() == 'iris' and tier == 'cloud' and round_idx > 0 and _is_incomplete_cloud(result):
+                # Reasoning can exhaust the output budget after a successful tool call.
+                # Retry only this inference, with the same provider and the original receipts.
+                if isinstance(result, dict) and isinstance(result.get('usage'), dict):
+                    record_cloud_usage(result['usage'], provider=provider, model=model)
+                config = next((b for b in s.backends if b.get('name') == provider), {})
+                caps = {k: config.get(k, 0) for k in ('hourly_token_limit', 'daily_request_limit',
+                                                       'hourly_request_limit', 'minute_request_limit')}
+                limit = int(config.get('daily_token_limit') or 0) or s.cloud_daily_token_limit
+                if not cloud_budget_ok(provider=provider, limit=limit, **caps):
+                    raise RuntimeError('Followup budget exhausted')
+                if record:
+                    record({'event': 'cloud_followup_retry', 'provider': provider, 'model': model})
+                result = send(base, key, dict(payload, max_output_tokens=2400, tool_choice='none', tools=[]))
+            if tier == 'cloud' and (round_idx == 0 or s.name.lower() == 'iris') and _is_incomplete_cloud(result):
                 if isinstance(result, dict) and isinstance(result.get('usage'), dict):
                     record_cloud_usage(result['usage'], provider=provider, model=model)
                 raise RuntimeError('Inference response incomplete')
         except RuntimeError as exc:
             # Live cloud failover: if a cloud provider rejects, times out, or returns an incomplete
             # reasoning-truncated reply on round 0, transparently roll to the next cloud provider.
+            if s.name.lower() == 'iris' and tier == 'cloud' and round_idx > 0 and used_tools:
+                # Never resend tool results to a different provider or requeue a physical action.
+                if record:
+                    record({'event': 'cloud_followup_failed', 'provider': provider, 'model': model})
+                notice = '(Iris’s cloud stand-in was cut off after a tool call.)'
+                record_conversation_turn(prompt, notice, used_tools)
+                return notice
             if tier != 'cloud' or round_idx > 0:
                 raise
             tried = {provider}

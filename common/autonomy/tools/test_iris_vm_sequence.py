@@ -17,6 +17,11 @@ import noob_vm_asm
 
 
 class IrisVmSequenceTest(unittest.TestCase):
+    def test_board_detail_prefix_does_not_hide_first_program(self):
+        names = iris_vm_sequence.parse_saved_list(
+            "OK value=3 detail=programs=prog_light_change_start.nvm,runtime_last.run,prog_demo.nvm")
+        self.assertEqual(names, ["prog_demo", "prog_light_change_start"])
+
     def _assemble_led_sequence(self) -> bytes:
         src = "\n".join([
             "MOVI r1, 0",
@@ -73,6 +78,15 @@ class IrisVmSequenceTest(unittest.TestCase):
         self.assertEqual(len(listed["refused"]), 1)
         self.assertEqual(listed["refused"][0]["name"], "prog_police_on_loudness_rise")
         self.assertIn("POLICE_SEQUENCE", listed["refused"][0]["reason"])
+
+    def test_firmware_snapshot_is_distinct_from_user_slot(self):
+        def read(path, **kwargs):
+            return path.encode()
+        with mock.patch.object(iris_vm_sequence, '_read_sd_path', read):
+            for name in ('runtime_last', 'prog_runtime_last'):
+                data, path = iris_vm_sequence.read_saved_program(name)
+                self.assertEqual(path, f'/programs/{name}.nvm')
+                self.assertEqual(data, path.encode())
 
     def test_read_saved_program_tries_prog_prefix_before_bare_name(self):
         safe_prog = self._assemble_led_sequence()

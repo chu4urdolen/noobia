@@ -1,0 +1,149 @@
+"""Model the broker, including the SD snapshot that changes on RUN."""
+import io
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import wave
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import iris_vm_write as v
+
+ORIGINAL = bytes.fromhex((Path(__file__).resolve().parents[3] / 'iris/programs' /
+                          ('vm_' + v.WATCH + '.hex')).read_text())
+STEPS = [[32,12,2,2000], [2,8,32,2000], [0,0,2,1500]]
+
+
+class Play(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.calls = []
+        self.saved = self.loaded = self.runtime = ORIGINAL
+        self.fail = None
+        self.state = 'WAITING'
+        for obj, attr, fn in [
+            (v.vm, 'broker_call', self.board),
+            (v.vm, '_read_sd_path', lambda *a, **k: self.runtime),
+            (v.vm, 'read_saved_program', lambda *a, **k: (self.saved, 'watch')),
+            (v.time, 'sleep', lambda t: None),
+        ]:
+            m = patch.object(obj, attr, fn)
+            m.start()
+            self.addCleanup(m.stop)
+
+    def board(self, cmd, timeout):
+        self.calls.append(cmd)
+        if self.fail == cmd:
+            return 'ERR disconnected'
+        if cmd == 'STATUS':
+            return f'OK state={self.state} pc=1 bytes={len(self.loaded)} regs=0'
+        if cmd == 'CALL SEQUENCE_STATUS':
+            return 'OK detail=running=0 repeat=0'
+        if cmd == 'CALL VM_LAST_STATUS':
+            return 'OK detail=stored=1 autorun=1 state=stored'
+        if cmd == 'STOP':
+            self.state = 'STOPPED'
+        elif cmd.startswith('LOAD '):
+            self.loaded = bytes.fromhex(cmd.split()[1])
+            self.state = 'READY'
+        elif cmd == 'RUN':
+            self.runtime = self.loaded
+            self.state = 'WAITING' if self.runtime == ORIGINAL else 'HALTED'
+        else:
+            self.assertEqual(cmd, 'CALL LED_RGB 0 0 0')
+        return 'OK'
+
+    def draft(self):
+        return v.handle(dict(action='draft', name='wall', steps=STEPS, repeats=2), self.root)
+
+    def test_silent_draft_and_round_trip(self):
+        draft = self.draft()
+        self.assertEqual(draft['ms'], 11000)
+        self.assertEqual(self.calls, [])
+        with patch.object(v.iris_sound, 'play') as sound:
+            result = v.handle(dict(action='play', name='wall'), self.root)
+            sound.assert_not_called()
+        self.assertIn('LOAD ' + draft['hex'], self.calls)
+        self.assertEqual(self.runtime, ORIGINAL)
+        self.assertIn('WAITING', result['watch'])
+        self.assertFalse((self.root/'pending').exists())
+
+    def test_tap_once_and_early_stop(self):
+        self.draft()
+        def stop(t):
+            if t == .25:
+                v.handle({'action':'stop'}, self.root)
+        def waiting(cmd, timeout):
+            result = self.board(cmd, timeout)
+            if cmd == 'RUN':
+                self.state = 'WAITING'
+            return result
+        with patch.object(v.iris_sound, 'play') as sound, patch.object(v.time, 'sleep', stop), \
+                patch.object(v.vm, 'broker_call', waiting):
+            result = v.handle(dict(action='play', name='wall', tap=True), self.root)
+            sound.assert_called_once_with('tap')
+        self.assertTrue(result['stopped_early'])
+        self.assertEqual(self.runtime, ORIGINAL)
+
+    def test_restore_after_load_error_or_light_failure(self):
+        self.fail = 'LOAD ' + self.draft()['hex']
+        for error in (self.fail, 'CALL LED_RGB 0 0 0'):
+            self.fail = error
+            with self.assertRaises(RuntimeError):
+                v.handle(dict(action='play', name='wall'), self.root)
+            self.assertEqual(self.runtime, ORIGINAL)
+            self.assertEqual(self.state, 'WAITING')
+
+    def test_refuse_before_borrow(self):
+        self.draft()
+        self.saved = b'changed'
+        with self.assertRaises(RuntimeError):
+            v.handle(dict(action='play', name='wall'), self.root)
+        self.assertNotIn('STOP', self.calls)
+
+    def test_usb_loss_then_one_recovery_and_no_replay(self):
+        self.draft()
+        self.fail = 'CALL LED_RGB 0 0 0'
+        def disconnect(cmd, timeout):
+            if cmd == 'STOP' and self.runtime != ORIGINAL:
+                return 'ERR offline'
+            return self.board(cmd, timeout)
+        with patch.object(v.vm, 'broker_call', disconnect), self.assertRaisesRegex(RuntimeError,'UNCERTAIN'):
+            v.handle(dict(action='play', name='wall'), self.root)
+        self.fail = None
+        self.assertEqual(self.state, 'HALTED')
+        self.assertTrue(v.handle({'action':'check'}, self.root)['recovered'])
+        v.handle({'action':'check'}, self.root)
+        self.assertEqual(self.calls.count('RUN'), 2)
+        self.assertEqual(self.state, 'WAITING')
+        self.assertEqual(self.runtime, ORIGINAL)
+
+    def test_foreign_vm_never_stopped(self):
+        (self.root/'pending').write_text('123')
+        self.runtime = b'new'
+        self.state = 'HALTED'
+        with self.assertRaises(RuntimeError):
+            v.handle({'action':'check'}, self.root)
+        self.assertNotIn('STOP', self.calls)
+
+    def test_limits(self):
+        for row in ([True,0,0,500], [65,0,0,250], [1,2,3,200], [1,2,3,5000]):
+            with self.assertRaises(ValueError):
+                v.assemble([row], 3)
+        with self.assertRaises(ValueError):
+            v.handle(dict(action='draft', name='x', steps=STEPS, tap=True), self.root)
+
+    def test_tap_level_and_delivery(self):
+        data = v.iris_sound.effect('tap')
+        with wave.open(io.BytesIO(data)) as w:
+            self.assertEqual(w.getnframes(), w.getframerate()//4)
+            self.assertLess(max(map(abs, struct.unpack('<6000h', w.readframes(6000)))), 3000)
+        with patch.dict(v.iris_sound.os.environ, IRIS_SAY_LOCK=str(self.root/'lock')), \
+                patch.object(v.iris_sound.subprocess, 'run') as player:
+            v.iris_sound.play('tap')
+            self.assertEqual(player.call_args.kwargs['input'], data)
+            self.assertEqual(player.call_count, 1)

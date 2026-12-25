@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Iris safe VM sequence runner: list her saved VM programs on SD (showing which ones are safe to run and why any are refused), validate and run a saved program by name (saved_name) or a Dushich-written VM sequence (job_id or hex_program) after keeping a backup of her original VM, or stop/restore the previous VM.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","status","validate","run","stop","restore"]},"saved_name":{"type":"string","description":"Name of one of Iris's saved VM programs on SD (from action='list', with or without 'prog_' prefix; for validate/run)."},"job_id":{"type":"string","description":"Finished Dushich kind=vm job_id containing a .hex program (for validate/run)."},"hex_program":{"type":"string","description":"Optional raw VM v1 hex bytecode instead of saved_name/job_id (for validate/run)."},"save_as":{"type":"string","description":"Optional name (a-zA-Z0-9_-, max 32 chars) to save this sequence on SD after loading."},"backup_name":{"type":"string","description":"Backup slot name for backup/restore (default: pre_seq_backup; existing backup is kept across multiple runs unless overwrite_backup=true)."},"overwrite_backup":{"type":"boolean","description":"Set true to replace an existing backup_name slot (default false: keeps the original backup)."}},"required":["action"],"additionalProperties":false},"timeout":45}
+# NOOBIA_TOOL: {"description":"Iris safe VM sequence runner: list her saved VM programs on SD (showing which ones are safe to run and why any are refused), status checks any pending draft return and restores its halted watch once, validate and run a saved program by name (saved_name) or a Dushich-written VM sequence (job_id or hex_program) after keeping a backup of her original VM, or stop/restore the previous VM.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","status","validate","run","stop","restore"]},"saved_name":{"type":"string","description":"Name of one of Iris's saved VM programs on SD (from action='list', with or without 'prog_' prefix; for validate/run)."},"job_id":{"type":"string","description":"Finished Dushich kind=vm job_id containing a .hex program (for validate/run)."},"hex_program":{"type":"string","description":"Optional raw VM v1 hex bytecode instead of saved_name/job_id (for validate/run)."},"save_as":{"type":"string","description":"Optional name (a-zA-Z0-9_-, max 32 chars) to save this sequence on SD after loading."},"backup_name":{"type":"string","description":"Backup slot name for backup/restore (default: pre_seq_backup; existing backup is kept across multiple runs unless overwrite_backup=true)."},"overwrite_backup":{"type":"boolean","description":"Set true to replace an existing backup_name slot (default false: keeps the original backup)."}},"required":["action"],"additionalProperties":false},"timeout":45}
 """Drop-in tool for Iris: list, validate, back up, run, stop, and restore saved or Dushich-built VM sequences."""
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -245,7 +246,7 @@ def parse_saved_list(reply: str) -> list[str]:
             f"your board is not answering just now (VM_LIST_SAVED: {text or 'empty reply'}); try again in a few seconds"
         )
     m = re.search(r"\bdetail=(.+)$", text)
-    raw = m.group(1).strip() if m else text[2:].strip()
+    raw = (m.group(1).strip() if m else text[2:].strip()).removeprefix("programs=")
     if not raw or raw in ("none", "(none)", "empty"):
         return []
     names = []
@@ -292,11 +293,11 @@ def _read_sd_path(sd_path: str, call_fn=broker_call, retry_delays: tuple[float, 
 
 def read_saved_program(saved_name: str, call_fn=broker_call,
                        retry_delays: tuple[float, ...] = TRANSIENT_DELAYS_S) -> tuple[bytes, str]:
-    """Read a saved program from SD via SD_READ, trying /programs/prog_<name>.nvm first, then /programs/<name>.nvm."""
+    """Read a saved program from SD via SD_READ, bare runtime_last is the firmware snapshot, distinct from prog_runtime_last."""
     clean = saved_name.strip().removesuffix(".nvm")
     if not SAVED_NAME_RE.match(clean):
         raise SequenceError(f"Invalid saved_name {saved_name!r} (expected up to 32 chars of a-z, A-Z, 0-9, _, -)")
-    candidates = [f"/programs/{clean}.nvm"] if clean.startswith("prog_") else [
+    candidates = [f"/programs/{clean}.nvm"] if clean.startswith("prog_") or clean == "runtime_last" else [
         f"/programs/prog_{clean}.nvm",
         f"/programs/{clean}.nvm",
     ]
@@ -486,7 +487,20 @@ def main() -> int:
         req = json.loads(raw) if raw.strip() else {}
         if not isinstance(req, dict):
             raise SequenceError("JSON object expected on stdin")
-        out = handle(req)
+        root = Path.home() / 'iris-noobia' / 'vm-drafts'
+        if req.get('action', 'status') == 'status' and (root/'pending').exists():
+            import iris_vm_write
+            out = iris_vm_write.handle({'action': 'check'})
+            out.update(handle(req))
+        elif req.get('action') in ('run', 'stop', 'restore'):
+            root.mkdir(mode=0o700, exist_ok=True)
+            with (root/'lock').open('a') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if (root/'pending').exists():
+                    raise SequenceError('Use iris_vm_write check to return your borrowed slot first')
+                out = handle(req)
+        else:
+            out = handle(req)
         print(json.dumps(out, ensure_ascii=False))
         return 0
     except Exception as exc:  # noqa: BLE001

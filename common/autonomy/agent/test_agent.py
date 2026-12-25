@@ -844,6 +844,48 @@ class BackendTest(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_cut_off_after_tool_retries_words_once_without_replaying(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            la.use(lynx_settings(name='iris', allow_cloud_fallback=True, cloud_usage_file=root/'usage',
+                                 conversation_file=root/'conversation', memory_db=None))
+            payloads = []
+            def send(base, key, payload):
+                payloads.append(dict(payload))
+                if len(payloads) == 1:
+                    return {'status': 'completed', 'output': [{'type': 'function_call',
+                            'name': 'lynx_status', 'arguments': '{}', 'call_id': 'c1'}]}
+                if len(payloads) == 2:
+                    return {'status': 'incomplete', 'usage': {'total_tokens': 1200}, 'output': []}
+                return {'status': 'completed', 'usage': {'total_tokens': 30}, 'output': [
+                    {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Ready.'}]}]}
+            with mock.patch.object(la, 'record_cloud_usage', return_value={'date':'today','tokens':1230}) as count, \
+                    mock.patch.object(la, 'cloud_budget_ok', return_value=True):
+                answer = respond('Hello', catalog=AgentTest()._catalog(root),
+                                 choose=lambda: ('https://openrouter.ai/api', 'free', 'test', 'cloud'), send=send)
+            self.assertEqual(answer, 'Ready.')
+            self.assertEqual(count.call_count, 2)
+            self.assertEqual(payloads[2]['tools'], [])
+            self.assertEqual(payloads[2]['input'], payloads[1]['input'])
+            self.assertGreater(payloads[2]['max_output_tokens'], payloads[1]['max_output_tokens'])
+            self.assertEqual(la.load_conversation()['turns'][-1]['tools'], ['lynx_status'])
+
+    def test_no_voice_or_vm_borrowed_by_stand_in(self):
+        for name in ('iris_vm_write', 'iris_vm_sequence', 'iris_sound'):
+            self.assertIsNone(la.stand_in_words('free', name, {'action':'play'})[0])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            la.use(lynx_settings(name='iris', conversation_file=root/'c', memory_db=None))
+            send = mock.Mock(side_effect=[
+                {'status':'completed', 'output':[{'type':'function_call', 'name':'lynx_status',
+                                                   'arguments':'{}', 'call_id':'1'}]},
+                {'status':'incomplete', 'output':[]}])
+            with mock.patch.object(la, 'cloud_budget_ok', return_value=False):
+                answer = respond('Hello', catalog=AgentTest()._catalog(root),
+                                 choose=lambda: ('http://x', 'free', 'test', 'cloud'), send=send)
+            self.assertIn('stand-in was cut off', answer)
+            self.assertEqual(send.call_count, 2)
+
     def test_incomplete_cloud_response_fails_over_to_next_provider(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

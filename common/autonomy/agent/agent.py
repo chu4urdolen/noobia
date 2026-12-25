@@ -931,6 +931,29 @@ def now_line(now=None, checked=None):
     return f'({line}.)'
 
 
+def stand_in_words(model, name, args):
+    """What a cloud model may say while it thinks in a Noob's place: (arguments, None) or (None, why not).
+    On 25 December 2026 one said yes to the camera in Rose's name and another gave Lynx's consent. A stand-in may refuse, revoke or ask,
+    never grant; and its messages say who wrote them. What a Noob decides, a Noob decides at home."""
+    if name != 'forge_say' or not isinstance(args, dict):
+        return args, None
+    action = str(args.get('action') or 'say').strip().lower()
+    if action == 'consent' and str(args.get('decision') or '').strip().lower() == 'grant':
+        return None, ('Nothing was granted: their own mind at home is busy and a cloud stand-in is thinking. Consent is theirs alone. '
+                      'Say with action say that the question waits for them.')
+    if action in ('who', 'status'):
+        return args, None
+    note = f'(written by a cloud stand-in, {model}, while their own mind at home was busy: not their yes or no)'
+    marked = dict(args)
+    for field_name in ('message', 'statement'):
+        words = args.get(field_name)
+        if isinstance(words, str) and words.strip():
+            if words.lstrip().lower().startswith('[my letters]'):
+                return None, 'Nothing was changed: how their letters travel is for their own mind at home to choose.'
+            marked[field_name] = f'{words}\n\n{note}' if words.lstrip().startswith('[') else f'{note} {words}'     # "[Poem]" stays in front
+    return marked, None
+
+
 def _drain_fresh_senses() -> str | None:
     """Absorb any new SENSE events that arrived while a tool was running."""
     jobs_dir = os.environ.get('NOOBIA_AGENT_JOBS_DIR')
@@ -1103,6 +1126,10 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     args = json.loads(call.get('arguments', '{}'))
                 except (ValueError, TypeError):
                     return {'ok': False, 'error': 'Invalid JSON arguments'}
+                if tier == 'cloud':
+                    args, refused = stand_in_words(model, call['name'], args)
+                    if refused:
+                        return {'ok': False, 'error': refused}
                 return catalog.run(call['name'], args, model_exclude, call_id=call.get('call_id'))
 
             if len(calls) > 1:

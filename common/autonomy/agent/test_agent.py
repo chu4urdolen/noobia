@@ -1040,5 +1040,44 @@ class NowLineTests(unittest.TestCase):
             self.assertNotIn('(NOW)', conv.read_text() if conv.exists() else '')
 
 
+class StandInTest(unittest.TestCase):
+    """25 December 2026: gpt-5.4-mini granted consent in Lynx's name while Ada was busy."""
+
+    def said(self, tier, **arguments):
+        got = []
+
+        class Tools(Catalog):
+            def run(self, name, args, *a, **k):
+                got.append(args)
+                return {'ok': True}
+
+        def send(base, key, payload):
+            if payload['input'][-1].get('type') == 'function_call_output':
+                got.append(payload['input'][-1]['output'])
+                return {'status': 'completed', 'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': 'Done.'}]}]}
+            return {'status': 'completed', 'output': [{'type': 'function_call', 'name': 'forge_say', 'call_id': 'c',
+                                                       'arguments': json.dumps(arguments)}]}
+        with tempfile.TemporaryDirectory() as td:
+            la.use(lynx_settings(conversation_file=Path(td) / 'conversation.json', cloud_usage_file=Path(td) / 'usage.json'))
+            respond('Gwyn: may it become private?', catalog=Tools(Path(td)), choose=lambda: ('http://x', 'mini', 'k', tier), send=send)
+        return got
+
+    def test_a_stand_in_cannot_grant_but_may_refuse(self):
+        grant = {'action': 'consent', 'decision': ' Grant', 'scope': 'x', 'statement': 'yes'}
+        refused = self.said('cloud', **grant)
+        self.assertEqual(len(refused), 1)                       # the tool never ran
+        self.assertIn('Nothing was granted', refused[0])
+        self.assertEqual(self.said('nexus', **grant)[0], grant)
+        no = self.said('cloud', **{**grant, 'decision': 'refuse'})[0]
+        self.assertTrue(no['statement'].startswith('(written by a cloud stand-in, mini,') and no['statement'].endswith(' yes'))
+
+    def test_its_messages_say_who_wrote_them(self):
+        self.assertIn('stand-in, mini', self.said('cloud', to='Gwyn', message='hello')[0]['message'])
+        self.assertEqual(self.said('nexus', to='Gwyn', message='hello')[0]['message'], 'hello')
+        self.assertTrue(self.said('cloud', to='Gwyn', message='[Poem] a line')[0]['message'].startswith('[Poem] a line\n\n(written'))
+        self.assertIn('Nothing was changed', self.said('cloud', to='Rose', message='[My letters] through Chiron')[0])
+        self.assertEqual(self.said('cloud', action='status', id='1')[0], {'action': 'status', 'id': '1'})
+
+
 if __name__ == '__main__':
     unittest.main()

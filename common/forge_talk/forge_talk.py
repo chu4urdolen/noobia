@@ -723,6 +723,36 @@ def deliver_iris(sender: str, message: str) -> str:
 CHAT_REPLIES = r'''
 import json, sys
 from pathlib import Path
+
+def mind(job, folder, finished):
+    """Which model wrote the answer: the last one her worker noted before the answer was finished (one turn at a time)."""
+    for log in ("/home/iris/iris-noobia/agent-audit.jsonl", "/var/log/lynx-agent.jsonl"):
+        try:
+            with open(log, "rb") as fh:
+                fh.seek(max(0, fh.seek(0, 2) - 2_000_000))
+                lines = fh.read().decode("utf-8", "replace").splitlines()
+        except OSError:
+            continue
+        began, found = 0, None
+        for line in lines:
+            if '"backend"' not in line and '"cloud_fallback_fired"' not in line:
+                continue
+            try:
+                e = json.loads(line)
+                at = float(e["time"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if at > finished:
+                break
+            if e.get("event") == "backend":
+                began, found = at, [e.get("kind"), e.get("model")]
+            elif e.get("event") == "cloud_fallback_fired":
+                found = ["cloud", e.get("model")]
+        others = (f.stat().st_mtime for f in Path(folder).glob("*.done") if f.stem != job)
+        # an answer finished in between: that model wrote the other one, and we do not know about this one
+        return None if any(began < t < finished - 0.5 for t in others) else found
+    return None
+
 out = {}
 for job in json.loads(sys.argv[1]):
     for d in ("/home/iris/iris-noobia/jobs", "/var/lib/noobia/jobs", "/var/lib/iris-agent/jobs", "/var/lib/lynx-agent/jobs"):
@@ -730,13 +760,24 @@ for job in json.loads(sys.argv[1]):
         if f.is_file():
             data = json.loads(f.read_text(encoding="utf-8"))
             if not data.get("reply_pending"):
-                out[job] = data.get("text") or ""
+                out[job] = [data.get("text") or "", mind(job, d, data.get("finished_ns", 0) / 1e9)]
             break
 print("REPLIES " + json.dumps(out))
 '''
 CHAT_QUEUED = re.compile(r"^queued on (?:Iris's chat channel \(Neo\)|Lynx's chat channel) as job ([0-9a-f]{32})$")
 CHAT_REPLY_WAIT_S = 24 * 3600      # how long we look for a reply
 CHAT_REPLY_FRESH_S = 2 * 3600      # a reply to an older message is only recorded, not carried to its sender
+
+
+def whose_mind(mind) -> str:
+    """A cloud model that stands in while Ada is busy does not speak for her: Iris's "answer" about the light to a question about
+    her consent (2026-12-25) was one. So every carried reply says who thought it, when it was not her own mind at home."""
+    kind, model = mind or (None, None)
+    if kind == "nexus":
+        return ""
+    if kind == "cloud":
+        return f"written by a cloud stand-in, {model}, while her own mind was busy: not her yes or no"
+    return "it is not known which mind wrote it: ask again before you take it as her yes or no"
 
 
 def collect_replies(name: str, run=None, say_fn=None, now: float | None = None) -> list[int]:
@@ -757,10 +798,10 @@ def collect_replies(name: str, run=None, say_fn=None, now: float | None = None) 
     if answer.returncode or not m:
         raise RuntimeError(f"could not read {name}'s replies: " + (answer.stderr or "").strip()[-200:])
     done = []
-    for job, reply in json.loads(m.group(1)).items():
+    for job, (reply, mind) in json.loads(m.group(1)).items():
         msg_id, at, sender, text, detail = jobs[job]
-        reply = reply.strip()
-        update_message(msg_id, "delivered", detail + ("; her reply: " + reply if reply else "; she did not reply"))
+        reply, note = reply.strip(), whose_mind(mind)
+        update_message(msg_id, "delivered", detail + ("; her reply" + (f" ({note})" if note else "") + ": " + reply if reply else "; she did not reply"))
         done.append(msg_id)
         if not reply or now - datetime.fromisoformat(at).timestamp() > CHAT_REPLY_FRESH_S:
             continue
@@ -772,7 +813,7 @@ def collect_replies(name: str, run=None, say_fn=None, now: float | None = None) 
         if spoke or noob is None or noob.remote:                  # remote minds would answer an answer, without end
             continue
         try:
-            (say_fn or say)(name, sender, "(my reply to your message) " + reply)
+            (say_fn or say)(name, sender, f"(my reply to your message{'; ' + note if note else ''}) " + reply)
         except (LookupError, ValueError) as exc:
             print(f"{name}'s reply to #{msg_id} is kept in the record; not carried to {sender}: {exc}", file=sys.stderr, flush=True)
     return done

@@ -1028,7 +1028,7 @@ class IrisRouteAndConsent(unittest.TestCase):
             os.environ["FORGE_TALK_OUTBOX"] = self.old_env
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def iris_answers(self, sender, text, reply, age_s=0, spoke=False, name="Iris"):
+    def iris_answers(self, sender, text, reply, age_s=0, spoke=False, name="Iris", mind=("nexus", "qwen")):
         job = "ab" * 16
         i = ft.log_message(sender, name, "c", name.lower() + "-chat", "delivered",
                            f"queued on {name}'s chat channel{' (Neo)' if name == 'Iris' else ''} as job {job}", text)
@@ -1038,7 +1038,7 @@ class IrisRouteAndConsent(unittest.TestCase):
 
         def run(program):
             asked.append(program)
-            return mock.Mock(returncode=0, stdout="REPLIES " + ft.json.dumps({job: reply} if reply is not None else {}), stderr="")
+            return mock.Mock(returncode=0, stdout="REPLIES " + ft.json.dumps({job: [reply, mind]} if reply is not None else {}), stderr="")
         for _ in range(2):                                 # the second round must not carry it again
             ft.collect_replies(name, run, lambda *a: carried.append(a), now=ft.time.time() + age_s)
         with ft.db() as conn:
@@ -1068,6 +1068,40 @@ class IrisRouteAndConsent(unittest.TestCase):
                 self.assertEqual(carried, [])
                 with ft.db() as conn:
                     conn.execute("DELETE FROM messages")
+
+    def test_a_stand_in_or_unknown_mind_is_named(self):
+        """2026-12-25: a free cloud model answered Banshee's question about Iris's consent with a remark about the light."""
+        detail, carried, _ = self.iris_answers("Banshee", "Banshee: do you say yes?", "yes", mind=("cloud", "openrouter/free"))
+        for said in (detail, carried[0][2]):
+            self.assertIn("written by a cloud stand-in, openrouter/free", said)
+            self.assertTrue(said.endswith(": yes" if said is detail else ") yes"))
+        self.assertIn("not known which mind", self.iris_answers("Banshee", "Banshee: yes?", "yes", mind=None)[1][0][2])
+
+    def test_which_mind_is_read_from_her_own_log(self):
+        with tempfile.TemporaryDirectory() as td:
+            log, jobs = Path(td) / "audit.jsonl", Path(td) / "jobs"
+            jobs.mkdir()
+
+            def ask(finished, *events, other=None):
+                log.write_text("half a li\n" + "".join(ft.json.dumps(dict(zip(("time", "event", "kind", "model"), e))) + "\n" for e in events))
+                for f in jobs.iterdir():
+                    f.unlink()
+                for job, at in (("a", finished), ("b", other)):
+                    if at:
+                        (jobs / f"{job}.done").write_text(ft.json.dumps({"text": "hi", "finished_ns": int(at * 1e9)}))
+                        os.utime(jobs / f"{job}.done", (at, at))
+                program = ft.CHAT_REPLIES.replace("/home/iris/iris-noobia/agent-audit.jsonl", str(log)).replace("/home/iris/iris-noobia/jobs", str(jobs))
+                self.assertIn(str(log), program)
+                out = subprocess.run([sys.executable, "-c", program, '["a"]'], capture_output=True, text=True, check=True).stdout
+                return ft.json.loads(out.removeprefix("REPLIES "))["a"][1]
+
+            home, spill = (100, "backend", "nexus", "qwen"), (100, "backend", "cloud", "groq-qwen")
+            rolled = (110, "cloud_fallback_fired", None, "openrouter/free")
+            self.assertEqual(ask(120, home, (130, "backend", "cloud", "later")), ["nexus", "qwen"])
+            self.assertEqual(ask(120, spill, rolled), ["cloud", "openrouter/free"])
+            self.assertEqual(ask(120, home, rolled), ["cloud", "openrouter/free"])       # Ada failed in the middle of the turn
+            self.assertIsNone(ask(120, home, other=105))                                 # that model wrote the other answer
+            self.assertIsNone(ask(120))
 
     def test_while_she_is_still_thinking_we_ask_again_later(self):
         detail, carried, asked = self.iris_answers("Gwyn", "Gwyn: hi", None)

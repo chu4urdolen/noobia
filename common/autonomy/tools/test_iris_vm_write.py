@@ -1,5 +1,7 @@
 """Model the broker, including the SD snapshot that changes on RUN."""
 import io
+from types import SimpleNamespace
+from unittest.mock import Mock
 from pathlib import Path
 import struct
 import sys
@@ -147,3 +149,62 @@ class Play(unittest.TestCase):
             v.iris_sound.play('tap')
             self.assertEqual(player.call_args.kwargs['input'], data)
             self.assertEqual(player.call_count, 1)
+
+    def helper(self):
+        code = v.assemble(STEPS, 2)[0]
+        self.job = dict(ok=True, status='done', noob='iris', kind='vm', job_id='012345abcdef',
+                        files=['air.hex','air.asm.txt','LOAD_PLAN.md'],
+                        code={'air.hex':code.hex(),'air.asm.txt':'; quiet','LOAD_PLAN.md':'stop and check'})
+        client = SimpleNamespace(resolve_config=lambda: ('iris', '', None),
+                                 submit_code_task=Mock(return_value={'ok':True, 'job_id':self.job['job_id']}),
+                                 get_job_status=Mock(return_value=self.job))
+        fake = patch.dict(sys.modules, dushich_client=client)
+        fake.start()
+        self.addCleanup(fake.stop)
+        return client
+
+    def test_duet_through_simulated_broker(self):
+        client = self.helper()
+        reply = v.handle(dict(action='ask', task='evening'), self.root)
+        client.submit_code_task.assert_called_once_with('evening', v.FORMAT, kind='vm')
+        req = dict(action='preview', job_id=reply['job_id'], name='duet')
+        preview = v.handle(req, self.root)
+        self.assertEqual(preview['steps'], STEPS*2)
+        self.assertEqual(preview['ms'], 11000)
+        self.assertIn('stop and check', preview['helper_notes'])
+        self.assertEqual(preview['calls'], ['130 LED_RGB'])
+        with self.assertRaises(FileExistsError):
+            v.handle(req, self.root)
+        self.assertEqual(self.calls, [])
+        self.job['code'].clear()
+        result = v.handle(dict(action='play', name='duet'), self.root)
+        self.assertIn('LOAD ' + preview['hex'], self.calls)
+        self.assertIn('WAITING', result['watch'])
+        self.assertEqual(self.runtime, ORIGINAL)
+
+    def test_reject_foreign_incomplete_or_unbounded(self):
+        self.helper()
+        req = dict(action='preview', job_id=self.job['job_id'], name='unsafe')
+        for change in (dict(noob='other'), dict(status='running'), dict(kind='tool'),
+                       dict(files=['a.hex','b.hex']), dict(code={})):
+            with patch.dict(self.job, change), self.assertRaises(ValueError):
+                v.handle(req, self.root)
+        code = v.assemble(STEPS, 1)[0]
+        for program in (code + b'\0', ORIGINAL, code[:18]+b'\x20\x06'+code[20:], code[:2]+b'Z'+code[3:]):
+            with patch.dict(self.job['code'], {'air.hex':program.hex()}), self.assertRaises(ValueError):
+                v.handle(req, self.root)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(v.handle({'action':'list'}, self.root)['names'], [])
+
+    def test_compare_never_loads_or_recovers(self):
+        (self.root/'pending').write_text('leave me')
+        self.loaded = self.runtime = v.assemble(STEPS, 2)[0]
+        self.state = 'HALTED'
+        def read(name, **kwargs):
+            return (self.loaded if name == 'runtime_last' else ORIGINAL, name)
+        with patch.object(v.vm, 'read_saved_program', read):
+            view = v.handle({'action':'compare'}, self.root)
+        self.assertEqual([row['bytes'] for row in view['saved']], [189,138,138])
+        self.assertIn('201', view['saved'][1]['refused'])
+        self.assertEqual(self.calls, ['STATUS'])
+        self.assertEqual((self.root/'pending').read_text(), 'leave me')

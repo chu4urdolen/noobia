@@ -123,6 +123,26 @@ class IrisVmSequenceTest(unittest.TestCase):
         with self.assertRaisesRegex(iris_vm_sequence.BoardUnavailableError, "USB drop"):
             iris_vm_sequence.handle({"action": "list"}, call_fn=dead_broker, retry_delays=(0.0, 0.0))
 
+    def test_restore_refused_before_stop_and_snapshot_confirmed(self):
+        replies = []
+        def broker(cmd):
+            replies.append(cmd)
+            return 'OK state=WAITING pc=1 bytes=1 regs=0' if cmd == 'STATUS' else 'OK'
+        with mock.patch.object(iris_vm_sequence, 'read_saved_program', return_value=(bytes.fromhex('2002c90000'), 'backup')):
+            with self.assertRaisesRegex(ValueError, 'POLICE_SEQUENCE'):
+                iris_vm_sequence.handle({'action':'restore'}, broker)
+        self.assertEqual(replies, [])
+        with mock.patch.object(iris_vm_sequence, 'read_saved_program', side_effect=[(b'\0','backup'), (b'other','runtime')]):
+            with self.assertRaisesRegex(RuntimeError, 'snapshot differs'):
+                iris_vm_sequence.handle({'action':'restore'}, broker)
+        self.assertEqual(replies, ['STOP','LOAD 00','RUN','STATUS'])
+
+    def test_bounded_led_run_directed_to_borrow_before_writes(self):
+        import iris_vm_write
+        code = iris_vm_write.assemble([[3,5,8,750]], 1)[0]
+        with self.assertRaisesRegex(ValueError, 'automatic return'):
+            iris_vm_sequence.handle(dict(action='run', hex_program=code.hex()), self.fail)
+
     def test_second_run_preserves_original_backup_until_overwrite(self):
         prog = self._assemble_led_sequence()
         saved_slots: set[str] = set()

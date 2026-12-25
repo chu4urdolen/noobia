@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Iris safe VM sequence runner: list her saved VM programs on SD (showing which ones are safe to run and why any are refused), status checks any pending draft return and restores its halted watch once, validate and run a saved program by name (saved_name) or a Dushich-written VM sequence (job_id or hex_program) after keeping a backup of her original VM, or stop/restore the previous VM.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","status","validate","run","stop","restore"]},"saved_name":{"type":"string","description":"Name of one of Iris's saved VM programs on SD (from action='list', with or without 'prog_' prefix; for validate/run)."},"job_id":{"type":"string","description":"Finished Dushich kind=vm job_id containing a .hex program (for validate/run)."},"hex_program":{"type":"string","description":"Optional raw VM v1 hex bytecode instead of saved_name/job_id (for validate/run)."},"save_as":{"type":"string","description":"Optional name (a-zA-Z0-9_-, max 32 chars) to save this sequence on SD after loading."},"backup_name":{"type":"string","description":"Backup slot name for backup/restore (default: pre_seq_backup; existing backup is kept across multiple runs unless overwrite_backup=true)."},"overwrite_backup":{"type":"boolean","description":"Set true to replace an existing backup_name slot (default false: keeps the original backup)."}},"required":["action"],"additionalProperties":false},"timeout":45}
+# NOOBIA_TOOL: {"description":"Inspect SD (list), VM status and validate bytes. Use iris_vm_write ask and preview for Dushich LED drafts, then its play for automatic return. Legacy run replaces the active VM and needs manual restore. Restore checks the backup against the same allowlist first. Status may recover a pending loan. For read-only comparison use iris_vm_write compare.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","status","validate","run","stop","restore"]},"saved_name":{"type":"string","description":"Name of one of Iris's saved VM programs on SD (from action='list', with or without 'prog_' prefix; for validate/run)."},"job_id":{"type":"string","description":"Dushich VM job, validate only"},"hex_program":{"type":"string","description":"Optional raw VM v1 hex bytecode instead of saved_name/job_id (for validate/run)."},"save_as":{"type":"string","description":"Optional name (a-zA-Z0-9_-, max 32 chars) to save this sequence on SD after loading."},"backup_name":{"type":"string","description":"Backup slot name for backup/restore (default: pre_seq_backup; existing backup is kept across multiple runs unless overwrite_backup=true)."},"overwrite_backup":{"type":"boolean","description":"Set true to replace an existing backup_name slot (default false: keeps the original backup)."}},"required":["action"],"additionalProperties":false},"timeout":45}
 """Drop-in tool for Iris: list, validate, back up, run, stop, and restore saved or Dushich-built VM sequences."""
 
 from __future__ import annotations
@@ -347,8 +347,10 @@ def _inspect_saved_programs(names: list[str], call_fn=broker_call,
     """Inspect each saved program so Iris sees which ones are runnable and why any are refused."""
     items: list[dict[str, Any]] = []
     for name in names:
+        detail = {"name": name}
         try:
             program, sd_path = read_saved_program(name, call_fn=call_fn, retry_delays=retry_delays)
+            detail.update(path=sd_path, bytes=len(program))
             natives = validate_vm_bytecode(program)
             items.append({
                 "name": name,
@@ -358,7 +360,7 @@ def _inspect_saved_programs(names: list[str], call_fn=broker_call,
                 "native_calls": [SAFE_VM_NATIVE_IDS[n] for n in natives],
             })
         except SequenceError as exc:
-            items.append({"name": name, "runnable": False, "reason": str(exc)})
+            items.append({**detail, "runnable": False, "reason": str(exc)})
     return items
 
 
@@ -412,6 +414,12 @@ def handle(req: dict[str, Any], call_fn=broker_call,
 
     if action == "run":
         program, natives, source = _load_and_validate(req, call_fn=call_fn, retry_delays=retry_delays)
+        if req.get('job_id'):
+            raise SequenceError('Use iris_vm_write preview with job_id and a fresh name first, then choose play separately')
+        if natives == [130] and program.endswith(bytes([0x20, 7, 130, 0, 3, 0, 0, 0, 0])):
+            import iris_vm_write
+            steps = iris_vm_write.decode(program)
+            raise SequenceError(f'Use iris_vm_write draft with steps={steps} then play by name for automatic return')
         save_as = req.get("save_as")
         if save_as is not None:
             save_as = str(save_as).strip()
@@ -462,14 +470,27 @@ def handle(req: dict[str, Any], call_fn=broker_call,
         return {"ok": True, "action": "stop", "stop": stop_reply, "led_off": led_reply}
 
     if action == "restore":
-        stop_reply = _call_with_retry("STOP", call_fn=call_fn, retry_delays=retry_delays)
-        load_reply = _call_with_retry(f"CALL_TEXT VM_LOAD_SAVED {backup_name}", call_fn=call_fn, retry_delays=retry_delays)
+        program, _ = read_saved_program(backup_name, call_fn=call_fn, retry_delays=retry_delays)
+        validate_vm_bytecode(program)
+        stop_reply = call_fn("STOP")
+        if not stop_reply.startswith("OK"):
+            raise RuntimeError(f"VM STOP failed: {stop_reply}")
+        load_reply = call_fn("LOAD " + program.hex())
         if not load_reply.startswith("OK"):
             raise RuntimeError(f"VM restore failed for '{backup_name}': {load_reply}")
-        run_reply = _call_with_retry("RUN", call_fn=call_fn, retry_delays=retry_delays)
+        run_reply = call_fn("RUN")
+        if not run_reply.startswith("OK"):
+            raise RuntimeError(f"VM RUN failed: {run_reply}")
         status_reply = _call_with_retry("STATUS", call_fn=call_fn, retry_delays=retry_delays)
+        if (f"bytes={len(program)} " not in status_reply or
+                not any(f"state={state} " in status_reply for state in ("WAITING", "RUNNING", "HALTED"))):
+            raise RuntimeError(f"Restore unconfirmed: {status_reply}")
+        runtime = read_saved_program("runtime_last", call_fn=call_fn, retry_delays=retry_delays)[0]
+        if runtime != program:
+            raise RuntimeError("Restore unconfirmed: startup snapshot differs")
         return {
             "ok": True,
+            "active": "state=HALTED " not in status_reply,
             "action": "restore",
             "backup_name": backup_name,
             "stop": stop_reply,

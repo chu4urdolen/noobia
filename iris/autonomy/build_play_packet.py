@@ -15,19 +15,19 @@ SOURCES = {
 }
 
 
-def main():
+def main(packet=PACKET, sources=SOURCES):
     files = []
-    for path, source in SOURCES.items():
+    for path, source in sources.items():
         data = (REPO / source).read_bytes()
         files.append({'path': str(path), 'sha256': hashlib.sha256(data).hexdigest(),
                       'mode': '0755' if path.parent == TOOLS else '0644'})
-    raw = (json.dumps({'packet': PACKET, 'files': files}, indent=2) + '\n').encode()
+    raw = (json.dumps({'packet': packet, 'files': files}, indent=2) + '\n').encode()
     digest = hashlib.sha256(raw).hexdigest()
-    stage = REPO / 'iris/private/play-staging' / f'{PACKET}-{digest[:12]}'
+    stage = REPO / 'iris/private/play-staging' / f'{packet}-{digest[:12]}'
     for entry in files:
         dest = stage / entry['path']
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes((REPO / SOURCES[Path(entry['path'])]).read_bytes())
+        dest.write_bytes((REPO / sources[Path(entry['path'])]).read_bytes())
         dest.chmod(int(entry['mode'], 8))
         if hashlib.sha256(dest.read_bytes()).hexdigest() != entry['sha256']:
             raise RuntimeError(f'Source changed: {dest}')

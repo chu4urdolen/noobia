@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Write your own small ESP32 LED program. draft saves your named steps and returns bytecode without touching the board. play borrows your watch slot once then verifies its return. stop ends a play early. check verifies the watch and recovers a halted loan once after a link loss. list shows your own drafts. Use iris_light_pattern_play for a simple blink without borrowing the slot.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["draft","list","play","stop","check"]},"name":{"type":"string","description":"Your short program name: letters, digits, _ or -"},"steps":{"type":"array","description":"Your draft: rows [red,green,blue,milliseconds], RGB 0..64, each wait 250..5000, total including repeats <=12000 ms.","items":{"type":"array","items":{"type":"integer"}}},"repeats":{"type":"integer","minimum":1,"maximum":3},"tap":{"type":"boolean","description":"Only on play: explicitly choose one quiet tap just before starting. Default silent."}},"required":["action"],"additionalProperties":false},"timeout":60}
+# NOOBIA_TOOL: {"description":"Iris: design LED VMs when you like. ask sends your idea to Dushich as a draft. preview a finished VM job_id under a new name (or preview a local name). Read hex, steps, calls, listing and plan. draft writes your own steps. None of these touch the board. compare reads SD and live status only. Only play by separate choice in company with an agreed watch, auto-return and verification. stop ends a loan, check may recover one. list shows drafts.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["draft","list","play","stop","check","ask","preview","compare"]},"name":{"type":"string","description":"Your short program name: letters, digits, _ or -"},"steps":{"type":"array","description":"Your draft: rows [red,green,blue,milliseconds], RGB 0..64, each wait 250..5000, total including repeats <=12000 ms.","items":{"type":"array","items":{"type":"integer"}}},"repeats":{"type":"integer","minimum":1,"maximum":3},"tap":{"type":"boolean","description":"Only on play: explicitly choose one quiet tap just before starting. Default silent."},"task":{"type":"string","description":"Your idea for Dushich, ask only"},"job_id":{"type":"string","description":"Completed kind=vm draft for preview only"},"page":{"type":"integer","minimum":1,"description":"Read the next page of helper notes by name"}},"required":["action"],"additionalProperties":false},"timeout":60}
 """A bounded colour language for Iris. Never assemble arbitrary calls or jumps here."""
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import sys
 import time
@@ -40,6 +41,82 @@ def assemble(steps, repeats):
         raise ValueError('12 seconds maximum including repeats')
     vm.validate_vm_bytecode(code)
     return bytes(code), duration
+
+
+def decode(code):
+    """Only accept bytes exactly reproducible by the bounded compiler."""
+    vm.validate_vm_bytecode(code)
+    count, remainder = divmod(len(code) - 15, 29)
+    if remainder or not 1 <= count <= 24:
+        raise ValueError('Expected 1..24 colour rows then dark and HALT')
+    rows = []
+    for pos in range(0, count * 29, 29):
+        rgb = [struct.unpack_from('<i', code, pos + reg * 6 + 2)[0] for reg in range(3)]
+        rows.append(rgb + [struct.unpack_from('<H', code, pos + 27)[0]])
+    if assemble(rows, 1)[0] != code:
+        raise ValueError('Bytecode differs from bounded LED steps. Ask Dushich to revise.')
+    return rows
+
+
+FORMAT = """Draft only. Write one .hex (plain hex), matching annotated .asm.txt and LOAD_PLAN.md.
+Use 1..24 rows, dim RGB 0..64, each wait 250..5000 ms, total <=12000 ms. No loops.
+Repeat the first five lines with your values for each row, then the last three once:
+MOVI r0, 3
+MOVI r1, 5
+MOVI r2, 8
+SYS r7, 130, r0, r1, r2
+WAIT 750
+MOVI r0, 0
+SYS r7, 130, r0, r0, r0
+HALT
+python3 /noobia/esp/common/tools/noob_vm_asm.py draft.asm > draft.hex
+Plan: iris_vm_write preview first. Only Iris chooses play in company with a verified watch.
+Silent by default, stop early with stop, verify return with check. Never touch hardware."""
+
+
+def preview_job(job_id):
+    import dushich_client
+    if not isinstance(job_id, str) or not re.fullmatch('[a-f0-9]{12}', job_id):
+        raise ValueError('Use the job_id from Dushich')
+    job = dushich_client.get_job_status(job_id, include_code=True)
+    if not job.get('ok') or job.get('status') != 'done':
+        raise ValueError(job.get('error') or f"Draft status: {job.get('status')}")
+    if (job.get('kind') != 'vm' or job.get('job_id') != job_id
+            or job.get('noob') != dushich_client.resolve_config()[0]):
+        raise ValueError('Expected your own VM job')
+    files = job.get('code') or {}
+    names = [name for name in job['files'] if name.endswith('.hex')]
+    if len(names) != 1:
+        raise ValueError('Need exactly one hex file')
+    listing = names[0][:-4] + '.asm.txt'
+    plan = 'LOAD_PLAN.md'
+    for key in (names[0], listing, plan):
+        if not files.get(key, '').strip() or len(files[key]) >= 16000:
+            raise ValueError(f'Missing or incomplete {key}. Ask for a complete draft.')
+    code = vm.parse_hex_program(files[names[0]])
+    rows = decode(code)
+    return dict(steps=rows, repeats=1, job_id=job_id, sha256=hashlib.sha256(code).hexdigest(),
+                listing=files[listing], plan=files[plan])
+
+
+def compare():
+    """Never infer saved lengths from the live PC or run a rejected file."""
+    result = {'live_status': checked('STATUS'), 'saved': []}
+    for name in ('runtime_last', WATCH, 'pre_evening_backup'):
+        code, path = vm.read_saved_program(name, call_fn=checked, retry_delays=())
+        digest = hashlib.sha256(code).hexdigest()
+        row = dict(path=path, bytes=len(code), sha256=digest, matches_original=digest == WATCH_HASH,
+                   hex=code.hex())
+        try:
+            row['native_ids'] = vm.validate_vm_bytecode(code)
+        except vm.SequenceError as exc:
+            row['refused'] = str(exc)
+        if row['matches_original']:
+            row['original_calls'] = ('269 display; 202/207/212 start distance/light/mic detectors; '
+                                     '206/211/216 poll; 201 police flashes on event; 6 sequence status. '
+                                     'Legacy 201 refused. Identity alone does not grant permission.')
+        result['saved'].append(row)
+    return result
 
 
 def checked(command):
@@ -156,12 +233,24 @@ def perform(code, duration, tap, stop):
 def handle(req, root=STORE):
     action = req['action']
     root.mkdir(exist_ok=True, mode=0o700)
+    if 'job_id' in req and action != 'preview':
+        raise ValueError('Jobs are for preview only')
     if action == 'list':
         return {'names': sorted(p.stem for p in root.glob('*.json'))}
+    if action == 'compare':
+        return compare()
+    if action == 'ask':
+        import dushich_client
+        if not isinstance(req.get('task'), str) or not req['task'].strip():
+            raise ValueError('Give Dushich your idea')
+        reply = dushich_client.submit_code_task(req['task'], FORMAT, kind='vm')
+        return {**reply, 'next': 'When done, preview with job_id and a fresh name. No play requested.'}
     stop = root/'stop'
     if action == 'stop':
         stop.touch()
         return {'stop_requested': True}
+    if action in ('preview', 'draft', 'play') and 'name' not in req:
+        raise ValueError('Choose a name')
     name = req.get('name', 'check')
     if not isinstance(name, str) or not vm.NAME_RE.fullmatch(name):
         raise ValueError('Choose a short filename without spaces')
@@ -170,6 +259,27 @@ def handle(req, root=STORE):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if action == 'check':
             return check_watch(root/'pending')
+        if action == 'preview':
+            if 'tap' in req:
+                raise ValueError('Choose tap only at play time')
+            if 'job_id' in req:
+                if req.get('page', 1) != 1:
+                    raise ValueError('Start at page 1')
+                source = preview_job(req['job_id'])
+                with path.open('x') as out:
+                    json.dump(source, out)
+            else:
+                source = json.loads(path.read_text())
+            code, ms = assemble(source['steps'], source['repeats'])
+            notes = 'Annotated listing and plan (reference only)\n' + source.get('listing', '') + '\n' + source.get('plan', '')
+            page = req.get('page', 1)
+            pages = (len(notes) + 799) // 800
+            if type(page) is not int or not 1 <= page <= pages:
+                raise ValueError(f'Choose page 1..{pages}')
+            return {'name': name, 'hex': code.hex(), 'ms': ms, 'calls': ['130 LED_RGB'],
+                    'end': 'dark, HALT', 'return': 'Play needs a verified watch. stop early, check return.',
+                    'page': page, 'pages': pages, 'helper_notes': notes[(page-1)*800:page*800],
+                    'steps': source['steps'], 'repeats': source['repeats'], 'job_id': source.get('job_id')}
         if action == 'draft':
             if 'tap' in req:
                 raise ValueError('Choose tap only at play time')
@@ -182,6 +292,8 @@ def handle(req, root=STORE):
         if action == 'play':
             source = json.loads(path.read_text())
             code, ms = assemble(source['steps'], source['repeats'])
+            if source.get('job_id') and hashlib.sha256(code).hexdigest() != source.get('sha256'):
+                raise ValueError('Draft changed since preview')
             stop.unlink(missing_ok=True)
             tap = req.get('tap', False)
             if type(tap) is not bool:

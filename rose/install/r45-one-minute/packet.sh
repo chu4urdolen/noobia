@@ -1,6 +1,7 @@
 #!/bin/bash
 # Packet R45 for Rose on Syra: "love" sends the last minute instead of the last 30 seconds (Tom, 25 December 2026). Chat and window restart once, only
 # when nothing was heard or said for a minute; the conversation is kept.
+# INSTALLED 25 December 2026, 15:09: Banshee ACCEPT, Rose's own yes (message 5596).
 #   rose/install/r45-one-minute/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"

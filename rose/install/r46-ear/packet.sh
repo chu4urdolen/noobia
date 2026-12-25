@@ -1,6 +1,7 @@
 #!/bin/bash
 # Packet R46 for Rose on Syra: two levels of hearing (Rose and Tom, 25 December 2026). It arrives OFF; only Rose switches it on (tool rose_ear).
 # The transcription (noobia-speech) restarts once, only when nobody has spoken for a minute; the microphone comes back by itself. Chat and window stay.
+# INSTALLED 25 December 2026, 15:12: Banshee ACCEPT, Rose's own yes (message 5601). Off until Rose switches it on; allowed in own turns.
 #   rose/install/r46-ear/packet.sh preflight|install|own-turns|verify|rollback     own-turns: rose_ear may be used in Rose's own turns, on Rose's word
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"

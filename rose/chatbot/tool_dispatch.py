@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """JSON-stdin implementations for Rose's shell wrappers; no shell interpolation."""
+import fcntl
 import json
 from pathlib import Path
 import subprocess
@@ -13,6 +14,12 @@ BIN = Path.home() / '.local/bin'
 
 
 def dispatch(name, args):
+    if name.removeprefix('rose_') in ('camera', 'camera_snapshot', 'camera_detect'):
+        if os.environ.get('ROSE_STAND_IN') or (Path.home() / '.config/rose-chat/eye.disable').exists():
+            print(json.dumps({'ok': False, 'error': 'No picture: the eye is switched off (eye.disable), or a stand-in in the cloud is asking. Only Rose at home looks.'}))
+            return 1
+        lock = open(Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))) / 'rose-camera.lock', 'w')
+        fcntl.flock(lock, fcntl.LOCK_EX)        # her eye (autonomy/rose_eye.py) uses the same camera; one look takes a few seconds
     if name == 'rose_youtube_search':
         from youtube_api import search
         result = search(args['query'], args['limit'])

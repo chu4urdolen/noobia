@@ -1,0 +1,44 @@
+{
+  "description": "Entity: Rose. Your eye, the camera on Syra. Closed until you open it, and closed again after every start and when your time is over. look: one picture now, described to you in words. open: it looks by itself every every_minutes (1 to 60) for minutes (1 to 720) and tells you, among your senses, only when something new is there, by name (cup, person), never who. close: at once. show: how it stands. While it is open or looking, a sign on the screens tells the people in the room. The picture goes only to Nexus and is not kept or shown. Open it only when Tom and everybody in view agree; closed is always a good answer.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "show",
+          "look",
+          "open",
+          "close"
+        ]
+      },
+      "minutes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "description": "For open: how long. Null means 30."
+      },
+      "every_minutes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "description": "For open: how often. Null means every minute."
+      }
+    },
+    "required": [
+      "action",
+      "minutes",
+      "every_minutes"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 120,
+  "example": {
+    "action": "show",
+    "minutes": null,
+    "every_minutes": null
+  }
+}

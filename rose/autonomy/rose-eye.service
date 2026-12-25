@@ -1,0 +1,13 @@
+[Unit]
+Description=Rose's eye: looks only while she has opened it, names of things only -> noobia-sense lines
+
+[Service]
+Type=simple
+Environment=NOOBIA=/noobia DISPLAY=:0
+ExecStart=/usr/bin/python3 /noobia/rose_tools/autonomy/rose_eye.py loop
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target

@@ -140,6 +140,13 @@ class RoseEyeTest(unittest.TestCase):
             watcher.notice_light(lux)
         self.assertEqual([line[3]['light'] for line in self.told[1:]], ['darker', 'brighter'])
 
+    def test_with_somebody_in_view_only_a_lamp_changes_the_light(self):
+        watcher = self.watcher('exec sleep 60')
+        for lux in [100] * 5 + [50] * 5 + [160] * 5 + [20] * 5:
+            self.now += .5
+            watcher.take({'CnnOutputTensor': [0, .7, 1, 1, .8, 0, 1], 'Lux': lux}, self.now)
+        self.assertEqual([line[3]['light'] for line in self.told], ['darker'])
+
     def test_somebody_who_leaves_and_comes_back(self):
         watcher = self.watcher('exec sleep 60')
         def see(numbers, seconds):

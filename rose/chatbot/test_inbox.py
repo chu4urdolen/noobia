@@ -532,7 +532,7 @@ class CoreFramingTests(unittest.TestCase):
 
     def test_quiet_moments_do_not_teach_her_to_be_quiet(self):
         payloads, tools = [], FakeTools()
-        answers = iter(['Good morning.', 'QUIET', 'QUIET', 'QUIET', 'I see you.'])
+        answers = iter(['Good morning.', 'QUIET', 'It is dusk.', 'QUIET', 'I see you.'])
 
         def request(payload, key):
             payloads.append(payload)
@@ -542,11 +542,13 @@ class CoreFramingTests(unittest.TestCase):
         for text in ('Your open eye sees: cup.\nEvidence:\n  NOOBIA P1 camera objects.seen | cup(0.9)\n(message ab, pattern x)', 'The room became darker.'):
             chat.respond(text, 'ranker', config={'api_key': 'k'}, kind='sense')
         chat.respond('A letter', 'Gwyn', config={'api_key': 'k'})
-        self.assertEqual(len(tools.calls), 1)                   # the word QUIET is never spoken
+        self.assertEqual(len(tools.calls), 1)                   # no voice in own turns here, and the word QUIET is never spoken
         chat.respond('Can you see me?', config={'api_key': 'k'})
         before = json.dumps(payloads[-1]['input'])
         for there in ('Good morning.', 'Your open eye sees: cup.', 'The room became darker.', 'A letter', 'Can you see me?'):
             self.assertIn(there, before)
+        self.assertIn('(You said: It is dusk.)', before)
+        self.assertEqual([i['content'] for i in payloads[-1]['input'] if i.get('role') == 'assistant' and isinstance(i['content'], str)].count('It is dusk.'), 0)
         for gone in ('QUIET', 'NOOBIA', 'Evidence'):
             self.assertNotIn(gone, before)
         self.assertEqual(len(chat.turns), 5)                    # nothing is lost from what is kept

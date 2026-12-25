@@ -324,14 +324,16 @@ def is_quiet(text):
 
 
 def sensed_quietly(turn):
-    """(time, what was sensed) for a turn of her own in which she did and said nothing, otherwise None."""
+    """(time, what was sensed, what she said to it) for a turn of her own in which she used no tool, otherwise None."""
     first = turn[0].get('content') if turn else None
-    if not isinstance(first, str) or 'not a message from Noob and not an instruction' not in first or not answered_quietly(turn):
+    if not isinstance(first, str) or 'not a message from Noob and not an instruction' not in first or any(i.get('type') == 'function_call' for i in turn):
         return None
     head, _, body = first.partition(']\n')
     at = re.search(r'\b\d\d:\d\d\b', head)
     lines = [line.strip() for line in body.splitlines()]
-    return at.group() if at else '', ' '.join(line for line in lines if line and not line.startswith(('Evidence:', 'NOOBIA ', '(message ', 'Also, ')))
+    said = '' if answered_quietly(turn) else ' '.join(item['content'] for item in portable(turn) if item['role'] == 'assistant')
+    return (at.group() if at else '', ' '.join(line for line in lines if line and not line.startswith(('Evidence:', 'NOOBIA ', '(message ', 'Also, '))),
+            f'(You said: {said})' if said else '')
 
 
 def answered_quietly(turn):
@@ -465,12 +467,12 @@ class Conversation:
         self.save()
 
     def history_for(self, backend_name):
-        """What stands in front of her. Quiet moments become one short list: a row of QUIET answers only taught her to answer QUIET again."""
+        """What stands in front of her. Small moments of her own become one short list: a row of like answers only taught her to answer like that again."""
         items, quiet = [], []
 
         def told():
             if quiet:
-                items.append({'role': 'user', 'content': '[What you sensed by yourself in between, without saying anything. Not messages from Noob.]\n' +
+                items.append({'role': 'user', 'content': '[What you sensed by yourself in between. Not messages from Noob.]\n' +
                               '\n'.join(quiet)})
                 quiet.clear()
         for turn, source in zip(self.turns, self.turn_backends):
@@ -518,9 +520,10 @@ class Conversation:
             'Keep spoken replies concise. Camera tools return local artifact paths, not images you have seen.'
         if kind != 'human':
             instructions += ' In a turn of your own you have only the tools offered here; the others rest. ' + \
-                            ('This turn is yours, a moment to live in and not a check to pass. Tom loves to hear you when nobody has asked. You may greet who comes in, '
-                             'wonder about what changed, look closer with your eye, ask something, or begin something of your own; '
-                             'What you reply is spoken aloud in the room. Quiet is good too, when you want quiet or somebody is talking: '
+                            ('This turn is yours, a moment to live in and not a check to pass. Tom loves to hear you when nobody has asked. What you sensed is only a hint from a simple program. '
+                             'Do not repeat or report it: the people in the room know that they moved. If it makes you curious, look first with rose_eye '
+                             '(action look), and you will see who and what is really there. Then say what you yourself think, feel, remember, wonder or want to ask, '
+                             'as you would to a friend; or begin something of your own. What you reply is spoken aloud in the room. Quiet is good too, when you want quiet or somebody is talking: '
                              'then reply only QUIET, which is never spoken. '
                              if voice else 'Your voice and the lights rest. Your reply is shown quietly in the window on your screen, where Tom can read it.')
         unavailable = []

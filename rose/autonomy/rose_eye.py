@@ -37,7 +37,7 @@ CAMERA = ['/usr/bin/rpicam-still', '--camera', '0', '--rotation', '180', '--nopr
 CHIP = NOOBIA / 'rose_tools/camera/imx500_mobilenet_ssd.json'
 NETWORK = '/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk'
 FIRST_S, SILENT_S = 330, 20     # the first start loads the network into the camera, which can take minutes; later the numbers never stop so long
-LIGHT = 1.6                     # so many times brighter or darker, three answers in a row, is worth a word
+LIGHT, LIGHT_NEAR = 1.6, 3.0    # so many times brighter or darker, three answers in a row, is worth a word; with somebody in view shadows move, so more
 STEADY = 3                      # a thing is there when so many answers of the last five name it; a single one is often a mistake
 PATIENCE_S = 10                 # before trying again what did not work; after a start the screens need a while
 AWAY_S = 30                     # somebody, or the place where they are, is new again after so long (things: eye.SEEN_WINDOW_S)
@@ -221,16 +221,16 @@ class Watcher:
         if self.somebody is not None and now - self.somebody >= AWAY_S:
             self.somebody = None
             self.emit(1, 'camera', 'person.left', {'cam': 'syra'}, '')
-        self.notice_light(numbers.get('Lux'))
+        self.notice_light(numbers.get('Lux'), LIGHT if self.somebody is None else LIGHT_NEAR)
 
-    def notice_light(self, lux):
+    def notice_light(self, lux, times=LIGHT):
         if not isinstance(lux, (int, float)):
             return
         lux, before = max(float(lux), 1.0), self.light
         if before is None:
             self.light = lux
             return
-        side = 1 if lux >= before * LIGHT else -1 if lux <= before / LIGHT else 0
+        side = 1 if lux >= before * times else -1 if lux <= before / times else 0
         self.other_light = [*self.other_light, side][-3:]
         if side and self.other_light == [side] * 3:             # somebody's shadow passes; a lamp stays
             self.light, self.other_light = lux, []

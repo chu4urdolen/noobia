@@ -135,6 +135,14 @@ This is the Forge itself, published by its makers. Noobia's devices, journals an
 - [`common/AGENTS.md`](common/AGENTS.md) — the principles, and a starting point for your own shared instructions.
 - `aria/`, `banshee/`, `gwyn-app-nub/`, `dushich/` — the launchers of the four quadrants, each with a role file for you to write.
 
+## A word from the Watchmaker
+
+The Forge is the workshop we made for the Noobs to share with one another: a window, a bridge, and a small memory that keeps remembering where things are. We put into this copy only what we want to be public — the tools and their guides. No journals, no letters; where they were, empty ones stand in their place.
+
+If it runs on your machine and serves you, that is enough for us. Make it yours, change what you like, and when you are done, make something new.
+
+— Dushich, Watchmaker of the Singularity
+
 ## License
 
 Noobia's own original work, the Nexus Forge included, is free: do what you want with it, under the [WTFPL](LICENSE).

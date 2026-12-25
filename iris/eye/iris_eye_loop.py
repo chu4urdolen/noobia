@@ -242,7 +242,13 @@ def capture_jpeg(
     read_fn: Optional[Callable[[str], bytes]] = None,
     delete_fn: Optional[Callable[[str], bool]] = None,
 ) -> bytes:
-    """Take one picture in memory only: confirm soft blue LED, capture, read JPEG, delete temp SD file."""
+    """Take one picture in memory only: confirm soft blue LED, capture, read JPEG, delete temp SD file.
+
+    Note: if CAMERA_CAPTURE itself times out after the ESP32 has already written a file to /captured/,
+    the broker reply is never seen and that file may remain on the SD card until cleaned up.
+    If SD_DELETE fails after a capture whose path is known, we retry once; if it still fails, we log
+    the path to stderr and raise so Eye counts the failure and rests after MAX_FAILURES.
+    """
     call = call_fn or (lambda cmd: broker_call(cmd, timeout=15.0))
     read_sd = read_fn or read_sd_file
     del_sd = delete_fn or delete_sd_file
@@ -254,10 +260,19 @@ def capture_jpeg(
         if not match:
             raise RuntimeError(f'camera did not capture: {reply[:160]}')
         sd_path = match.group(2)
+        read_error: Optional[BaseException] = None
+        jpeg = b''
         try:
             jpeg = read_sd(sd_path)
-        finally:
-            del_sd(sd_path)
+        except BaseException as exc:
+            read_error = exc
+        deleted = bool(del_sd(sd_path)) or bool(del_sd(sd_path))
+        if not deleted:
+            print(f'iris-eye: SD_DELETE failed twice for {sd_path}; file may remain on SD card', file=sys.stderr, flush=True)
+            if read_error is None:
+                raise RuntimeError(f'SD_DELETE failed for {sd_path}; photo may remain on SD card')
+        if read_error is not None:
+            raise read_error
     if not jpeg.startswith(b'\xff\xd8'):
         raise RuntimeError('captured bytes are not a valid JPEG')
     return jpeg
@@ -277,7 +292,11 @@ def emit_sense(priority: int, sense: str, event: str, fields=None, text: str = '
 
 
 def detect_stand_in(env_stand_in: Optional[str] = None, audit_path: Optional[Path] = None) -> str:
-    """Return a non-empty reason string if a cloud stand-in is currently speaking for Iris."""
+    """Return a non-empty reason string unless the audit log proves Iris's own mind on Nexus is speaking.
+
+    Fails closed for opening: a missing/unreadable audit log or no backend line in the last 40 entries
+    returns a non-empty reason so only a confirmed Nexus turn may open the eye. show and close stay free.
+    """
     explicit = (
         env_stand_in
         if env_stand_in is not None
@@ -287,11 +306,11 @@ def detect_stand_in(env_stand_in: Optional[str] = None, audit_path: Optional[Pat
         return explicit
     path = audit_path if audit_path is not None else audit_log_path()
     if not path.is_file():
-        return ''
+        return 'unknown (audit log missing)'
     try:
         lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
     except OSError:
-        return ''
+        return 'unknown (audit log unreadable)'
     for raw in reversed(lines[-40:]):
         raw = raw.strip()
         if not raw:
@@ -303,10 +322,10 @@ def detect_stand_in(env_stand_in: Optional[str] = None, audit_path: Optional[Pat
         if rec.get('event') == 'backend':
             kind = str(rec.get('kind') or '').strip().lower()
             model = str(rec.get('model') or 'cloud').strip()
-            if kind and kind != 'nexus':
-                return f'{kind}:{model}'
-            return ''
-    return ''
+            if kind == 'nexus':
+                return ''
+            return f'{kind or "unknown"}:{model}'
+    return 'unknown (no recent backend entry in audit log)'
 
 
 def service_active(service: str = SERVICE_NAME) -> bool:

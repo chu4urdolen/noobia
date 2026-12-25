@@ -27,10 +27,12 @@ FAKE_JPEG = b'\xff\xd8\xff\xe0' + b'IRIS_TEST_FRAME' * 40 + b'\xff\xd9'
 class _FakeBroker:
     """Real AF_UNIX NRP/1 broker for testing LED_RGB, CAMERA_CAPTURE, SD_READ, and SD_DELETE."""
 
-    def __init__(self, sock_path: Path, *, led_ok: bool = True, read_fail: bool = False):
+    def __init__(self, sock_path: Path, *, led_ok: bool = True, read_fail: bool = False, delete_fail_times: int = 0):
         self.sock_path = sock_path
         self.led_ok = led_ok
         self.read_fail = read_fail
+        self.delete_fail_times = delete_fail_times
+        self.delete_attempts = 0
         self.commands: list[str] = []
         self.deleted: list[str] = []
         self._stop = threading.Event()
@@ -79,6 +81,9 @@ class _FakeBroker:
             eof = 1 if offset + len(chunk) >= len(FAKE_JPEG) else 0
             return f'OK size={len(FAKE_JPEG)} offset={offset} eof={eof} data={chunk.hex()}'
         if cmd.startswith('CALL_MIXED SD_DELETE '):
+            self.delete_attempts += 1
+            if self.delete_attempts <= self.delete_fail_times:
+                return 'ERR reason=sd_delete_busy'
             sd_path = cmd.split('"', 2)[1]
             self.deleted.append(sd_path)
             return 'OK value=1'
@@ -256,8 +261,80 @@ class IrisEyeTest(unittest.TestCase):
                 active_fn=lambda: True,
             )
 
+    def test_sd_delete_retries_once_and_fails_loudly_if_still_failing(self):
+        # Fails once, succeeds on retry -> look succeeds
+        broker_retry = _FakeBroker(self.sock, led_ok=True, delete_fail_times=1)
+        self.addCleanup(broker_retry.close)
+        sign = iris_eye.SoftBlueSign(call_fn=lambda cmd: iris_eye.broker_call(cmd, socket_path=str(self.sock)))
+        pic = iris_eye.capture_jpeg(
+            sign,
+            lock=self.lock,
+            call_fn=lambda cmd: iris_eye.broker_call(cmd, socket_path=str(self.sock)),
+            read_fn=lambda p: iris_eye.read_sd_file(p, socket_path=str(self.sock)),
+            delete_fn=lambda p: iris_eye.delete_sd_file(p, socket_path=str(self.sock)),
+        )
+        self.assertEqual(pic, FAKE_JPEG)
+        self.assertEqual(broker_retry.delete_attempts, 2)
+        self.assertEqual(broker_retry.deleted, ['/captured/cap_000042.jpg'])
+
+        # Fails every time -> raises naming the file, and Eye rests after 3 failures
+        sock2 = self.dir / 'nrp2.sock'
+        broker_fail = _FakeBroker(sock2, led_ok=True, delete_fail_times=99)
+        self.addCleanup(broker_fail.close)
+        sign2 = iris_eye.SoftBlueSign(call_fn=lambda cmd: iris_eye.broker_call(cmd, socket_path=str(sock2)))
+        with self.assertRaises(RuntimeError) as ctx:
+            iris_eye.capture_jpeg(
+                sign2,
+                lock=self.lock,
+                call_fn=lambda cmd: iris_eye.broker_call(cmd, socket_path=str(sock2)),
+                read_fn=lambda p: iris_eye.read_sd_file(p, socket_path=str(sock2)),
+                delete_fn=lambda p: iris_eye.delete_sd_file(p, socket_path=str(sock2)),
+            )
+        self.assertIn('/captured/cap_000042.jpg', str(ctx.exception))
+        self.assertEqual(broker_fail.delete_attempts, 2)
+
+        emitted = []
+        watcher = eye.Eye(
+            self.choice,
+            lambda: iris_eye.capture_jpeg(
+                sign2,
+                lock=self.lock,
+                call_fn=lambda cmd: iris_eye.broker_call(cmd, socket_path=str(sock2)),
+                read_fn=lambda p: iris_eye.read_sd_file(p, socket_path=str(sock2)),
+                delete_fn=lambda p: iris_eye.delete_sd_file(p, socket_path=str(sock2)),
+            ),
+            sign2,
+            lambda *a: emitted.append(a),
+            cam='iris',
+            stops=[self.disable, self.eye_disable],
+            detect=lambda _: {'cup': 0.9},
+        )
+        eye.choose(self.choice, 60, 1)
+        now = time.time()
+        for i in range(4):
+            watcher.step(now + 60 * i)
+        self.assertEqual([e[2] for e in emitted], ['unavailable'])
+
+    def test_unknown_audit_log_fails_closed_for_open_but_allows_show_and_close(self):
+        calls = []
+        sign = iris_eye.SoftBlueSign(call_fn=lambda cmd: calls.append(cmd) or 'OK')
+        # 1. Missing audit log
+        missing = self.dir / 'does-not-exist.jsonl'
+        with self.assertRaises(ValueError):
+            iris_eye.handle({'action': 'open'}, choice=self.choice, stops=(self.disable,), audit_path=missing, sign=sign, active_fn=lambda: True)
+        self.assertTrue(iris_eye.handle({'action': 'show'}, choice=self.choice, stops=(self.disable,), audit_path=missing, sign=sign, active_fn=lambda: True)['ok'])
+        self.assertTrue(iris_eye.handle({'action': 'close'}, choice=self.choice, stops=(self.disable,), audit_path=missing, sign=sign, active_fn=lambda: True)['ok'])
+
+        # 2. Audit log with >40 non-backend lines after a backend line
+        lines = [json.dumps({'event': 'backend', 'kind': 'nexus', 'model': 'qwen3.8-27b'})]
+        lines += [json.dumps({'event': 'tool', 'name': 'iris_light', 'ok': True}) for _ in range(45)]
+        self.audit.write_text('\n'.join(lines) + '\n')
+        with self.assertRaises(ValueError):
+            iris_eye.handle({'action': 'open'}, choice=self.choice, stops=(self.disable,), audit_path=self.audit, sign=sign, active_fn=lambda: True)
+
     def test_disable_file_blocks_open(self):
         self.disable.touch()
+        self.audit.write_text(json.dumps({'event': 'backend', 'kind': 'nexus', 'model': 'qwen3.8-27b'}) + '\n')
         with self.assertRaises(ValueError):
             iris_eye.handle(
                 {'action': 'open'},

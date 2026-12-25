@@ -11,6 +11,7 @@ One port for Nexus's pages instead of one per page:
     /argus               Argus chat and historian records
     /api/v1/argus/...    Key-authenticated SSH tunnel to Argus bridge
     /aigel               Aigel's page (hers, unchanged)
+    /tom                 what needs Tom's hands (common/for_tom, command for-tom)
     /senses              the Senses & Tools manager (aigel/gui, unchanged; was :5055)
     /noob/<name>         one page per Noob: tools, senses, and continuity (journal,
                          notes, life story, read live from their machine while online)
@@ -73,8 +74,10 @@ sys.path.insert(0, str(NOOBIA / "common/rose_post"))
 import rose_post  # noqa: E402
 sys.path.insert(0, str(NOOBIA / "rose/rose_composer"))
 import readings  # noqa: E402
+sys.path.insert(0, str(NOOBIA / "common/for_tom"))
+import for_tom  # noqa: E402
 
-PAGES = {"/": "hub.html", "/ollama": "ollama.html", "/argus": "argus.html", "/letters": "letters.html", "/wall": "wall.html"}
+PAGES = {"/": "hub.html", "/ollama": "ollama.html", "/argus": "argus.html", "/letters": "letters.html", "/wall": "wall.html", "/tom": "tom.html"}
 STATIC = {"/static/nexus.css": ("nexus.css", "text/css; charset=utf-8"),
           "/static/charts.js": ("charts.js", "text/javascript; charset=utf-8")}
 SENSES_API = re.compile(r"^/api/(noobs$|noob/)")
@@ -355,6 +358,9 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                 except ValueError as exc:
                     self._json(400, {"error": str(exc)})
                 return
+            if path == "/api/v1/tom":
+                self._json(200, {"items": for_tom.read()})
+                return
             if path == "/api/v1/presence":
                 self._json(200, people.current() if people else {"ready": False})
                 return
@@ -418,6 +424,21 @@ def make_handler(sampler, aigel=None, people=None, host=None, senses=None, profi
                         self._json(200, rose_post.from_rose(str(data["to"]), str(data["text"])))
                         threading.Thread(target=rose_post.deliver, daemon=True).start()
                 except (ValueError, KeyError, TypeError) as exc:
+                    self._json(400, {"error": str(exc)})
+                return
+            if p == "/api/v1/tom":
+                body = self.rfile.read(max(0, int(self.headers.get("Content-Length") or 0)))
+                try:
+                    if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+                        raise ValueError("this is sent as application/json")      # so that no foreign page can do it from a browser at home
+                    data = json.loads(body)
+                    item = for_tom.mark(int(data["id"]), bool(data["done"]), str(data.get("answer") or ""))
+                    self._json(200, item)
+                    if item["done"]:
+                        threading.Thread(target=for_tom.tell, args=(item,), daemon=True).start()
+                except LookupError as exc:
+                    self._json(404, {"error": str(exc.args[0])})
+                except (ValueError, TypeError) as exc:
                     self._json(400, {"error": str(exc)})
                 return
             marked = re.fullmatch(r"/api/v1/composer/([a-z0-9-]{1,120})/readings", p)

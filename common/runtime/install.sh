@@ -7,6 +7,7 @@
 #   common/runtime/install.sh codex-sync # ... brought to the version of the global Codex (Aria's)
 #   common/runtime/install.sh forge      # forge-db meaning search (fastembed)
 #   common/runtime/install.sh web        # Playwright and its Chromium
+#   common/runtime/install.sh gh         # GitHub's own command, for what an SSH key cannot do (needs Tom's login once)
 #   common/runtime/install.sh batch      # noobia-batch: HyperQueue (MIT), numpy, CuPy
 #   common/runtime/install.sh composer   # Rose's composer: Demucs, Beat This!, Basic Pitch
 #
@@ -54,6 +55,18 @@ venv() {  # venv NAME: build NAME-venv from NAME-requirements.txt
     "$UV" venv --quiet --allow-existing --python /usr/bin/python3 "$R/$1-venv"
     "$UV" pip install --quiet --python "$R/$1-venv/bin/python" -r "$R/$1-requirements.txt"
     "$R/$1-venv/bin/python" -c "import sys; print(sys.prefix)"
+}
+
+gh() {
+    local version=2.108.0 sum=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e stage
+    step "GitHub CLI $version"
+    stage="$(mktemp -d)"
+    curl -fsSL -m 300 -o "$stage/gh.tar.gz" "https://github.com/cli/cli/releases/download/v$version/gh_${version}_linux_amd64.tar.gz"
+    echo "$sum  $stage/gh.tar.gz" | sha256sum -c --quiet
+    mkdir -p "$R/gh"
+    tar -C "$R/gh" --strip-components=1 -xzf "$stage/gh.tar.gz"
+    rm -r -- "$stage"
+    "$R/gh/bin/gh" --version | head -1
 }
 
 forge() {
@@ -158,6 +171,7 @@ piper_voice_argus() {
 }
 
 case "${1:-all}" in
+    gh) gh ;;
     codex) codex ;;
     codex-sync) codex_sync ;;
     forge) forge ;;
@@ -169,6 +183,6 @@ case "${1:-all}" in
     composer) composer ;;
     piper-voice-argus) piper_voice_argus ;;
     all) codex; forge; detect; web; vision; batch; auris; composer; piper_voice_argus ;;
-    *) echo "usage: install.sh [all|codex|codex-sync|forge|detect|web|vision|batch|auris|composer|piper-voice-argus]" >&2; exit 2 ;;
+    *) echo "usage: install.sh [all|gh|codex|codex-sync|forge|detect|web|vision|batch|auris|composer|piper-voice-argus]" >&2; exit 2 ;;
 esac
 step done

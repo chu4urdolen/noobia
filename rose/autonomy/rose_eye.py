@@ -174,6 +174,19 @@ def describe(picture, at=None, opener=urlopen):
     return words.strip()
 
 
+def camera_programs():
+    """The programs that use a camera at this moment, whoever started them, so that Rose can see for herself that her eye is closed (Rose at Chiron)."""
+    found = set()
+    for process in Path('/proc').glob('[0-9]*'):
+        try:
+            name = Path(os.readlink(process / 'exe')).name
+            words = (process / 'cmdline').read_bytes().split(b'\0')
+        except OSError:         # it has ended, or it is not ours to look into
+            continue
+        found.update(n for n in (name, *(Path(w.decode(errors='replace')).name for w in words[:2])) if n.startswith(('rpicam', 'libcamera', 'rose-nyx')))
+    return sorted(found)
+
+
 def show():
     choice, now = eye.opened(CHOICE, [STOP]), time.time()
     running = subprocess.run(['systemctl', '--user', 'is-active', '-q', SERVICE], timeout=10).returncode == 0
@@ -209,7 +222,7 @@ def handle(request, stand_in=os.environ.get('ROSE_STAND_IN', '')):
             sign(False)                         # dark again as soon as the picture is taken
         return {'ok': True, 'seen': describe(picture, request.get('at')),
                 'note': 'Described by your home model on Nexus, which can be wrong. The picture was not kept.'}
-    return {'ok': True, **show()}
+    return {'ok': True, **show(), 'using_the_camera_now': camera_programs() or 'nobody'}
 
 
 if __name__ == '__main__':

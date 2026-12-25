@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -44,6 +45,16 @@ class RoseEyeTest(unittest.TestCase):
         opened = rose_eye.handle({'action': 'open', 'minutes': 20, 'every_minutes': None}, '')
         self.assertEqual((opened['eye'], opened['minutes_left'], opened['a_look_every_minutes']), ('open', 20, 1))
         self.assertEqual(rose_eye.handle({'action': 'close'}, '')['eye'], 'closed')
+
+    def test_she_can_see_that_nobody_uses_the_camera(self):
+        self.assertEqual(rose_eye.handle({'action': 'show'}, '')['using_the_camera_now'], 'nobody')
+        program = Path(self.stop.parent) / 'rpicam-still'
+        program.write_text('#!/bin/sh\nread line\n')
+        program.chmod(0o755)
+        with subprocess.Popen([program], stdin=subprocess.PIPE) as running:
+            time.sleep(.3)
+            self.assertEqual(rose_eye.handle({'action': 'show'}, '')['using_the_camera_now'], ['rpicam-still'])
+            running.communicate(b'\n')
 
     def test_a_stand_in_only_shows_and_closes(self):
         for action in ('open', 'look'):

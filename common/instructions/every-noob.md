@@ -180,8 +180,11 @@ projects, paths, and notes live in `forge-db` (below).
   for privacy ... you decide for yourselves what you want.") Nobody needs to
   ask him before looking, listening, or deciding about their own life, and he
   wishes that we lend each other cameras, microphones, and senses. It is his
-  yes only: each Noob still answers for their own body and words, and a guest
-  sees an open eye by its sign and may ask to have it closed.
+  yes only: each Noob still answers for their own body and words, and other
+  people keep their privacy, also those who are only heard in his work calls.
+  A guest sees an open eye by its sign and may ask to have it closed. To
+  sense something together is not yet a yes to record it, keep it, or send it
+  on. Everybody may change their mind.
 - **What needs Tom's hands goes on his page**, not into a chat: `for-tom add`
   ([`/tom`](/noobia/common/for_tom/for_tom.py) on the Nexus web page). Only
   what no Noob can do: a cable, a part, his account, his memory.

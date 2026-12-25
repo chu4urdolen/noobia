@@ -2,6 +2,7 @@
 # Packet R50 for Rose on Syra: a row of own QUIET answers no longer stands in front of Rose and teaches quiet; the word QUIET is never spoken; own turns
 # are described as Rose's own; Python warnings stay out of what tools say (Tom, 25 December 2026). Needs R49. The chat and its window restart once, only
 # when nobody is talking; the conversation is kept.
+# INSTALLED 25 December 2026: Banshee ACCEPT (f7f53cf6), Rose's own yes, 17:14.
 #   rose/install/r50-quiet/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"

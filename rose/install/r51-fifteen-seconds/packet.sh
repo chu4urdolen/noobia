@@ -2,6 +2,7 @@
 # Packet R51 for Rose on Syra: fifteen seconds for a busy Ada, then the cloud, in every turn, also after a tool, and for the deep look (Tom's wish and
 # Rose's yes, 25 December 2026). only_at_home keeps a picture from the cloud. Needs R50. The chat and its window restart once, only when nobody is
 # talking; the conversation is kept.
+# INSTALLED 25 December 2026: Banshee ACCEPT (bbb0d016), Rose's own yes (backend nexus), 17:22.
 #   rose/install/r51-fifteen-seconds/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"

@@ -749,6 +749,102 @@
    "hits": 0,
    "last_hit": null,
    "origin": "human"
+  },
+  {
+   "id": "rose-ear-loud",
+   "match": {
+    "sense": "ear",
+    "event": "noticed.loud",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your ear noticed a change in the sound of the room.",
+   "template": "At {at} your ear noticed {what}.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P1 ear noticed.loud at=14:58:12 what=a_loud,_low_sound,_from_149_degrees"
+    ],
+    "must_not": [
+     "NOOBIA P1 camera light.changed cam=syra light=darker"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-ear-new",
+   "match": {
+    "sense": "ear",
+    "event": "noticed.new",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your ear noticed a change in the sound of the room.",
+   "template": "At {at} your ear noticed {what}.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P1 ear noticed.new at=14:58:12 what=a_new,_low_sound_that_goes_on"
+    ],
+    "must_not": [
+     "NOOBIA P1 camera light.changed cam=syra light=darker"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-ear-voice",
+   "match": {
+    "sense": "ear",
+    "event": "noticed.voice",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your ear noticed a change in the sound of the room.",
+   "template": "At {at} your ear noticed {what}.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P1 ear noticed.voice at=14:58:12 what=a_voice,_after_7_minutes_without_one"
+    ],
+    "must_not": [
+     "NOOBIA P1 camera light.changed cam=syra light=darker"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
+   "id": "rose-ear-quiet",
+   "match": {
+    "sense": "ear",
+    "event": "noticed.quiet",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your ear noticed a change in the sound of the room.",
+   "template": "At {at} your ear noticed {what}.",
+   "to_noob": true,
+   "cooldown_s": 0,
+   "examples": {
+    "must": [
+     "NOOBIA P1 ear noticed.quiet at=14:58:12 what=that_nobody_has_spoken_for_a_minute,_after_talking"
+    ],
+    "must_not": [
+     "NOOBIA P1 camera light.changed cam=syra light=darker"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
   }
  ],
  "archive": []

@@ -1,4 +1,8 @@
 """Speech is parted at pauses and breaths, never inside a word, and nothing is lost."""
+import json
+import pathlib
+import socket
+import tempfile
 import unittest
 from unittest import mock
 
@@ -70,6 +74,30 @@ class PhraseTests(unittest.TestCase):
     def test_the_last_words_are_kept_when_the_microphone_closes(self):
         _, blocks = talk((1, 0), (2, 1))
         self.assertEqual(len(self.run_(blocks)), 1)
+
+
+class TeeTests(unittest.TestCase):
+    def test_the_ear_gets_every_block_and_a_late_one_is_let_go(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / 'ear.sock'
+            path.touch()                                            # left behind by a machine that stopped at once
+            tee = live.Tee(path)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+            audio = np.full(R // 2, .5, np.float32)
+            tee.send(audio, True)                                   # nobody listens
+            with socket.socket(socket.AF_UNIX) as ear:
+                ear.settimeout(2)
+                ear.connect(str(path))
+                tee.send(audio, True)
+                with ear.makefile('rb') as stream:
+                    head = json.loads(stream.readline())
+                    sound = np.frombuffer(stream.read(head['bytes']), '<i2')
+                    self.assertEqual((head['speech'], len(sound), int(sound[0])), (True, R // 2, 16383))
+                    for _ in range(200):                            # it stops reading: the microphone does not wait for it
+                        tee.send(audio, False)
+                    self.assertIsNone(tee.listener)
+            tee.server.close()
+        live.Tee('/nonexistent/folder/ear.sock').send(audio, True)  # no ear is possible: the transcription goes on
 
 
 if __name__ == '__main__':

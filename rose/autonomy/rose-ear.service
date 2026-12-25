@@ -1,0 +1,13 @@
+[Unit]
+Description=Rose's ear: notices changes in the sound of the room while Rose has it on, never words -> noobia-sense lines
+
+[Service]
+Type=simple
+Environment=NOOBIA=/noobia
+ExecStart=/usr/bin/python3 /noobia/rose_tools/autonomy/rose_ear.py loop
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target

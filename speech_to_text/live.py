@@ -10,6 +10,7 @@ import statistics
 import builtins
 import os
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -84,6 +85,51 @@ def phrases(blocks, silence_blocks, longest=LONGEST, clock=time.monotonic, heard
         before = audio
     if len(phrase):
         yield phrase, clock(), last_voice
+
+
+class Tee:
+    """The same sound for one more program of this user on this machine (the ear: common/autonomy/senses/ear.py), over a private socket and in
+    memory only. It never opens the microphone, and it can never slow down or stop the transcription: a listener that is late is let go.
+    Each half second: one JSON line {"at", "speech", "bytes"}, then so many bytes of 16 bit mono sound at 16 kHz."""
+    def __init__(self, path):
+        self.listener, self.server = None, None
+        try:
+            pathlib.Path(path).unlink(missing_ok=True)
+            self.server = socket.socket(socket.AF_UNIX)
+            old = os.umask(0o077)
+            try:
+                self.server.bind(str(path))
+            finally:
+                os.umask(old)
+            self.server.listen(1)
+            self.server.setblocking(False)
+        except OSError:
+            self.server = None
+
+    def send(self, audio, speech):
+        if self.server is None:
+            return
+        try:
+            newer = self.server.accept()[0]
+            self.let_go()
+            self.listener = newer
+            self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 18)
+        except OSError:
+            pass
+        if self.listener is None:
+            return
+        sound = (np.clip(audio, -1, 1) * 32767).astype('<i2').tobytes()
+        packet = json.dumps({'at': time.time(), 'speech': speech, 'bytes': len(sound)}).encode() + b'\n' + sound
+        try:
+            if self.listener.send(packet, socket.MSG_DONTWAIT | socket.MSG_NOSIGNAL) != len(packet):
+                self.let_go()
+        except OSError:
+            self.let_go()
+
+    def let_go(self):
+        if self.listener is not None:
+            self.listener.close()
+            self.listener = None
 
 
 def main(speed_test=False):
@@ -165,7 +211,11 @@ def main(speed_test=False):
                 return
             yield np.frombuffer(raw, dtype='<i2').reshape(-1, 2)[:, args.channel].astype(np.float32) / 32768
 
+    ear = Tee(pathlib.Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'noobia-ear.sock') if args.json_events else None
+
     def heard(audio, speech):
+        if ear:
+            ear.send(audio, speech)
         if args.json_events:
             event('audio', level=float(np.sqrt(np.mean(audio * audio))), speech=speech)
 

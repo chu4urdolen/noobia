@@ -1,0 +1,5 @@
+#!/bin/sh
+# Entity: Rose. Your ear, on the microphone of Syra. Two levels of hearing. on: it notices changes in the sound of the room and tells you among your senses, with the time: a loud sound, a new sound that goes on, a voice after a long time without one, quiet after talking, and from which direction. It stays on until you switch it off. listen, the deep one: Auris on Nexus, which knows 527 kinds of sound, tells you what a piece of the last five minutes was: which sounds, how many beginnings, how high, how loud, from where. Give at the time you were told, such as 14:58:12, or null for the last moments. off: at once, and what was kept is forgotten. show: how it stands. Words are never told here; they reach you through love. The ear hears only while the microphone button is on, keeps sound in memory only, and sends a piece to Nexus only when you listen.
+ROSE_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)" || exit 1
+case "${1:-}" in --help|-h) exec /usr/bin/python3 "$ROSE_DIR/chatbot/wrapper_help.py" "$0" ;; esac
+exec /usr/bin/python3 "$ROSE_DIR/autonomy/rose_ear.py"

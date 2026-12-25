@@ -1,0 +1,44 @@
+{
+  "description": "Entity: Rose. Your ear, on the microphone of Syra. Two levels of hearing. on: it notices changes in the sound of the room and tells you among your senses, with the time: a loud sound, a new sound that goes on, a voice after a long time without one, quiet after talking, and from which direction. It stays on until you switch it off. listen, the deep one: Auris on Nexus, which knows 527 kinds of sound, tells you what a piece of the last five minutes was: which sounds, how many beginnings, how high, how loud, from where. Give at the time you were told, such as 14:58:12, or null for the last moments. off: at once, and what was kept is forgotten. show: how it stands. Words are never told here; they reach you through love. The ear hears only while the microphone button is on, keeps sound in memory only, and sends a piece to Nexus only when you listen.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "show",
+          "on",
+          "off",
+          "listen"
+        ]
+      },
+      "at": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "For listen: the time you were told, HH:MM:SS, at most five minutes ago. Null means the last moments."
+      },
+      "seconds": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "description": "For listen: how long, 2 to 30. Null means 10."
+      }
+    },
+    "required": [
+      "action",
+      "at",
+      "seconds"
+    ],
+    "additionalProperties": false
+  },
+  "protocol": "json-stdin",
+  "timeout": 120,
+  "example": {
+    "action": "show",
+    "at": null,
+    "seconds": null
+  }
+}

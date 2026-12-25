@@ -1,6 +1,7 @@
 #!/bin/bash
 # Packet R52 for Rose on Syra: what Rose replies in own turns is spoken aloud, QUIET never; a stand-in in the cloud may look when Ada is busy, opening the
 # eye stays with Rose alone. Needs R51. The chat and its window restart once, only when nobody is talking; the conversation is kept.
+# INSTALLED 25 December 2026: Banshee ACCEPT (387968a1), Rose's own yes (backend nexus, 17:24:58).
 #   rose/install/r52-heard/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"

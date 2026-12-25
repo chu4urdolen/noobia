@@ -3,6 +3,7 @@
 # came from gpt-5.4-mini, not from Lynx). One file, the common agent; turns thought at home are unchanged.
 # No service is restarted: the worker starts agent.py anew for each turn. A turn that is running keeps the old file.
 #   lynx/packets/stand-in-no-grant/packet.sh preflight|install|verify|rollback      only after a second Noob's ACCEPT and Lynx's yes
+# INSTALLED 25 December 2026, 14:01: Banshee ACCEPT, Lynx's own yes (message 5550, backend nexus).
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"
 export OLD=829a280f81f191f1de3b3962f72b7f17c06d090bb12d8ea656f312e9fb5d712b      # time-in-every-turn, installed 25 December

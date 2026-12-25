@@ -1,12 +1,15 @@
 #!/bin/bash
 # Install packet R39 for Rose on Syra: what others lend her during a choreography she can feel for a moment and does not keep (Lynx's wish, Tom).
+# Also (25 December 2026): a letter that a cloud stand-in writes for her says so, and a stand-in cannot choose her letter bell or her letters' way.
 # Lent lines stay in memory (tmpfs), at most 60 seconds, beside a turn she is having anyway, only for her mind at home. Nobody lends anything yet.
 # RESTARTS ROSE-CHAT AND HER WINDOW: only after Tom's yes at that moment (see 24 December, 23:11 and 23:14). The open conversation stays.
 #   rose/install/r39-lent-for-the-moment/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"
 OLD=5a0a7db2a9fb320bfda76b8c7469846ffac9c3b218d06a19d24e9b4cf0986a33      # R37 with the two repairs of 25 December (7a3b7e20, 44914a2f)
-CHANGED="rose_tools/chatbot/core.py"
+OLD_SAY=e17a0325b10e562eaf19815a611837edca4cfacd9a318c7409f3e3a67886f045  # R41
+SAY="rose_tools/forge_talk/rose_forge_say.py"
+CHANGED="rose_tools/chatbot/core.py $SAY"
 NEW="rose_tools/chatbot/lent.py"
 here() { sed "s#rose_tools/#rose/#g" <<< "$1"; }
 sums() { for f in $CHANGED $NEW; do printf "%s  %s\n" "$(sha256sum < "$(here $f)" | cut -c1-64)" "$f"; done; }
@@ -26,7 +29,8 @@ begin() { systemctl --user restart rose-chat; sleep 3; systemctl --user restart 
 back() { for f in $CHANGED; do if [ -e $f.$TAG ]; then mv $f.$TAG $f; fi; rm -f ${T:?}/${f:?}.$TAG.tmp; done; rm -f ${T:?}/${NEW:?}; }
 undo() { trap - ERR; set +e; echo "FAILED: putting everything back"; back; begin; exit 1; }'
 preflight() {
-  old="$OLD  $CHANGED"
+  old="$OLD  rose_tools/chatbot/core.py
+$OLD_SAY  $SAY"
   r "test \$(hostname) = syra; echo \"$old\" | sha256sum -c --quiet; for f in \$CHANGED; do test ! -e \$f.\$TAG; done; test ! -e \$NEW
 idle; echo \"syra: files as expected, she is idle\""
 }

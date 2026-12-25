@@ -95,6 +95,7 @@ class Tools:
         self.directory = directory or ROOT / 'calls'
         self.cancelled = threading.Event()
         self.process = None
+        self.stand_in = ''       # the model that thinks for her now, when it is not her own mind at home
         self.lock = threading.Lock()
 
     def registry(self):
@@ -157,6 +158,7 @@ class Tools:
             for key in list(environment):
                 if 'API_KEY' in key or key.startswith('OPENAI_'):
                     environment.pop(key)
+            environment['ROSE_STAND_IN'] = self.stand_in
             with self.lock:
                 if self.cancelled.is_set():
                     raise RuntimeError('Cancelled')
@@ -538,6 +540,7 @@ class Conversation:
                 '\n\n[The last sentences, word for word:]\n' + last) if parts else text
 
     def _turn(self, backend, instructions, user_item, definitions, config, kind, item_id, began, hurry=False, passing=False):
+        self.tools.stand_in = '' if at_home(backend) else backend['model']      # what it sends to others says so (rose_forge_say)
         history = self.history_for(backend['name'])
         turn = [user_item]
         acted = False

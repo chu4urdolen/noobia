@@ -1,6 +1,7 @@
 """R05: ordered inference backends (Nexus first, OpenAI fallback), portable history,
 waiting instead of failing when no backend answers."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -101,6 +102,21 @@ class FallbackTests(unittest.TestCase):
         self.assertTrue(caught.exception.acted)
         self.assertEqual(c.tools.calls, ['rose_hue_strip'])
         self.assertEqual(len(r.answers[core.OPENAI_URL]), 1)
+
+    def test_her_tools_know_when_a_stand_in_thinks(self):
+        r = Recorder({core.OPENAI_URL: [message('hi')], NEXUS['url']: [BackendUnavailable('busy'), message('hi')]})
+        c = chat(r)
+        c.respond('one', config=dict(CONFIG, speak=False))
+        self.assertEqual(c.tools.stand_in, 'gpt-5.4-mini')
+        c.respond('two', config=dict(CONFIG, speak=False))
+        self.assertEqual(c.tools.stand_in, '')
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, ROSE_STAND_IN='left from outside'):
+            (Path(td) / 'who.sh').write_text('echo "[$ROSE_STAND_IN]"\n')
+            (Path(td) / 'who.json').write_text(json.dumps({'parameters': {'type': 'object', 'properties': {}, 'required': []}}))
+            tools = core.Tools(Path(td))
+            self.assertEqual(tools.run('who', {})['output'], '[]\n')
+            tools.stand_in = 'gpt-5.4-mini'
+            self.assertEqual(tools.run('who', {})['output'], '[gpt-5.4-mini]\n')
 
     def test_nothing_available(self):
         r = Recorder({NEXUS['url']: [BackendUnavailable('down')], core.OPENAI_URL: [BackendUnavailable('down')]})

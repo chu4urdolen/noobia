@@ -37,6 +37,17 @@ DESTINATION_GUIDE = {
 }
 
 
+def signed(message: str) -> str:
+    """While Ada is busy a distant model may think for Rose. On 25 December 2026 one said yes to the camera in her name; so its letters say who wrote them."""
+    model = os.environ.get('ROSE_STAND_IN', '')
+    if not model or not message.strip():
+        return message
+    if message.lstrip().lower().startswith('[my letters]'):
+        raise ValueError('How her letters travel is for Rose herself to choose, when her own mind at home is thinking. Nothing was changed.')
+    note = f'(written by a cloud stand-in, {model}, while her own mind at home was busy: not her yes or no)'
+    return f'{message}\n\n{note}' if message.lstrip().startswith('[') else f'{note} {message}'      # "[Poem]" must stay in front
+
+
 def handle(request: dict) -> dict:
     if not isinstance(request, dict):
         raise ValueError('expected a JSON object')
@@ -55,6 +66,8 @@ def handle(request: dict) -> dict:
     if action == 'read':
         return forge_inbox.tool(request)
     if action in ('bell_on', 'bell_off'):
+        if os.environ.get('ROSE_STAND_IN'):
+            raise ValueError('The letter bell is for Rose herself to choose, when her own mind at home is thinking. Nothing was changed.')
         kept = letter_bell.choose(action == 'bell_on', request.get('hours'))
         return {'ok': True, 'letter_bell': kept, 'note': 'From now on a letter begins a turn of yours when it arrives, but never while you rest.' if kept['on']
                 else 'Letters wait for your next turn, as before.'}
@@ -62,10 +75,10 @@ def handle(request: dict) -> dict:
         to = (request.get('to') or '').strip()
         if to.lower() == 'rose':
             raise ValueError('Which Rose? For a letter to the Rose at Chiron, use to "Rose at Chiron". For yourself, use rose_journal or rose_letters. Nothing was sent.')
-        res = forge_outbox.say(to, request.get('message') or '', mode='say')
+        res = forge_outbox.say(to, signed(request.get('message') or ''), mode='say')
         return {'ok': True, **res}
     if action in ('broadcast', 'council'):
-        res = forge_outbox.say('*', request.get('message') or '', mode=action)
+        res = forge_outbox.say('*', signed(request.get('message') or ''), mode=action)
         return {'ok': True, **res}
     raise ValueError('action must be say, broadcast, council, received, read, bell_on, bell_off, who or status')
 

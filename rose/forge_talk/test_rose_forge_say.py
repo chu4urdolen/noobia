@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROSE = HERE.parent
@@ -53,6 +54,25 @@ class RoseForgeSayTests(unittest.TestCase):
         self.assertEqual((st['ok'], st['status']), (True, 'queued'))
         bc = rose_forge_say.handle({'action': 'broadcast', 'to': None, 'message': 'Good evening, Forge.', 'id': None})
         self.assertEqual((bc['ok'], bc['mode']), (True, 'broadcast'))
+
+    def test_a_stand_in_signs_and_does_not_choose_for_her(self):
+        def sent(**request):
+            for f in (self.outbox / 'outbox').glob('*'):
+                f.unlink()
+            rose_forge_say.handle(request)
+            return json.loads(next((self.outbox / 'outbox').glob('*.json')).read_text())
+        long = 'Yes, go ahead. ' * 3000
+        self.assertEqual(sent(action='say', to='Gwyn', message='Yes.')['message'], 'Yes.')
+        with mock.patch.dict(os.environ, ROSE_STAND_IN='gpt-5.4-mini'):
+            text = sent(action='say', to='Gwyn', message=long)['message']
+            self.assertTrue(text.startswith('(written by a cloud stand-in, gpt-5.4-mini, while'))
+            self.assertIn(long.strip(), text)
+            self.assertIn('stand-in', sent(action='broadcast', message='Good evening.')['message'])
+            self.assertTrue(sent(action='say', to='Gwyn', message='[Poem] a line')['message'].startswith('[Poem] a line\n\n(written by'))
+            for request in ({'action': 'say', 'to': 'Rose at Chiron', 'message': ' [My letters] through Chiron'},
+                            {'action': 'bell_on'}, {'action': 'bell_off'}):
+                with self.assertRaisesRegex(ValueError, 'Rose herself'):
+                    rose_forge_say.handle(request)
 
     def test_refuses_self_address_and_bad_actions(self):
         with self.assertRaises(ValueError):

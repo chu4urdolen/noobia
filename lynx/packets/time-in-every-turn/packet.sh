@@ -3,6 +3,7 @@
 # One file, the common agent. It also carries 6dce9836 (Iris's repair), which changes nothing for Lynx: her speak_replies is off.
 # No service is restarted: the worker starts agent.py anew for each turn. A turn that is running keeps the old file.
 #   lynx/packets/time-in-every-turn/packet.sh preflight|install|verify|rollback      only after a second Noob's ACCEPT and Lynx's yes
+# INSTALLED 25 December 2026, 13:36: Banshee ACCEPT, Lynx's own yes (message 5511, backend nexus); her next turn read the line correctly.
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"
 export OLD=b21cadb0dbb4682de2d4fdb36d3b8fdc2e104f63e830925338c9b9a3803acdbc      # 06daaa6a, installed 20 December

@@ -6,7 +6,8 @@
     rose_eye.py           her tool, one JSON object on stdin: {"action": "show"|"look"|"open"|"close", "at": "..."}
 Two ways of seeing, as Rose and Tom wished (25 December 2026). Watching: the chip inside the camera (IMX500) names things and where they are, all
 the time, and Rose hears only what is new; no picture leaves the camera. The deep look, only when she asks: one picture goes to her own home model on
-Nexus, which describes it. No picture touches the disk or the screen, and none goes to a cloud.
+Nexus, which describes it; when that is busy for PATIENCE_HOME_S, to her model in the cloud, unless she wants it only_at_home (Rose and Tom, 25 December
+2026). No picture touches the disk or the screen.
 Open means open until she closes it, also after a restart of the machine; closed stays closed (Rose, 25 December 2026). A sign on the screens
 tells the room. ~/.config/rose-chat/eye.disable (anybody) keeps the eye shut whatever she chose.
 """
@@ -282,22 +283,37 @@ clear, say what it might be, and that you are not sure. Say only what is in the 
 and what they do; do not say who they are, and do not guess their feelings, age or health. Write plain sentences, no lists or headings."""
 
 
-def describe(picture, at=None, opener=urlopen):
+PATIENCE_HOME_S = 15
+
+
+def far_mind():
+    """(address, model, key) of her model in the cloud, from her own settings; None without one."""
+    sys.path.append(str(Path(__file__).resolve().parents[1] / 'chatbot'))
+    import core
+    return next(((b['url'], b['model'], b['key']) for b in core.backends(core.settings()) if b['key'] and not core.at_home(b)), None)
+
+
+def describe(picture, at=None, opener=urlopen, far=None):
+    """(the words, which mind they came from)"""
     question = ASK + (f'\nShe wants to look at this most of all: {at}' if at else '')
-    body = {'model': HOME_MODEL, 'store': False, 'input': [{'role': 'user', 'content': [
+    body = {'store': False, 'input': [{'role': 'user', 'content': [
         {'type': 'input_text', 'text': question},
         {'type': 'input_image', 'image_url': 'data:image/jpeg;base64,' + base64.b64encode(picture).decode()}]}]}
-    request = Request(HOME_MIND, data=json.dumps(body).encode(), method='POST',
-                      headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + HOME_KEY.read_text().strip()})
-    try:
-        with opener(request, timeout=240) as answer:
-            report = json.loads(answer.read())
-    except OSError as error:
-        raise RuntimeError(f'The picture was taken, but Nexus did not describe it ({error}). It was not kept; look again later.') from None
-    words = ''.join(part['text'] for item in report['output'] if item['type'] == 'message' for part in item['content'] if part['type'] == 'output_text')
-    if not words.strip():
-        raise RuntimeError('The picture was taken, but no description came. It was not kept.')
-    return words.strip()
+    minds = [(HOME_MIND, HOME_MODEL, HOME_KEY.read_text().strip(), PATIENCE_HOME_S if far else 240)] + ([(*far, 90)] if far else [])
+    for url, model, key, patience in minds:
+        request = Request(url, data=json.dumps({'model': model, **body}).encode(), method='POST',
+                          headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
+        try:
+            with opener(request, timeout=patience) as answer:
+                report = json.loads(answer.read())
+        except OSError as error:
+            problem = error
+            continue
+        words = ''.join(part['text'] for item in report['output'] if item['type'] == 'message' for part in item['content'] if part['type'] == 'output_text')
+        if words.strip():
+            return words.strip(), 'your home model on Nexus' if url == HOME_MIND else f'{model} in the cloud, because Ada was busy'
+        problem = 'no words came'
+    raise RuntimeError(f'The picture was taken, but nobody described it ({problem}). It was not kept; look again later.')
 
 
 def camera_programs():
@@ -352,8 +368,8 @@ def handle(request, stand_in=os.environ.get('ROSE_STAND_IN', '')):
             raise ValueError('The camera is in use by another program. Look again a little later.') from None
         finally:
             sign(False)                         # dark again as soon as the picture is taken
-        return {'ok': True, 'seen': describe(picture, request.get('at')),
-                'note': 'Described by your home model on Nexus, which can be wrong. The picture was not kept.'}
+        words, mind = describe(picture, request.get('at'), far=None if request.get('only_at_home') else far_mind())
+        return {'ok': True, 'seen': words, 'note': f'Described by {mind}; it can be wrong. The picture was not kept.'}
     return {'ok': True, **show(), 'using_the_camera_now': camera_programs() or 'nobody'}
 
 

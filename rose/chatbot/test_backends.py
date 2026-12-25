@@ -81,7 +81,7 @@ class FallbackTests(unittest.TestCase):
         r = Recorder({NEXUS['url']: [message('From Nexus.')]})
         c = chat(r)
         self.assertEqual(c.respond('Hi', config=CONFIG), 'From Nexus.')
-        self.assertEqual(r.seen[0][:3], (NEXUS['url'], 'qwen3.8-27b', 45.0))
+        self.assertEqual(r.seen[0][:3], (NEXUS['url'], 'qwen3.8-27b', 15.0))
 
     def test_unhealthy_nexus_is_skipped(self):
         r = Recorder({core.OPENAI_URL: [message('From OpenAI.')]})
@@ -93,15 +93,13 @@ class FallbackTests(unittest.TestCase):
         r = Recorder({NEXUS['url']: [BackendUnavailable('down')], core.OPENAI_URL: [message('Fallback.')]})
         self.assertEqual(chat(r).respond('Hi', config=CONFIG), 'Fallback.')
 
-    def test_never_switch_backend_after_a_tool_ran(self):
+    def test_another_model_goes_on_and_nothing_is_done_twice(self):
         r = Recorder({NEXUS['url']: [tool_call(), BackendUnavailable('timed out')],
-                      core.OPENAI_URL: [message('must not be used')]})
+                      core.OPENAI_URL: [message('The light is on.')]})
         c = chat(r)
-        with self.assertRaises(BackendUnavailable) as caught:
-            c.respond('Is the light on?', config=CONFIG)
-        self.assertTrue(caught.exception.acted)
-        self.assertEqual(c.tools.calls, ['rose_hue_strip'])
-        self.assertEqual(len(r.answers[core.OPENAI_URL]), 1)
+        self.assertEqual(c.respond('Is the light on?', config=CONFIG), 'The light is on.')
+        self.assertEqual(c.tools.calls, ['rose_hue_strip', 'rose_speech'])      # the light once, then the answer aloud
+        self.assertEqual(r.answers[core.OPENAI_URL], [])
 
     def test_her_tools_know_when_a_stand_in_thinks(self):
         r = Recorder({core.OPENAI_URL: [message('hi')], NEXUS['url']: [BackendUnavailable('busy'), message('hi')]})

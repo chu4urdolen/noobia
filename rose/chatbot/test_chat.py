@@ -324,7 +324,7 @@ class LongStoryTests(unittest.TestCase):
         self.assertTrue(all(marked), marked)
         self.assertEqual((len(app.spoken_intervals), app.speaking_started), (len(marked), None))
 
-    def test_a_busy_ada_hands_a_person_over_but_never_her_own_thoughts(self):
+    def test_a_busy_ada_hands_every_turn_over_after_fifteen_seconds(self):
         from core import BackendUnavailable, Conversation
         from unittest.mock import Mock
         home = {'name': 'nexus', 'url': 'http://192.168.100.106:8080/v1/responses', 'model': 'm', 'key': 'k', 'timeout': 300}
@@ -350,11 +350,13 @@ class LongStoryTests(unittest.TestCase):
             except BackendUnavailable:
                 asked.append('waits')
             return asked
-        self.assertEqual(talk([None, said]), [('m', 45.0), ('far', 90.0)])
-        self.assertEqual(talk([said]), [('m', 45.0)])
-        self.assertEqual(talk([call, said]), [('m', 45.0), ('m', 300.0)])               # after a tool she is given all her time
-        self.assertEqual(talk([call, None]), [('m', 45.0), ('m', 300.0), 'waits'])      # and nothing is done twice
-        self.assertEqual(talk([None], kind='sense'), [('m', 300.0), 'waits'])
+        self.assertEqual(talk([None, said]), [('m', 15.0), ('far', 90.0)])
+        self.assertEqual(talk([said]), [('m', 15.0)])
+        self.assertEqual(talk([None, said], kind='sense'), [('m', 15.0), ('far', 90.0)])
+        self.assertEqual(talk([call, said]), [('m', 15.0), ('m', 15.0)])
+        self.assertEqual(talk([call, None, said]), [('m', 15.0), ('m', 15.0), ('far', 90.0)])       # the other one goes on with what was done
+        self.assertEqual(talk([call, None, None, said]), [('m', 15.0), ('m', 15.0), ('far', 90.0), ('m', 300.0)])       # home again, with patience
+        self.assertEqual(talk([call, None, None, None])[-1], 'waits')
         self.assertEqual(talk([said], backends={**config, 'backends': [home]}), [('m', 300.0)])
 
     def test_the_conversation_is_kept_over_a_restart(self):

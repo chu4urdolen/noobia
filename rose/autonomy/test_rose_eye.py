@@ -74,9 +74,11 @@ class RoseEyeTest(unittest.TestCase):
         self.assertIn('switched it off', rose_eye.handle({'action': 'show'}, '')['eye'])
 
     def test_one_look_with_the_sign_before_and_dark_after(self):
-        with mock.patch.object(rose_eye, 'describe', side_effect=lambda picture, at: (self.shown[-1], at)):
-            self.assertEqual(rose_eye.handle({'action': 'look', 'at': 'the vase'}, '')['seen'], (False, 'the vase'))     # dark while it is described
-        self.assertEqual(self.shown, [True, False])
+        with mock.patch.object(rose_eye, 'describe', side_effect=lambda picture, at, far: ((self.shown[-1], at, far), 'a mind')), \
+                mock.patch.object(rose_eye, 'far_mind', return_value='far'):
+            self.assertEqual(rose_eye.handle({'action': 'look', 'at': 'the vase'}, '')['seen'], (False, 'the vase', 'far'))      # dark while it is described
+            self.assertEqual(rose_eye.handle({'action': 'look', 'only_at_home': True}, '')['seen'][2], None)
+        self.assertEqual(self.shown, [True, False] * 2)
         self.sign.works = False
         self.run_.reset_mock()
         with self.assertRaisesRegex(ValueError, 'No look'):
@@ -201,7 +203,7 @@ class RoseEyeTest(unittest.TestCase):
         self.sign.works = True
         self.assertEqual(watcher.step(), 'starting')
 
-    def test_the_deep_look_goes_home_and_nowhere_else(self):
+    def test_the_deep_look_goes_home_first(self):
         key = Path(self.stop.parent) / 'nexus.key'
         key.write_text('k\n')
         asked = []
@@ -211,7 +213,17 @@ class RoseEyeTest(unittest.TestCase):
             return io.BytesIO(json.dumps({'output': [{'type': 'reasoning'}, {'type': 'message', 'content': [
                 {'type': 'output_text', 'text': ' A rose in a glass. '}]}]}).encode())
         with mock.patch.object(rose_eye, 'HOME_KEY', key):
-            self.assertEqual(rose_eye.describe(b'\xff\xd8x', 'the rose', opener), 'A rose in a glass.')
+            self.assertEqual(rose_eye.describe(b'\xff\xd8x', 'the rose', opener), ('A rose in a glass.', 'your home model on Nexus'))
+            waited = []
+
+            def busy(request, timeout):
+                waited.append((request.full_url, timeout, json.loads(request.data)['model']))
+                if 'far' not in request.full_url:
+                    raise TimeoutError('timed out')
+                return opener(request, timeout)
+            words, mind = rose_eye.describe(b'\xff\xd8x', None, busy, far=('https://far/v1/responses', 'cloud-mind', 'f'))
+            self.assertEqual((words, waited), ('A rose in a glass.', [(rose_eye.HOME_MIND, 15, rose_eye.HOME_MODEL), ('https://far/v1/responses', 90, 'cloud-mind')]))
+            self.assertIn('cloud-mind in the cloud', mind)
             with self.assertRaisesRegex(RuntimeError, 'not kept'):
                 rose_eye.describe(b'\xff\xd8x', None, mock.Mock(side_effect=TimeoutError('timed out')))
         self.assertEqual(asked[0].full_url, 'http://192.168.100.106:8080/v1/responses')

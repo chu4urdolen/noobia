@@ -273,6 +273,11 @@ def portable(turn):
     return items
 
 
+def carried(turn):
+    """A turn that has begun, for another model to go on with: what was said, done and answered, without the first model's reasoning and numbers."""
+    return [{k: v for k, v in item.items() if k not in ('id', 'status')} for item in turn if item.get('type') != 'reasoning']
+
+
 def boot():
     try:
         return Path('/proc/sys/kernel/random/boot_id').read_text().strip()
@@ -352,7 +357,7 @@ def frame_input(text, source, kind='human', redelivered=False, item_id=None, hea
 LONG_SPEECH = 6000      # characters, about seven minutes of talking; more than this is summarised
 PIECE = 60000           # characters summarised at once
 SPOKEN = 1500           # characters said in one call of her voice, about two minutes; a longer answer is said in parts, one after another
-PATIENCE = 45.0         # seconds a person waits for a busy model at home before the next one is asked (Tom, 24 December 2026)
+PATIENCE = 15.0         # seconds Rose waits for a busy model at home before the next one is asked, in every turn (Tom, 25 December 2026)
 RECENT = 60000          # characters of conversation in front of her; always at least the last 8 turns
 
 
@@ -518,8 +523,6 @@ class Conversation:
                              'what you want heard, say with rose_speech. Quiet is good too, when you want quiet or somebody is talking. '
                              if voice else 'Your voice and the lights rest. ') + \
                             'Your reply is shown quietly in the window on your screen, where Tom can read it.'
-        if kind != 'human' and any(at_home(b) for b in candidates):
-            candidates = [b for b in candidates if at_home(b)]      # her own thoughts never leave home, also when Ada is busy or away
         unavailable = []
         for number, backend in enumerate(candidates):
             if not self.health(backend):
@@ -532,8 +535,8 @@ class Conversation:
                 user_item = {'role': 'user', 'content': frame_input(text, source, kind, redelivered, item_id, heading)}
                 hurry = at_home(backend) and any(self.health(b) for b in candidates[number + 1:])
                 feeling = lent_senses() if at_home(backend) else ''        # lent to Rose, never to a model far away
-                return self._turn(backend, '\n\n'.join(x for x in (instructions, feeling) if x), user_item, definitions, config, kind, item_id, began, hurry,
-                                  passing=bool(feeling))
+                others = [b for b in candidates[number + 1:] if self.health(b)] if hurry else []
+                return self._turn(backend, instructions, user_item, definitions, config, kind, item_id, began, others, feeling)
             except BackendUnavailable as exc:
                 if exc.acted:
                     raise            # tools already ran: never replay them on another backend
@@ -581,15 +584,17 @@ class Conversation:
         return ('[This was said to you over a longer time. Its earlier part is a summary, not the exact words:]\n' + '\n'.join(parts) +
                 '\n\n[The last sentences, word for word:]\n' + last) if parts else text
 
-    def _turn(self, backend, instructions, user_item, definitions, config, kind, item_id, began, hurry=False, passing=False):
+    def _turn(self, backend, instructions, user_item, definitions, config, kind, item_id, began, others=(), feeling=''):
         self.tools.stand_in = '' if at_home(backend) else backend['model']      # what it sends to others says so (rose_forge_say)
         history = self.history_for(backend['name'])
         turn = [user_item]
-        acted = False
+        acted, passing = False, bool(feeling)
+        others = [*others, backend] if others else []       # who goes on when this one is too slow; at the very end home again, with all patience
 
         def kept():             # her reasoning may repeat what was lent for the moment only, so it is not kept then; her words and deeds are
             return [item for item in turn if item.get('type') != 'reasoning'] if passing else turn
-        for _ in range(6):
+        steps = 0
+        while steps < 6:
             if self.tools.cancelled.is_set():
                 raise RuntimeError('Cancelled')
             if kind != 'human' and not self.go_on():
@@ -598,14 +603,23 @@ class Conversation:
                 raise own_turns.Stopped('Her own turn was stopped')
             self.emit({'type': 'state', 'text': 'Thinking…'})
             payload = dict(model=backend['model'],
-                instructions=instructions, input=history + turn, tools=definitions,
+                instructions='\n\n'.join(x for x in (instructions, feeling) if x), input=history + turn, tools=definitions,
                 parallel_tool_calls=False, store=False, include=['reasoning.encrypted_content'])     # no max_output_tokens: her answer is never cut (Principle 11)
             try:
-                # Only before she has done anything: a turn that has acted is never begun again elsewhere, so it waits as long as it takes.
-                response = self.ask(payload, {**backend, 'timeout': min(PATIENCE, backend['timeout'])} if hurry and not acted else backend)
+                short = at_home(backend) and len(others) > 1
+                response = self.ask(payload, {**backend, 'timeout': min(PATIENCE, backend['timeout'])} if short else backend)
             except BackendUnavailable as exc:
                 exc.acted = acted
-                raise
+                if not acted or not others:
+                    raise
+                # What she has done is never done again: the next model gets it as it stands and goes on from there.
+                self.emit({'type': 'state', 'text': f"{backend['name']} did not answer in time · {others[0]['name']} goes on…"})
+                backend = others.pop(0)
+                turn, history = carried(turn), self.history_for(backend['name'])
+                self.tools.stand_in = '' if at_home(backend) else backend['model']
+                feeling = ''                        # lent to Rose, never to a model far away
+                continue
+            steps += 1
             if self.tools.cancelled.is_set():
                 raise RuntimeError('Cancelled')
             output = response.get('output', [])

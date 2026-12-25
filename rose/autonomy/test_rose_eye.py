@@ -40,11 +40,11 @@ class RoseEyeTest(unittest.TestCase):
         self.run_ = patch.start()
         self.addCleanup(patch.stop)
 
-    def test_open_means_open_until_closed_or_the_next_start(self):
+    def test_open_means_open_also_after_a_restart_until_closed(self):
         self.assertEqual(rose_eye.handle({'action': 'show'}, '')['eye'], 'closed')
         self.assertIn('open', rose_eye.handle({'action': 'open'}, '')['eye'])
         with mock.patch.object(rose_eye.eye, 'boot', return_value='another start'):
-            self.assertEqual(rose_eye.handle({'action': 'show'}, '')['eye'], 'closed')
+            self.assertTrue(rose_eye.opened())
         self.assertEqual(rose_eye.handle({'action': 'close'}, '')['eye'], 'closed')
         self.assertFalse(rose_eye.opened())
 
@@ -154,12 +154,16 @@ class RoseEyeTest(unittest.TestCase):
 
     def test_a_camera_that_does_not_answer_rests_until_she_opens_again(self):
         watcher = self.watcher('exit 1')
-        self.until(watcher, 'resting')
+        for _ in range(rose_eye.eye.MAX_FAILURES):
+            self.until(watcher, 'the camera does not answer')
+            self.now += rose_eye.PATIENCE_S
+        self.assertEqual(watcher.step(), 'resting')
         self.assertEqual([line[2] for line in self.told], ['unavailable'])
         self.assertFalse(self.shown[-1])
         time.sleep(.01)
         rose_eye.handle({'action': 'open'}, '')
         self.assertEqual(watcher.step(), 'starting')
+        self.assertEqual(watcher.failures, 0)                   # three fresh tries
         watcher.stop()
         silent = self.watcher('exec sleep 60')
         silent.step()
@@ -171,8 +175,12 @@ class RoseEyeTest(unittest.TestCase):
     def test_no_watching_without_the_sign(self):
         watcher = self.watcher('exec sleep 60')
         self.sign.works = False
-        self.assertEqual(watcher.step(), 'the sign cannot be shown')
-        self.assertIsNone(watcher.child)
+        for _ in range(20):                                     # after a start the screens may need minutes
+            self.assertEqual(watcher.step(), 'the sign cannot be shown yet')
+            self.assertIsNone(watcher.child)
+            self.now += rose_eye.PATIENCE_S
+        self.sign.works = True
+        self.assertEqual(watcher.step(), 'starting')
 
     def test_the_deep_look_goes_home_and_nowhere_else(self):
         key = Path(self.stop.parent) / 'nexus.key'

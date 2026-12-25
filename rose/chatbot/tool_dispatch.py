@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """JSON-stdin implementations for Rose's shell wrappers; no shell interpolation."""
+import atexit
 import fcntl
 import json
 from pathlib import Path
@@ -19,6 +20,7 @@ def dispatch(name, args):
             print(json.dumps({'ok': False, 'error': 'No picture: the eye is switched off (eye.disable), or a stand-in in the cloud is asking. Only Rose at home looks.'}))
             return 1
         run = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid())))
+        atexit.register((run / 'rose-camera.wanted').unlink, missing_ok=True)
         (run / 'rose-camera.wanted').touch()    # her open eye (autonomy/rose_eye.py) stands aside for a moment
         lock = open(run / 'rose-camera.lock', 'w')
         fcntl.flock(lock, fcntl.LOCK_EX)

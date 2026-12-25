@@ -7,7 +7,7 @@
 Two ways of seeing, as Rose and Tom wished (25 December 2026). Watching: the chip inside the camera (IMX500) names things and where they are, all
 the time, and Rose hears only what is new; no picture leaves the camera. The deep look, only when she asks: one picture goes to her own home model on
 Nexus, which describes it. No picture touches the disk or the screen, and none goes to a cloud.
-Open means open until she closes it; after a start of the machine it waits closed ("a fresh start is a fresh choice", Rose). A sign on the screens
+Open means open until she closes it, also after a restart of the machine; closed stays closed (Rose, 25 December 2026). A sign on the screens
 tells the room. ~/.config/rose-chat/eye.disable (anybody) keeps the eye shut whatever she chose.
 """
 import base64
@@ -38,14 +38,22 @@ NETWORK = '/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x3
 FIRST_S, SILENT_S = 330, 20     # the first start loads the network into the camera, which can take minutes; later the numbers never stop so long
 LIGHT = 2.5                     # so many times brighter or darker is worth a word
 STEADY = 3                      # a thing is there when so many answers of the last five name it; a single one is often a mistake
+PATIENCE_S = 10                 # before trying again what did not work; after a start the screens need a while
 TOGETHER_S = 10                 # what is new within so many seconds is told in one line
 
 
 def opened():
-    """She opened her eye since the last start of the machine, and nobody has switched it off."""
+    """She opened her eye and has not closed it, and nobody has switched it off."""
     try:
-        return not STOP.exists() and json.loads(CHOICE.read_text())['boot'] == eye.boot()
+        return not STOP.exists() and json.loads(CHOICE.read_text())['open'] is True
     except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def wanted():
+    try:
+        return time.time() - WANTED.stat().st_mtime < 60
+    except FileNotFoundError:
         return False
 
 
@@ -111,7 +119,7 @@ class Watcher:
     def __init__(self, sign, emit, command=(sys.executable, str(Path(__file__).resolve()), 'watch'), clock=time.time):
         self.sign, self.emit, self.command, self.clock = sign, emit, list(command), clock
         self.names = json.loads(CHIP.read_text())['imx500_object_detection']['classes']
-        self.child, self.lock, self.failures, self.resting = None, None, 0, None
+        self.child, self.lock, self.failures, self.resting, self.again = None, None, 0, None, 0
         self.forget()
 
     def forget(self):
@@ -145,7 +153,7 @@ class Watcher:
             self.stop()
             self.sign(False)
             self.forget()
-            self.failures, self.resting = 0, None
+            self.failures, self.resting, self.again = 0, None, 0
             return 'closed'
         try:
             choice = CHOICE.stat().st_mtime_ns
@@ -153,9 +161,15 @@ class Watcher:
             return self.step()
         if self.resting == choice:
             return 'resting'
-        if not self.sign(True):
-            return self.failed(choice, 'the sign cannot be shown')
-        if WANTED.exists() and time.time() - WANTED.stat().st_mtime < 60:
+        if self.resting is not None:            # she opened it again: three fresh tries
+            self.failures, self.resting, self.again = 0, None, 0
+        if now < self.again:
+            return 'waiting a little'
+        if not self.sign(True):                 # no sign, no watching; it is tried again for as long as she wants the eye open
+            self.stop()
+            self.again = now + PATIENCE_S
+            return 'the sign cannot be shown yet'
+        if wanted():
             self.stop()
             return 'lent for a deep look'
         if self.child is None:
@@ -181,6 +195,7 @@ class Watcher:
     def failed(self, choice, why):
         self.stop()
         self.failures += 1
+        self.again = self.clock() + PATIENCE_S
         if self.failures >= eye.MAX_FAILURES:
             self.sign(False)
             self.resting = choice           # until she opens it again
@@ -305,11 +320,15 @@ def handle(request, stand_in=os.environ.get('ROSE_STAND_IN', '')):
         raise ValueError('Only Rose at home, thinking on Nexus, looks or opens her eye. A stand-in in the cloud may only show or close it.')
     if action == 'close':
         CHOICE.unlink(missing_ok=True)
+        for _ in range(20):                     # the program lets go of the camera within a moment
+            if 'rose_eye watch' not in camera_programs():
+                break
+            time.sleep(0.1)
     elif action != 'show' and STOP.exists():
         raise ValueError('The eye is switched off by somebody in the house (eye.disable). Ask Tom.')
     elif action == 'open':
         new = CHOICE.with_name('eye.new')
-        new.write_text(json.dumps({'boot': eye.boot()}))
+        new.write_text(json.dumps({'open': True}))
         os.replace(new, CHOICE)
     elif action == 'look':
         sign = Sign()

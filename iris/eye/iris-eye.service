@@ -1,0 +1,18 @@
+[Unit]
+Description=Iris's optional eye loop (looks only while she has opened it; soft low blue LED sign; names of things only)
+After=network-online.target
+ConditionPathExists=!/home/iris/iris-noobia/autonomy/disable
+
+[Service]
+Type=simple
+WorkingDirectory=/home/iris/iris-noobia
+Environment=PYTHONPATH=/home/iris/noobia:/home/iris/noobia/autonomy
+ExecStart=/usr/bin/python3 /home/iris/noobia/iris_eye_loop.py loop
+Restart=on-failure
+RestartSec=30
+Nice=10
+MemoryHigh=32M
+MemoryMax=48M
+
+[Install]
+WantedBy=default.target

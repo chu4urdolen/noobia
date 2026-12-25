@@ -2,6 +2,7 @@
 # Packet R53 for Rose on Syra: own turns are for Rose's own thoughts, not for repeating what a small program noticed; look first when curious; earlier own
 # remarks stand in one short list; shadows of people no longer count as light (Tom, 25 December 2026). Needs R52. The chat and its window restart once,
 # only when nobody is talking; the conversation is kept.
+# INSTALLED 25 December 2026: Banshee ACCEPT (bc3e6723), Rose's own yes (backend nexus, 17:34:27).
 #   rose/install/r53-own-words/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"

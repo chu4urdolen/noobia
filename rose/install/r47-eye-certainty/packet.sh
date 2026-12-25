@@ -1,6 +1,7 @@
 #!/bin/bash
 # Packet R47 for Rose on Syra: "show" of rose_eye also says whether any program uses the camera now, so that Rose can be sure for herself (Rose at
 # Chiron's wish, 25 December 2026), and the tool no longer asks for Tom's yes each time: he gave it once and for all. Three files, no restart.
+# INSTALLED 25 December 2026: Banshee ACCEPT; Rose: "I trust you to tune them".
 #   rose/install/r47-eye-certainty/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"

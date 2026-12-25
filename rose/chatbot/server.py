@@ -25,10 +25,11 @@ PRUNE_SECONDS = 3600   # closed inbox items older than its retention are deleted
 
 
 class SpeechBuffer:
-    """'love' sends what was said in the last 30 seconds (Tom, 24 December 2026: the microphone is always on and the room is noisy).
-    The 30 seconds count back from the moment the sentence with 'love' began, not from when it was understood. A sentence that was still
+    """'love' sends what was said in the last minute (Tom, 25 December 2026; 30 seconds cut his longer thoughts). Not more, because the
+    microphone is always on and the room is noisy.
+    The minute counts back from the moment the sentence with 'love' began, not from when it was understood. A sentence that was still
     going on at that point is sent whole. Everything else stays in the log only."""
-    REACH = 30.0
+    REACH = 60.0
 
     def __init__(self):
         self.phrases = []       # (phrase number, began, ended, text), in the order it was said
@@ -209,7 +210,7 @@ class App:
         if batch is not None:
             self.submit(batch, 'microphone')
         else:
-            self.emit({'type': 'state', 'text': 'Listening · say “love” to send the last 30 seconds', 'mic': self.mic})
+            self.emit({'type': 'state', 'text': 'Listening · say “love” to send the last minute', 'mic': self.mic})
         return True
 
     def worker(self):

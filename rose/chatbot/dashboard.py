@@ -97,7 +97,7 @@ class Window(Gtk.Window):
         outer.pack_start(self.split, True, True, 0)
         self.timing = Gtk.Label(label='Reply timing and API token counts appear here.', xalign=0)
         outer.pack_start(self.timing, False, False, 0)
-        hint = Gtk.Label(label='Press the microphone once and leave it on · speak · the word “love” sends the last 30 seconds · press again to stop · closing the GUI keeps Rose listening', xalign=0)
+        hint = Gtk.Label(label='Press the microphone once and leave it on · speak · the word “love” sends the last minute · press again to stop · closing the GUI keeps Rose listening', xalign=0)
         hint.set_line_wrap(True)
         outer.pack_start(hint, False, False, 0)
         self.connect('configure-event', lambda *_: self.schedule_save())

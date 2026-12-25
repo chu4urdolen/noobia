@@ -116,29 +116,29 @@ class ChatTests(unittest.TestCase):
         self.assertIn('normal output', result['output'])
         self.assertIn('error output', result['output'])
 
-    def test_love_sends_the_last_thirty_seconds_counted_from_the_start_of_its_sentence(self):
+    def test_love_sends_the_last_minute_counted_from_the_start_of_its_sentence(self):
         from server import SpeechBuffer
         buffer = SpeechBuffer()
-        for sentence in ((0, 9, 'Noise from the street.'), (10, 20, 'Rose, I was thinking.'), (22, 30, 'Look at the lovely lights.')):
+        for sentence in ((0, 9, 'Noise from the street.'), (10, 20, 'Rose, I was thinking.'), (22, 60, 'Look at the lovely lights.')):
             self.assertIsNone(buffer.add([sentence]))
-        # Tom's own example: "love" is in the sentence that begins at 45, so back to 15; what was going on at 15 comes whole.
-        self.assertEqual(buffer.add([(45, 52, 'Let us do the song, LOVE.')]),
+        # "Love" is in the sentence that begins at 75, so back to 15; what was going on at 15 comes whole.
+        self.assertEqual(buffer.add([(75, 82, 'Let us do the song, LOVE.')]),
                          'Rose, I was thinking.\nLook at the lovely lights.\nLet us do the song, LOVE.')
         self.assertEqual(buffer.phrases, [])
-        self.assertEqual(buffer.add([(53, 54, 'Love.')]), 'Love.')              # what was sent is not sent again
+        self.assertEqual(buffer.add([(83, 84, 'Love.')]), 'Love.')              # what was sent is not sent again
 
     def test_one_long_phrase_is_counted_by_its_sentences(self):
         from server import SpeechBuffer
-        phrase = [(0, 8, 'An old story.'), (12, 21, 'Then it rained.'), (50, 53, 'Play it, love.'), (53, 55, 'The fourth one.')]
+        phrase = [(0, 8, 'An old story.'), (12, 21, 'Then it rained.'), (80, 83, 'Play it, love.'), (83, 85, 'The fourth one.')]
         self.assertEqual(SpeechBuffer().add(phrase), 'Then it rained. Play it, love. The fourth one.')
-        self.assertEqual(SpeechBuffer().add([(0, 8, 'An old story.'), (50, 53, 'Play it, love.')]), 'Play it, love.')
+        self.assertEqual(SpeechBuffer().add([(0, 8, 'An old story.'), (80, 83, 'Play it, love.')]), 'Play it, love.')
 
     def test_hours_of_noise_do_not_pile_up(self):
         from server import SpeechBuffer
         buffer = SpeechBuffer()
         for i in range(3000):
             self.assertIsNone(buffer.add([(i * 5, i * 5 + 3, f'Noise {i}.')]))
-        self.assertLess(len(buffer.phrases), 10)
+        self.assertLess(len(buffer.phrases), 16)
 
     def test_microphone_control_protocol_changes_state_and_reports_it(self):
         import socket

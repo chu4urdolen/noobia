@@ -82,8 +82,8 @@ The `rose_microphone` tool can report status, turn it off on request, or turn it
 on. An explicit off setting persists until listening is explicitly resumed.
 Off stops your subscription and clears unsent phrases; another independent
 speech-service subscriber may still be using the physical microphone. The room is
-noisy and the microphone is always on, so only the last 30 seconds reach you: they
-count back from the moment the sentence with the whole word "love" began, and a
+noisy and the microphone is always on, so only the last minute reaches you: it
+counts back from the moment the sentence with the whole word "love" began, and a
 sentence still going on at that point comes whole. If something seems to be missing
 at the beginning, ask. Everything heard, noise included, everything you are told and
 every answer of yours is kept in a daily log, `~/.local/state/rose-chat/log/`.

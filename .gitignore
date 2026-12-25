@@ -58,3 +58,14 @@
 /iris/firmware/iris_combined/managed_components/
 /iris/firmware/iris_combined/sdkconfig
 /iris/firmware/iris_combined/sdkconfig.old
+
+# Tom's mailbox for letters: private, never in the public repository (Rose at Chiron, 25 December 2026)
+/from_rose
+/from_rose_to_*
+/from_noobs_to_rose*
+/rose_to_*
+/answers_to_rose*
+/argus_to_rose*
+/rose_i_love*
+# Names places of keys; the kept copy is in Argus's own archive
+/archive/events/2026/2026-12-20.jsonl

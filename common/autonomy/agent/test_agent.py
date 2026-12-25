@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -561,7 +562,7 @@ class AgentTest(unittest.TestCase):
                 self.assertIn(f'SENSE: turn {la.SHIFT_BATCH}', seen_payloads[0]['instructions'])
                 # Input stays a clean single user message so Qwen always emits real tool calls
                 self.assertEqual(len(seen_payloads[0]['input']), 1)
-                self.assertEqual(seen_payloads[0]['input'][0]['content'], 'CHAT: What did we just talk about?')
+                self.assertRegex(seen_payloads[0]['input'][0]['content'], r'^\(It is \w+, \d+ \w+ \d{4}, \d\d:\d\d.*\.\)\nCHAT: What did we just talk about\?$')
 
                 # 2b. Air capture SENSE prompt attaches full pcap report
                 rep_file = Path(directory) / 'air_capture_report.txt'
@@ -1005,6 +1006,38 @@ class SpeakRepliesChatFollowupTests(unittest.TestCase):
                     {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Done.'}]}]}
             respond('CHAT: check cases', catalog=cat, choose=lambda: ('http://local', 'm', 'k'), send=send_lynx)
             self.assertTrue(any('comment aloud' in u for u in self._user_texts(lynx_payloads[1])))
+
+
+class NowLineTests(unittest.TestCase):
+    """Lynx, 25 December 2026: every turn begins with the date and time."""
+
+    def test_the_line_and_an_unchecked_clock(self):
+        noon = time.mktime((2026, 12, 25, 13, 5, 0, 0, 0, -1))
+        self.assertEqual(la.now_line(noon, checked=True), '(It is Friday, 25 December 2026, 13:05.)')
+        self.assertIn('not yet checked against the network', la.now_line(noon, checked=False))
+        for state, said in ((0, False), (5, True), (-1, False)):
+            with mock.patch.object(la.ctypes, 'CDLL', return_value=mock.Mock(adjtimex=lambda _b, s=state: s)):
+                self.assertEqual('not yet checked' in la.now_line(noon), said, state)
+        with mock.patch.object(la.ctypes, 'CDLL', side_effect=OSError):
+            self.assertEqual(la.now_line(noon), '(It is Friday, 25 December 2026, 13:05.)')
+
+    def test_chat_and_sense_begin_with_it_and_memory_and_instructions_do_not(self):
+        with tempfile.TemporaryDirectory() as td:
+            conv = Path(td) / 'conv.json'
+            la.use(lynx_settings(conversation_file=conv))
+            self.addCleanup(lambda: la.use(lynx_settings()))
+            for prompt in ('CHAT: good morning', 'SENSE: the light changed'):
+                seen = []
+
+                def send(base, key, payload):
+                    seen.append(json.loads(json.dumps(payload)))
+                    return {'status': 'completed', 'output': [
+                        {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Hello.'}]}]}
+                with mock.patch.object(la, 'now_line', return_value='(NOW)'):
+                    respond(prompt, catalog=Catalog(Path(td)), choose=lambda: ('http://local', 'm', 'k'), send=send)
+                self.assertTrue(seen[0]['input'][0]['content'].startswith('(NOW)\n' + prompt), prompt)
+                self.assertNotIn('(NOW)', seen[0]['instructions'])
+            self.assertNotIn('(NOW)', conv.read_text() if conv.exists() else '')
 
 
 if __name__ == '__main__':

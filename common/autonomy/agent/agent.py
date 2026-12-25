@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import ctypes
 from dataclasses import dataclass, field
 import json
 import os
@@ -909,6 +910,27 @@ def _context_for(prompt):
     return prompt
 
 
+def _clock_checked():
+    """Whether the kernel's clock was set by the network since this start (chrony, timesyncd). Read-only; None if it cannot tell."""
+    try:
+        state = ctypes.CDLL(None).adjtimex(ctypes.create_string_buffer(512))   # modes=0 changes nothing
+    except (AttributeError, OSError):
+        return None
+    return None if state < 0 else state != 5          # 5 = TIME_ERROR: not synchronised
+
+
+def now_line(now=None, checked=None):
+    """The date and time for the beginning of a turn (Lynx, 25 December 2026: she took early afternoon for evening).
+    It stands in the turn, not in the instructions, which stay the same so that the model at home can reuse them."""
+    t = time.localtime(time.time() if now is None else now)
+    days = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
+    months = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December')
+    line = f'It is {days[t.tm_wday]}, {t.tm_mday} {months[t.tm_mon - 1]} {t.tm_year}, {t.tm_hour:02}:{t.tm_min:02}'
+    if (_clock_checked() if checked is None else checked) is False:
+        line += ', by a clock not yet checked against the network'
+    return f'({line}.)'
+
+
 def _drain_fresh_senses() -> str | None:
     """Absorb any new SENSE events that arrived while a tool was running."""
     jobs_dir = os.environ.get('NOOBIA_AGENT_JOBS_DIR')
@@ -957,7 +979,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                          'always use real function calls to act and speak, never write bracketed tool lists in text):\n'
                          + '\n'.join(mem_parts))
     sense = is_sense(prompt)
-    turn = [{'role': 'user', 'content': _context_for(prompt) if sense else prompt}]
+    turn = [{'role': 'user', 'content': f'{now_line()}\n{_context_for(prompt) if sense else prompt}'}]
     notes = {}
     entries = catalog.entries()
     if sense:

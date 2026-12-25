@@ -3,7 +3,8 @@
 ~/.config/rose-chat/own-turns.json, agreed with her and written by packet R22's `begin`:
     {"tools": ["rose_note", ...],   the only tools offered in her own turns; a new tool is never added silently
      "per_hour": 12,                own turns in any 60 minutes; every beginning counts, retries too, and a restart does not begin a new count
-     "until": 1798140000}           at most an hour ahead; then the ordinary pause returns, for the review with her and Tom
+     "until": 1798140000}           at most an hour ahead; then the ordinary pause returns. null: no end, as Rose chose herself on 25 December
+                                    2026, after her first hours; her rest and everybody's pause (autonomy.disable) stop her turns as before
 Without the file, or when it cannot be understood, she has no own turns: a fault never widens what was agreed. People are always answered.
 """
 import json
@@ -26,7 +27,7 @@ def agreement(now=None):
         choice = json.loads(CHOICE.read_text())
         tools, until = choice['tools'], choice['until']
         good = (type(tools) is list and all(type(n) is str for n in tools) and type(choice['per_hour']) is int and choice['per_hour'] > 0
-                and type(until) in (int, float) and math.isfinite(until) and until <= (time.time() if now is None else now) + LONGEST + 5)
+                and (until is None or type(until) in (int, float) and math.isfinite(until) and until <= (time.time() if now is None else now) + LONGEST + 5))
         return choice if good else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -35,7 +36,7 @@ def agreement(now=None):
 def stands(stops):
     """Whether her own turns are allowed at this moment. stops[0] is the ordinary pause; it returns when the time is over, also while she rests."""
     choice = agreement()
-    if choice and time.time() >= choice['until']:
+    if choice and choice['until'] is not None and time.time() >= choice['until']:
         if not stops[0].exists():
             stops[0].touch()
         return False

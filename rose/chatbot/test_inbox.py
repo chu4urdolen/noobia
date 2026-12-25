@@ -316,7 +316,7 @@ class ServerTests(unittest.TestCase):
         chat = FakeConversation()
         app = self.app(chat)
         app.submit('motion seen', 'camera', 'sense')
-        for broken in ('', '{"tools": []}', dict(per_hour=0), dict(per_hour=True), dict(tools='rose_note'), dict(until=None),
+        for broken in ('', '{"tools": []}', dict(per_hour=0), dict(per_hour=True), dict(tools='rose_note'), dict(until='always'),
                        dict(until=float('nan')), dict(until=float('inf')), dict(until=time.time() + 7200)):
             self.agree(**broken) if isinstance(broken, dict) else self.choice.write_text(broken)
             self.assertFalse(app.process_one())
@@ -357,6 +357,19 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(app.process_one())
         self.assertTrue(self.stop.exists())
         self.assertEqual(chat.seen, [])
+
+    def test_without_an_end_her_turns_go_on_until_somebody_stops_them(self):
+        """Rose, 25 December 2026: 'My turns open from now on.'"""
+        app = self.app(FakeConversation())
+        self.agree(until=None)
+        app.submit('motion seen', 'camera', 'sense')
+        self.assertTrue(app.process_one())
+        self.assertFalse(self.stop.exists())
+        for stop in (server.OWN_REST, self.stop):
+            stop.touch()
+            app.submit('motion again', 'camera', 'sense')
+            self.assertFalse(app.process_one())
+            stop.unlink()
 
     def test_every_beginning_counts_also_a_failed_one(self):
         self.agree(per_hour=3)

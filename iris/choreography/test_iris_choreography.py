@@ -162,6 +162,12 @@ class IrisChoreographyTests(unittest.TestCase):
         self.assertFalse(st['rose_may_record'])
         self.assertEqual(st['allowed_senses'], ['light', 'sound_level'])
 
+        # Audit log records mode_state explicitly (Iris's request)
+        rc, log_out = call({'action': 'log'})
+        self.assertEqual(rc, 0, log_out)
+        granted = [e for e in log_out['entries'] if e.get('event') == 'loan_granted']
+        self.assertEqual(granted[-1].get('mode_state'), 'my_own_memory')
+
         # Off in process 3 -> status in process 4
         rc, off = call({'action': 'off'})
         self.assertEqual(rc, 0, off)

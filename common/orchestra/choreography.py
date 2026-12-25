@@ -167,6 +167,7 @@ class DeviceLoan:
             'allowed_tools': tools,
             'chat_only': bool(chat_only),
             'memory_mode': memory_mode,
+            'mode_state': str(mode_state or ''),
             'stillness_reason': loan['stillness_reason'],
         })
         return loan

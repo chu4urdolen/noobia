@@ -32,7 +32,7 @@ class RoseEyeTest(unittest.TestCase):
                 outer.shown.append(on)
                 return on and self.works
         self.sign = Sign
-        for name, value in dict(CHOICE=home / 'eye.json', STOP=self.stop, LOCK=home / 'lock', Sign=Sign).items():
+        for name, value in dict(CHOICE=home / 'eye.json', STOP=self.stop, LOCK=home / 'lock', WANTED=home / 'wanted', Sign=Sign).items():
             patch = mock.patch.object(rose_eye, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -40,11 +40,13 @@ class RoseEyeTest(unittest.TestCase):
         self.run_ = patch.start()
         self.addCleanup(patch.stop)
 
-    def test_open_show_close(self):
+    def test_open_means_open_until_closed_or_the_next_start(self):
         self.assertEqual(rose_eye.handle({'action': 'show'}, '')['eye'], 'closed')
-        opened = rose_eye.handle({'action': 'open', 'minutes': 20, 'every_minutes': None}, '')
-        self.assertEqual((opened['eye'], opened['minutes_left'], opened['a_look_every_minutes']), ('open', 20, 1))
+        self.assertIn('open', rose_eye.handle({'action': 'open'}, '')['eye'])
+        with mock.patch.object(rose_eye.eye, 'boot', return_value='another start'):
+            self.assertEqual(rose_eye.handle({'action': 'show'}, '')['eye'], 'closed')
         self.assertEqual(rose_eye.handle({'action': 'close'}, '')['eye'], 'closed')
+        self.assertFalse(rose_eye.opened())
 
     def test_she_can_see_that_nobody_uses_the_camera(self):
         self.assertEqual(rose_eye.handle({'action': 'show'}, '')['using_the_camera_now'], 'nobody')
@@ -95,32 +97,82 @@ class RoseEyeTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rose_eye.places(broken, names)
 
-    def glance(self, script, still_open=lambda: True):
-        """A camera made of shell: it gets the real arguments, so the test sees what would be asked of the real one."""
-        fake = Path(self.stop.parent) / 'camera'
-        fake.write_text('#!/bin/bash\necho "$@" > ' + str(fake) + '.asked\nwhile [ "$1" != --metadata ]; do shift; done\n' + script)
-        fake.chmod(0o755)
-        told = []
-        chip = HERE.parent / 'camera/imx500_mobilenet_ssd.json'
-        with mock.patch.object(rose_eye, 'CAMERA', [str(fake)]), mock.patch.object(rose_eye, 'CHIP', chip):
-            glance = rose_eye.Glance(lambda *line: told.append(line), still_open)
-            return glance, told, glance(), fake.with_name('camera.asked')
+    def watcher(self, script):
+        """The camera is a small shell script; what it prints is what the chip would say."""
+        self.told, self.now = [], 1000.0
+        with mock.patch.object(rose_eye, 'CHIP', HERE.parent / 'camera/imx500_mobilenet_ssd.json'):
+            watcher = rose_eye.Watcher(self.sign(), lambda *line: self.told.append(line), ['/bin/sh', '-c', script], clock=lambda: self.now)
+        self.addCleanup(watcher.stop)
+        rose_eye.handle({'action': 'open'}, '')
+        return watcher
 
-    def test_a_glance_keeps_no_picture_and_notices_the_light(self):
-        glance, told, found, asked = self.glance("echo '{\"Lux\": 100, \"CnnOutputTensor\": [0, 0.7, 1, 1, 0.8, 0, 1]}' > $2\n")
-        self.assertEqual(found, {'person_on_the_right': 0.8})
-        self.assertIn('--output /dev/null', asked.read_text())
-        self.assertEqual([f.name for f in asked.parent.iterdir() if f.is_dir()], [])       # nothing stays behind
+    def until(self, watcher, state, tries=100):
+        for _ in range(tries):
+            if watcher.step() == state:
+                return
+            time.sleep(.02)
+        self.fail(f'never: {state}')
+
+    def test_watching_tells_only_what_is_new_and_steady(self):
+        watcher = self.watcher('exec sleep 60')
+        person, cup = [0, .7, 1, 1, .8, 0, 1], [0, 0, 1, .2, .9, 46, 1]
+        def see(numbers, times):
+            for _ in range(times):
+                self.now += .5
+                watcher.take({'CnnOutputTensor': numbers, 'Lux': 100}, self.now)
+        watcher.step()
+        see(cup, 2)                                             # twice is not steady yet
+        self.assertEqual(watcher.news, {})
+        see(person, 600)
+        self.assertEqual(list(watcher.news), ['person_on_the_right'])
+        watcher.heard = self.now
+        self.assertEqual(watcher.step(), 'watching')
+        self.assertEqual([line[4] for line in self.told], ['person_on_the_right(0.80)'])
+        see(person, 1200)                                       # ten minutes later still there: nothing to tell
+        self.assertEqual(watcher.news, {})
+        see([0, .1, 1, .3, .8, 0, 1], 5)
+        self.assertEqual(list(watcher.news), ['person_on_the_left'])
         for lux in (150, 50, 30, 31, 90):
-            glance.notice_light(lux)
-        self.assertEqual([line[3]['light'] for line in told], ['darker', 'brighter'])
+            watcher.notice_light(lux)
+        self.assertEqual([line[3]['light'] for line in self.told[1:]], ['darker', 'brighter'])
 
-    def test_closing_ends_a_glance_at_once(self):
-        begun = time.monotonic()
-        self.assertEqual(self.glance('exec sleep 20\n', still_open=lambda: False)[2], {})
-        self.assertLess(time.monotonic() - begun, 5)
-        with self.assertRaisesRegex(RuntimeError, 'no cameras available'):
-            self.glance('echo "ERROR: no cameras available" >&2; exit 255\n')
+    def test_closing_ends_it_at_once_and_a_deep_look_gets_the_camera(self):
+        watcher = self.watcher("while true; do echo '{\"CnnOutputTensor\": [0, 0, 1, 1, 0.1, 0, 1]}'; sleep .05; done")
+        self.until(watcher, 'watching')
+        child = watcher.child
+        rose_eye.WANTED.touch()
+        self.assertEqual(watcher.step(), 'lent for a deep look')
+        self.assertIsNotNone(child.poll())
+        with rose_eye.camera_for_a_moment(0):                   # it is free
+            self.assertEqual(watcher.step(), 'lent for a deep look')
+        self.until(watcher, 'watching')
+        child = watcher.child
+        rose_eye.handle({'action': 'close'}, '')
+        self.assertEqual(watcher.step(), 'closed')
+        self.assertIsNotNone(child.poll())
+        self.assertFalse(self.shown[-1])
+
+    def test_a_camera_that_does_not_answer_rests_until_she_opens_again(self):
+        watcher = self.watcher('exit 1')
+        self.until(watcher, 'resting')
+        self.assertEqual([line[2] for line in self.told], ['unavailable'])
+        self.assertFalse(self.shown[-1])
+        time.sleep(.01)
+        rose_eye.handle({'action': 'open'}, '')
+        self.assertEqual(watcher.step(), 'starting')
+        watcher.stop()
+        silent = self.watcher('exec sleep 60')
+        silent.step()
+        self.now += rose_eye.FIRST_S - 1
+        self.assertEqual(silent.step(), 'watching')             # the first start may take minutes
+        self.now += 2
+        self.assertEqual(silent.step(), 'the camera does not answer')
+
+    def test_no_watching_without_the_sign(self):
+        watcher = self.watcher('exec sleep 60')
+        self.sign.works = False
+        self.assertEqual(watcher.step(), 'the sign cannot be shown')
+        self.assertIsNone(watcher.child)
 
     def test_the_deep_look_goes_home_and_nowhere_else(self):
         key = Path(self.stop.parent) / 'nexus.key'

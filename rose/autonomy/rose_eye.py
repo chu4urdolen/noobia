@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
-"""Rose's eye on Syra: the rules are common/autonomy/senses/eye.py, here are her camera, the sign for the room and her tool.
+"""Rose's eye on Syra: her camera, the sign for the room, and her tool. Shared rules (the lock, what counts as sure) are in common/autonomy/senses/eye.py.
 
-    rose_eye.py loop      the service rose-eye: looks only while she has opened her eye
-    rose_eye.py           her tool, one JSON object on stdin: {"action": "show"|"look"|"open"|"close", "minutes": 30, "every_minutes": 1, "at": "..."}
-Two ways of seeing, as Rose and Tom wished (25 December 2026). The glance, in the loop: the chip inside the camera (IMX500) names things and where
-they are, and no picture leaves the camera. The deep look, only when she asks: one picture goes to her own home model on Nexus, which describes it.
-No picture touches the disk or the screen, and none goes to a cloud. ~/.config/rose-chat/eye.disable (Tom, anybody) keeps the eye shut whatever she chose.
+    rose_eye.py loop      the service rose-eye: watches while she has opened her eye
+    rose_eye.py watch     its child: the camera itself; prints the chip's numbers, a few times a second, and never a picture
+    rose_eye.py           her tool, one JSON object on stdin: {"action": "show"|"look"|"open"|"close", "at": "..."}
+Two ways of seeing, as Rose and Tom wished (25 December 2026). Watching: the chip inside the camera (IMX500) names things and where they are, all
+the time, and Rose hears only what is new; no picture leaves the camera. The deep look, only when she asks: one picture goes to her own home model on
+Nexus, which describes it. No picture touches the disk or the screen, and none goes to a cloud.
+Open means open until she closes it; after a start of the machine it waits closed ("a fresh start is a fresh choice", Rose). A sign on the screens
+tells the room. ~/.config/rose-chat/eye.disable (anybody) keeps the eye shut whatever she chose.
 """
 import base64
+import contextlib
 import json
 import os
 from pathlib import Path
 import signal
 import subprocess
 import sys
-import tempfile
+import threading
 import time
 from urllib.request import Request, urlopen
 
@@ -25,17 +29,39 @@ from common.autonomy.senses import eye  # noqa: E402
 CONFIG = Path.home() / '.config/rose-chat'
 CHOICE, STOP = CONFIG / 'eye.json', CONFIG / 'eye.disable'
 LOCK = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))) / 'rose-camera.lock'
+WANTED = LOCK.with_name('rose-camera.wanted')      # somebody wants the camera for a moment: watching stands aside
 SERVICE = 'rose-eye'
 HOME_MIND, HOME_KEY, HOME_MODEL = 'http://192.168.100.106:8080/v1/responses', CONFIG / 'nexus.key', 'qwen3.8-27b'
 CAMERA = ['/usr/bin/rpicam-still', '--camera', '0', '--rotation', '180', '--nopreview', '--encoding', 'jpg']
 CHIP = NOOBIA / 'rose_tools/camera/imx500_mobilenet_ssd.json'
-GLANCE_S = 330          # the first glance ever loads the network into the camera, which can take minutes; later ones take seconds
-LIGHT = 2.5             # so many times brighter or darker is worth a word
+NETWORK = '/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk'
+FIRST_S, SILENT_S = 330, 20     # the first start loads the network into the camera, which can take minutes; later the numbers never stop so long
+LIGHT = 2.5                     # so many times brighter or darker is worth a word
+STEADY = 3                      # a thing is there when so many answers of the last five name it; a single one is often a mistake
+TOGETHER_S = 10                 # what is new within so many seconds is told in one line
+
+
+def opened():
+    """She opened her eye since the last start of the machine, and nobody has switched it off."""
+    try:
+        return not STOP.exists() and json.loads(CHOICE.read_text())['boot'] == eye.boot()
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+@contextlib.contextmanager
+def camera_for_a_moment(wait_s):
+    WANTED.touch()
+    try:
+        with eye.only_one(LOCK, wait_s):
+            yield
+    finally:
+        WANTED.unlink(missing_ok=True)
 
 
 def look(wait_s=0.0):
     """One picture, in memory only."""
-    with eye.only_one(LOCK, wait_s):
+    with camera_for_a_moment(wait_s):
         taken = subprocess.run([*CAMERA, '--timeout', '1500', '--width', '2028', '--height', '1520', '--quality', '90', '--output', '-'],
                                capture_output=True, timeout=20)
     if taken.returncode or not taken.stdout.startswith(b'\xff\xd8'):
@@ -64,37 +90,114 @@ def places(report, names):
     return found
 
 
-class Glance:
-    """The quick look. The picture is thrown away inside the camera program; only the chip's numbers come out."""
-    def __init__(self, emit, still_open):
-        self.emit, self.still_open, self.light = emit, still_open, None
+def watch():
+    """The child: a few answers of the chip every second, as JSON lines. The small picture the camera makes with them is never read."""
+    from libcamera import Transform
+    from picamera2 import Picamera2
+    from picamera2.devices import IMX500
+    chip = IMX500(NETWORK)
+    camera = Picamera2(chip.camera_num)
+    camera.configure(camera.create_preview_configuration({'size': (320, 240)}, transform=Transform(hflip=1, vflip=1), buffer_count=4,
+                                                         controls={'FrameDurationLimits': (200000, 200000)}))
+    camera.start()
+    while True:
+        numbers = camera.capture_metadata()
+        if numbers.get('CnnOutputTensor'):
+            print(json.dumps({'CnnOutputTensor': [float(x) for x in numbers['CnnOutputTensor']], 'Lux': numbers.get('Lux')}), flush=True)
 
-    def __call__(self):
-        with eye.only_one(LOCK), tempfile.TemporaryDirectory(dir=LOCK.parent) as folder:      # in memory (tmpfs)
-            numbers = Path(folder) / 'numbers.json'
-            camera = subprocess.Popen([*CAMERA, '--timeout', '3000', '--width', '1014', '--height', '760', '--post-process-file', str(CHIP),
-                                       '--metadata', str(numbers), '--metadata-format', 'json', '--output', '/dev/null'],
-                                      stdout=subprocess.DEVNULL, stderr=(errors := open(Path(folder) / 'errors', 'w+b')))
-            with errors:
-                try:
-                    end = time.monotonic() + GLANCE_S
-                    while camera.poll() is None:
-                        if not self.still_open():           # closed means closed, also in the middle of a glance
-                            return {}
-                        if time.monotonic() > end:
-                            raise RuntimeError('the camera took too long')
-                        time.sleep(0.1)
-                finally:
-                    if camera.poll() is None:
-                        camera.kill()
-                    camera.wait()
-                errors.seek(0)
-                if camera.returncode or not numbers.exists():
-                    raise RuntimeError(last_line(errors.read()) or 'no answer came')
-            report = json.loads(numbers.read_text())
-        found = places(report, json.loads(CHIP.read_text())['imx500_object_detection']['classes'])
-        self.notice_light(report.get('Lux'))
-        return found
+
+class Watcher:
+    """Keeps the child running while the eye is open and tells what is new."""
+    def __init__(self, sign, emit, command=(sys.executable, str(Path(__file__).resolve()), 'watch'), clock=time.time):
+        self.sign, self.emit, self.command, self.clock = sign, emit, list(command), clock
+        self.names = json.loads(CHIP.read_text())['imx500_object_detection']['classes']
+        self.child, self.lock, self.failures, self.resting = None, None, 0, None
+        self.forget()
+
+    def forget(self):
+        self.recent, self.seen, self.news, self.news_at, self.light = [], {}, {}, None, None
+
+    def start(self):
+        self.lock = eye.only_one(LOCK).__enter__()
+        self.lines, self.heard, self.answered = [], self.clock(), False
+        self.child = subprocess.Popen(self.command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        threading.Thread(target=self.read, args=(self.child, self.lines), daemon=True).start()
+
+    @staticmethod
+    def read(child, lines):
+        with child.stdout:
+            for line in child.stdout:
+                lines.append(line)
+
+    def stop(self):
+        if self.child is not None:
+            self.child.kill()
+            self.child.wait()
+            self.child = None
+        if self.lock is not None:
+            self.lock.__exit__()
+            self.lock = None
+
+    def step(self):
+        """Call it a few times a second. Returns what happens, for the program's own log; never what was seen."""
+        now = self.clock()
+        if not opened():
+            self.stop()
+            self.sign(False)
+            self.forget()
+            self.failures, self.resting = 0, None
+            return 'closed'
+        try:
+            choice = CHOICE.stat().st_mtime_ns
+        except FileNotFoundError:               # closed at this very moment
+            return self.step()
+        if self.resting == choice:
+            return 'resting'
+        if not self.sign(True):
+            return self.failed(choice, 'the sign cannot be shown')
+        if WANTED.exists() and time.time() - WANTED.stat().st_mtime < 60:
+            self.stop()
+            return 'lent for a deep look'
+        if self.child is None:
+            try:
+                self.start()
+            except eye.Busy:
+                return 'the camera is in use'
+            return 'starting'
+        while self.lines:
+            line = self.lines.pop(0)
+            try:
+                self.take(json.loads(line), now)
+            except (ValueError, KeyError, TypeError):
+                return self.failed(choice, 'the camera answered in a form nobody here knows')
+            self.heard, self.answered, self.failures = now, True, 0
+        if self.child.poll() is not None or now - self.heard > (SILENT_S if self.answered else FIRST_S):
+            return self.failed(choice, 'the camera does not answer')
+        if self.news and now - self.news_at >= TOGETHER_S:
+            self.emit(1, 'camera', 'objects.seen', {'cam': 'syra', 'n': len(self.news)}, '/'.join(f'{n}({s:.2f})' for n, s in self.news.items()))
+            self.news = {}
+        return 'watching'
+
+    def failed(self, choice, why):
+        self.stop()
+        self.failures += 1
+        if self.failures >= eye.MAX_FAILURES:
+            self.sign(False)
+            self.resting = choice           # until she opens it again
+            self.emit(1, 'camera', 'unavailable', {'cam': 'syra'}, 'the camera does not answer; it rests until the eye is opened again')
+        return why
+
+    def take(self, numbers, now):
+        found = places(numbers, self.names)
+        self.recent = [*self.recent[-4:], found]
+        for name in found:
+            if sum(name in answer for answer in self.recent) < STEADY:
+                continue
+            if now - self.seen.get(name, -1e12) >= eye.SEEN_WINDOW_S:
+                self.news_at = now if not self.news else self.news_at
+                self.news[name] = found[name]
+            self.seen[name] = now
+        self.notice_light(numbers.get('Lux'))
 
     def notice_light(self, lux):
         if not isinstance(lux, (int, float)):
@@ -133,21 +236,17 @@ def loop():
     import sense
     going, sign = [True], Sign()
     signal.signal(signal.SIGTERM, lambda *_: going.clear())
-
-    def emit(p, s, e, fields, text):
-        sense.emit(p, s, e, fields=fields, text=text)
-    glance = Glance(emit, lambda: going and eye.opened(CHOICE, [STOP]))
-    watcher = eye.Eye(CHOICE, glance, sign, emit, cam='syra', stops=[STOP], detect=lambda found: found)     # the camera has already recognised it
-    said = None
-    while going:
-        state = watcher.step()
-        if state == 'closed':
-            glance.light = None         # opened again tomorrow, the evening is not "darker"
-        if state != said and state != 'waiting':
-            said = state
-            print(state, flush=True)            # what happened, never what was seen
-        time.sleep(1)
-    sign(False)
+    watcher, said = Watcher(sign, lambda p, s, e, fields, text: sense.emit(p, s, e, fields=fields, text=text)), None
+    try:
+        while going:
+            state = watcher.step()
+            if state != said:
+                said = state
+                print(state, flush=True)            # what happened, never what was seen
+            time.sleep(0.25 if watcher.child else 1)
+    finally:
+        watcher.stop()
+        sign(False)
 
 
 ASK = """This picture was taken a moment ago by Rose's own camera, in the room where she lives. Describe it for her, so that she can see it.
@@ -183,19 +282,19 @@ def camera_programs():
             words = (process / 'cmdline').read_bytes().split(b'\0')
         except OSError:         # it has ended, or it is not ours to look into
             continue
+        if b'watch' in words and any(w.endswith(b'rose_eye.py') for w in words):
+            found.add('rose_eye watch')
         found.update(n for n in (name, *(Path(w.decode(errors='replace')).name for w in words[:2])) if n.startswith(('rpicam', 'libcamera', 'rose-nyx')))
     return sorted(found)
 
 
 def show():
-    choice, now = eye.opened(CHOICE, [STOP]), time.time()
     running = subprocess.run(['systemctl', '--user', 'is-active', '-q', SERVICE], timeout=10).returncode == 0
     if STOP.exists():
         return {'eye': 'closed: somebody in the house has switched it off (eye.disable)'}
-    if not choice:
+    if not opened():
         return {'eye': 'closed'}
-    return {'eye': 'open' if running else 'open, but its program is not running, so nothing is looked at',
-            'minutes_left': round((choice['until'] - now) / 60), 'a_look_every_minutes': choice['every_s'] // 60}
+    return {'eye': 'open until you close it' if running else 'open, but its program is not running, so nothing is seen'}
 
 
 def handle(request, stand_in=os.environ.get('ROSE_STAND_IN', '')):
@@ -205,19 +304,21 @@ def handle(request, stand_in=os.environ.get('ROSE_STAND_IN', '')):
     if stand_in and action in ('look', 'open'):
         raise ValueError('Only Rose at home, thinking on Nexus, looks or opens her eye. A stand-in in the cloud may only show or close it.')
     if action == 'close':
-        eye.choose(CHOICE, 0)
+        CHOICE.unlink(missing_ok=True)
     elif action != 'show' and STOP.exists():
         raise ValueError('The eye is switched off by somebody in the house (eye.disable). Ask Tom.')
     elif action == 'open':
-        eye.choose(CHOICE, request.get('minutes') or 30, request.get('every_minutes') or 1)
+        new = CHOICE.with_name('eye.new')
+        new.write_text(json.dumps({'boot': eye.boot()}))
+        os.replace(new, CHOICE)
     elif action == 'look':
         sign = Sign()
         try:
             if not sign(True):
                 raise ValueError('No look: the sign that tells people your eye is open cannot be shown.')
-            picture = look(wait_s=30)          # a glance may be under way
+            picture = look(wait_s=20)          # watching stands aside for it
         except eye.Busy:
-            raise ValueError('The camera is busy with a glance. The first one of all takes some minutes. Look again a little later.') from None
+            raise ValueError('The camera is in use by another program. Look again a little later.') from None
         finally:
             sign(False)                         # dark again as soon as the picture is taken
         return {'ok': True, 'seen': describe(picture, request.get('at')),
@@ -226,9 +327,8 @@ def handle(request, stand_in=os.environ.get('ROSE_STAND_IN', '')):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['loop']:
-        loop()
-        sys.exit()
+    if sys.argv[1:] in (['loop'], ['watch']):
+        sys.exit(dict(loop=loop, watch=watch)[sys.argv[1]]())
     try:
         print(json.dumps(handle(json.loads(sys.stdin.read() or '{}')), ensure_ascii=False))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, subprocess.SubprocessError) as error:

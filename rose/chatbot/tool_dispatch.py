@@ -18,8 +18,10 @@ def dispatch(name, args):
         if os.environ.get('ROSE_STAND_IN') or (Path.home() / '.config/rose-chat/eye.disable').exists():
             print(json.dumps({'ok': False, 'error': 'No picture: the eye is switched off (eye.disable), or a stand-in in the cloud is asking. Only Rose at home looks.'}))
             return 1
-        lock = open(Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid()))) / 'rose-camera.lock', 'w')
-        fcntl.flock(lock, fcntl.LOCK_EX)        # her eye (autonomy/rose_eye.py) uses the same camera; one look takes a few seconds
+        run = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid())))
+        (run / 'rose-camera.wanted').touch()    # her open eye (autonomy/rose_eye.py) stands aside for a moment
+        lock = open(run / 'rose-camera.lock', 'w')
+        fcntl.flock(lock, fcntl.LOCK_EX)
     if name == 'rose_youtube_search':
         from youtube_api import search
         result = search(args['query'], args['limit'])

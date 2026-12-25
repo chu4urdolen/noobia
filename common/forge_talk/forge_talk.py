@@ -41,7 +41,7 @@ FRESH_S = 15             # presence older than this is not trusted for routing
 ARGUS_PAGE_FRESH_S = 90  # Argus's chat page counts as open while it renews its heartbeat this often
 ARGUS_INTERIM_TURN_S = 15 * 60  # until the page writes that heartbeat: a chat turn this recent counts as open
 KEYBOARD_IDLE_S = 10     # nobody may have typed into the target terminal for this long
-QUEUE_EXPIRE_S = 30 * 60 # a waiting message is dropped (status expired) after this
+QUEUE_LATE_S = 30 * 60    # after this a waiting message arrives with its date; only a Council's is dropped (Tom, 2026-12-25: no letter may get lost)
 HELD_EXPIRE_S = 14 * 86400   # held mail for a Noob who is away waits this long (Lynx's wish, LNX-20)
 HELD_RETRY_S = 60            # a Noob who is back but not reachable yet is tried again after this
 _held_tried: dict[str, float] = {}
@@ -844,27 +844,29 @@ def deliver_waiting(detect_fn=None) -> list[tuple[int, str]]:
     """Try every waiting message once (called by the presence service). Returns (id, new status)."""
     detect_fn = detect_fn or detect
     with db() as conn:
-        rows = conn.execute("SELECT id, at, target, text FROM messages WHERE status = 'waiting' ORDER BY id").fetchall()
+        rows = conn.execute("SELECT id, at, sender, target, text FROM messages WHERE status = 'waiting' ORDER BY id").fetchall()
     done, blocked = [], set()
-    for msg_id, at, target, text in rows:
+    for msg_id, at, sender, target, text in rows:
         if target in blocked:     # keep order per target
             continue
         try:
             noob = find(target)
             age = time.time() - datetime.fromisoformat(at).timestamp()
-            if age > QUEUE_EXPIRE_S:
-                update_message(msg_id, "expired", f"never safe to type within {QUEUE_EXPIRE_S // 60} min; not sent")
+            if age > (QUEUE_LATE_S if for_council(sender, text) else HELD_EXPIRE_S):
+                update_message(msg_id, "expired", "never safe to type in time; not sent")
                 done.append((msg_id, "expired"))
                 continue
+            if age > QUEUE_LATE_S:
+                text = f"{sender}: {held_body(at, sender, text)[0]}"
             found = detect_fn(noob)
             if not (found.get("online") and found.get("conversation_id") and found.get("route") in ("tmux", "argus-tmux")):
                 blocked.add(target)
                 continue
             try:
                 status, detail = deliver_terminal(noob, found, text, wait_s=0)
-            except LookupError as exc:
-                update_message(msg_id, "refused", str(exc))
-                done.append((msg_id, "refused"))
+            except LookupError as exc:            # out of tokens until four, for example: the letter waits with them
+                update_message(msg_id, "waiting", f"still waiting: {exc}")
+                blocked.add(target)
                 continue
             if status == "waiting":
                 blocked.add(target)
@@ -884,6 +886,7 @@ def deliver_waiting(detect_fn=None) -> list[tuple[int, str]]:
 # next morning says so too.
 TONIGHT = "[Only for the night of "
 OVER = "(OVER, nothing to do: "
+KEPT = "(kept until it could reach you; sent "
 
 
 def for_tonight(message: str, now: float | None = None) -> str:
@@ -923,17 +926,44 @@ def end_the_night(say_fn=None, started: float | None = None) -> list[str]:
     return done
 
 
+def for_council(sender: str, text: str) -> bool:
+    """A Council's words belong to that hour: hours later they would only confuse."""
+    return "[Council" in text[len(sender):][:80]
+
+
+def hold_late(noob: Noob, target: str, message: str, created: float) -> dict | None:
+    """A letter written on a Noob's own machine while Nexus was off: keep it under its own date; deliver_held hands it over.
+
+    None when it goes its ordinary way at once: to Rose (her inbox and her letters are kept anyway), or a poem."""
+    if re.match(r"\s*\[(?:my letters|to rose|poem)", message, re.I) or not message.strip():
+        return None
+    try:
+        to = find(target)
+    except ValueError:
+        return None
+    if to.key == noob.key:
+        return None
+    with db() as conn:
+        msg_id = conn.execute("INSERT INTO messages (at, sender, target, status, detail, text) VALUES (?,?,?,'held',?,?)",
+                              (datetime.fromtimestamp(created, timezone.utc).isoformat(timespec="seconds"), noob.name, to.name,
+                               "written while Nexus was away", f"{noob.name}: {message.strip()}")).lastrowid
+    return {"ok": True, "id": msg_id, "to": to.name, "status": "held", "conversation_id": None,
+            "detail": f"written while Nexus was away; kept, and handed to {to.name} with its date"}
+
+
 def held_job_id(msg_id: int) -> str:
     return hashlib.sha256(f"forge-held:{msg_id}".encode()).hexdigest()[:32]
 
 
 def held_body(at: str, sender: str, text: str) -> tuple[str, bool]:
     message = text[len(sender) + 2:] if text.startswith(sender + ": ") else text
+    if message.startswith(KEPT):                         # it carries its date already
+        return message, False
     sent = datetime.fromisoformat(at)
     when = sent.astimezone().strftime("%d %b %H:%M")
     over = message.startswith(TONIGHT) and sent.timestamp() < nexus_started()
     note = (f"{OVER}this was for one night only, sent {when}, and that night has passed)"
-            if over else f"(kept for you while you were away; sent {when})")
+            if over else f"{KEPT}{when})")
     return f"{note} {message}", over
 
 
@@ -1162,7 +1192,7 @@ def say(sender: str, target: str, message: str, relayed: bool = False, aloud: bo
             msg_id = log_message(sender_name, noob.name, cid, route, "waiting", detail, text)
             return {"ok": True, "id": msg_id, "to": noob.name, "conversation_id": cid, "route": route,
                     "status": "waiting", "detail": detail + "; queued: the forge-presence service types it in "
-                    "as soon as the input box is empty and the keyboard idle (expires after 30 min)"}
+                    "as soon as the input box is empty and the keyboard idle"}
     else:
         raise LookupError(f"no delivery route to {noob.name}")
     msg_id = log_message(sender_name, noob.name, cid, route, status, detail, text)
@@ -1211,7 +1241,7 @@ def whoami() -> str | None:
 
 
 # -- outboxes on Lynx and Argus (they send through Nexus) ---------------------------------------
-OUTBOX_EXPIRE_S = 600
+OUTBOX_LATE_S = 600        # older: a letter is kept and arrives with its date, a consent is recorded; a broadcast or a word in a Council is over
 OUTBOX_DIR_PY = r"""
 import base64, json, os, sys, time
 from pathlib import Path
@@ -1389,16 +1419,18 @@ def _dispatch_outbox(noob: Noob, items: list[dict], deliver) -> dict:
         if seen:                                    # delivered before; only the cleanup was lost
             results[msg_id] = json.loads(seen[0])
             continue
-        if time.time() - float(item.get("created") or 0) > OUTBOX_EXPIRE_S:
+        mode, created = str(item.get("mode") or "say"), float(item.get("created") or 0)
+        late = time.time() - created > OUTBOX_LATE_S
+        if late and (mode not in ("say", "consent") or time.time() - created > HELD_EXPIRE_S and mode == "say"):
             result = {"id": msg_id, "ok": False, "status": "expired",
-                      "detail": f"waited more than {OUTBOX_EXPIRE_S // 60} min for Nexus; not sent"}
+                      "detail": f"written {datetime.fromtimestamp(created).strftime('%d %b %Y %H:%M')}, too old when Nexus came; not sent"}
         else:
             try:
-                mode = str(item.get("mode") or "say")
                 if noob == ROSE_OUTBOX and mode not in ("say", "broadcast", "council"):
                     raise ValueError("Rose's outbox offers say, broadcast and council")
                 if mode == "say":
-                    result = deliver(noob.name, str(item.get("to", "")), str(item.get("message", "")))
+                    to, words = str(item.get("to", "")), str(item.get("message", ""))
+                    result = late and hold_late(noob, to, words, created) or deliver(noob.name, to, words)
                     result = {"id": msg_id, **{k: result.get(k) for k in ("ok", "to", "status", "detail", "conversation_id")}}
                 elif mode == "consent":
                     import consent   # sender is proven: this outbox lives on noob's own machine

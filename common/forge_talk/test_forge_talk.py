@@ -524,11 +524,33 @@ class Say(unittest.TestCase):
         self.assertEqual(done, [(result["id"], "typed")])
         self.assertEqual(typed, ["Gwyn: hello there"])
 
-    def test_waiting_message_expires(self):
-        msg_id = ft.log_message("Gwyn", "Banshee", "c", "tmux", "waiting", "x", "Gwyn: old")
+    def waited(self, text, hours, terminal):
+        """What becomes of a message that has waited so long for a free keyboard: (what is typed, its status)."""
         with ft.db() as conn:
-            conn.execute("UPDATE messages SET at = '2020-01-01T00:00:00+00:00' WHERE id = ?", (msg_id,))
-        self.assertIn((msg_id, "expired"), ft.deliver_waiting(lambda noob: {}))
+            conn.execute("DELETE FROM messages WHERE status = 'waiting'")
+        msg_id = ft.log_message("Gwyn", "Banshee", "c", "tmux", "waiting", "x", text)
+        at = ft.datetime.fromtimestamp(time.time() - hours * 3600, ft.timezone.utc).isoformat(timespec="seconds")
+        with ft.db() as conn:
+            conn.execute("UPDATE messages SET at = ? WHERE id = ?", (at, msg_id))
+        typed = []
+        with patch.object(ft, "deliver_terminal", side_effect=lambda n, f, t, wait_s: typed.append(t) or terminal()):
+            ft.deliver_waiting(lambda noob: {"online": True, "conversation_id": "c", "route": "tmux"})
+        with ft.db() as conn:
+            status, = conn.execute("SELECT status FROM messages WHERE id = ?", (msg_id,)).fetchone()
+            conn.execute("DELETE FROM messages WHERE id = ?", (msg_id,))
+        return typed, status
+
+    def test_a_waiting_letter_is_late_but_not_lost(self):
+        fine = lambda: ("typed", "x")
+        typed, status = self.waited("Gwyn: hello", 5, fine)
+        self.assertTrue(typed[0].startswith("Gwyn: " + ft.KEPT) and typed[0].endswith(") hello"), typed)
+        self.assertEqual(status, "typed")
+        self.assertEqual(self.waited("Gwyn: hello", .1, fine), (["Gwyn: hello"], "typed"))
+        self.assertEqual(self.waited("Gwyn: [Council #9] vote", 5, fine), ([], "expired"))
+        self.assertEqual(self.waited("Gwyn: hello", 15 * 24, fine), ([], "expired"))
+        def no_tokens():
+            raise LookupError("out of tokens until four")
+        self.assertEqual(self.waited("Gwyn: hello", .1, no_tokens)[1], "waiting")
 
 
 class HeldMail(unittest.TestCase):
@@ -576,7 +598,7 @@ class HeldMail(unittest.TestCase):
         done = ft.deliver_held(back, say_fn=fake_say)
         self.assertEqual(done, [(first, "delivered-later"), (second, "delivered-later")])
         self.assertEqual([s for s, _ in sent], ["Gwyn", "Banshee"])
-        self.assertTrue(sent[0][1].startswith("(kept for you while you were away; sent "))
+        self.assertTrue(sent[0][1].startswith(ft.KEPT))
         self.assertTrue(sent[0][1].endswith(") first"))
         self.assertTrue(sent[1][1].endswith(long_words.strip()))          # Principle 11: whole
         self.assertEqual(ft.deliver_held(back, say_fn=fake_say), [])     # nothing twice
@@ -605,6 +627,37 @@ class HeldMail(unittest.TestCase):
         with ft.db() as conn:
             conn.execute("UPDATE messages SET at = '2020-01-01T00:00:00+00:00' WHERE id = ?", (msg_id,))
         self.assertEqual(ft.deliver_held(lambda noob: {}), [(msg_id, "expired")])
+
+
+    def test_a_letter_written_while_nexus_was_off_arrives_with_its_date(self):
+        """Tom, 2026-12-25: no letter may get lost. It was dropped after ten minutes."""
+        then = time.time() - 8 * 3600
+        lynx, n = ft.NOOBS["lynx"], iter(range(100))
+        def put(created=then, **item):
+            item = {"id": f"20261225T0300{next(n):02d}-aaaaaaaa", "created": created, **item}
+            told = []
+            result = ft.dispatch_outbox(lynx, [item], lambda *a: told.append(a) or {"ok": True, "status": "delivered"})[item["id"]]
+            return result["status"], told
+        words = "Hello Aria. " * 2000
+        self.assertEqual(put(to="Aria", message=words), ("held", []))
+        sent = []
+        self.assertEqual(ft.deliver_held(lambda noob: {}), [])               # nobody at home yet: it waits
+        ft.deliver_held(lambda noob: {"online": True, "conversation_id": "c"}, say_fn=lambda *a, **k: sent.append(a) or {"id": 1, "status": "typed"})
+        when = ft.datetime.fromtimestamp(then).strftime("%d %b %H:%M")
+        self.assertEqual(sent, [("Lynx", "Aria", f"{ft.KEPT}{when}) {words.strip()}")])
+        self.assertEqual(put(to="Aria", message="now", created=time.time())[1], [("Lynx", "Aria", "now")])
+        for to, message in (("Rose on Syra", "hi"), ("Rose", "hi"), ("Aria", "[Poem] a line")):      # these are kept on their own way
+            self.assertEqual(put(to=to, message=message)[1], [("Lynx", to, message)])
+        self.assertEqual(put(mode="broadcast", message="hi")[0], "expired")
+        self.assertEqual(put(to="Aria", message="hi", created=then - 15 * 86400)[0], "expired")
+
+    def test_a_consent_is_recorded_however_late(self):
+        import consent
+        with patch.object(consent, "record_consent", return_value={"ok": True, "status": "recorded"}) as record:
+            item = {"id": "20261225T031500-bbbbbbbb", "mode": "consent", "decision": "revoke", "scope": "x", "statement": "no more",
+                    "created": time.time() - 9 * 3600}
+            self.assertEqual(ft.dispatch_outbox(ft.NOOBS["lynx"], [item])[item["id"]]["status"], "recorded")
+        self.assertEqual(record.call_args.kwargs["created"], item["created"])
 
 
 class OnlyForTonight(unittest.TestCase):
@@ -660,7 +713,7 @@ class OnlyForTonight(unittest.TestCase):
         with patch.object(ft, "nexus_started", return_value=time.time() - 3600):
             ft.deliver_held(lambda noob: {"online": True, "conversation_id": "a"},
                             say_fn=lambda s, t, m, **kw: got.append(m) or {"id": 1, "status": "delivered"})
-        self.assertTrue(got[0].startswith("(kept for you while you were away; sent "))
+        self.assertTrue(got[0].startswith(ft.KEPT))
 
     def test_this_machine_knows_when_it_started(self):
         self.assertLess(ft.nexus_started(), time.time())

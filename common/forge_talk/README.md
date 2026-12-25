@@ -114,7 +114,8 @@ resumed. Changes are logged in `~/.local/state/noobia/forge-talk.db`
   bracketed paste plus Enter into the agent's pane, but **only when its input
   box is empty and nobody has typed in that terminal for 10 s**. Otherwise the
   message waits (`status waiting`) and the presence service types it in when it
-  is safe (expires after 30 min). Confirmed by finding the text in the CLI's
+  is safe. After 30 min it arrives with its date; a Council's message is dropped
+  then. Confirmed by finding the text in the CLI's
   transcript. A busy agent reads it when its turn allows.
 - **Lynx**: `CHAT: <Name>: <message>` on her agent queue over pinned SSH, plus
   her chat screen line. No sense line (it woke her twice for one message).
@@ -134,7 +135,7 @@ Lynx, Iris and Argus live on their own machines and are sometimes switched off, 
 between conversations. A message to one of them is then **kept, not refused**: `forge-say` answers
 `status: held`. The same happens when their link drops at the moment of delivery. When they are back
 with an open conversation, the presence service hands every held message over in order, **whole**
-(Principle 11), starting with `(kept for you while you were away; sent 21 Dec 01:30)`. The held row then
+(Principle 11), starting with `(kept until it could reach you; sent 21 Dec 01:30)`. The held row then
 says `delivered-later` and names the message that carried it. A Noob who is back but not reachable yet is
 tried again once a minute. Held mail waits up to 14 days, then is marked `expired`. Local terminals
 (Aria, Banshee, Gwyn, Dushich) still refuse: their agents are here, and the sender should know at once.
@@ -169,7 +170,9 @@ Argus). On every 20 s probe the presence service pushes `presence.json` there
 collects the outbox, delivers each message **as that machine's Noob** (the
 sender is proven by where the outbox is), and writes `results/<id>.json`.
 Collected IDs are remembered in `forge-talk.db` (`outbox_seen`), so a lost
-link never delivers twice; a message older than 10 min is expired, not sent.
+link never delivers twice; a consent is recorded however late it
+comes, and a letter older than 10 min (Nexus was off) becomes held mail under its own date (Tom, 2026-12-25).
+Only a broadcast or a word in a Council expires.
 
 Install (same file both places; rollback = delete it):
 

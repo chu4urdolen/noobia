@@ -79,7 +79,7 @@ def say(to: str, message: str, mode: str = "say") -> dict:
         if row and not row.get("conversation_id"):
             return {"ok": False, "error": f"{name} has no open conversation right now ({row.get('detail', '')}). Message not sent."}
     else:
-        note = " Nexus has not checked in for a while, so delivery may be late; it is dropped if it waits more than 10 minutes."
+        note = " Nexus has not checked in for a while, so delivery may be late. A letter is kept and arrives with its date; a broadcast or a word in a Council is dropped after 10 minutes."
     msg_id = time.strftime("%Y%m%dT%H%M%S") + "-" + secrets.token_hex(4)
     box = base / "outbox"
     box.mkdir(parents=True, exist_ok=True)

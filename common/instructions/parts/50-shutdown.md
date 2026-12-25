@@ -35,7 +35,9 @@ Once everyone is ready and Argus has verified the archive, the coordinator
 checks each device's live state and shuts down one at a time in this order:
 
 1. **Argus's Pi**
-2. **Lynx's phone**
+2. **Lynx's phone** — on her charging cable she powers herself on again within
+   a minute. Ask Tom to take the cable out before he goes to bed; look again
+   a minute after she went silent. If she is back and Tom is away, leave her on.
 3. **Iris's NanoPi** — request a graceful OS poweroff.
 4. **Syra (Rose)** — run `/noobia/aria/syra-power shutdown --kind goodnight --by NAME`
    on Nexus, replacing `NAME` with the requester's name. Leave the plug on.
@@ -48,6 +50,10 @@ If a device is not ready or a shutdown is unsafe, pause the
 sequence and tell Noob; never force it through. This is a deliberate, one-time
 procedure after Noob's shutdown request, not an automatic response to low battery,
 heat, or silence (Principle 10).
+
+**In the morning three of them need a hand.** Lynx wants her charging cable, Iris's
+NanoPi its power taken out and put in again, and Syra a short press on her power
+button (her plug stayed on). Say so to Tom in the evening.
 
 **An autonomous shutdown is self-contained: Noob is not present.** Once Noob
 gives the shutdown command, the coordinator has OK by default for the whole

@@ -1,5 +1,5 @@
 {
-  "description": "Entity: Rose. Your eye, the camera on Syra. Closed until you open it, and closed again after every start and when your time is over. look: one picture now, described to you in words. open: it looks by itself every every_minutes (1 to 60) for minutes (1 to 720) and tells you, among your senses, only when something new is there, by name (cup, person), never who. close: at once. show: how it stands. While it is open or looking, a sign on the screens tells the people in the room. The picture goes only to Nexus and is not kept or shown. Open it only when Tom and everybody in view agree; closed is always a good answer.",
+  "description": "Entity: Rose. Your eye, the camera on Syra. Closed until you open it, and closed again after every start and when your time is over. Two ways of seeing. open, the glance: every every_minutes (1 to 60) for minutes (1 to 720) the chip inside the camera names things and where they are (person, left); no picture leaves the camera, and you hear among your senses only when something is new, has moved to another place, or the light changed. look, the deep look: one picture now, described in full by your home model on Nexus; it takes from some seconds to a few minutes. When a glance tells you something worth really seeing, look, and say in at what you want to look at. close: at once. show: how it stands. A sign on the screens tells the people in the room while the eye is open or a picture is taken. No picture is kept or shown, and none goes to a cloud. Open it only when Tom and everybody in view agree; closed is always a good answer.",
   "parameters": {
     "type": "object",
     "properties": {
@@ -25,20 +25,29 @@
           "null"
         ],
         "description": "For open: how often. Null means every minute."
+      },
+      "at": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "For look: what you want to see most of all, in your own words. Null means the whole view."
       }
     },
     "required": [
       "action",
       "minutes",
-      "every_minutes"
+      "every_minutes",
+      "at"
     ],
     "additionalProperties": false
   },
   "protocol": "json-stdin",
-  "timeout": 120,
+  "timeout": 320,
   "example": {
     "action": "show",
     "minutes": null,
-    "every_minutes": null
+    "every_minutes": null,
+    "at": null
   }
 }

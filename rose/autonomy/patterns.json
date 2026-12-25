@@ -703,6 +703,30 @@
    }
   },
   {
+   "id": "rose-eye-light",
+   "match": {
+    "sense": "camera",
+    "event": "light.changed",
+    "fields": null,
+    "text_contains": null
+   },
+   "message": "Your open eye notices that the light in the room changed.",
+   "template": "Your open eye notices that the room became {light}.",
+   "to_noob": true,
+   "cooldown_s": 300,
+   "examples": {
+    "must": [
+     "NOOBIA P1 camera light.changed cam=syra light=darker"
+    ],
+    "must_not": [
+     "NOOBIA P1 camera objects.seen cam=syra n=1 | cup(0.91)"
+    ]
+   },
+   "hits": 0,
+   "last_hit": null,
+   "origin": "human"
+  },
+  {
    "id": "rose-eye-rests",
    "match": {
     "sense": "camera",

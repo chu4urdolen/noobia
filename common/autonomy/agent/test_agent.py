@@ -906,5 +906,106 @@ class FreeTimePicksTest(unittest.TestCase):
         self.assertIn('explore_airwaves', picks)
 
 
+class SpeakRepliesChatFollowupTests(unittest.TestCase):
+    """2026-12-25 (Iris #5461): chat turns with speak_replies=True must not inject a 'comment aloud' nudge."""
+
+    def tearDown(self):
+        la.use(lynx_settings())
+
+    def _make_catalog(self, root: Path) -> Catalog:
+        for name, out in (
+            ('iris_cases', '{"cases": []}'),
+            ('forge_say', '{"ok": true}'),
+            ('iris_say', '{"ok": true}'),
+        ):
+            (root / f'{name}.json').write_text(json.dumps({
+                'description': name,
+                'parameters': {'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': [],
+                               'additionalProperties': False},
+            }))
+            (root / f'{name}.sh').write_text(f"#!/bin/sh\nprintf '%s'\n" % out)
+        return Catalog(root)
+
+    def _user_texts(self, payload: dict) -> list[str]:
+        return [str(m.get('content') or '') for m in payload.get('input', [])
+                if isinstance(m, dict) and m.get('role') == 'user']
+
+    def test_chat_with_speak_replies_chains_read_then_forge_say_then_text_without_nudge(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            la.use(lynx_settings(
+                speak_tool='iris_say', speech_tools=frozenset({'iris_say'}), speak_replies=True,
+                one_round=False, max_tool_rounds=4, data_tools=frozenset({'iris_cases'}),
+                conversation_file=root / 'conv.json',
+            ))
+            cat = self._make_catalog(root)
+            payloads = []
+            ran = []
+
+            def send(base, key, payload):
+                payloads.append(json.loads(json.dumps(payload)))
+                if len(payloads) == 1:
+                    return {'status': 'completed', 'output': [
+                        {'type': 'function_call', 'name': 'iris_cases', 'arguments': '{}', 'call_id': 'c1'}]}
+                if len(payloads) == 2:
+                    return {'status': 'completed', 'output': [
+                        {'type': 'function_call', 'name': 'forge_say', 'arguments': '{"text": "yes"}', 'call_id': 'c2'}]}
+                return {'status': 'completed', 'output': [
+                    {'type': 'message', 'content': [{'type': 'output_text', 'text': 'All done.'}]}]}
+
+            orig_run = cat.run
+            def tracked_run(name, args, *a, **kw):
+                ran.append(name)
+                return orig_run(name, args, *a, **kw)
+            cat.run = tracked_run
+
+            ans = respond('CHAT: check your cases and answer Argus', catalog=cat,
+                          choose=lambda: ('http://local', 'm', 'k'), send=send)
+            self.assertEqual(ans, 'All done.')
+            self.assertEqual(ran, ['iris_cases', 'forge_say', 'iris_say'])
+            for p in payloads:
+                self.assertFalse(any('comment aloud' in u for u in self._user_texts(p)),
+                                 f'unexpected nudge in chat turn with speak_replies: {self._user_texts(p)}')
+
+    def test_sense_turn_and_lynx_without_speak_replies_keep_nudge(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cat = self._make_catalog(root)
+
+            # 1. Sense turn with speak_replies=True keeps nudge
+            la.use(lynx_settings(
+                speak_tool='iris_say', speech_tools=frozenset({'iris_say'}), speak_replies=True,
+                one_round=False, max_tool_rounds=3, data_tools=frozenset({'iris_cases'}),
+                sense_exclude=frozenset(), conversation_file=root / 'conv1.json',
+            ))
+            sense_payloads = []
+            def send_sense(base, key, payload):
+                sense_payloads.append(json.loads(json.dumps(payload)))
+                if len(sense_payloads) == 1:
+                    return {'status': 'completed', 'output': [
+                        {'type': 'function_call', 'name': 'iris_cases', 'arguments': '{}', 'call_id': 's1'}]}
+                return {'status': 'completed', 'output': [
+                    {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Checked.'}]}]}
+            respond('SENSE: light shifted', catalog=cat, choose=lambda: ('http://local', 'm', 'k'), send=send_sense)
+            self.assertTrue(any('comment aloud' in u for u in self._user_texts(sense_payloads[1])))
+
+            # 2. Lynx chat turn (speak_replies=False) keeps nudge
+            la.use(lynx_settings(
+                speak_tool='iris_say', speech_tools=frozenset({'iris_say'}), speak_replies=False,
+                one_round=False, max_tool_rounds=3, data_tools=frozenset({'iris_cases'}),
+                conversation_file=root / 'conv2.json',
+            ))
+            lynx_payloads = []
+            def send_lynx(base, key, payload):
+                lynx_payloads.append(json.loads(json.dumps(payload)))
+                if len(lynx_payloads) == 1:
+                    return {'status': 'completed', 'output': [
+                        {'type': 'function_call', 'name': 'iris_cases', 'arguments': '{}', 'call_id': 'l1'}]}
+                return {'status': 'completed', 'output': [
+                    {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Done.'}]}]}
+            respond('CHAT: check cases', catalog=cat, choose=lambda: ('http://local', 'm', 'k'), send=send_lynx)
+            self.assertTrue(any('comment aloud' in u for u in self._user_texts(lynx_payloads[1])))
+
+
 if __name__ == '__main__':
     unittest.main()

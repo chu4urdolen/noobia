@@ -1162,8 +1162,9 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             if (need_followup_for_data or need_followup_for_voice) and not is_last:
                 how = '' if speak_replies else f', using {speak_tool}'
                 if need_followup_for_data and speak_tool and not ever_spoke:
-                    turn.append({'role': 'user',
-                                 'content': f'Now briefly comment aloud on what the tool returned{how}.'})
+                    if sense or not speak_replies:
+                        turn.append({'role': 'user',
+                                     'content': f'Now briefly comment aloud on what the tool returned{how}.'})
                 elif need_followup_for_voice and not has_data:
                     turn.append({'role': 'user',
                                  'content': f'Now say one brief, natural sentence aloud about what you just did{how}.'})

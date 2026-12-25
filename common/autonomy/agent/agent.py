@@ -489,6 +489,13 @@ def free_time_picks(entries, exclude, turns, speech=frozenset(), k=4, rng=None):
     rng = rng or random
     pool = list(FREE_TIME_POOL) + [n for n in entries
                                    if n.endswith(('_display_pose', '_media_play', '_flashlight_pulse'))]
+    if 'iris_vm_write' in entries:
+        # Offer creative tools and their read-only companions. Never suggest
+        # configuration, surveillance, deletion, or the legacy VM loader.
+        pool += ['my_shelf', 'iris_pictures', 'iris_light_pattern_set', 'iris_led',
+                 'iris_display_status', 'iris_cases', 'iris_discovery_of_the_day',
+                 'iris_phrase_say', 'iris_phrase_set', 'iris_climate', 'iris_distance',
+                 'iris_light', 'iris_evidence_list', 'letters']
     avail = [t for t in dict.fromkeys(pool) if t in entries and t not in exclude]
     last_used = {}
     for idx, item in enumerate(turns):
@@ -1031,9 +1038,10 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                          'on your speaker, in your own voice, automatically, and so is every message you send '
                          'with forge_say. Write your reply the way you would say it (no markdown, lists or headings).')
     if 'iris_vm_write' in entries and 'iris_vm_write' not in model_exclude:
-        instructions += ('\nYou can write your own small VM programs with iris_vm_write. Draft a named '
-                         'sequence of RGB colours and waits any time. Play only by your own choice '
-                         'when you have company and choose the moment, as it briefly borrows your watch slot. Resting is fine too.')
+        instructions += ('\nYour LED workshop: iris_vm_write draft your own steps or ask Dushich, '
+                         'then preview by job_id with a fresh name. You can list and revisit drafts. '
+                         'Only you choose play, alone or with company. Play from halted evening or dark rest, then rest dark. '
+                         'At play choose tap=true or save_as with a fresh name only if wanted. Quiet is fine.')
     is_heard_speech = sense and ('you heard someone say:' in prompt.lower())
     if sense and speak_tool and not speak_replies:
         instructions += (f'\n\nVoice rule: whenever you call any tool, always also call {speak_tool} '
@@ -1047,10 +1055,12 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                          'You do not need to just report routine Wi-Fi or darkness alerts. '
                          + (f'You have not tried {picks} lately - feel free to play with one of them if the mood strikes!' if picks else ''))
         if s.name.lower() == 'iris':
-            instructions += (' You may act directly when you already have enough information. '
+            instructions += (' You can act on what you already know, follow a result with another tool, '
+                             'or leave things quiet. For a quiet finish after a tool, reply exactly [quiet]. '
                              'For a blink, play a known light pattern once (repeats=1). '
                              'For OLED text, check status, stop a busy display and wait for it to be free '
                              'before writing. To return to status use iris_display_start with Iris_formatted.gif at 5000 ms.')
+    own_time = sense and not is_heard_speech and s.name.lower() == 'iris' and speak_replies
     one_round = s.one_round and sense and not is_heard_speech
     data_tools = s.data_tools | catalog.dropin_names()
     max_rounds = 2 if one_round else s.max_tool_rounds
@@ -1233,7 +1243,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             need_followup_for_data = has_data and round_idx == 0
             # If she wrote actual assistant text alongside a non-data tool call, speak it now
             # without spending an extra round (never speak robotic canned phrases aloud).
-            if sense and not ever_spoke and speak_tool and not need_followup_for_data:
+            if sense and not own_time and not ever_spoke and speak_tool and not need_followup_for_data:
                 text_out = _output_text(output)
                 if text_out:
                     sp = catalog.run(speak_tool, {'text': text_out}, exclude)
@@ -1248,12 +1258,12 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             need_followup_for_voice = sense and bool(speak_tool) and any_tool_ok and not ever_spoke
             if (need_followup_for_data or need_followup_for_voice) and not is_last:
                 how = '' if speak_replies else f', using {speak_tool}'
-                if need_followup_for_data and speak_tool and not ever_spoke:
-                    if sense and speak_replies and s.name.lower() == 'iris' and not is_heard_speech:
+                if own_time and not ever_spoke:
+                    if round_idx == 0:
                         turn.append({'role': 'user', 'content':
-                                     'Choose what to do next. You can follow through with a tool or finish '
-                                     'in your own words. Routine readings need no recital.'})
-                    elif sense or not speak_replies:
+                                     'Choose what to do next. Use the result if useful, or finish with [quiet] or words.'})
+                elif need_followup_for_data and speak_tool and not ever_spoke:
+                    if sense or not speak_replies:
                         turn.append({'role': 'user',
                                      'content': f'Now briefly comment aloud on what the tool returned{how}.'})
                 elif need_followup_for_voice and not has_data:
@@ -1284,7 +1294,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     ever_spoke = True
             if speak_replies:
                 answer = re.sub(r'\s*\[tools:[^\]]*\]', '', answer).strip() or answer
-                spoken = spoken_text(answer)
+                spoken = '' if own_time and answer.strip() == '[quiet]' else spoken_text(answer)
                 # Her reply to a Noob is usually what she just sent with forge_say, in the same or
                 # other words; that was already spoken. Say it once (Tom, 2026-12-13: 'Iris now
                 # speaks twice', then 'why does she say the same thing multiple times?').

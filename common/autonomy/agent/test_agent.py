@@ -954,6 +954,14 @@ class FreeTimePicksTest(unittest.TestCase):
         self.assertEqual(picks, ['iris_light_pattern_play', 'iris_screen_text'])
 
 
+    def test_iris_tools_in_rotation_without_legacy_or_disabled_controls(self):
+        names = ['iris_vm_write', 'iris_vm_sequence', 'iris_led', 'my_shelf',
+                 'iris_display_status', 'iris_duty_mode', 'iris_light', 'iris_notify_agent']
+        picks = la.free_time_picks(names, {'iris_led'}, [{'tools': ['my_shelf']}], k=50)
+        self.assertEqual(set(picks), {'iris_vm_write', 'iris_light', 'iris_display_status', 'my_shelf'})
+        self.assertEqual(picks[-1], 'my_shelf')
+
+
 class SpeakRepliesChatFollowupTests(unittest.TestCase):
     """2026-12-25 (Iris #5461): chat turns with speak_replies=True must not inject a 'comment aloud' nudge."""
 
@@ -1037,6 +1045,30 @@ class SpeakRepliesChatFollowupTests(unittest.TestCase):
             self.assertFalse(any('comment aloud' in u for u in self._user_texts(payloads[1])))
             self.assertIn('Choose what to do next', self._user_texts(payloads[1])[-1])
             self.assertEqual(la.load_conversation()['turns'][-1]['tools'][:2], ['iris_cases', 'forge_say'])
+
+    def test_iris_can_follow_a_read_with_an_action_and_finish_quietly(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cat = self._make_catalog(root)
+            la.use(lynx_settings(
+                name='iris', speak_tool='iris_say', speech_tools=frozenset({'iris_say'}),
+                speak_replies=True, one_round=False, max_tool_rounds=4, data_tools={'iris_cases'},
+                sense_exclude=frozenset(), conversation_file=root / 'conv.json'))
+            payloads = []
+            def send(base, key, payload):
+                payloads.append(json.loads(json.dumps(payload)))
+                if len(payloads) <= 2:
+                    return {'status': 'completed', 'output': [
+                        {'type': 'function_call', 'name': 'iris_cases', 'arguments': '{}',
+                         'call_id': str(len(payloads))}]}
+                return {'status': 'completed', 'output': [
+                    {'type': 'message', 'content': [{'type': 'output_text', 'text': '[quiet]'}]}]}
+            with mock.patch.object(cat, 'run', return_value={'ok': True}) as run:
+                respond('SENSE: light shifted', catalog=cat, choose=lambda: ('http://local','m','k'), send=send)
+                self.assertEqual([c.args[0] for c in run.call_args_list], ['iris_cases', 'iris_cases'])
+            self.assertEqual(len(payloads), 3)
+            self.assertIn('[quiet]', payloads[0]['instructions'])
+            self.assertNotIn('comment aloud', str(payloads))
 
     def test_sense_turn_and_lynx_without_speak_replies_keep_nudge(self):
         with tempfile.TemporaryDirectory() as td:

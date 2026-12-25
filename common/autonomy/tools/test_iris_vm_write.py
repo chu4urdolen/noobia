@@ -24,13 +24,13 @@ class Play(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.calls = []
-        self.saved = self.loaded = self.runtime = ORIGINAL
+        self.loaded = self.runtime = v.EVENING
+        self.files = {"prog_evening_breath.nvm": v.EVENING}
         self.fail = None
-        self.state = 'WAITING'
+        self.state = 'HALTED'
         for obj, attr, fn in [
             (v.vm, 'broker_call', self.board),
-            (v.vm, '_read_sd_path', lambda *a, **k: self.runtime),
-            (v.vm, 'read_saved_program', lambda *a, **k: (self.saved, 'watch')),
+            (v.vm, '_read_sd_path', lambda path, **k: self.runtime if "runtime_last" in path else self.files.get(Path(path).name)),
             (v.time, 'sleep', lambda t: None),
         ]:
             m = patch.object(obj, attr, fn)
@@ -42,11 +42,16 @@ class Play(unittest.TestCase):
         if self.fail == cmd:
             return 'ERR disconnected'
         if cmd == 'STATUS':
-            return f'OK state={self.state} pc=1 bytes={len(self.loaded)} regs=0'
+            return f'OK state={self.state} pc={len(self.loaded)} bytes={len(self.loaded)} regs=0'
         if cmd == 'CALL SEQUENCE_STATUS':
             return 'OK detail=running=0 repeat=0'
         if cmd == 'CALL VM_LAST_STATUS':
             return 'OK detail=stored=1 autorun=1 state=stored'
+        if cmd == 'CALL_TEXT VM_LIST_SAVED':
+            return f"OK value={len(self.files)} detail=programs=" + ",".join(self.files)
+        if cmd.startswith('CALL_TEXT VM_SAVE '):
+            self.files['prog_' + cmd.split()[-1] + '.nvm'] = self.loaded
+            return 'OK'
         if cmd == 'STOP':
             self.state = 'STOPPED'
         elif cmd.startswith('LOAD '):
@@ -54,7 +59,7 @@ class Play(unittest.TestCase):
             self.state = 'READY'
         elif cmd == 'RUN':
             self.runtime = self.loaded
-            self.state = 'WAITING' if self.runtime == ORIGINAL else 'HALTED'
+            self.state = 'HALTED'
         else:
             self.assertEqual(cmd, 'CALL LED_RGB 0 0 0')
         return 'OK'
@@ -70,8 +75,8 @@ class Play(unittest.TestCase):
             result = v.handle(dict(action='play', name='wall'), self.root)
             sound.assert_not_called()
         self.assertIn('LOAD ' + draft['hex'], self.calls)
-        self.assertEqual(self.runtime, ORIGINAL)
-        self.assertIn('WAITING', result['watch'])
+        self.assertEqual(self.runtime, v.DARK)
+        self.assertIn('HALTED', result['rest'])
         self.assertFalse((self.root/'pending').exists())
 
     def test_tap_once_and_early_stop(self):
@@ -81,7 +86,7 @@ class Play(unittest.TestCase):
                 v.handle({'action':'stop'}, self.root)
         def waiting(cmd, timeout):
             result = self.board(cmd, timeout)
-            if cmd == 'RUN':
+            if cmd == 'RUN' and self.loaded != v.DARK:
                 self.state = 'WAITING'
             return result
         with patch.object(v.iris_sound, 'play') as sound, patch.object(v.time, 'sleep', stop), \
@@ -89,7 +94,7 @@ class Play(unittest.TestCase):
             result = v.handle(dict(action='play', name='wall', tap=True), self.root)
             sound.assert_called_once_with('tap')
         self.assertTrue(result['stopped_early'])
-        self.assertEqual(self.runtime, ORIGINAL)
+        self.assertEqual(self.runtime, v.DARK)
 
     def test_restore_after_load_error_or_light_failure(self):
         self.fail = 'LOAD ' + self.draft()['hex']
@@ -97,12 +102,12 @@ class Play(unittest.TestCase):
             self.fail = error
             with self.assertRaises(RuntimeError):
                 v.handle(dict(action='play', name='wall'), self.root)
-            self.assertEqual(self.runtime, ORIGINAL)
-            self.assertEqual(self.state, 'WAITING')
+            self.assertEqual(self.runtime, v.DARK)
+            self.assertEqual(self.state, 'HALTED')
 
     def test_refuse_before_borrow(self):
         self.draft()
-        self.saved = b'changed'
+        self.runtime = b'changed'
         with self.assertRaises(RuntimeError):
             v.handle(dict(action='play', name='wall'), self.root)
         self.assertNotIn('STOP', self.calls)
@@ -111,7 +116,7 @@ class Play(unittest.TestCase):
         self.draft()
         self.fail = 'CALL LED_RGB 0 0 0'
         def disconnect(cmd, timeout):
-            if cmd == 'STOP' and self.runtime != ORIGINAL:
+            if cmd == 'STOP' and self.calls.count('RUN') == 1:
                 return 'ERR offline'
             return self.board(cmd, timeout)
         with patch.object(v.vm, 'broker_call', disconnect), self.assertRaisesRegex(RuntimeError,'UNCERTAIN'):
@@ -121,8 +126,8 @@ class Play(unittest.TestCase):
         self.assertTrue(v.handle({'action':'check'}, self.root)['recovered'])
         v.handle({'action':'check'}, self.root)
         self.assertEqual(self.calls.count('RUN'), 2)
-        self.assertEqual(self.state, 'WAITING')
-        self.assertEqual(self.runtime, ORIGINAL)
+        self.assertEqual(self.state, 'HALTED')
+        self.assertEqual(self.runtime, v.DARK)
 
     def test_foreign_vm_never_stopped(self):
         (self.root/'pending').write_text('123')
@@ -132,10 +137,50 @@ class Play(unittest.TestCase):
             v.handle({'action':'check'}, self.root)
         self.assertNotIn('STOP', self.calls)
 
+    def test_twenty_seconds_fresh_copy_and_second_choice(self):
+        req = dict(action='play', name='night', save_as='new_night')
+        code = v.handle(dict(action='draft', name='night', steps=[[2,3,4,5000]]*4), self.root)
+        self.assertEqual(code['ms'], 20000)
+        self.assertEqual(v.decode(bytes.fromhex(code['hex'])), code['steps'])
+        v.handle(req, self.root)
+        self.assertEqual(self.files['prog_new_night.nvm'].hex(), code['hex'])
+        self.assertEqual(self.files['prog_evening_breath.nvm'], v.EVENING)
+        self.assertEqual(self.runtime, v.DARK)
+        v.handle(dict(action='play', name='night'), self.root)
+        self.assertEqual(self.runtime, v.DARK)
+        self.assertEqual(self.calls.count('RUN'), 4)
+        self.assertNotIn('LOAD ' + ORIGINAL.hex(), self.calls)
+
+    def test_no_overwrite_no_tap_on_refusal(self):
+        self.draft()
+        with patch.object(v.iris_sound, 'play') as sound:
+            for name in ('EVENING_BREATH','prog_evening_breath','runtime_last','bad path'):
+                with self.assertRaises(ValueError):
+                    v.handle(dict(action='play', name='wall', save_as=name, tap=True), self.root)
+            self.files.update({str(i)+'.nvm': b'x' for i in range(31)})
+            with self.assertRaises(RuntimeError):
+                v.handle(dict(action='play', name='wall', save_as='new', tap=True), self.root)
+            sound.assert_not_called()
+        self.assertNotIn('STOP', self.calls)
+
+    def test_bad_copy_and_active_slot(self):
+        self.draft()
+        self.state = 'WAITING'
+        with self.assertRaises(RuntimeError):
+            v.handle(dict(action='play', name='wall'), self.root)
+        self.assertNotIn('STOP', self.calls)
+        self.state = 'HALTED'
+        with patch.object(v.vm, '_read_sd_path', side_effect=[v.EVENING, b'wrong', v.DARK]), self.assertRaisesRegex(RuntimeError,'copy unverified'):
+            v.handle(dict(action='play', name='wall', save_as='bad'), self.root)
+        self.assertEqual(self.calls.count('RUN'), 1)
+        self.assertEqual(self.runtime, v.DARK)
+
     def test_limits(self):
+        with self.assertRaises(ValueError):
+            v.assemble([[0,0,2,250]] * 9, 3)
         for row in ([True,0,0,500], [65,0,0,250], [1,2,3,200], [1,2,3,5000]):
             with self.assertRaises(ValueError):
-                v.assemble([row], 3)
+                v.assemble([row, row], 3)
         with self.assertRaises(ValueError):
             v.handle(dict(action='draft', name='x', steps=STEPS, tap=True), self.root)
 
@@ -179,8 +224,8 @@ class Play(unittest.TestCase):
         self.job['code'].clear()
         result = v.handle(dict(action='play', name='duet'), self.root)
         self.assertIn('LOAD ' + preview['hex'], self.calls)
-        self.assertIn('WAITING', result['watch'])
-        self.assertEqual(self.runtime, ORIGINAL)
+        self.assertIn('HALTED', result['rest'])
+        self.assertEqual(self.runtime, v.DARK)
 
     def test_reject_foreign_incomplete_or_unbounded(self):
         self.helper()

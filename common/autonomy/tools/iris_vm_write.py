@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# NOOBIA_TOOL: {"description":"Iris: design LED VMs when you like. ask sends your idea to Dushich as a draft. preview a finished VM job_id under a new name (or preview a local name). Read hex, steps, calls, listing and plan. draft writes your own steps. None of these touch the board. compare reads SD and live status only. Only play by separate choice in company with an agreed watch, auto-return and verification. stop ends a loan, check may recover one. list shows drafts.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["draft","list","play","stop","check","ask","preview","compare"]},"name":{"type":"string","description":"Your short program name: letters, digits, _ or -"},"steps":{"type":"array","description":"Your draft: rows [red,green,blue,milliseconds], RGB 0..64, each wait 250..5000, total including repeats <=12000 ms.","items":{"type":"array","items":{"type":"integer"}}},"repeats":{"type":"integer","minimum":1,"maximum":3},"tap":{"type":"boolean","description":"Only on play: explicitly choose one quiet tap just before starting. Default silent."},"task":{"type":"string","description":"Your idea for Dushich, ask only"},"job_id":{"type":"string","description":"Completed kind=vm draft for preview only"},"page":{"type":"integer","minimum":1,"description":"Read the next page of helper notes by name"}},"required":["action"],"additionalProperties":false},"timeout":60}
+# NOOBIA_TOOL: {"description":"Iris: design LED VMs when you like. ask sends your idea to Dushich as a draft. preview a finished VM job_id under a new name (or preview a local name). Read hex, steps, calls, listing and plan. draft writes your own steps. None of these touch the board. compare reads SD and live status only. Only you choose play, alone or with company, from exact halted evening or dark rest. Optional fresh save_as and tap only at play. stop ends early, check can recover to dark HALT. A power cut mid-play may replay light on boot. list shows drafts.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["draft","list","play","stop","check","ask","preview","compare"]},"name":{"type":"string","description":"Your short program name: letters, digits, _ or -"},"steps":{"type":"array","description":"Your draft: rows [red,green,blue,milliseconds], RGB 0..64, each wait 250..5000, total including repeats <=20000 ms. Up to 24 rows after repeats.","items":{"type":"array","items":{"type":"integer"}}},"repeats":{"type":"integer","minimum":1,"maximum":3},"tap":{"type":"boolean","description":"Only on play: explicitly choose one quiet tap just before starting. Default silent."},"task":{"type":"string","description":"Your idea for Dushich, ask only"},"job_id":{"type":"string","description":"Completed kind=vm draft for preview only"},"page":{"type":"integer","minimum":1,"description":"Read the next page of helper notes by name"},"save_as":{"type":"string","description":"Play only: optional new SD name, 1..32 letters, digits, _ or -. Never replace."}},"required":["action"],"additionalProperties":false},"timeout":60}
 """A bounded colour language for Iris. Never assemble arbitrary calls or jumps here."""
 import fcntl
 import hashlib
@@ -20,9 +20,12 @@ WATCH = 'police_on_all'
 WATCH_HASH = 'f25ced2738fd1668ad29d17632a5a75aaf60f65320743f36da23be8847bcf06e'
 
 
+DARK = bytes([1, 0, 0, 0, 0, 0, 0x20, 7, 130, 0, 3, 0, 0, 0, 0])
+
+
 def assemble(steps, repeats):
-    if type(repeats) is not int or not 1 <= repeats <= 3 or not isinstance(steps, list) or not 1 <= len(steps) <= 24:
-        raise ValueError('Use 1..24 steps and 1..3 repeats')
+    if type(repeats) is not int or not 1 <= repeats <= 3 or not isinstance(steps, list) or not 1 <= len(steps) * repeats <= 24:
+        raise ValueError('Use 1..3 repeats and up to 24 steps including repeats')
     code = bytearray()
     duration = 0
     for row in steps * repeats:
@@ -36,11 +39,14 @@ def assemble(steps, repeats):
         code.extend(bytes([0x20, 7, 130, 0, 3, 0, 1, 2]))
         duration += ms
         code.extend(struct.pack('<BH', 0x21, ms))
-    code.extend(bytes([1, 0, 0, 0, 0, 0, 0x20, 7, 130, 0, 3, 0, 0, 0, 0]))  # dark, HALT
-    if duration > 12000:
-        raise ValueError('12 seconds maximum including repeats')
+    code.extend(DARK)  # dark, HALT
+    if duration > 20000:
+        raise ValueError('20 seconds maximum including repeats')
     vm.validate_vm_bytecode(code)
     return bytes(code), duration
+
+
+EVENING = assemble([[32, 12, 2, 2000], [2, 8, 32, 2000], [0, 0, 2, 1500]], 2)[0]
 
 
 def decode(code):
@@ -59,7 +65,7 @@ def decode(code):
 
 
 FORMAT = """Draft only. Write one .hex (plain hex), matching annotated .asm.txt and LOAD_PLAN.md.
-Use 1..24 rows, dim RGB 0..64, each wait 250..5000 ms, total <=12000 ms. No loops.
+Use 1..24 rows, dim RGB 0..64, each wait 250..5000 ms, total <=20000 ms. No loops.
 Repeat the first five lines with your values for each row, then the last three once:
 MOVI r0, 3
 MOVI r1, 5
@@ -70,7 +76,7 @@ MOVI r0, 0
 SYS r7, 130, r0, r0, r0
 HALT
 python3 /noobia/esp/common/tools/noob_vm_asm.py draft.asm > draft.hex
-Plan: iris_vm_write preview first. Only Iris chooses play in company with a verified watch.
+Plan: iris_vm_write preview first. Only Iris chooses play. End in dark HALT.
 Silent by default, stop early with stop, verify return with check. Never touch hardware."""
 
 
@@ -133,83 +139,96 @@ def runtime_bytes():
     return data
 
 
-def watch_bytes():
-    data = runtime_bytes()
-    if hashlib.sha256(data).hexdigest() != WATCH_HASH:
-        raise RuntimeError('Watch changed. Check the new return program before borrowing the slot.')
-    return data
-
-
-def backup():
-    data = vm.read_saved_program(WATCH, call_fn=checked, retry_delays=())[0]
-    if hashlib.sha256(data).hexdigest() != WATCH_HASH:
-        raise RuntimeError('Backup differs from watch')
-    return data
-
-
-def verify_watch():
+def verify_rest(expected=None):
     status = checked('STATUS')
-    if 'state=WAITING ' not in status or 'bytes=138 ' not in status:
-        raise RuntimeError('Watch unconfirmed: ' + status)
-    if 'autorun=1' not in checked('CALL VM_LAST_STATUS'):
-        raise RuntimeError('Watch autorun unconfirmed')
-    watch_bytes()
-    return status
+    data = runtime_bytes()
+    if (data not in (EVENING, DARK) or (expected is not None and data != expected)
+            or f'state=HALTED pc={len(data)} bytes={len(data)} ' not in status
+            or 'autorun=1 ' not in checked('CALL VM_LAST_STATUS')):
+        raise RuntimeError('Expected exact halted evening or dark rest. Leave the slot alone: ' + status)
+    return status, data
+
+
+def fresh_slot(name):
+    if (not isinstance(name, str) or not vm.NAME_RE.fullmatch(name)
+            or name.lower().startswith('prog_') or name.lower() == 'runtime_last'):
+        raise ValueError('Choose a fresh short SD name without prog_')
+    listing = checked('CALL_TEXT VM_LIST_SAVED')
+    match = re.fullmatch(r'OK value=([0-9]+) detail=programs=(.*)', listing)
+    if not match:
+        raise RuntimeError('Cannot verify SD directory')
+    files = match[2].lower().split(',')
+    if len(files) >= 32 or len(files) != int(match[1]) or any(
+            not re.fullmatch('[a-z0-9_-]+[.][a-z0-9]+', f) for f in files):
+        raise RuntimeError('SD directory full or incomplete')
+    filename = 'prog_' + name + '.nvm'
+    if filename.lower() in files or name.lower()+'.nvm' in files:
+        raise ValueError('Already saved. Choose a fresh name.')
+    return '/programs/' + filename
 
 
 def restore(marker):
-    # Load the bytes we actually verified. A failed light command cannot strand the VM.
-    original = backup()
     checked('STOP')
     try:
         checked('CALL LED_RGB 0 0 0')
     finally:
-        checked('LOAD ' + original.hex())
+        checked('LOAD ' + DARK.hex())
         checked('RUN')
         time.sleep(.35)
-        status = verify_watch()
+        status, _ = verify_rest(DARK)
         marker.unlink()
     return status
 
 
-def check_watch(marker):
-    """Only our pending loan authorizes recovery. Never replace a stranger or replay effects."""
+def check_rest(marker):
+    """Only our pending loan authorizes recovery. Never replay a light or the old watch."""
     if not marker.exists():
-        return {'watch': verify_watch()}
+        return {'rest': verify_rest()[0]}
+    pending = marker.read_text()
+    if not re.fullmatch(r'[a-f0-9]{64}:[a-f0-9]{64}', pending):
+        raise RuntimeError('Unknown pending loan')
+    before, played = pending.split(':')
     status = checked('STATUS')
-    current = hashlib.sha256(runtime_bytes()).hexdigest()
-    if current == WATCH_HASH and 'state=WAITING ' in status:
-        status = verify_watch()
+    data = runtime_bytes()
+    if data == DARK and 'state=HALTED ' in status:
+        status, _ = verify_rest(DARK)
         marker.unlink()
-        return {'watch': status}
-    if current not in (WATCH_HASH, marker.read_text()) or not any(
-            'state=' + state + ' ' in status for state in ('HALTED', 'STOPPED', 'READY')):
+        return {'rest': status}
+    if (hashlib.sha256(data).hexdigest() not in (before, played)
+            or not any('state=' + state + ' ' in status for state in ('HALTED', 'STOPPED', 'READY'))
+            or 'running=0 ' not in checked('CALL SEQUENCE_STATUS')):
         raise RuntimeError('Unrecognized or active VM. Leave it alone and check status.')
-    return {'recovered': True, 'watch': restore(marker)}
+    return {'recovered': True, 'rest': restore(marker)}
 
 
-def perform(code, duration, tap, stop):
+def perform(code, duration, tap, stop, save_as):
     # A previous interruption gets a quiet return, never another play.
     marker = stop.parent/'pending'
     if marker.exists():
-        return {**check_watch(marker), 'played': False, 'reason': 'Previous loan checked. Staying quiet.'}
+        return {**check_rest(marker), 'played': False, 'reason': 'Previous loan checked. Staying quiet.'}
     if 'running=0 ' not in checked('CALL SEQUENCE_STATUS'):
         raise RuntimeError('Light pattern busy')
-    backup()
-    verify_watch()
-    if tap:
-        iris_sound.play('tap')
+    _, before = verify_rest()
+    path = fresh_slot(save_as) if save_as is not None else None
     with marker.open('x') as pending:
-        pending.write(hashlib.sha256(code).hexdigest())
+        pending.write(hashlib.sha256(before).hexdigest() + ':' + hashlib.sha256(code).hexdigest())
         pending.flush()
         os.fsync(pending.fileno())
     try:
         checked('STOP')
         checked('LOAD ' + code.hex())
-        checked('RUN')
+        if path:
+            checked('CALL_TEXT VM_SAVE ' + save_as)
+            if vm._read_sd_path(path, call_fn=checked, retry_delays=()) != code:
+                raise RuntimeError('SD copy unverified. Inspect it before trying another name.')
+        if not stop.exists():
+            if tap:
+                iris_sound.play('tap')
+            if not stop.exists():
+                checked('RUN')
         start = time.monotonic()
         states = []
-        while True:
+        while not stop.exists():
             status = checked('STATUS')
             if f'bytes={len(code)} ' not in status:
                 raise RuntimeError('Unexpected VM size')
@@ -225,14 +244,16 @@ def perform(code, duration, tap, stop):
         try:
             restored = restore(marker)
         except Exception as exc:
-            raise RuntimeError(f'WATCH RETURN UNCERTAIN: {exc}. Use iris_vm_write check when connected.') from exc
-    return {'ok': True, 'trace': list(dict.fromkeys(states)), 'watch': restored,
-            'stopped_early': stop.exists(), 'watch_sha256': WATCH_HASH, 'tap': tap}
+            raise RuntimeError(f'DARK RETURN UNCERTAIN: {exc}. Use iris_vm_write check when connected.') from exc
+    return {'ok': True, 'trace': list(dict.fromkeys(states)), 'rest': restored,
+            'stopped_early': stop.exists(), 'save_as': save_as, 'tap': tap}
 
 
 def handle(req, root=STORE):
     action = req['action']
     root.mkdir(exist_ok=True, mode=0o700)
+    if 'save_as' in req and (action != 'play' or not isinstance(req['save_as'], str)):
+        raise ValueError('Choose a fresh SD name only at play time')
     if 'job_id' in req and action != 'preview':
         raise ValueError('Jobs are for preview only')
     if action == 'list':
@@ -258,7 +279,7 @@ def handle(req, root=STORE):
     with (root/'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if action == 'check':
-            return check_watch(root/'pending')
+            return check_rest(root/'pending')
         if action == 'preview':
             if 'tap' in req:
                 raise ValueError('Choose tap only at play time')
@@ -277,7 +298,7 @@ def handle(req, root=STORE):
             if type(page) is not int or not 1 <= page <= pages:
                 raise ValueError(f'Choose page 1..{pages}')
             return {'name': name, 'hex': code.hex(), 'ms': ms, 'calls': ['130 LED_RGB'],
-                    'end': 'dark, HALT', 'return': 'Play needs a verified watch. stop early, check return.',
+                    'end': 'dark, HALT', 'return': 'From halted evening or dark rest only. Stop early with stop. Check dark HALT with check.',
                     'page': page, 'pages': pages, 'helper_notes': notes[(page-1)*800:page*800],
                     'steps': source['steps'], 'repeats': source['repeats'], 'job_id': source.get('job_id')}
         if action == 'draft':
@@ -298,7 +319,7 @@ def handle(req, root=STORE):
             tap = req.get('tap', False)
             if type(tap) is not bool:
                 raise ValueError('tap must be boolean')
-            return perform(code, ms, tap, stop)
+            return perform(code, ms, tap, stop, req.get('save_as'))
         raise ValueError('Unknown action')
 
 

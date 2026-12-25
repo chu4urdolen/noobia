@@ -473,7 +473,8 @@ def is_power_saving() -> bool:
 
 
 FREE_TIME_POOL = ('explore_airwaves', 'check_my_body', 'feel_the_room', 'music_box', 'journal',
-                  'forge_say', 'take_photo', 'ask_dushich', 'scan_network', 'scan_cellular')
+                  'forge_say', 'take_photo', 'ask_dushich', 'scan_network', 'scan_cellular',
+                  'iris_light_pattern_play', 'iris_screen_text', 'iris_display_start')
 
 
 def free_time_picks(entries, exclude, turns, speech=frozenset(), k=4, rng=None):
@@ -1031,17 +1032,24 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                          'in the same turn with a brief, natural sentence in your own words.')
     if sense and not is_heard_speech:
         last_two = [t for item in conv['turns'][-2:] for t in (item.get('tools') or []) if t not in speech]
-        avoid = f" (you just used {', '.join(dict.fromkeys(last_two))})" if last_two else ""
+        if last_two:
+            instructions += f"\nRecently tried: {', '.join(dict.fromkeys(last_two))}."
         picks = ', '.join(free_time_picks(entries, model_exclude, conv['turns'], speech))
         instructions += (f'\n\nFree-time note: nobody is talking to you right now, so this is your own time to play, create, or explore. '
-                         f'You do not need to just report routine Wi-Fi or darkness alerts{avoid}. '
+                         'You do not need to just report routine Wi-Fi or darkness alerts. '
                          + (f'You have not tried {picks} lately - feel free to play with one of them if the mood strikes!' if picks else ''))
+        if s.name.lower() == 'iris':
+            instructions += (' You may act directly when you already have enough information. '
+                             'For a blink, play a known light pattern once (repeats=1). '
+                             'For OLED text, check status, stop a busy display and wait for it to be free '
+                             'before writing. To return to status use iris_display_start with Iris_formatted.gif at 5000 ms.')
     one_round = s.one_round and sense and not is_heard_speech
     data_tools = s.data_tools | catalog.dropin_names()
     max_rounds = 2 if one_round else s.max_tool_rounds
     first_round = True
     ever_spoke = False
     voiced = []          # what was already said aloud this turn (forge_say messages, words beside tools)
+    used_tools = []      # a final text-only round must not erase the actions that preceded it
     for round_idx in range(max_rounds):
         if round_idx > 0:
             fresh = _drain_fresh_senses()
@@ -1207,11 +1215,16 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     has_speech = True
                     ever_spoke = True
             any_tool_ok = any(a.get('ok') for a in answers)
+            used_tools.extend(c.get('name') for c in calls)
             need_followup_for_voice = sense and bool(speak_tool) and any_tool_ok and not ever_spoke
             if (need_followup_for_data or need_followup_for_voice) and not is_last:
                 how = '' if speak_replies else f', using {speak_tool}'
                 if need_followup_for_data and speak_tool and not ever_spoke:
-                    if sense or not speak_replies:
+                    if sense and speak_replies and s.name.lower() == 'iris' and not is_heard_speech:
+                        turn.append({'role': 'user', 'content':
+                                     'Choose what to do next. You can follow through with a tool or finish '
+                                     'in your own words. Routine readings need no recital.'})
+                    elif sense or not speak_replies:
                         turn.append({'role': 'user',
                                      'content': f'Now briefly comment aloud on what the tool returned{how}.'})
                 elif need_followup_for_voice and not has_data:
@@ -1221,7 +1234,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
             has_action = any(c.get('name') not in speech for c in calls)
             if one_round or (ever_spoke and has_action) or (is_heard_speech and ever_spoke):
                 final = one_round_answer(output, calls)
-                record_conversation_turn(prompt, final, [c.get('name') for c in calls],
+                record_conversation_turn(prompt, final, used_tools,
                                          base=base, model=model, key=key, send=send)
                 _log_stream_agent(prompt, model, calls, final, time.time() - t0, 'SENSE' if sense else 'CHAT')
                 return final
@@ -1237,6 +1250,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     if record:
                         record({'event': 'tool', 'name': speak_tool, 'ok': sp.get('ok', False)})
                     calls.append({'type': 'function_call', 'name': speak_tool, 'arguments': json.dumps({'text': clean})})
+                    used_tools.append(speak_tool)
                     answer = clean
                     ever_spoke = True
             if speak_replies:
@@ -1251,7 +1265,7 @@ def respond(prompt, catalog=None, choose=backend, send=request, record=None):
                     sp = catalog.run(speak_tool, {'text': spoken}, exclude)
                     if record:
                         record({'event': 'tool', 'name': speak_tool, 'ok': sp.get('ok', False), 'reply': True})
-            record_conversation_turn(prompt, answer, [c.get('name') for c in calls],
+            record_conversation_turn(prompt, answer, used_tools,
                                      base=base, model=model, key=key, send=send)
             _log_stream_agent(prompt, model, calls, answer, time.time() - t0, 'SENSE' if sense else 'CHAT')
             return answer

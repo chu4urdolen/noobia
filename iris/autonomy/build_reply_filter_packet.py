@@ -12,16 +12,16 @@ PACKET = 'iris-reply-filter-v1'
 DEST = Path('home/iris/noobia/autonomy/agent/agent.py')
 
 
-def main():
+def main(packet=PACKET, staging=STAGING):
     data = SOURCE.read_bytes()
     manifest = {
-        'packet': PACKET,
+        'packet': packet,
         'files': [{'path': DEST.as_posix(), 'sha256': hashlib.sha256(data).hexdigest(),
                    'mode': '0644'}],
     }
     raw = (json.dumps(manifest, indent=2) + '\n').encode()
     digest = hashlib.sha256(raw).hexdigest()
-    stage = STAGING / f'{PACKET}-{digest[:12]}'
+    stage = staging / f'{packet}-{digest[:12]}'
     target = stage / DEST
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)

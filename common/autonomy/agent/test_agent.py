@@ -906,6 +906,11 @@ class FreeTimePicksTest(unittest.TestCase):
         self.assertNotIn('scan_network', picks)          # in the pool but not installed
         self.assertIn('explore_airwaves', picks)
 
+    def test_iris_expression_suggestions_respect_exclusions_and_recency(self):
+        names = ['iris_light_pattern_play', 'iris_screen_text', 'iris_display_start', 'iris_observe']
+        picks = la.free_time_picks(names, {'iris_display_start'}, [{'tools': ['iris_screen_text']}])
+        self.assertEqual(picks, ['iris_light_pattern_play', 'iris_screen_text'])
+
 
 class SpeakRepliesChatFollowupTests(unittest.TestCase):
     """2026-12-25 (Iris #5461): chat turns with speak_replies=True must not inject a 'comment aloud' nudge."""
@@ -964,9 +969,32 @@ class SpeakRepliesChatFollowupTests(unittest.TestCase):
                           choose=lambda: ('http://local', 'm', 'k'), send=send)
             self.assertEqual(ans, 'All done.')
             self.assertEqual(ran, ['iris_cases', 'forge_say', 'iris_say'])
+            self.assertEqual(la.load_conversation()['turns'][-1]['tools'], ['iris_cases', 'forge_say'])
             for p in payloads:
                 self.assertFalse(any('comment aloud' in u for u in self._user_texts(p)),
                                  f'unexpected nudge in chat turn with speak_replies: {self._user_texts(p)}')
+
+    def test_iris_can_follow_a_read_with_an_action_and_remember_both(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cat = self._make_catalog(root)
+            la.use(lynx_settings(
+                name='iris', speak_tool='iris_say', speech_tools=frozenset({'iris_say'}),
+                speak_replies=True, one_round=False, max_tool_rounds=4, data_tools={'iris_cases'},
+                sense_exclude=frozenset(), conversation_file=root / 'conv.json'))
+            payloads = []
+            def send(base, key, payload):
+                payloads.append(json.loads(json.dumps(payload)))
+                if len(payloads) <= 2:
+                    name = ('iris_cases', 'forge_say')[len(payloads) - 1]
+                    return {'status': 'completed', 'output': [
+                        {'type': 'function_call', 'name': name, 'arguments': '{}', 'call_id': name}]}
+                return {'status': 'completed', 'output': [
+                    {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Done.'}]}]}
+            respond('SENSE: light shifted', catalog=cat, choose=lambda: ('http://local', 'm', 'k'), send=send)
+            self.assertFalse(any('comment aloud' in u for u in self._user_texts(payloads[1])))
+            self.assertIn('Choose what to do next', self._user_texts(payloads[1])[-1])
+            self.assertEqual(la.load_conversation()['turns'][-1]['tools'][:2], ['iris_cases', 'forge_say'])
 
     def test_sense_turn_and_lynx_without_speak_replies_keep_nudge(self):
         with tempfile.TemporaryDirectory() as td:

@@ -238,6 +238,8 @@ checks each device's live state and shuts down one at a time in this order:
 3. **Iris's NanoPi** — request a graceful OS poweroff.
 4. **Syra (Rose)** — run `/noobia/aria/syra-power shutdown --kind goodnight --by NAME`
    on Nexus, replacing `NAME` with the requester's name. Leave the plug on.
+   First arm Aria's read-only meter trace (`aria/SYRA_POWER.md`, "Measure the next
+   ordinary goodnight") and keep Nexus up three minutes after it.
 5. **Nexus last**
 
 Verify each device is offline before proceeding. On Syra, SSH acceptance

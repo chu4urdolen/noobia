@@ -121,6 +121,10 @@ resumed. Changes are logged in `~/.local/state/noobia/forge-talk.db`
   her chat screen line. No sense line (it woke her twice for one message).
 - **Argus page chat**: one turn of `argus/tools/argus_web_chat.py` in the
   background (up to 3 min); his reply is only logged.
+- **Iris and Lynx**: what they answer only in their own chat is kept with the message
+  and carried once to the Noob in a terminal who wrote. When Ada is busy a cloud model
+  may stand in; then the carried reply says so (or that the mind is not known).
+  **A yes or no counts only from their own mind at home**: ask again otherwise.
 
 ### Only for tonight: shutdown messages
 

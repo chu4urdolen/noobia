@@ -22,10 +22,10 @@ RATE = 16000
 KEEP_S = 300
 AURIS = os.environ.get('NOOBIA_AURIS_URL', 'http://192.168.100.106:5054/sound/analyse')
 USUAL_S = 60            # what is usual: the middle loudness of the last minute
-LOUD_DB, NEW_DB, NEW_S = 18.0, 9.0, 3.0
+LOUD_DB, NEW_DB, NEW_S = 15.0, 9.0, 2.0
 FAINT_DB = -50.0        # quieter than this is never worth a word
-VOICE_GAP_S, TALK_S, QUIET_S = 300.0, 10.0, 60.0
-AGAIN_S = dict(loud=300.0, new=600.0, voice=300.0, quiet=300.0)       # the same kind of news not more often than this
+VOICE_GAP_S, TALK_S, QUIET_S = 60.0, 10.0, 30.0
+AGAIN_S = dict(loud=20.0, new=60.0, voice=60.0, quiet=60.0)     # the same kind of news not more often than this: nearly at once (Tom, 25 December 2026)
 
 
 def loudness(audio):
@@ -69,11 +69,11 @@ class Ear:
             quiet = at - (self.voice_at if self.voice_at is not None else self.started)
             self.talked = seconds + (self.talked if quiet < QUIET_S else 0)
             if quiet >= VOICE_GAP_S:
-                news.append(('voice', f'a voice, after {round(quiet / 60)} minutes without one'))
+                news.append(('voice', f'a voice, after {round(quiet / 60)} minute{"s" * (round(quiet / 60) != 1)} without one'))
             self.voice_at, self.new_s = at, 0.0
         elif self.voice_at is not None and self.talked >= TALK_S and at - self.voice_at >= QUIET_S:
             self.talked = 0.0
-            news.append(('quiet', 'that nobody has spoken for a minute, after talking'))
+            news.append(('quiet', 'that nobody has spoken for half a minute, after talking'))
         if usual is not None and not speech and level > FAINT_DB:
             self.new_s = self.new_s + seconds if level >= usual + NEW_DB else 0.0
             if level >= usual + LOUD_DB:

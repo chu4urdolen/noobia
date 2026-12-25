@@ -33,13 +33,13 @@ class EarTest(unittest.TestCase):
 
     def test_a_loud_sound_once_and_how_high(self):
         self.assertEqual(self.play(tone(100, .5), 1), [('loud', 'a loud, low sound')])
-        self.play(tone(500, .002), 60)
-        self.assertEqual(self.play(tone(100, .5), 1), [])               # not again within five minutes
-        self.play(tone(500, .002), 300)
+        self.play(tone(500, .002), 10)
+        self.assertEqual(self.play(tone(100, .5), 1), [])               # not again within twenty seconds
+        self.play(tone(500, .002), 20)
         self.assertEqual(self.play(tone(4000, .5), .5), [('loud', 'a loud, high sound')])
 
     def test_a_new_sound_that_goes_on_becomes_usual(self):
-        self.assertEqual(self.play(tone(1000, .007), 2.5), [])
+        self.assertEqual(self.play(tone(1000, .007), 1.5), [])
         self.assertEqual(self.play(tone(1000, .007), 900), [('new', 'a new, middle sound that goes on')])
 
     def test_a_very_faint_change_is_no_news(self):
@@ -49,7 +49,9 @@ class EarTest(unittest.TestCase):
     def test_a_voice_and_the_quiet_after_it(self):
         self.play(tone(500, .002), 300)
         self.assertEqual(self.play(tone(300, .1), 12, speech=True), [('voice', 'a voice, after 6 minutes without one')])
-        self.assertEqual(self.play(tone(500, .002), 200), [('quiet', 'that nobody has spoken for a minute, after talking')])
+        self.assertEqual(self.play(tone(500, .002), 200), [('quiet', 'that nobody has spoken for half a minute, after talking')])
+        self.assertEqual(self.play(tone(300, .1), 5, speech=True), [('voice', 'a voice, after 3 minutes without one')])
+        self.play(tone(500, .002), 40)
         self.assertEqual(self.play(tone(300, .1), 5, speech=True), [])          # the talk goes on, that is no news
 
     def test_my_own_voice_is_no_news(self):

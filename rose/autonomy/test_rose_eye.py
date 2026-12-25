@@ -132,9 +132,28 @@ class RoseEyeTest(unittest.TestCase):
         self.assertEqual(watcher.news, {})
         see([0, .1, 1, .3, .8, 0, 1], 5)
         self.assertEqual(list(watcher.news), ['person_on_the_left'])
-        for lux in (150, 50, 30, 31, 90):
+        for lux in (150, 50, 100, 50, 50, 55, 60, 90, 90, 90):  # a shadow passes, then a lamp goes off and on
             watcher.notice_light(lux)
         self.assertEqual([line[3]['light'] for line in self.told[1:]], ['darker', 'brighter'])
+
+    def test_somebody_who_leaves_and_comes_back(self):
+        watcher = self.watcher('exec sleep 60')
+        def see(numbers, seconds):
+            for _ in range(seconds * 2):
+                self.now += .5
+                watcher.take({'CnnOutputTensor': numbers}, self.now)
+        def news():
+            names, watcher.news = list(watcher.news), {}
+            return names
+        person, weak, empty = [0, .7, 1, 1, .8, 0, 1], [0, .7, 1, 1, .42, 0, 1], [0, .7, 1, 1, .1, 0, 1]
+        see(weak, 3)
+        self.assertEqual(news(), ['person_on_the_right'])
+        see(empty, 10); see(person, 5)
+        self.assertEqual((news(), self.told), ([], []))         # only ten seconds away
+        see(empty, 100)
+        self.assertEqual([line[2] for line in self.told], ['person.left'])      # once
+        see(person, 3)
+        self.assertEqual(news(), ['person_on_the_right'])
 
     def test_closing_ends_it_at_once_and_a_deep_look_gets_the_camera(self):
         watcher = self.watcher("while true; do echo '{\"CnnOutputTensor\": [0, 0, 1, 1, 0.1, 0, 1]}'; sleep .05; done")

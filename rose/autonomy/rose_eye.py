@@ -36,10 +36,12 @@ CAMERA = ['/usr/bin/rpicam-still', '--camera', '0', '--rotation', '180', '--nopr
 CHIP = NOOBIA / 'rose_tools/camera/imx500_mobilenet_ssd.json'
 NETWORK = '/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk'
 FIRST_S, SILENT_S = 330, 20     # the first start loads the network into the camera, which can take minutes; later the numbers never stop so long
-LIGHT = 2.5                     # so many times brighter or darker is worth a word
+LIGHT = 1.6                     # so many times brighter or darker, three answers in a row, is worth a word
 STEADY = 3                      # a thing is there when so many answers of the last five name it; a single one is often a mistake
 PATIENCE_S = 10                 # before trying again what did not work; after a start the screens need a while
-TOGETHER_S = 10                 # what is new within so many seconds is told in one line
+AWAY_S = 30                     # somebody, or the place where they are, is new again after so long (things: eye.SEEN_WINDOW_S)
+PERSON = 0.4                    # people who walk are never very certain; STEADY keeps the mistakes out
+TOGETHER_S = 2                  # what is new within so many seconds is told in one line
 
 
 def opened():
@@ -90,7 +92,7 @@ def places(report, names):
     found = {}
     for i in range(n):
         sure, kind = v[4 * n + i], int(v[5 * n + i])
-        if sure < eye.SURE or not 0 <= kind < len(names) or names[kind] == '-':
+        if not 0 <= kind < len(names) or names[kind] == '-' or sure < (PERSON if names[kind] == 'person' else eye.SURE):
             continue
         middle = (v[n + i] + v[3 * n + i]) / 2
         where = f"{names[kind].replace(' ', '_')}_{'on_the_left' if middle < 1 / 3 else 'on_the_right' if middle > 2 / 3 else 'in_the_middle'}"
@@ -123,7 +125,7 @@ class Watcher:
         self.forget()
 
     def forget(self):
-        self.recent, self.seen, self.news, self.news_at, self.light = [], {}, {}, None, None
+        self.recent, self.seen, self.news, self.news_at, self.light, self.other_light, self.somebody = [], {}, {}, None, None, [], None
 
     def start(self):
         self.lock = eye.only_one(LOCK).__enter__()
@@ -208,20 +210,30 @@ class Watcher:
         for name in found:
             if sum(name in answer for answer in self.recent) < STEADY:
                 continue
-            if now - self.seen.get(name, -1e12) >= eye.SEEN_WINDOW_S:
+            person = name.startswith('person_')
+            if person:
+                self.somebody = now
+            if now - self.seen.get(name, -1e12) >= (AWAY_S if person else eye.SEEN_WINDOW_S):
                 self.news_at = now if not self.news else self.news_at
                 self.news[name] = found[name]
             self.seen[name] = now
+        if self.somebody is not None and now - self.somebody >= AWAY_S:
+            self.somebody = None
+            self.emit(1, 'camera', 'person.left', {'cam': 'syra'}, '')
         self.notice_light(numbers.get('Lux'))
 
     def notice_light(self, lux):
         if not isinstance(lux, (int, float)):
             return
         lux, before = max(float(lux), 1.0), self.light
-        if before is None or not before / LIGHT < lux < before * LIGHT:
+        if before is None:
             self.light = lux
-            if before is not None:
-                self.emit(1, 'camera', 'light.changed', {'cam': 'syra', 'light': 'brighter' if lux > before else 'darker'}, '')
+            return
+        side = 1 if lux >= before * LIGHT else -1 if lux <= before / LIGHT else 0
+        self.other_light = [*self.other_light, side][-3:]
+        if side and self.other_light == [side] * 3:             # somebody's shadow passes; a lamp stays
+            self.light, self.other_light = lux, []
+            self.emit(1, 'camera', 'light.changed', {'cam': 'syra', 'light': 'brighter' if lux > before else 'darker'}, '')
 
 
 class Sign:

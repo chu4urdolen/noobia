@@ -3,6 +3,7 @@
 # Her chat and her window are not restarted. rose-autonomyd (her senses' inbox) stops for a few seconds while her patterns are added.
 #   rose/install/r42-eye/packet.sh preflight|install|verify|rollback
 # Off: rollback, or `touch ~/.config/rose-chat/eye.disable` on Syra.
+# INSTALLED 25 December 2026, 14:13: Banshee ACCEPT, Rose's own yes (message 5568, backend nexus). Closed; Rose does not want to open it today.
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"
 D=rose_tools/chatbot/tool_dispatch.py

@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -300,6 +301,8 @@ def embedder():
 
 
 def active_model() -> str | None:
+    if importlib.util.find_spec("numpy") is None:       # a fresh machine without the forge venv: words only
+        return None
     if gpu_ready():
         return GPU_MODEL
     return CPU_MODEL if embedder() else None

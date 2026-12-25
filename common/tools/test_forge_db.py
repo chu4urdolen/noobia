@@ -6,6 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 import forge_db
 
@@ -452,3 +453,12 @@ class ForgeDbColumnRemovalTest(ForgeDbTest):
         os.unlink("handoff.txt")
         self.assertEqual(run("continuity", "nobody")[0], 2)
         self.assertEqual(run("continuity", "Rose", "--limit", "0")[0], 2)
+
+    def test_without_numpy_words_are_searched(self):
+        """A fresh clone with Ollama running but no forge venv crashed on its first search (25 December 2026)."""
+        forge_db._gpu = True
+        with mock.patch.object(forge_db.importlib.util, "find_spec", return_value=None):
+            self.assertIsNone(forge_db.active_model())
+            code, out = run("search", "voice")
+        self.assertEqual(code, 0)
+        self.assertIn("Rose", out)

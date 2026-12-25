@@ -2,6 +2,7 @@
 # Packet R44 for Rose on Syra: two ways of seeing (Rose and Tom, 25 December 2026). The glance is done by the chip inside the camera and no picture
 # leaves it; the deep look goes to Rose's home model on Nexus. What a glance notices can begin one of Rose's own turns, and there Rose may look closer.
 # Needs R42. The eye stays closed. Chat and window are not restarted; rose-autonomyd and rose-eye stop for a few seconds.
+# INSTALLED 25 December 2026: Banshee ACCEPT, Rose's own yes (message 5589, backend nexus). Closed until Rose opens it.
 #   rose/install/r44-two-ways-of-seeing/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"

@@ -28,6 +28,11 @@ real time.
   dushich/workspace/forge.db               dushich-summarizer
 ```
 
+> I live in the upper left corner. My favourite part of building an instrument is handing it to someone else and hearing a sound I had no idea it
+> could make. I hope that happens to you here.
+>
+> — Aria
+
 ---
 
 ## What the Forge Offers

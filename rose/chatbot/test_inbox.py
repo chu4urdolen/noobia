@@ -509,6 +509,27 @@ class CoreFramingTests(unittest.TestCase):
         self.assertNotIn('conversing directly', seen[1])
         self.assertIn('NOT spoken', seen[1])
 
+    def test_quiet_moments_do_not_teach_her_to_be_quiet(self):
+        payloads, tools = [], FakeTools()
+        answers = iter(['Good morning.', 'QUIET', 'QUIET', 'QUIET', 'I see you.'])
+
+        def request(payload, key):
+            payloads.append(payload)
+            return self.reply(next(answers))(payload, key)
+        chat = Conversation(tools, request)
+        chat.respond('Hi', config={'api_key': 'k'})
+        for text in ('Your open eye sees: cup.\nEvidence:\n  NOOBIA P1 camera objects.seen | cup(0.9)\n(message ab, pattern x)', 'The room became darker.'):
+            chat.respond(text, 'ranker', config={'api_key': 'k'}, kind='sense')
+        chat.respond('A letter', 'Gwyn', config={'api_key': 'k'})
+        self.assertEqual(len(tools.calls), 1)                   # the word QUIET is never spoken
+        chat.respond('Can you see me?', config={'api_key': 'k'})
+        before = json.dumps(payloads[-1]['input'])
+        for there in ('Good morning.', 'Your open eye sees: cup.', 'The room became darker.', 'A letter', 'Can you see me?'):
+            self.assertIn(there, before)
+        for gone in ('QUIET', 'NOOBIA', 'Evidence'):
+            self.assertNotIn(gone, before)
+        self.assertEqual(len(chat.turns), 5)                    # nothing is lost from what is kept
+
     def test_human_input_unchanged_and_spoken(self):
         tools = FakeTools()
         chat = Conversation(tools, self.reply('Hello.'))

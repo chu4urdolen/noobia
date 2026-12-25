@@ -6,8 +6,10 @@ import sys
 
 os.environ['GDK_BACKEND'] = 'x11'           # only there may a small window choose its place and stay above the others
 os.environ.setdefault('DISPLAY', ':0')
+os.environ['NO_AT_BRIDGE'] = '1'            # no accessibility service here, and no warning about it
 import gi  # noqa: E402
 gi.require_version('Gtk', '3.0')
+gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 TEXT = ' '.join(sys.argv[1:]) or "● Rose's eye is open"

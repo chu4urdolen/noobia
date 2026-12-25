@@ -308,7 +308,8 @@ class Window(Gtk.Window):
                 if self.display_window:
                     self.display_window.present()
         elif kind == 'reply':
-            self.append(self.speech, stamp + ' · Rose\n' + event['text'])
+            quiet = event['text'].strip(' .!').upper() == 'QUIET'
+            self.append(self.speech, stamp + ' · Rose' + (' noticed it and stayed quiet' if quiet else '\n' + event['text']))
             self.timing.set_text(f"Reply ready in {event['seconds']:.2f}s")
         elif kind == 'state':
             self.status.set_text(event['text'])

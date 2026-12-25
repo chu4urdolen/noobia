@@ -208,11 +208,13 @@ class IrisEnvironmentSense(Sense):
                 ))
             state["light_band"] = new_band
             state["light_raw"] = obs["light"]
+            state["light_at"] = now
 
         if "distance_cm" in obs:
             window = [float(x) for x in prev.get("distance_window", [])[-4:]]
             window.append(float(obs["distance_cm"]))
             state["distance_window"] = window
+            state["distance_at"] = now
             filtered_cm = float(statistics.median(window))
             prev_band = prev.get("distance_band")
             cand_band = band(filtered_cm, DISTANCE_LEVELS, prev_band, hysteresis=8.0)
@@ -246,6 +248,8 @@ class IrisEnvironmentSense(Sense):
                     state["distance_pending_count"] = count
 
         if "temp_c" in obs:
+            state["temp_current_c"] = obs["temp_c"]
+            state["temp_at"] = now
             last_t = prev.get("temp_c")
             if last_t is not None and abs(obs["temp_c"] - float(last_t)) >= 1.5:
                 events.append(Event(
@@ -260,6 +264,8 @@ class IrisEnvironmentSense(Sense):
                 state["temp_c"] = obs["temp_c"]
 
         if "humidity" in obs:
+            state["humidity_current"] = obs["humidity"]
+            state["humidity_at"] = now
             last_h = prev.get("humidity")
             if last_h is not None and abs(obs["humidity"] - float(last_h)) >= 8.0:
                 events.append(Event(
@@ -341,6 +347,7 @@ class IrisSoundSense(Sense):
             ))
         state["sound_band"] = new_band
         state["rms"] = obs["rms"]
+        state["rms_at"] = now
         return events, state
 
 

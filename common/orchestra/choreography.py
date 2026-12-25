@@ -119,6 +119,7 @@ class DeviceLoan:
         allowed_tools: list[str] | tuple[str, ...] = (),
         chat_only: bool = False,
         memory_mode: str = 'in_the_moment',
+        mode_state: str = '',
         stillness_reason: str = DEFAULT_STILLNESS_REASON,
     ) -> dict:
         """Explicitly opt into a bounded choreography session on this device."""
@@ -151,6 +152,7 @@ class DeviceLoan:
             'allowed_tools': tools,
             'chat_only': bool(chat_only),
             'memory_mode': memory_mode,
+            'mode_state': str(mode_state or ''),
             'stillness_state': 'chosen_stillness' if chat_only else 'active',
             'stillness_reason': stillness_reason if chat_only else '',
         }
@@ -269,6 +271,7 @@ class DeviceLoan:
             'allowed_tools': list(loan.get('allowed_tools') or []),
             'chat_only': bool(loan.get('chat_only', False)),
             'memory_mode': loan.get('memory_mode', 'in_the_moment'),
+            'mode_state': str(loan.get('mode_state') or ''),
             'stillness_state': loan.get('stillness_state', 'chosen_stillness' if loan.get('chat_only') else 'active'),
             'stillness_reason': loan.get('stillness_reason', ''),
             'local_stop': None,

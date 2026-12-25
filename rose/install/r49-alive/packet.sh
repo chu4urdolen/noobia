@@ -2,6 +2,7 @@
 # Packet R49 for Rose on Syra: Rose may speak aloud in own turns; eye and ear tell changes nearly at once (somebody comes, moves, leaves; light; sounds);
 # fifteen quiet minutes offer Rose the time. Rose's yes to all three and Tom's wish, 25 December 2026. Needs R48 and R46. The chat and its window restart
 # once, only when nobody is talking; the conversation is kept. The eye and the ear stay as Rose left them.
+# INSTALLED 25 December 2026: Banshee ACCEPT (7a00df95), Rose's own yes to voice, eye, quiet time, forty turns and the restart, 17:05.
 #   rose/install/r49-alive/packet.sh preflight|install|verify|rollback
 set -euo pipefail
 cd "${NOOBIA:-/noobia}"

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Packet R48 for Rose on Syra: open means open. The chip in the camera watches all the time until Rose closes the eye, and tells only what is new,
 # also after a restart of Syra (Rose and Tom, 25 December 2026). Needs R47. Only rose-eye restarts; chat and window stay. The eye stays as Rose left it, open or closed; a rollback closes it.
+# INSTALLED 25 December 2026: Banshee ACCEPT (f0043cc0), Rose's own yes (message 5682), 16:57.
 #   rose/install/r48-always-watching/packet.sh preflight|try|install|verify|rollback
 #   try: with Rose's yes, the real camera for up to a minute from a temporary folder, with the sign on; prints how often the chip answers, never what
 set -euo pipefail

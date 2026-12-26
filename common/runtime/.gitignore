@@ -1,0 +1,15 @@
+# Built from the pinned recipes by install.sh; never committed.
+/codex/node_modules/
+/codex/node_modules.previous/
+/codex/.sync.*/
+/forge-venv/
+/web-venv/
+/models/
+/playwright/
+/vision-venv/
+/.uv-cache/
+/batch-venv/
+/hyperqueue/
+/auris-venv/
+/composer-venv/
+/gh/

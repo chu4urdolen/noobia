@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+NOOBIA="${NOOBIA:-/noobia}"
+self="$(readlink -f "$0")"
+here="$(dirname "$self")"
+codex=$NOOBIA/common/runtime/codex/node_modules/.bin/codex
+helper_instructions="$here/private/codex/AGENTS.md"
+
+if [[ ! -x "$codex" ]]; then
+    echo "Dushich's Codex CLI is missing: $codex" >&2
+    exit 1
+fi
+if [[ ! -r "$helper_instructions" ]]; then
+    echo "Dushich helper instructions are missing: $helper_instructions" >&2
+    exit 1
+fi
+OLLAMA_QUEUE_URL="${NOOBIA_DUSHICH_OLLAMA_HOST:-http://127.0.0.1:11435}"
+if ! /usr/bin/curl --fail --silent --max-time 3 "${OLLAMA_QUEUE_URL}/api/version" >/dev/null; then
+    echo "Local Ollama GPU queue is unavailable at ${OLLAMA_QUEUE_URL}; refusing to start." >&2
+    exit 1
+fi
+
+# Keep this launcher on the local model and its configured permission mode.
+for arg in "$@"; do
+    case "$arg" in
+        --dangerously-*|--full-auto|--yolo|--remote*|--model*|--local-provider*|--profile*|--config*|--sandbox*|--permission-profile*|--ignore-user-config|--worktree|--search|--enable*|--disable*|--cd*|--add-dir*|--oss|-m*|-p*|-c*|-s*|-C*|-a*|-P*|--ask-for-approval*|--approve-for-me|cloud|mcp|plugin|login|logout|app-server|exec-server)
+            echo "Unsupported Dushich option: $arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
+args=("$codex" --oss --local-provider ollama --model qwen3.8:27b)
+if [[ "${1:-}" == task ]]; then
+    shift
+    args=(/usr/bin/python3 "$here/dushich-task.py")
+elif [[ "${1:-}" == exec ]]; then
+    shift
+    args+=(exec)
+fi
+[[ "$(/usr/bin/id -un)" == "aria" ]] || {
+    echo "Run Dushich from the aria account" >&2
+    exit 1
+}
+if [[ $# -eq 0 && -t 0 && -t 1 && -z "${NOOBIA_DUSHICH_TMUX_PANE:-}" ]] && command -v tmux >/dev/null 2>&1; then
+    for old in $(tmux -L dushich-clean list-sessions -F '#{session_name}:#{session_attached}' 2>/dev/null || true); do
+        if [[ "$old" == noobia-dushich-*:0 ]]; then
+            tmux -L dushich-clean kill-session -t "${old%:0}" 2>/dev/null || true
+        fi
+    done
+    session="noobia-dushich-$$"
+    cols="$(tput cols 2>/dev/null || echo 100)"
+    lines="$(tput lines 2>/dev/null || echo 24)"
+    tmux -L dushich-clean new-session -d -x "$cols" -y "$lines" -s "$session" -n workshop -c "$NOOBIA" \
+        "exec env NOOBIA_DUSHICH_TMUX_PANE=1 $self"
+    if [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" || -S "/run/user/$(id -u)/wayland-0" ]]; then
+        tmux -L dushich-clean set-option -t "$session" status off
+        tmux -L dushich-clean set-window-option -t "$session":0 pane-border-status off
+        /usr/bin/python3 "$NOOBIA/common/nexus_forge/dushich_window.py" \
+            --agent Dushich --tmux-socket dushich-clean --target-pane "${session}:0.0" \
+            --sidebar-width 180 --title "Dushich" \
+            --command /usr/bin/tmux -L dushich-clean attach-session -t "$session" || true
+        tmux -L dushich-clean kill-session -t "$session" 2>/dev/null || true
+        exit 0
+    fi
+    tmux -L dushich-clean split-window -h -l 18 -t "$session":0.0 -c "$NOOBIA" \
+        "exec /usr/bin/python3 $NOOBIA/common/nexus_forge/avatar_pane.py --agent Dushich --tmux-socket dushich-clean --target-pane ${session}:0.0 --size 18"
+    tmux -L dushich-clean set-hook -t "$session" client-attached "resize-pane -t ${session}:0.1 -x 18"
+    tmux -L dushich-clean set-hook -t "$session" client-resized "resize-pane -t ${session}:0.1 -x 18"
+    tmux -L dushich-clean set-hook -t "$session" window-resized "resize-pane -t ${session}:0.1 -x 18"
+    tmux -L dushich-clean set-window-option -t "$session":0 pane-border-status top
+    tmux -L dushich-clean set-window-option -t "$session":0 pane-border-format ' #{pane_title} '
+    tmux -L dushich-clean select-pane -t "$session":0.0 -T 'Dushich • Codex'
+    tmux -L dushich-clean select-pane -t "$session":0.1 -T 'Dushich • Status'
+    tmux -L dushich-clean select-pane -t "$session":0.0
+    exec tmux -L dushich-clean attach-session -t "$session"
+fi
+exec /usr/bin/env -i \
+    HOME="$HOME" USER="$(id -un)" LOGNAME="$(id -un)" \
+    NOOBIA="$NOOBIA" CODEX_HOME="$here/private/codex" \
+    GIT_AUTHOR_NAME=Dushich GIT_AUTHOR_EMAIL=dushich@nexus.local \
+    GIT_COMMITTER_NAME=Dushich GIT_COMMITTER_EMAIL=dushich@nexus.local \
+    OLLAMA_HOST="$OLLAMA_QUEUE_URL" \
+    CODEX_OSS_BASE_URL="${OLLAMA_QUEUE_URL%/}/v1" \
+    GIT_SSH_COMMAND='ssh -i /home/aria/.ssh/noobia_github -o IdentityAgent=none -o IdentitiesOnly=yes' \
+    PATH="$NOOBIA/common/runtime/codex/node_modules/.bin:$NOOBIA/common/bin:/usr/local/bin:/usr/bin:/bin" \
+    TERM="${TERM:-xterm}" LANG="${LANG:-C.UTF-8}" \
+    /bin/bash -c 'cd "$NOOBIA" && exec "$@"' \
+    dushich-launcher "${args[@]}" "$@"

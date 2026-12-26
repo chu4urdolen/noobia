@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+NOOBIA="${NOOBIA:-/noobia}"
+exec $NOOBIA/banshee/with-dushich "$@"
